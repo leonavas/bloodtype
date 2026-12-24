@@ -6,7 +6,7 @@ pub enum V {
     Inbox(bloody.inbox.Msg), Rail(bloody.rail.Msg), Footer(bloody.footer.Msg), Pages(bloody.pages.Msg)
     Chat(bloody.chat.Msg), Thread(bloody.chat.Msg), Write(composer.Msg), Reply(composer.Msg)
     Profile(bloody.profile.Msg), Palette(bloody.palette.Msg), Dialogs(bloody.dialogs.Msg), Viewer(bloody.viewer.Msg)
-    Login(bloody.login.Msg), Prefs(bloody.prefs.Msg), System(bloody.system.Msg), Bar(bloody.bar.Msg)
+    Login(bloody.login.Msg), Prefs(bloody.prefs.Msg), Files(bloody.files.Msg), Blocks(bloody.content.Act), System(bloody.system.Msg), Bar(bloody.bar.Msg)
 }
 
 pub struct Views {
@@ -18,7 +18,8 @@ pub struct Views {
     thread: bloody.chat.State
     write: bloody.write.State
     reply: bloody.write.State
-    blocks: bloody.content.State = bloody.content.State {}
+    blocks: bloody.content.State
+    files: bloody.files.State = bloody.files.State {}
     profile: bloody.profile.State = bloody.profile.State {}
     palette: bloody.palette.State
     dialogs: bloody.dialogs.State = bloody.dialogs.State {}
@@ -29,10 +30,10 @@ pub struct Views {
     bar: bloody.bar.State = bloody.bar.State {}
 }
 
-pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), palette: bloody.palette.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
+pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { blocks: bloody.content.State.new(), write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), palette: bloody.palette.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
 
 /// Runs the message of a view. True asks the frame to fold or unfold the list.
-fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost } {
+fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     match move m {
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
         .Rail(m) => bloody.rail.on(mut x.rail, move m, st, c, now, mut out)
@@ -48,6 +49,8 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
         .Viewer(m) => bloody.viewer.on(mut x.viewer, move m, st, c, mut out)
         .Login(m) => bloody.login.on(mut x.login, move m, st, c, mut out)
         .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, mut out)
+        .Files(m) => bloody.files.on(mut x.files, m, st, c, mut out)
+        .Blocks(m) => bloody.content.act(mut x.blocks, move m, st, c, mut out)
         .System(m) => bloody.system.on(mut x.system, m, st, c, mut out)
         .Bar(m) => bloody.bar.on(mut x.bar, m, st, c, mut out)
     }
@@ -71,18 +74,19 @@ fn Views.heard(mut x: Views, to: bloody.base.View, move h: bloody.base.Heard, no
         .Login => bloody.login.heard(mut x.login, move h, st, c, mut out)
         .Prefs => bloody.prefs.heard(mut x.prefs, move h, st, c, mut out)
         .Content => bloody.content.heard(mut x.blocks, move h, st, c, mut out)
+        .Files => bloody.files.heard(mut x.files, move h, st, c, mut out)
         .System => bloody.system.heard(mut x.system, move h, st, c, mut out)
         .Bar => bloody.bar.heard(mut x.bar, move h, st, c, mut out)
     }
 }
 
-const TIMED: [bloody.base.View; 14] = [.Inbox, .Rail, .Write, .Reply, .Pages, .Profile, .Palette, .Dialogs, .Viewer, .Login, .Prefs, .Content, .System, .Bar]
+const TIMED: [bloody.base.View; 15] = [.Files, .Inbox, .Rail, .Write, .Reply, .Pages, .Profile, .Palette, .Dialogs, .Viewer, .Login, .Prefs, .Content, .System, .Bar]
 fn Views.due_of(x: Views, k: bloody.base.View) -> u64 {
     match k {
         .Inbox => bloody.inbox.due(x.inbox), .Chat => bloody.chat.due(x.chat), .Thread => bloody.chat.due(x.thread), .Footer => 0, .Rail => bloody.rail.due(x.rail)
         .Write => bloody.write.due(x.write), .Reply => bloody.write.due(x.reply), .Pages => bloody.pages.due(x.pages), .Profile => bloody.profile.due(x.profile)
         .Palette => bloody.palette.due(x.palette), .Dialogs => bloody.dialogs.due(x.dialogs), .Viewer => bloody.viewer.due(x.viewer), .Login => bloody.login.due(x.login)
-        .Prefs => bloody.prefs.due(x.prefs), .Content => bloody.content.due(x.blocks), .System => bloody.system.due(x.system), .Bar => bloody.bar.due(x.bar)
+        .Prefs => bloody.prefs.due(x.prefs), .Content => bloody.content.due(x.blocks), .Files => bloody.files.due(x.files), .System => bloody.system.due(x.system), .Bar => bloody.bar.due(x.bar)
     }
 }
 /// The nearest moment any view waits for; 0 for none.
@@ -99,7 +103,7 @@ fn Views.tick(mut x: Views, now: u64, st: store.Store, c: bloody.base.Ctx, mut o
 }
 
 /// Something lies over the columns and holds the keyboard.
-fn Views.over(x: Views) -> bool { bloody.palette.open(x.palette) || bloody.dialogs.open(x.dialogs) || bloody.viewer.open(x.viewer) || bloody.login.open(x.login) || bloody.prefs.open(x.prefs) }
+fn Views.over(x: Views) -> bool { bloody.palette.open(x.palette) || bloody.dialogs.open(x.dialogs) || bloody.content.open(x.blocks) || bloody.viewer.open(x.viewer) || bloody.login.open(x.login) || bloody.prefs.open(x.prefs) }
 
 /// Lowest first: settings, sign-in, search, dialogs, media, menus.
 fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<V>) {
@@ -108,6 +112,8 @@ fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: blood
     v.scope("login-l", { move m => .Login(move m) }) { mut v => bloody.login.layer(x.login, st, c, mut v) }
     v.scope("dialogs-l", { move m => .Dialogs(move m) }) { mut v => bloody.dialogs.layer(x.dialogs, st, c, mut v) }
     v.scope("viewer-l", { move m => .Viewer(move m) }) { mut v => bloody.viewer.layer(x.viewer, st, c, mut v) }
+    v.scope("blocks-l", { move m => .Blocks(move m) }) { mut v => bloody.content.layer(x.blocks, st, c, mut v) }
+    v.scope("files-l", { move m => .Files(move m) }) { mut v => bloody.files.layer(x.files, st, c, mut v) }
     v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, st, c, mut v) }
     v.scope("rail-l", { move m => .Rail(move m) }) { mut v => bloody.rail.layer(x.rail, st, c, mut v) }
     v.scope("footer-l", { move m => .Footer(move m) }) { mut v => bloody.footer.layer(x.footer, c, mut v) }

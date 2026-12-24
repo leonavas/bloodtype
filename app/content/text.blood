@@ -1,24 +1,125 @@
 /// Text of a message: marks, links, mentions, emoji, lists, quotes and code.
 namespace bloody.content
 
-enum Target { None, Link(str), Person(str), Chat(str) }
-struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool, smiles: Vec<bloody.base.Smile> }
+/// Part of one text that is selected, from byte `a` of paragraph `p` to byte `b` of paragraph `q`.
+@derive(Copy, Eq) pub struct Reach { pub on: bool = false, pub p: u32 = 0, pub a: u32 = 0, pub q: u32 = 0, pub b: u32 = 0, pub hot: bool = false, pub held: bool = false }
+
+/// What the pointer and the keyboard do over words. Places are in the window, except in `Down`.
+pub enum Hand {
+    Over
+    Down { block: u32, para: u32, x: f32, y: f32, w: f32, clicks: u32, more: bool }
+    Drag(f32, f32)
+    Up
+    Key(ui.KeyIn, ui.Mods)
+    Type(str)
+    Menu(ui.Rect)
+    Wheel(f32, bool)
+    /// A character or code that a click copies.
+    Take(str)
+}
+
+enum Target { None, Link(str), Person(str), Chat(str), Copy(str) }
+struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool, tight: bool, smiles: Vec<bloody.base.Smile> }
+
+const LONG: u64 = 2000
+const CODE_PAD: f32 = 10.0
 
 fn face(marks: model.Marks) -> kit.Weight {
     let b = marks.has(model.BOLD)
     if marks.has(model.ITALIC) { if b { .BoldItalic } else { .Italic } } else if b { .Bold } else { .Regular }
 }
 
+fn roman(n: u32) -> str {
+    let left = n
+    let out = ""
+    let v: [u32; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    let s: [str; 13] = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
+    for i in 0..13u64 { while left >= v[i] { out.push(s[i]); left -= v[i] } }
+    out
+}
+fn letters(n: u32) -> str {
+    let left = n
+    let out = ""
+    while left > 0 { let one = ""; one.push_char(std.text.Char(97 + (left - 1) % 26)); one.push(out); out = move one; left = (left - 1) / 26 }
+    out
+}
+fn number(n: u32, depth: u32) -> str { if n == 0 { return "0." }; match depth % 3 { 0 => "$n.", 1 => "${letters(n)}.", _ => "${roman(n)}." } }
+
+fn emoji_count(r: model.Rich) -> u32 {
+    let n: u32 = 0
+    for p in r.paras { for s in p.spans { n += if s.atom is .Emoji(_) { 1 } else { slacktext.count_emoji(s.text) } } }
+    n
+}
+
+/// Points and line height of a text made only of emoji.
+fn jumbo(r: model.Rich, e: Env) -> (f32, f32) {
+    if e.lines { return (25.5, 34.0) }
+    match emoji_count(r) { 0 | 1 => (36.0, 46.0), 2 => (32.0, 42.0), _ => (28.0, 38.0) }
+}
+
+/// Slack date tokens in the language and clock of the app.
+pub fn dated(n: bloody.base.Now, s: i64, format: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < format.len() {
+        if format.byte(i) != 123 { let j = i + 1; while j < format.len() && format.byte(j) != 123 { j += 1 }; out.push(format[i..j]); i = j; continue }
+        let j = i + 1
+        while j < format.len() && format.byte(j) != 125 { j += 1 }
+        if j >= format.len() { out.push(format[i..format.len()]); break }
+        let name = format[i + 1..j].clone()
+        i = j + 1
+        let (d, ago) = n.of(s)
+        let near = if ago == 0 { n.l.t("Today", "Hoje") } else if ago == 1 { n.l.t("Yesterday", "Ontem") } else if ago == -1 { n.l.t("Tomorrow", "Amanhã") } else { "" }
+        let pretty = name.ends_with("_pretty") || name == "ago"
+        if pretty && !near.is_empty() && name != "ago" { out.push(if out.is_empty() { near } else { n.l.t(if ago == 0 { "today" } else if ago == 1 { "yesterday" } else { "tomorrow" }, if ago == 0 { "hoje" } else if ago == 1 { "ontem" } else { "amanhã" }) }); continue }
+        let base = if pretty && name != "ago" { name[0..name.len() - 7].clone() } else { name.clone() }
+        let year = n.l.t(", ${d.year}", " de ${d.year}")
+        if base == "time" { out.push(n.clock(s)) }
+        else if base == "time_secs" { out.push(n.clock(s, true)) }
+        else if base == "date_num" { out.push("${d.year}-${bloody.base.two(d.month)}-${bloody.base.two(d.day)}") }
+        else if base == "date_slash" { out.push(n.l.t("${bloody.base.two(d.month)}/${bloody.base.two(d.day)}/${d.year}", "${bloody.base.two(d.day)}/${bloody.base.two(d.month)}/${d.year}")) }
+        else if base == "date" { out.push("${n.month_day(d, true, true)}$year") }
+        else if base == "date_short" { out.push("${n.month_day(d, false, false)}$year") }
+        else if base == "date_long" || base == "date_long_full" { out.push("${n.weekday(d)}, ${n.month_day(d, true, true)}$year") }
+        else if base == "ago" { out.push(if s > n.s { n.at(s, true) } else { n.ago(s) }) }
+        else { out.push("{$name}") }
+    }
+    out
+}
+
+fn hex(s: str) -> Option<ui.Color> {
+    if s.len() != 7 || s.byte(0) != 35 { return .None }
+    let x: u32 = 0
+    for i in 1..7u64 {
+        let b = s.byte(i).to_u32()
+        let d = if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { return .None }
+        x = x * 16 + d
+    }
+    .Some(ui.Color.from_rgb(x, 1.0))
+}
+
+/// Text length up to which `r` is drawn when it is not `whole`.
+fn long(r: model.Rich, e: Env) -> bool {
+    if e.whole { return false }
+    let n: u64 = 0
+    for p in r.paras { for s in p.spans { n += s.text.len() }; if n > LONG { return true } }
+    false
+}
+
 fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Piece> {
     let t = c.t
     let out: Vec<Piece> = []
+    let room = if long(r, e) { LONG } else { std.u64.MAX }
     for p in r.paras {
-        let size: kit.Size = if r.jumbo { .Huge } else if p.kind is .Heading { level } { if level <= 1 { .Title } else { .Lead } } else { .Body }
+        if room == 0 { break }
+        let size: kit.Size = if p.kind is .Heading { level } { if level <= 1 { .Title } else { .Lead } } else { .Body }
+        let (pt, line) = if r.jumbo { jumbo(r, e) } else { (size.pt(), size.line()) }
         let code = p.kind is .Code { .. }
-        let one = Piece { spans: [], back: [], to: [], x: p.indent.to_f32() * 20.0 + (if p.quote { 12.0 } else { 0.0 }), line: size.line(), bullet: "", code, quote: p.quote, smiles: [] }
+        let deep = std.num.min(p.indent, 8).to_f32()
+        let one = Piece { spans: [], back: [], to: [], x: deep * 20.0 + (if p.quote { 14.0 } else { 0.0 }), line: if code { 19.0 } else { line }, bullet: "", code, quote: p.quote, tight: false, smiles: [] }
         match p.kind {
-            .Bullet => { one.bullet = "•"; one.x += 18.0 }
-            .Numbered { n } => { one.bullet = "$n."; one.x += 24.0 }
+            .Bullet => { one.bullet = match p.indent % 3 { 0 => "•", 1 => "◦", _ => "▪" }; one.x += 18.0 }
+            .Numbered { n } => { one.bullet = number(n, p.indent); one.x += 24.0 }
             .Task { done } => { one.bullet = if done { "☑" } else { "☐" }; one.x += 22.0 }
             _ => {}
         }
@@ -26,49 +127,124 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
             let k = out.len() - 1
             if out[k].code && out[k].quote == p.quote {
                 one = out.pop() ?? move one
-                one.spans.push(rich.Span { text: "\n", font: ui.Font.sized(size.pt() - 0.5, kit.FACE_MONO), color: t.ink })
+                one.spans.push(rich.Span { text: "\n", font: ui.Font.sized(12.5, kit.FACE_MONO), color: t.ink })
                 one.back.push(.None)
             }
         }
         for s in p.spans {
+            if room == 0 { break }
+            let words = s.text.clone()
+            if words.len() > room { let k = room; while k > 0 && (words.byte(k) & 192) == 128 { k -= 1 }; words = "${words[0..k]}…"; room = 0 } else if room != std.u64.MAX { room -= words.len() }
+            if code { words = words.replace("\t", "    ") }
+            let mono = code || s.marks.has(model.CODE)
             let color = if r.muted { t.soft } else { t.ink }
-            let x = rich.Span { text: s.text.clone(), font: if code || s.marks.has(model.CODE) { ui.Font.sized(size.pt() - 0.5, kit.FACE_MONO) } else { kit.font(size, if p.kind is .Heading { .. } { .Bold } else { face(s.marks) }) }, color, strike: s.marks.has(model.STRIKE), underline: s.marks.has(model.UNDERLINE) }
-            if s.marks.has(model.CODE) && !code { x.bg = .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.09)) }
+            let f = if mono { ui.Font.sized(if code { 12.5 } else { pt - 0.5 }, kit.FACE_MONO) } else { ui.Font.sized(pt, kit.font(size, if p.kind is .Heading { .. } { .Bold } else if e.slant { if s.marks.has(model.BOLD) { .BoldItalic } else { .Italic } } else { face(s.marks) }).face) }
+            let x = rich.Span { text: move words, font: f, color, strike: s.marks.has(model.STRIKE), underline: s.marks.has(model.UNDERLINE) }
+            if s.marks.has(model.CODE) && !code { x.bg = .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.10)); x.color = kit.readable(ui.Color.mix_srgb(t.red, t.ink, 0.35), [e.ground], 4.5) }
             if s.marks.has(model.FOUND) { x.bg = .Some(ui.Color.mix_srgb(e.ground, t.yellow, 0.42)) }
             let to: Target = .None
-            if !s.link.is_empty() { x.color = t.accent_ink; to = .Link(s.link.clone()) }
+            if !s.link.is_empty() { x.color = kit.readable(t.accent_ink, [e.ground], 4.5); to = .Link(s.link.clone()) }
+            let swatch: Option<ui.Color> = .None
             match s.atom {
                 .Person(id) => { x.text = "@${st.person_name(e.account, id, if s.text.starts_with("@") { s.text[1..s.text.len()].clone() } else { s.text.clone() })}"; to = .Person(id.clone()) }
                 .Chat(id) => { let k = st.find_chat(model.ChatKey.new(e.account, id)); x.text = if k is .Some(i) { bloody.base.title(st, i) } else { s.text.clone() }; to = .Chat(id.clone()) }
-                .Emoji(m) => { let k = bloody.base.smile(st, c, e.account, m, bloody.base.smile_side(size)); x = k.span(x.font, x.color); one.smiles.push(move k) }
+                .Broadcast(b) => if !e.lines { x.text = c.l.t("@everyone", "@todos") } else if x.text.is_empty() { x.text = match b { .Here => "@here", .Channel => "@channel", .Everyone => "@everyone" } }
+                .Emoji(m) => {
+                    let k = bloody.base.smile(st, c, e.account, m, pt + 4.0)
+                    x = k.span(x.font, x.color)
+                    one.smiles.push(move k)
+                    if e.lines && s.link.is_empty() { to = .Copy(x.text.clone()) }
+                }
+                .Date { at, format } => x.text = dated(c.now, at / 1000000, format)
+                .Color(h) => swatch = hex(h)
                 _ => {}
             }
-            if s.atom is .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) {
+            if s.atom is .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) | .App { .. } {
                 let me = s.atom is .Person(id) && id == st.account(e.account).info.me || s.atom is .Broadcast(_)
                 x.atom = true
-                x.color = if me { t.yellow_ink } else { t.accent_ink }
-                x.bg = .Some(ui.Color.mix_srgb(e.ground, if me { t.yellow } else { t.accent }, 0.18))
+                let tint = if me { t.yellow } else { t.accent }
+                let back = ui.Color.mix_srgb(e.ground, tint, if e.lines { 0.18 } else { 0.0 })
+                x.color = kit.readable(if me { t.yellow_ink } else { t.accent_ink }, [back], 4.5)
+                if e.lines { x.bg = .Some(back) }
                 x.font = kit.font(size, .Medium)
             }
             if !(to is .None) { one.to.push(move to); x.link = one.to.len().to_u32() }
             one.back.push(std.mem.replace(mut x.bg, .None))
             one.spans.push(move x)
+            if swatch is .Some(k) { one.spans.push(rich.Span { text: " ■", font: ui.Font.sized(pt + 1.0, kit.FACE_TEXT), color: k }); one.back.push(.None) }
         }
         out.push(move one)
+    }
+    if e.edited && !out.is_empty() {
+        let k = out.len() - 1
+        if out[k].code || r.jumbo { out.push(Piece { spans: [], back: [], to: [], x: 0.0, line: 17.0, bullet: "", code: false, quote: false, tight: false, smiles: [] }); k += 1 }
+        out[k].spans.push(rich.Span { text: "${if out[k].spans.is_empty() { "" } else { " " }}${c.l.t("(edited)", "(editada)")}", font: kit.font(.Tiny), color: t.soft })
+        out[k].back.push(.None)
     }
     out
 }
 
+/// The words between two places, as they are on the screen.
+pub fn text_slice(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx, z: Reach) -> str {
+    let out = ""
+    let ps = pieces(r, Env { edited: false, ..e }, st, c)
+    for i in 0..ps.len() {
+        let k = i.to_u32()
+        if k < z.p || k > z.q { continue }
+        if k > z.p { out.push("\n") }
+        let (from, to) = z.of(k)
+        if from == 0 && !ps[i].bullet.is_empty() { out.push("${ps[i].bullet} ") }
+        let at: u32 = 0
+        for s in ps[i].spans {
+            let n = s.text.len().to_u32()
+            let a = std.num.max(from, at)
+            let b = std.num.min(to, at + n)
+            if a < b { if s.atom { out.push(s.text) } else { out.push(s.text[(a - at).to_u64()..(b - at).to_u64()]) } }
+            at += n
+        }
+    }
+    out
+}
+fn Reach.of(z: Reach, para: u32) -> (u32, u32) {
+    if !z.on || para < z.p || para > z.q { return (0, 0) }
+    (if para == z.p { z.a } else { 0 }, if para == z.q { z.b } else { std.u32.MAX })
+}
+
+fn joined(p: Piece) -> str { let out = ""; for s in p.spans { out.push(s.text) }; out }
+
+/// The byte under a place of a paragraph, and the words around it: `clicks` 2 takes a word, 3 the paragraph.
+pub fn text_hit(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx, host: u64, para: u32, x: f32, y: f32, w: f32, clicks: u32) -> (u32, u32) needs { ui.WindowHost } {
+    let ps = pieces(r, e, st, c)
+    if para.to_u64() >= ps.len() || host == 0 { return (0, 0) }
+    let p: view Piece = ps[para.to_u64()]
+    let l = rich.layout_host(host, p.spans, w, p.line)
+    let at = rich.hit(host, p.spans, l, x, y)
+    if clicks < 2 { return (at, at) }
+    let s = joined(p)
+    if clicks > 2 { return (0, s.len().to_u32()) }
+    let a = at.to_u64()
+    let b = a
+    while a > 0 && !gap(s.byte(a - 1)) { a -= 1 }
+    while b < s.len() && !gap(s.byte(b)) { b += 1 }
+    (a.to_u32(), b.to_u32())
+}
+fn gap(b: u8) -> bool { b < 48 && b != 45 && b != 39 || b >= 58 && b < 64 || b >= 91 && b < 95 || b == 96 || b >= 123 && b < 128 }
+
+/// How far each paragraph goes, for keys that move the end of a selection.
+pub fn text_ends(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<str> { [joined(p) for p in pieces(r, e, st, c)] }
+
 fn text_measure<M>(mut v: ui.View<M>, r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Extent {
     let x = Extent { w: 0.0 }
     let ps = pieces(r, e, st, c)
-    for p in ps {
-        let pad: f32 = if p.code { 20.0 } else { 0.0 }
+    for i in 0..ps.len() {
+        let p: view Piece = ps[i]
+        let pad: f32 = if p.code { CODE_PAD * 2.0 } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad, p.line)
         x.w = std.num.max(x.w, l.w + p.x + pad)
-        x.h += l.h + (if p.code { 28.0 } else { 0.0 })
+        x.h += l.h + (if p.code { 24.0 } else { 0.0 })
         x.end = if p.code { .None } else { .Some(p.x + l.end_x) }
     }
+    if long(r, e) { x.h += 24.0; x.end = .None }
     x
 }
 
@@ -78,36 +254,71 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
     v.describe(0, r.to_plain())
     for i in 0..ps.len() {
         let p: view Piece = ps[i]
-        let pad: f32 = if p.code { 10.0 } else { 0.0 }
+        let pad: f32 = if p.code { CODE_PAD } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad * 2.0, p.line)
-        v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 2.0 + (if p.code { 8.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
-            for k in p.smiles { k.mark(mut v) }
-            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: t.rad(8.0) }) }) }
-            if p.quote { v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.line_strong), corners: .Capsule }) }) }
-            if !p.bullet.is_empty() { kit.place(mut v, "b", p.x - 18.0, 0.0) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) } }
-            kit.place(mut v, "at", p.x + pad, pad) { mut v =>
-                v.stack("x", ui.Box { w: .Fixed(std.num.max(e.w - p.x - pad * 2.0, 1.0)), h: .Fixed(l.h) }) { mut v =>
-                    for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(5.0) }) } }
-                    rich.paint(mut v, p.spans, l, (0u32, 0u32), t.sel)
-                    rich.pictures(mut v, p.spans, l)
-                    for k in 0..l.frags.len() {
-                        let f = l.frags[k]
-                        let link = p.spans[f.span.to_u64()].link
-                        if link == 0 || f.w <= 0.0 { continue }
-                        v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * p.line } }) { mut v =>
-                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: t.rad(4.0), hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
-                            v.describe(0, p.spans[f.span.to_u64()].text)
-                            match p.to[link.to_u64() - 1] {
-                                .Link(url) => { v.on_click(.Link(url.clone())); if url != p.spans[f.span.to_u64()].text { kit.tip(mut v, url, .Above) } }
-                                .Person(id) => v.on_click(.Person(id.clone()))
-                                .Chat(id) => v.on_click(.Chat(id.clone()))
-                                .None => {}
-                            }
-                            kit.hand(mut v)
-                        }
-                    }
+        v.stack_at("p", i, ui.Box { h: .Fixed(l.h + (if p.code { 24.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
+            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.05)), border: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.14)), border_w: 1.0, radius: t.rad(8.0) }) }) }
+            if p.quote { v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.28)), corners: .Capsule }) }) }
+            if !p.bullet.is_empty() {
+                let bw = v.measure_text(p.bullet, kit.font(.Body))
+                kit.place(mut v, "b", std.num.max(p.x - (if bw > 14.0 { bw + 5.0 } else { 18.0 }), 0.0), 1.0) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) }
+            }
+            kit.place(mut v, "at", p.x + pad, if p.code { 8.0 } else { 0.0 }) { mut v => spread(p, l, i.to_u32(), std.num.max(e.w - p.x - pad * 2.0, 1.0), e, c, mut v) }
+            if p.code && !e.edited || p.code && e.lines { v.row("copy", ui.Box { justify: .End, pad: ui.Insets { top: 4.0, right: 4.0 } }) { mut v =>
+                v.row("o", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, bg: .Some(e.ground), radius: t.rad(6.0) }) }) { mut v =>
+                    kit.icon_button(mut v, t, "c", .Copy, kit.IconBtn { size: 26.0, icon: 15.0, tip: c.l.t("Copy code", "Copiar código"), side: .Above }, .Hand(.Take(joined(p))))
                 }
+            } }
+        }
+    }
+    if long(r, e) {
+        v.row("more", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, style: v.style(ui.Style { radius: t.rad(5.0), hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "m", c.l.t("Read more", "Ler mais"), kit.Txt { weight: .Medium, color: .Some(kit.readable(t.accent_ink, [e.ground], 4.5)) }) }
+        v.on_click(.Rest)
+        kit.hand(mut v)
+    }
+}
+
+fn spread(p: Piece, l: rich.Layout, para: u32, w: f32, e: Env, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.stack("x", ui.Box { w: .Fixed(w), h: .Fixed(l.h) }) { mut v =>
+        for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(4.0) }) } }
+        rich.paint(mut v, p.spans, l, e.reach.of(para), t.accent.with_alpha(0.35))
+        rich.pictures(mut v, p.spans, l)
+        for k in p.smiles { k.mark(mut v, e.msg) }
+        for k in 0..l.frags.len() {
+            let f = l.frags[k]
+            let s: view rich.Span = p.spans[f.span.to_u64()]
+            if s.link == 0 || f.w <= 0.0 { continue }
+            v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * p.line } }) { mut v =>
+                v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: t.rad(4.0), hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
+                v.describe(0, s.text)
+                match p.to[s.link.to_u64() - 1] {
+                    .Link(url) => { v.on_click(.Link(url.clone())); if url != s.text { kit.tip(mut v, url, .Above) } }
+                    .Person(id) => v.on_click(.Person(id.clone()))
+                    .Chat(id) => v.on_click(.Chat(id.clone()))
+                    .Copy(x) => { v.on_click(.Hand(.Take(x.clone()))); kit.tip(mut v, name_of(x), .Above) }
+                    .None => {}
+                }
+                kit.hand(mut v)
             }
         }
     }
+    if !e.hand { return }
+    kit.caret(mut v)
+    v.describe(0, "\u{1}T${e.msg}.${e.block}.$para")
+    v.on_input() { move ev => match ev.kind {
+        .Down { button: .Left, clicks } => .Send(.Hand(.Down { block: e.block, para, x: ev.x, y: ev.y, w, clicks, more: ev.mods.shift }))
+        .Down { button: .Right, clicks: _ } => .Send(.Hand(.Menu(kit.pointer(ev))))
+        .Move => if e.reach.held { .Send(.Hand(.Drag(ev.rect.x + ev.x, ev.rect.y + ev.y))) } else if e.reach.hot { .Pass } else { .Send(.Hand(.Over)) }
+        .Up { button: .Left } | .Cancel => .Send(.Hand(.Up))
+        .Key { key, repeat: _ } => .Send(.Hand(.Key(key, ev.mods)))
+        .Text { text } => .Send(.Hand(.Type(text.clone())))
+        .Wheel { dx: _, dy, precise } => .Send(.Hand(.Wheel(dy, precise)))
+        _ => .Pass
+    } }
+}
+
+fn name_of(x: str) -> str {
+    if x.starts_with(":") { return x.clone() }
+    if slacktext.emoji_of_glyph(x) is .Some(g) { ":${g.0.name()}:" } else { x.clone() }
 }

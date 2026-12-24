@@ -1,0 +1,261 @@
+/// Photos, videos, GIFs, stickers and round videos, in place.
+namespace bloody.content
+
+const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+const BLACK: ui.Color = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+fn shade(a: f32) -> ui.Color { BLACK.with_alpha(a) }
+
+/// The shape of a picture inside a box, cut only when it is too long or too thin.
+fn fit(w: u32, h: u32, most_w: f32, most_h: f32, min_w: f32, min_h: f32) -> ui.Size {
+    if w == 0 || h == 0 { return ui.Size { w: std.num.min(most_w, 320.0), h: std.num.min(most_h, 220.0) } }
+    let k = std.num.min(std.num.min(most_w / w.to_f32(), most_h / h.to_f32()), 1.0)
+    ui.Size { w: std.num.min(std.num.max(std.f32.round(w.to_f32() * k), min_w), most_w), h: std.num.min(std.num.max(std.f32.round(h.to_f32() * k), min_h), most_h) }
+}
+fn media_size(f: model.File, e: Env) -> ui.Size {
+    if f.kind == .Sticker { return ui.Size { w: 160.0, h: 160.0 } }
+    if f.kind == .VideoNote { return ui.Size { w: 240.0, h: 240.0 } }
+    if e.lines { return fit(f.w, f.h, std.num.min(e.w, 480.0), 360.0, 60.0, 40.0) }
+    let up: u32 = if f.w > 0 && f.w < 330 { 2 } else { 1 }
+    fit(f.w * up, f.h * up, std.num.min(e.w, 330.0), 400.0, 150.0, 60.0)
+}
+
+fn is_moving(k: model.FileKind) -> bool { k is .Video | .Gif | .VideoNote }
+fn is_picture(f: model.File) -> bool { f.kind is .Image | .Video | .Gif | .VideoNote | .Sticker }
+fn is_sound(f: model.File) -> bool { f.kind is .Voice | .Audio }
+
+/// Path of a file that is here already.
+fn path_of(st: store.Store, a: model.AccountId, f: model.File) -> Option<str> { if st.fetch(a, f.id) is .Ready(p) { .Some(p) } else { .None } }
+
+/// "0:05", "1:02:03".
+pub fn length(millis: u64) -> str {
+    let s = millis / 1000
+    if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }
+}
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+fn dot<M>(mut v: ui.View<M>, key: str) { v.rect(key, ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) }
+
+/// One picture that fills a box: a small blur first, then the sharp one over it. True when something shows.
+fn picture_in<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, small: model.Pic, sharp: Option<str>, z: ui.Size, blur: bool) -> bool {
+    let done = false
+    let soft = ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }
+    v.stack("pic", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) }) { mut v =>
+        let full = if sharp is .Some(p) { c.pics.get(p, z.w, z.h) } else { ui.ImageId.none() }
+        if full.is_none() {
+            if bloody.base.picture(st, a, small) is .Some(p) {
+                let sw = if blur { std.num.max(z.w / 8.0, 12.0) } else { z.w }
+                let sh = if blur { std.num.max(z.h / 8.0, 12.0) } else { z.h }
+                let id = c.pics.get(p, sw, sh)
+                if !id.is_none() { v.stack("small", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(soft) }) { mut v => v.image("i", z, id) }; done = true }
+                dot(mut v, "w")
+                kit.wish(mut v, p, sw, sh)
+            } else if small is .Remote(url) { if st.fetch(a, url) is .Idle { dot(mut v, "r"); kit.wish_remote(mut v, a.n, url) } }
+        } else { v.stack("full", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(soft) }) { mut v => v.image("i", z, full) }; done = true }
+        if sharp is .Some(p) { dot(mut v, "wf"); kit.wish(mut v, p, z.w, z.h) }
+    }
+    done
+}
+
+/// A round dark plate that stays readable over any picture.
+fn plate<M>(mut v: ui.View<M>, size: f32, i: kit.Icon, spin: bool) {
+    v.row("p", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: .Some(shade(0.56)), hover_bg: .Some(shade(0.72)), inherit_hover: true }) }) { mut v =>
+        if spin { kit.spinner(mut v, "s", size * 0.46, WHITE) } else { kit.icon(mut v, "i", i, std.f32.round(size * 0.46), WHITE, .Fill) }
+    }
+}
+fn over_chip<M>(mut v: ui.View<M>, t: kit.Theme, key: str, i: Option<kit.Icon>, s: str) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(22.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(shade(0.56)) }) }) { mut v =>
+        if i is .Some(x) { kit.icon(mut v, "i", x, 12.0, WHITE, .Fill) }
+        kit.text(mut v, t, "s", s, kit.Txt { size: .Tiny, weight: .Semi, color: .Some(WHITE) })
+    }
+}
+
+/// How far a file is. `Held`: over the automatic limit, so a click brings it.
+@derive(Copy, Eq) enum Stage { Here, Away, Held, Coming, Lost }
+fn stage(st: store.Store, a: model.AccountId, id: str) -> Stage { match st.fetch(a, id) { .Ready(_) => .Here, .Loading { .. } => .Coming, .Failed(_) => .Lost, .Refused => .Held, .Idle => .Away } }
+
+/// The still part of a photo or a video: the picture, and what a click would do in the middle of it.
+fn still<M>(mut v: ui.View<M>, f: model.File, z: ui.Size, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, small: bool) {
+    let t = c.t
+    let l = c.l
+    let moving = is_moving(f.kind)
+    let web = f.thumb is .Remote(_)
+    let has = stage(st, a, f.id)
+    let shown = picture_in(mut v, st, c, a, if moving && f.poster.is_some() { f.poster } else { f.thumb }, if moving { .None } else { path_of(st, a, f) }, z, !moving && !web)
+    if !moving && !web && has == .Away { dot(mut v, "auto"); kit.wish_remote(mut v, a.n, f.id) }
+    let size: f32 = if small { 38.0 } else { 52.0 }
+    v.row("mid", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        if moving { if has == .Lost { plate(mut v, size, .ArrowClockwise, false) } else { plate(mut v, size, .Play, has == .Coming || c.films.is(key_of(a, f.id)) && c.films.clip.loading) } }
+        else if web {
+            if !shown {
+                let bad = if f.thumb is .Remote(u) { stage(st, a, u) == .Lost } else { false }
+                if bad { kit.text(mut v, t, "bad", l.t("The picture didn't load", "A imagem não carregou"), kit.Txt { size: .Small, color: .Some(t.soft) }) } else { kit.icon(mut v, "wait", .Image, 26.0, t.faint) }
+            }
+        }
+        else if has == .Coming { plate(mut v, size, .X, true) }
+        else if has == .Lost { plate(mut v, size, .ArrowClockwise, false) }
+        else if has == .Held { plate(mut v, size, .DownloadSimple, false) }
+    }
+    if moving && f.kind != .VideoNote {
+        v.col("foot", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(8.0) }) { mut v => v.row("r", ui.Box { gap: 6.0 }) { mut v =>
+            if f.kind == .Gif { over_chip(mut v, t, "gif", .None, "GIF") } else if f.millis > 0 { over_chip(mut v, t, "len", .Some(.VideoCamera), length(f.millis)) }
+            if (has is .Away | .Held) && f.size > 0 && !small && z.w > 200.0 { over_chip(mut v, t, "size", .Some(.DownloadSimple), bloody.base.size(f.size, l)) }
+        } }
+    }
+}
+
+fn frame_look(c: bloody.base.Ctx, e: Env, round: bool) -> ui.Style {
+    ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, c.t.ink, 0.07)), radius: c.t.rad(10.0), corners: if round { .Circle } else { .Rounded }, clip_children: true }
+}
+
+/// A frame that fills the box, cut at the sides or at the top and bottom.
+fn cover<M>(mut v: ui.View<M>, id: ui.ImageId, iw: u32, ih: u32, z: ui.Size) {
+    let k = std.num.max(z.w / std.num.max(iw, 1).to_f32(), z.h / std.num.max(ih, 1).to_f32())
+    v.row("cover", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: iw.to_f32() * k, h: ih.to_f32() * k }, id) }
+}
+
+/// GIFs of Slack move by themselves; those of the phone after a click, and a click stops them.
+fn loops(f: model.File, e: Env, s: State, c: bloody.base.Ctx) -> bool {
+    if f.kind == .Gif { return s.has(e.msg, "loop/${f.id}") }
+    f.kind == .Image && f.animated && !c.t.reduced
+}
+
+fn media(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    if f.kind == .Sticker { sticker(mut v, f, e, st, c); return }
+    let z = media_size(f, e)
+    let a = e.account
+    let key = key_of(a, f.id)
+    let round = f.kind == .VideoNote
+    if s.hidden == key { v.stack("hole", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { _v => {} }; return }
+    let mine = c.films.is(key) && !c.films.clip.src.is_empty()
+    let path = path_of(st, a, f)
+    v.stack("m", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { mut v =>
+        let live = false
+        if mine {
+            let src = c.films.clip.src.clone()
+            if c.films.frame(.Clip, src, z.w, z.h) is .Some((id, iw, ih)) { live = true; cover(mut v, id, iw, ih, z) }
+            v.rect("film", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
+            bloody.film.wish(mut v, .Clip, src, z.w, z.h, e.msg)
+        } else if loops(f, e, s, c) { if path is .Some(p) {
+            if c.films.frame(.Loop, p, z.w, z.h) is .Some((id, iw, ih)) { live = true; cover(mut v, id, iw, ih, z) }
+            v.rect("film", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
+            bloody.film.wish(mut v, .Loop, p, z.w, z.h, e.msg)
+        } else if f.kind == .Image && stage(st, a, f.id) == .Away { dot(mut v, "auto-l"); kit.wish_remote(mut v, a.n, f.id) } }
+        if !live { still(mut v, f, z, a, st, c, false) }
+        v.rect("hit", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), caret_ink: .Some(c.t.accent), radius: c.t.rad(10.0) }) })
+        v.describe(0, if f.title.is_empty() { if f.name.is_empty() { type_name(f, c.l) } else { f.name.clone() } } else { f.title.clone() })
+        kit.hand(mut v)
+        v.on_click(if f.kind == .Image { .Look(f.id.clone()) } else { .Play(f.id.clone()) })
+        if live && mine && !round { video_bar(mut v, f.id, z.w, false, c) }
+    }
+    if s.hidden.is_empty() { v.shared("media-$key") }
+}
+
+fn sticker(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let z = ui.Size { w: 160.0, h: 160.0 }
+    v.stack("sticker", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) }) { mut v =>
+        if path_of(st, e.account, f) is .Some(p) {
+            let moves = f.animated && !c.t.reduced
+            let live = false
+            if moves { if c.films.frame(.Loop, p, z.w, z.h) is .Some((id, _, _)) { live = true; v.image("f", z, id) } }
+            if !live { let id = c.pics.get(p, z.w, z.h); if !id.is_none() { v.image("i", z, id) } }
+            v.rect("w", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
+            if moves { bloody.film.wish(mut v, .Loop, p, z.w, z.h, e.msg) }
+            dot(mut v, "w2")
+            kit.wish(mut v, p, z.w, z.h)
+        } else {
+            let lost = stage(st, e.account, f.id) == .Lost
+            v.row("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                if lost { kit.icon(mut v, "i", .Smiley, 40.0, c.t.faint) } else { kit.skeleton(mut v, c.t, "k", 120.0, 120.0, 24.0) }
+            }
+            if stage(st, e.account, f.id) == .Away { dot(mut v, "auto"); kit.wish_remote(mut v, e.account.n, f.id) }
+        }
+    }
+    v.describe(0, c.l.t("Sticker", "Figurinha"))
+}
+
+/// The controls of a video: over its lower edge, while the pointer is on it or it is paused.
+fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, always: bool, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let clip: view bloody.film.Clip = c.films.clip
+    let near = always || v.hover_within(v.scope_id()) || !clip.playing
+    let a = v.spring("bar", if near { 1.0 } else { 0.0 }, kit.ROUTINE)
+    if a < 0.02 { return }
+    v.col("bar", ui.Box { h: .Fill, justify: .End, style: v.style(ui.Style { opacity: a }) }) { mut v =>
+        v.col("in", ui.Box { h: .Fixed(58.0), justify: .End, align: .Center, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.0), to: shade(0.74), vertical: true }) }) }) { mut v =>
+            seek_line(mut v, t, "seek", w - 20.0, clip.at, clip.total, WHITE) { p => .Seek(id.clone(), p) }
+            v.row("r", ui.Box { h: .Fixed(34.0), align: .Center, gap: 2.0, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                over_button(mut v, t, "play", if clip.playing { .Pause } else { .Play }, if clip.playing { l.t("Pause", "Pausar") } else { l.t("Play", "Tocar") }, .Play(id.clone()))
+                kit.text(mut v, t, "time", "${length(clip.at)} / ${length(clip.total)}", kit.Txt { size: .Tiny, weight: .Medium, color: .Some(WHITE), w: .Fill })
+                if w > 240.0 {
+                    v.row("speed", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(over_look(t)) }) { mut v => kit.text(mut v, t, "s", speed_words(clip.speed, l), kit.Txt { size: .Small, weight: .Semi, color: .Some(WHITE) }) }
+                    kit.anchor_input(mut v) { r => .Speeds(id.clone(), r) }
+                    kit.tip(mut v, l.t("Speed", "Velocidade"), .Above)
+                }
+                over_button(mut v, t, "mute", if c.films.muted { .SpeakerSlash } else { .SpeakerHigh }, if c.films.muted { l.t("Sound on", "Ativar som") } else { l.t("Mute", "Silenciar") }, .Mute)
+                v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise: _ } => .Send(.Volume(if dy > 0.0 { -10 } else { 10 })), _ => .Pass } }
+                over_button(mut v, t, "big", .ArrowsOut, l.t("Open", "Abrir"), .Expand(id.clone()))
+            }
+        }
+    }
+}
+fn over_look(t: kit.Theme) -> ui.Style { ui.Style { radius: t.rad(7.0), hover_bg: .Some(WHITE.with_alpha(0.18)), pressed_bg: .Some(WHITE.with_alpha(0.28)), caret_ink: .Some(WHITE) } }
+pub fn over_button<M>(mut v: ui.View<M>, t: kit.Theme, key: str, i: kit.Icon, tip: str, move m: M) {
+    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(over_look(t)) }) { mut v => kit.icon(mut v, "i", i, 17.0, WHITE, .Fill) }
+    v.on_click(move m)
+    kit.tip(mut v, tip, .Above)
+}
+pub fn speed_words(p: u32, l: bloody.base.Lang) -> str {
+    let rest = p % 100
+    if rest == 0 { return "${p / 100}x" }
+    "${p / 100}${l.t(".", ",")}${if rest % 10 == 0 { rest / 10 } else { rest }}x"
+}
+
+/// A thin track that grows under the pointer. A click or a drag sends a part from 0 to 1.
+pub fn seek_line<M: std.Clone>(mut v: ui.View<M>, t: kit.Theme, key: str, w: f32, at: u64, total: u64, ink: ui.Color, send: |f32| -> M) {
+    let part = if total == 0 { 0.0 } else { std.num.clamp(at.to_f32() / total.to_f32(), 0.0, 1.0) }
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(14.0) }) { mut v =>
+        let g = v.spring("g", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, kit.QUICK)
+        let th = 4.0 + 2.0 * g
+        let y = 7.0 - th * 0.5
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y, w, h: th }, fill: ink.with_alpha(0.28), radius: th * 0.5 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y, w: std.num.max(w * part, th), h: th }, fill: ink, radius: th * 0.5 })
+        if g > 0.05 { let d = 12.0 * g; let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.clamp(w * part - d * 0.5, 0.0, w - d), y: 7.0 - d * 0.5, w: d, h: d }, fill: ink, radius: d * 0.5 }) }
+        v.rect("hit", ui.Box { w: .Fixed(w), h: .Fixed(14.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), caret_ink: .Some(t.accent), radius: t.rad(7.0) }) })
+        v.on_drag() { e => if e.kind is .Cancel | .End { .None } else { .Some(send(std.num.clamp((e.x - e.rect.x) / std.num.max(e.rect.w, 1.0), 0.0, 1.0))) } }
+    }
+}
+
+/// Room of an album of `n` pictures.
+pub fn album_measure(e: Env, _n: u64) -> Extent { let w = std.num.min(e.w, 330.0); Extent { w, h: w, over: true } }
+
+/// Several photos and videos of one author in a square of tiles, in place of the blocks of the messages of
+/// a `RowKind.Album`. Each click tells its own message.
+pub fn album(mut v: ui.View<(u64, Msg)>, slots: Vec<u64>, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let side = std.f32.floor((album_measure(e, slots.len()).w - 4.0) * 0.5)
+    let z = ui.Size { w: side, h: side }
+    v.col("album", ui.Box { gap: 4.0, w: .Fixed(side * 2.0 + 4.0) }) { mut v =>
+        for r in 0..2u64 { v.row_ix(r, ui.Box { gap: 4.0 }) { mut v =>
+            for k in 0..2u64 {
+                let i = r * 2 + k
+                if i >= slots.len() { continue }
+                for b in st.message(slots[i]).body { if b is .File(f) { tile(mut v, k, f, slots, i, z, e, s, st, c); break } }
+            }
+        } }
+    }
+}
+fn tile(mut v: ui.View<(u64, Msg)>, k: u64, f: model.File, slots: Vec<u64>, i: u64, z: ui.Size, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let slot = slots[i]
+    let key = key_of(e.account, f.id)
+    v.stack_ix(k, ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, false)) }) { mut v =>
+        if s.hidden != key {
+            still(mut v, f, z, e.account, st, c, true)
+            if i == 3 && slots.len() > 4 { v.row("more", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(shade(0.52)) }) }) { mut v => kit.text(mut v, c.t, "n", "+${slots.len() - 3}", kit.Txt { size: .Huge, weight: .Semi, color: .Some(WHITE) }) } }
+            v.rect("hit", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(WHITE.with_alpha(0.06)), caret_ink: .Some(c.t.accent), radius: c.t.rad(10.0) }) })
+            v.describe(0, c.l.t("Photo ${i + 1} of ${slots.len()}", "Foto ${i + 1} de ${slots.len()}"))
+            v.on_click((slot, .Look(f.id.clone())))
+            kit.hand(mut v)
+        }
+    }
+    if s.hidden.is_empty() { v.shared("media-$key") }
+}

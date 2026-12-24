@@ -59,6 +59,9 @@ pub fn tag(place: model.Place) -> str { composer.tag(place) }
 /// How much more than a small box it takes from the bottom of the window: toasts go up by this.
 pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
 
+/// The message being changed; empty when none is.
+pub fn editing(s: State) -> str { s.s.edit.clone() }
+
 /// Something of the composer is open over the window and takes the keyboard.
 pub fn busy(s: State) -> bool { s.s.busy_with() }
 
