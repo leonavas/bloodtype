@@ -34,7 +34,7 @@ fn recent_items(s: State, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<
         seen.push(i)
         let x = st.chats[i].chat
         let row = kit.item<Act>(st.chat_name(i), .Open(i)).with_icon(if x.kind == .PrivateChannel { .Lock } else if x.kind.is_channel() { .Hash } else if x.kind is .Group | .GroupDirect { .UsersThree } else { .User })
-        items.push(if many { row.with_keys(st.account(x.key.account).info.name) } else { move row })
+        items.push(if many { row.with_keys(bloody.base.label(st, x.key.account)) } else { move row })
     }
     if seen.is_empty() { items.push(kit.item<Act>(l.t("Nothing here yet", "Nada aqui ainda"), .Shortcuts).off()) }
     items
