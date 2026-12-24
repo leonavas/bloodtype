@@ -131,9 +131,9 @@ fn State.pulled(mut s: State, x: f32, y: f32, h: f32) {
     let able = match s.lines[p.line] { .Chat(k, _) | .Section(k) => s.lines[p.line] is .Chat(_, _) || s.secs[k].kind != .Silenced, _ => false }
     s.pull = .Some(Pull { x, y, live: able && (p.live || far), ..p })
     if !able || !far { return }
-    let total = side_rows(s, 1.0).total
-    if y > p.top + h - 30.0 { s.scroll.on(.Wheel(12.0, true, h), total) }
-    else if y < p.top + 30.0 { s.scroll.on(.Wheel(-12.0, true, h), total) }
+    s.scroll.view = h
+    s.edge_by = if y > p.top + h - 30.0 { 7.0 } else if y < p.top + 30.0 { -7.0 } else { 0.0 }
+    if s.edge_by == 0.0 { s.edge_at = 0 } else if s.edge_at == 0 { s.edge_at = 1 }
 }
 
 fn side_draw(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, place: bloody.base.Place, full: f32, q: f32, h: f32, mut v: ui.View<Msg>) {
@@ -206,7 +206,7 @@ fn side_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p
     let mine = if s.pull is .Some(p) { p.line == k } else { false }
     let held = if s.pull is .Some(p) { p.live && p.line == k } else { false }
     let x = look(s, st, c, a, place, k)
-    let wash: Option<ui.Color> = if into { .Some(t.accent.with_alpha(0.12)) } else { .None }
+    let wash: Option<ui.Color> = if into { .Some(t.accent.with_alpha(0.07)) } else { .None }
     v.stack(key, ui.Box { h: .Fixed(tall), style: v.style(ui.Style { bg: wash, opacity: if held { 0.4 } else { 1.0 } }) }) { mut v =>
         if into && line is .Section(_) { v.rect("mark", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.accent) }) }) }
         if line is .Section(i) { section_row(s, st, c, a, i, k, x, gap(s, k) * q, full, q, mut v) }
@@ -236,7 +236,8 @@ fn side_input(k: u64, line: Line, top: f32, off: f32, h: f32, free: bool, held: 
             .Down { button: .Left, clicks: _ } => .Send(if free { .Grab(k, at.x, at.y, e.rect.y - (top - off)) } else { .Line(k) })
             .Move => if held { .Send(.Pull(at.x, at.y, h)) } else { .Pass }
             .Up { button: .Left } => .Send(.Drop)
-            .Cancel => .Send(.Drop)
+            .Cancel => .Send(.Release)
+            .Wheel { dx: _, dy, precise } => .Send(.Scroll(.Wheel(dy, precise, h)))
             .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.Line(k))
             .Key { key: .Right, repeat: _ } => .Send(.LineMenu(k, e.rect))
             _ => .Pass

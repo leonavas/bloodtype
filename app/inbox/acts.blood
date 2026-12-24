@@ -236,7 +236,7 @@ fn home_items(st: store.Store, a: model.AccountId, c: bloody.base.Ctx) -> Vec<ki
     let caps = x.info.caps
     let n = st.badge(a)
     let waits = n.chats + n.dots + n.muted + n.archived > 0
-    let items: Vec<kit.Item<Act>> = [kit.item_title<Act>(if x.info.detail.is_empty() { x.info.name.clone() } else if caps.sections { domain(x.info) } else { bloody.base.phone(x.info.detail) })]
+    let items: Vec<kit.Item<Act>> = [kit.item_title<Act>(if x.info.detail.is_empty() { x.info.name.clone() } else if caps.sections { domain(x.info) } else { x.info.detail.clone() })]
     if caps.star_message { items.push(kit.item<Act>(l.t("Starred messages", "Mensagens favoritas"), .Starred).with_icon(.Star)) }
     items.push(kit.item<Act>(l.t("Mark all as read", "Marcar tudo como lido"), .ReadAll).with_icon(.Checks).with_keys("Shift+Esc").off(!waits))
     if caps.sections {

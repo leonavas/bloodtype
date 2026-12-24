@@ -6,7 +6,7 @@ pub enum Msg {
     /// The newest conversation that waits.
     Next
     /// Lines of the sidebar: press, menu, and the drag of one of them.
-    Line(u64), LineMenu(u64, ui.Rect), Grab(u64, f32, f32, f32), Pull(f32, f32, f32), Drop, Reveal(u64)
+    Line(u64), LineMenu(u64, ui.Rect), Grab(u64, f32, f32, f32), Pull(f32, f32, f32), Drop, Release, Reveal(u64)
 }
 
 pub struct State {
@@ -28,6 +28,9 @@ pub struct State {
     side_of: Option<model.AccountId> = .None
     side_folds: Vec<str> = []
     pull: Option<Pull> = .None
+    /// When the list moves again because the dragged line is at its edge, and how far.
+    edge_at: u64 = 0
+    edge_by: f32 = 0.0
 }
 
 pub const ROW: f32 = 64.0
@@ -67,8 +70,16 @@ pub fn renew(mut s: State) { s.seen = 0; s.scroll.to = 0.0; s.travel_until = 0; 
 /// Another account or place: also the filter that only this view knows goes back.
 pub fn enter(mut s: State) { s.fav = false; s.menu.close(); renew(mut s) }
 pub fn top(mut s: State) { s.scroll.to = 0.0 }
-pub fn due(s: State) -> u64 { s.travel_until }
-pub fn heard(mut s: State, move _h: bloody.base.Heard, now: u64) { if now >= s.travel_until { s.travel_until = 0; s.mover = store.NONE } }
+pub fn due(s: State) -> u64 { if s.pull.is_some() && s.edge_at > 0 { s.edge_at } else { s.travel_until } }
+pub fn heard(mut s: State, move _h: bloody.base.Heard, now: u64) {
+    if s.pull is .Some(p) { if s.edge_at > 0 {
+        s.scroll.on(.Wheel(s.edge_by, true, s.scroll.view), side_rows(s, 1.0).total)
+        s.edge_at = if p.live { now + 16000000 } else { 0 }
+        return
+    } }
+    s.edge_at = 0
+    if now >= s.travel_until { s.travel_until = 0; s.mover = store.NONE }
+}
 
 /// True when the frame must fold or unfold the list.
 pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool {
@@ -90,6 +101,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         } } }
         .Grab(line, x, y, top) => s.pull = .Some(Pull { line, x0: x, y0: y, x, y, top })
         .Pull(x, y, h) => s.pulled(x, y, h)
+        .Release => s.pull = .None
         .Drop => if s.side_of is .Some(a) { s.drop(st, c, a, mut out) }
         .Reveal(k) => s.scroll.reveal(side_rows(s, 1.0), k, 60.0)
         .Next => for i in s.order { if st.waits(i) && !st.is_quiet(i) { out.push(.Open(st.chats[i].chat.key.clone())); break } }
@@ -141,6 +153,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
         v.key(.Escape, ui.Mods { shift: true }, .Do(.ReadAll))
         v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Do(.Reload))
     }
+    if s.pull is .Some(p) { if p.live { v.key(.Escape, ui.Mods {}, .Release) } }
     ghost(s, st, c, mut v)
     kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
 }
@@ -259,7 +272,7 @@ fn nothing(s: State, st: store.Store, c: bloody.base.Ctx, full: f32, h: f32, mut
     let zero = f.tab == .Unread || f.tab == .Mentions
     let (icon, title, text) = if s.fav { (kit.Icon.Heart, l.t("No favorites", "Nenhuma favorita"), l.t("Add people or groups to your favorites from a chat's menu.", "Adicione pessoas ou grupos às favoritas pelo menu de uma conversa.")) }
         else if f.archived { (kit.Icon.Archive, l.t("Nothing archived", "Nada arquivado"), l.t("Archive a chat from its menu to take it out of the list.", "Arquive uma conversa pelo menu dela para tirar da lista.")) }
-        else if zero { (kit.Icon.CheckCircle, if f.account.is_some() && f.tab == .Unread { l.t("No unread chats", "Nenhuma conversa não lida") } else { l.t("All caught up", "Tudo em dia") }, if f.account.is_some() { l.t("Nothing waits for you in this account.", "Nada espera por você nesta conta.") } else { l.t("Nothing waits for you in any account.", "Nada espera por você em nenhuma conta.") }) }
+        else if zero { (kit.Icon.CheckCircle, if f.account.is_some() && f.tab == .Unread { l.t("No unread chats", "Nenhuma conversa não lida") } else if f.tab == .Unread { l.t("Nothing unread", "Nada não lido") } else { l.t("No mentions", "Nenhuma menção") }, if f.tab == .Mentions { l.t("Messages that name you show here.", "Mensagens que citam você aparecem aqui.") } else { l.t("New messages show here.", "Mensagens novas aparecem aqui.") }) }
         else if f.tab == .Groups { (kit.Icon.UsersThree, l.t("No groups", "Nenhum grupo"), l.t("The groups you join show here.", "Os grupos em que você entra aparecem aqui.")) }
         else if f.tab == .Directs { (kit.Icon.ChatCircle, l.t("No direct messages", "Nenhuma mensagem direta"), l.t("Write to someone to begin.", "Escreva para alguém para começar.")) }
         else { (kit.Icon.Tray, l.t("No conversations here", "Nenhuma conversa aqui"), l.t("Start one, and it shows here.", "Comece uma, e ela aparece aqui.")) }
@@ -370,6 +383,7 @@ fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32
                 .Down { button: .Left, clicks: _ } => .Send(if !thin && e.x > e.rect.w - 34.0 && e.y > e.rect.h * 0.5 { .RowMenu(i, ui.Rect { x: e.rect.x + e.rect.w - 30.0, y: e.rect.y + 34.0, w: 20.0, h: 20.0 }) } else { .Open(i) })
                 .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.Open(i))
                 .Key { key: .Right, repeat: _ } => .Send(.RowMenu(i, e.rect))
+                .Wheel { dx: _, dy, precise } => .Send(.Scroll(.Wheel(dy, precise, h)))
                 _ => .Pass
             } }
             if thin { kit.hover_card(mut v, "chat:$i") }
