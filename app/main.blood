@@ -615,7 +615,7 @@ fn setup(is_demo: bool, lang: str, many: u64) -> bloody.net.Setup needs { std.sy
     let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"
     let helpers = std.sys.Env.var("BLOODY_HELPERS") ?? "helpers"
     if is_demo {
-        let d = "$run/bloody-chat-demo"
+        let d = std.sys.Env.var("BLOODY_DEMO_DIR") ?? "$run/bloody-chat-demo"
         return bloody.net.Setup { demo: true, config: "$d/config/bloody-chat-demo", data: "$d/data/bloody-chat-demo", cache: "$d/cache/bloody-chat-demo", runtime: d.clone(), helpers, lang: lang.clone(), fake: many > 0, many }
     }
     bloody.net.Setup { demo: false, config: "${dir_of("XDG_CONFIG_HOME", ".config")}/bloody-chat", data: "${dir_of("XDG_DATA_HOME", ".local/share")}/bloody-chat", cache: "${dir_of("XDG_CACHE_HOME", ".cache")}/bloody-chat", runtime: "$run/bloody-chat", helpers, lang: lang.clone() }
@@ -662,7 +662,7 @@ pub fn main() -> u8 {
                 mem: bloody.config.recall(if keep_it { dirs.data } else { "" }), mem_dir: if keep_it { dirs.data.clone() } else { "" }, cache: dirs.cache.clone(), mended: Set.new()
                 c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), demo: is_demo, set: set.clone(), w: set.window_w.to_f32(), h: set.window_h.to_f32() }
                 st: move st, net: move net, x: move x, cfg, picker: bloody.os.Picker.new(), waker, headless: script.headless
-                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig")), peer_fd: peer
+                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir("${dir_of("XDG_CONFIG_HOME", ".config")}/fontconfig"), peer_fd: peer
             }
             s.minute()
             s.restyle()
