@@ -207,7 +207,7 @@ PopupCard {
           model: root.widget.pauses
           Entry {
             required property var modelData
-            label: root.widget.accounts.length > 1 ? root.widget.t("menu.resumeOne").arg(Bar.clip(modelData.name, 24)) : root.widget.t("menu.resume")
+            label: root.widget.accounts.length > 1 && modelData.key !== "" ? root.widget.t("menu.resumeOne").arg(Bar.clip(modelData.name, 24)) : root.widget.t("menu.resume")
             onActivated: root.ask({ op: "resume", account: modelData.key })
           }
         }

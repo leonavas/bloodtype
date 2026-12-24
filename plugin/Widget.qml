@@ -97,7 +97,13 @@ BarWidget {
   readonly property bool muted: root.signedIn && root.facts.paused === true
   readonly property int waiting: root.signedIn ? Bar.count(root.facts.waiting) : 0
   readonly property var accounts: root.online ? Bar.list(root.facts.accounts, 32) : []
-  readonly property var pauses: root.accounts.filter(function(a) { return a.pausedUntil !== undefined })
+  // One line for all of them when they end together.
+  readonly property var pauses: {
+    var on = root.accounts.filter(function(a) { return a.pausedUntil !== undefined })
+    var same = on.length > 1 && on.length === root.accounts.length
+      && on.every(function(a) { return a.pausedUntil === on[0].pausedUntil && a.byYou === on[0].byYou })
+    return same ? [{ key: "", name: "", pausedUntil: on[0].pausedUntil, byYou: on[0].byYou }] : on
+  }
 
   property real nowSec: Date.now() / 1000
   function tick() { root.nowSec = Date.now() / 1000 }
@@ -123,7 +129,7 @@ BarWidget {
   function pauseText(p) {
     var body = p.byYou === false ? (p.pausedUntil > 0 ? root.t("dnd.until").arg(root.clock(p.pausedUntil)) : root.t("dnd"))
                                  : (p.pausedUntil > 0 ? root.t("pause.until").arg(root.clock(p.pausedUntil)) : root.t("pause.on"))
-    return root.accounts.length > 1 ? Bar.clip(p.name, 24) + ": " + body : body
+    return root.accounts.length > 1 && p.key !== "" ? Bar.clip(p.name, 24) + ": " + body : body
   }
 
   function toggle() {

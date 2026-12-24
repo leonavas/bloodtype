@@ -319,7 +319,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Demo(what) => if s.c.demo { s.demo(what) }
                 .SetUpdate(u) => s.c.update = move u
                 .DoUpdate => bloody.system.update(mut s.x.system, s.desk.look, s.c, mut more)
-                .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; s.c.set = move set; s.restyle(); s.save() }
+                .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; if set.auto_start != s.c.set.auto_start && !s.c.demo { bloody.os.autostart(set.auto_start, dir_of("XDG_CONFIG_HOME", ".config")) }; s.c.set = move set; s.restyle(); s.save() }
             }
         }
         todo = move more
@@ -524,9 +524,11 @@ fn dir_of(name: str, fallback: str) -> str needs { std.sys.Env } {
     "${std.sys.Env.var("HOME") ?? "/tmp"}/$fallback"
 }
 
-fn setup(is_demo: bool, lang: str, many: u64) -> bloody.net.Setup needs { std.sys.Env, std.sys.Fs } {
+fn dirname(path: str) -> str { let p = path.split("/"); let i = path.len() - p[p.len() - 1].len(); path[0..std.num.max(i, 1) - 1].clone() }
+
+fn setup(is_demo: bool, lang: str, many: u64) -> bloody.net.Setup needs { native.Sys, std.sys.Env, std.sys.Fs } {
     let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"
-    let helpers = std.sys.Env.var("BLOODY_HELPERS") ?? "helpers"
+    let helpers = std.sys.Env.var("BLOODY_HELPERS") ?? if try { std.sys.Fs.exists("helpers/desktop")? } catch { _ => false } { "helpers" } else { "${dirname(native.program())}/helpers" }
     if is_demo {
         let d = "$run/bloody-chat-demo"
         return bloody.net.Setup { demo: true, config: "$d/config", data: "$d/data", cache: "$d/cache", runtime: d.clone(), helpers, lang: lang.clone(), fake: many > 0, many }
