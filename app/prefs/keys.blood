@@ -1,0 +1,228 @@
+/// The keyboard of the whole app: one table for what a key does, one for the list that people read.
+/// Arrows and brackets move between conversations. Digits, Tab and PageUp or PageDown move between accounts.
+namespace bloody.prefs
+
+@derive(Copy, Eq) pub enum Do {
+    Find, Compose, FindHere, Browse, Status, Card, Profile, Settings, Guide, Details, ClosePane, React, Reload, ReadAll
+    Archive, Mute, Unread, Pin, DeleteChat
+    Go(bloody.base.Place)
+    /// The next conversation in the list, or the next one that waits.
+    Step { by: i64, waits: bool }
+    History(i64)
+    /// 0 is the inbox; then the accounts in the order of the rail.
+    Account(u64)
+    Turn(i64)
+    Zoom(i64)
+    Fold, Hide
+}
+
+@derive(Copy) pub struct Bind { pub key: ui.KeyIn, pub mods: ui.Mods, pub act: Do }
+
+const C: ui.Mods = ui.Mods { cmd: true }
+const CS: ui.Mods = ui.Mods { cmd: true, shift: true }
+const CA: ui.Mods = ui.Mods { cmd: true, opt: true }
+const CAS: ui.Mods = ui.Mods { cmd: true, opt: true, shift: true }
+const A: ui.Mods = ui.Mods { opt: true }
+const AS: ui.Mods = ui.Mods { opt: true, shift: true }
+const S: ui.Mods = ui.Mods { shift: true }
+
+fn ch(c: u32, mods: ui.Mods, act: Do) -> Bind { Bind { key: .Char { ch: c }, mods, act } }
+fn at(key: ui.KeyIn, mods: ui.Mods, act: Do) -> Bind { Bind { key, mods, act } }
+
+pub fn binds() -> Vec<Bind> {
+    [
+        ch('k', C, .Find), ch('t', C, .Find), ch('g', C, .Find), ch('/', CA, .Find)
+        ch('n', C, .Compose), ch('n', CA, .Compose)
+        ch('f', C, .FindHere), ch('f', CAS, .FindHere)
+        ch('l', CS, .Browse), ch('y', CS, .Status)
+        ch('p', C, .Card), ch('s', A, .Card), ch('p', CA, .Profile)
+        ch(',', C, .Settings), ch(',', CA, .Settings)
+        ch('/', C, .Guide), at(.F { n: 1 }, ui.Mods {}, .Guide)
+        ch('i', CA, .Details), ch('i', CS, .Details), ch('i', A, .Details), ch('.', C, .ClosePane)
+        ch('\\', CS, .React), ch('|', CS, .React), ch('r', C, .Reload), at(.Escape, S, .ReadAll)
+        ch('e', CA, .Archive), ch('m', CAS, .Mute), ch('u', CAS, .Unread), ch('p', CAS, .Pin), at(.Backspace, CA, .DeleteChat)
+        ch('k', CS, .Go(.Dms)), ch('m', CS, .Go(.Activity)), ch('s', CS, .Go(.Later)), ch('t', CS, .Go(.Threads))
+        at(.Down, A, .Step { by: 1, waits: false }), ch(']', CAS, .Step { by: 1, waits: false }), ch('}', CAS, .Step { by: 1, waits: false })
+        at(.Up, A, .Step { by: -1, waits: false }), ch('[', CAS, .Step { by: -1, waits: false }), ch('{', CAS, .Step { by: -1, waits: false })
+        at(.Down, AS, .Step { by: 1, waits: true }), at(.Up, AS, .Step { by: -1, waits: true }), ch('a', CS, .Step { by: -1, waits: true })
+        at(.Left, A, .History(-1)), ch('[', C, .History(-1)), at(.Right, A, .History(1)), ch(']', C, .History(1))
+        at(.Tab, C, .Turn(1)), at(.PageDown, C, .Turn(1)), at(.Tab, CS, .Turn(-1)), at(.PageUp, C, .Turn(-1))
+        ch('1', C, .Account(0)), ch('2', C, .Account(1)), ch('3', C, .Account(2)), ch('4', C, .Account(3)), ch('5', C, .Account(4))
+        ch('6', C, .Account(5)), ch('7', C, .Account(6)), ch('8', C, .Account(7)), ch('9', C, .Account(8))
+        ch('=', C, .Zoom(10)), ch('+', C, .Zoom(10)), ch('+', CS, .Zoom(10)), ch('-', C, .Zoom(-10)), ch('0', C, .Zoom(0))
+        ch('d', CS, .Fold), ch('w', C, .Hide), ch('q', C, .Hide)
+    ]
+}
+
+/// The account that a key speaks of: the one with `able`, looking first at the rail and at the open conversation.
+fn who(st: store.Store, rail: Option<model.AccountId>, able: |model.Caps| -> bool) -> Option<model.AccountId> {
+    if bloody.footer.whose(st, rail) is .Some(a) { if able(st.caps(a)) { return .Some(a) } }
+    for a in bloody.rail.accounts(st) { if able(st.caps(a)) { return .Some(a) } }
+    .None
+}
+
+fn send(k: model.ChatKey, move command: model.Command) -> bloody.base.Ask { .Do { account: k.account, command: move command } }
+
+/// What a key asks for. The frame does `Step`, `History`, `Zoom`, `Fold`, `Hide` and `ClosePane` itself.
+pub fn run(d: Do, rail: bloody.rail.State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let all = bloody.rail.accounts(st)
+    let none = l.t("No account can do this.", "Nenhuma conta pode fazer isso.")
+    match d {
+        .Find => out.push(.Find(""))
+        .Compose => out.push(.Dialog(.NewChat))
+        .Settings => out.push(.Settings(""))
+        .Guide => out.push(.Dialog(.Shortcuts))
+        .Status => if who(st, rail.account, { k => k.status }) is .Some(a) { out.push(.Dialog(.Status(a))) } else { out.push(bloody.base.toast(none)) }
+        .Browse => if who(st, rail.account, { k => k.browse_channels }) is .Some(a) { out.push(.Dialog(.Browse(a))) } else { out.push(bloody.base.toast(none)) }
+        .Card => if bloody.footer.whose(st, rail.account) is .Some(a) { out.push(.Dialog(.Account { account: a, at: ui.Rect { x: bloody.base.RAIL + 6.0, y: c.h - 54.0, w: 300.0, h: 48.0 } })) }
+        .Profile => if bloody.footer.whose(st, rail.account) is .Some(a) { out.push(.Pane(.Me(a))) }
+        .Reload => {
+            for a in all { if rail.account.is_none() || rail.account == .Some(a) { out.push(.Do { account: a, command: .Reload }) } }
+            out.push(bloody.base.toast(l.t("Reloading…", "Recarregando…")))
+        }
+        .ReadAll => {
+            for a in all { if rail.account.is_none() || rail.account == .Some(a) { out.push(.Do { account: a, command: .ReadAll }) } }
+            out.push(bloody.base.toast(l.t("Everything marked as read", "Tudo marcado como lido")))
+        }
+        .Go(p) => {
+            if rail.place == p { out.push(.Go { account: rail.account, place: .Home }) }
+            else if who(st, rail.account, { k => bloody.rail.places(k).contains(p) }) is .Some(a) { out.push(.Go { account: .Some(a), place: p }) }
+            else { out.push(bloody.base.toast(none)) }
+        }
+        .Account(i) => if i == 0 { out.push(.Go { account: .None, place: .Home }) } else if i <= all.len() { out.push(.Go { account: .Some(all[i - 1]), place: .Home }) }
+        .Turn(by) => {
+            let n = all.len().to_i64() + 1
+            let now: i64 = if rail.account is .Some(a) { (all.find_index { x => x == a } ?? 0).to_i64() + 1 } else { 0 }
+            let to = (now + by + n) % n
+            out.push(.Go { account: if to == 0 { .None } else { .Some(all[(to - 1).to_u64()]) }, place: .Home })
+        }
+        _ => {}
+    }
+    if st.front == store.NONE { return }
+    let x = st.chats[st.front].chat
+    let can = st.chat_actions(st.front)
+    match d {
+        .FindHere => out.push(.Pane(.Search { chat: x.key.clone(), text: "" }))
+        .Details => out.push(.Pane(.Chat(x.key.clone())))
+        .React => if last(st) is .Some(k) { out.push(.Dialog(.React(k))) }
+        .Archive => if can.archive {
+            let on = x.shelf != .Archived
+            out.push(send(x.key, .ShelveChat { chat: x.key.clone(), on }))
+            out.push(.Toast { text: if on { l.t("Conversation archived", "Conversa arquivada") } else { l.t("Conversation is back in the inbox", "A conversa voltou para o inbox") }, tone: .Quiet, undo: .Some((l.t("Undo", "Desfazer"), [send(x.key, .ShelveChat { chat: x.key.clone(), on: !on })])) })
+        }
+        .Mute => if can.mute {
+            let on = !x.is_muted(st.now)
+            out.push(send(x.key, .MuteChat { chat: x.key.clone(), until: if on { -1 } else { 0 } }))
+            out.push(bloody.base.toast(if on { l.t("Conversation muted", "Conversa silenciada") } else { l.t("Sound is on again", "Som reativado") }))
+        }
+        .Unread => if can.mark_read { out.push(send(x.key, .Read { place: x.key.place(), to: std.num.max(x.last.at, x.at), how: .Tell })) } else if can.mark_unread { out.push(send(x.key, .MarkUnread(x.key.clone()))) }
+        .Pin => if can.pin { out.push(send(x.key, .PinChat { chat: x.key.clone(), on: x.pin == 0 })) }
+        .DeleteChat => if can.delete { out.push(bloody.dialogs.delete_chat(st, x.key, l)) }
+        _ => {}
+    }
+}
+
+/// The newest message of the open conversation that takes a reaction.
+fn last(st: store.Store) -> Option<model.MsgKey> {
+    let .Some(line) = st.line(st.chats[st.front].chat.key.place()) else { return .None }
+    let rows = st.rows(line)
+    let i = rows.len()
+    while i > 0 {
+        i -= 1
+        let ms = st.row_messages(line, rows[i])
+        let j = ms.len()
+        while j > 0 { j -= 1; if st.message_actions(ms[j], false).react { return .Some(st.message(ms[j]).key.clone()) } }
+    }
+    .None
+}
+
+/// What a letter does to the message that has the keyboard.
+@derive(Copy, Eq) pub enum MessageDo { Edit, Delete, React, Thread, Save, Pin, Forward, Unread, Remind, Link }
+pub fn message_key(k: ui.KeyIn, m: ui.Mods) -> Option<MessageDo> {
+    if m.cmd || m.opt || m.ctrl { return .None }
+    match k {
+        .Delete | .Backspace => .Some(.Delete)
+        .Enter => .Some(.Thread)
+        .Char { ch } => match ch {
+            'e' => .Some(.Edit), 'r' => .Some(.React), 't' => .Some(.Thread), 'a' => .Some(.Save), 'p' => .Some(.Pin)
+            's' | 'f' => .Some(.Forward), 'u' => .Some(.Unread), 'm' => .Some(.Remind), 'l' => .Some(.Link), _ => .None
+        }
+        _ => .None
+    }
+}
+
+/// One line of the guide. `keys` are ways to do the same thing.
+pub struct Line { pub keys: Vec<str>, pub en: str, pub pt: str }
+pub struct Group { pub en: str, pub pt: str, pub lines: Vec<Line> }
+
+fn line(keys: str, en: str, pt: str) -> Line { Line { keys: keys.split(" "), en: en.clone(), pt: pt.clone() } }
+
+pub fn guide() -> Vec<Group> {
+    [
+        Group { en: "Navigation", pt: "Navegação", lines: [
+            line("Ctrl+K Ctrl+T Ctrl+G Ctrl+Alt+/", "Search or open", "Buscar ou abrir")
+            line("Ctrl+F Ctrl+Alt+Shift+F", "Search in this conversation", "Buscar nesta conversa")
+            line("Alt+↑ Ctrl+Alt+Shift+[", "Previous conversation", "Conversa anterior")
+            line("Alt+↓ Ctrl+Alt+Shift+]", "Next conversation", "Próxima conversa")
+            line("Alt+Shift+↑ Ctrl+Shift+A", "Previous unread conversation", "Conversa não lida anterior")
+            line("Alt+Shift+↓", "Next unread conversation", "Próxima conversa não lida")
+            line("Alt+← Ctrl+[", "Back in history", "Voltar no histórico")
+            line("Alt+→ Ctrl+]", "Forward in history", "Avançar no histórico")
+            line("Ctrl+Shift+K", "Direct messages", "Mensagens diretas")
+            line("Ctrl+Shift+M", "Activity: mentions and reactions", "Atividade: menções e reações")
+            line("Ctrl+Shift+S", "Later: saved messages", "Depois: mensagens salvas")
+            line("Ctrl+Shift+T", "Threads", "Threads")
+            line("Ctrl+Shift+L", "Browse channels", "Explorar canais")
+        ] }
+        Group { en: "Accounts", pt: "Contas", lines: [
+            line("Ctrl+1", "Inbox: all accounts", "Inbox: todas as contas")
+            line("Ctrl+2…9", "Go to that account", "Ir para a conta")
+            line("Ctrl+Tab Ctrl+PgDn", "Next account", "Próxima conta")
+            line("Ctrl+Shift+Tab Ctrl+PgUp", "Previous account", "Conta anterior")
+            line("Ctrl+P Alt+S", "Your account menu", "Menu da sua conta")
+            line("Ctrl+Alt+P", "Your profile", "Seu perfil")
+            line("Ctrl+Shift+Y", "Set your status", "Mudar o status")
+        ] }
+        Group { en: "Conversation", pt: "Conversa", lines: [
+            line("Ctrl+N Ctrl+Alt+N", "New conversation", "Nova conversa")
+            line("Ctrl+Alt+E", "Archive or unarchive", "Arquivar ou desarquivar")
+            line("Ctrl+Alt+Shift+M", "Mute or unmute", "Silenciar ou reativar o som")
+            line("Ctrl+Alt+Shift+U", "Mark as unread or read", "Marcar como não lida ou lida")
+            line("Ctrl+Alt+Shift+P", "Pin or unpin", "Fixar ou desafixar")
+            line("Ctrl+Alt+Backspace", "Delete the conversation", "Apagar a conversa")
+            line("Shift+Esc", "Mark everything as read", "Marcar tudo como lido")
+            line("Ctrl+Alt+I Ctrl+Shift+I Alt+I", "Details of the conversation or person", "Dados da conversa ou da pessoa")
+            line("Ctrl+.", "Close the panel on the right", "Fechar o painel da direita")
+            line("Esc", "Close the thread, the panel, then the conversation", "Fechar a thread, o painel e depois a conversa")
+        ] }
+        Group { en: "Writing", pt: "Escrita", lines: [
+            line("Enter", "Send", "Enviar")
+            line("Shift+Enter", "New line", "Nova linha")
+            line("Ctrl+Enter", "Send, when Enter makes a new line", "Enviar, quando Enter quebra a linha")
+            line("↑", "Empty box: edit your last message", "Caixa vazia: editar sua última mensagem")
+            line("Ctrl+U", "Attach a file", "Anexar um arquivo")
+            line("Ctrl+V", "Paste, pictures too", "Colar, imagens também")
+            line("Ctrl+Shift+Enter", "Create a text snippet", "Criar um snippet de texto")
+            line("Ctrl+Shift+\\", "React to the last message", "Reagir à última mensagem")
+            line(": @ # /", "Emoji, person, channel, command", "Emoji, pessoa, canal, comando")
+        ] }
+        Group { en: "Formatting", pt: "Formatação", lines: [
+            line("Ctrl+B Alt+B", "Bold", "Negrito"), line("Ctrl+I", "Italic", "Itálico")
+            line("Ctrl+Shift+X Alt+X", "Strikethrough", "Riscado"), line("Ctrl+Shift+C Alt+C", "Code", "Código")
+            line("Ctrl+Alt+Shift+C", "Code block", "Bloco de código"), line("Ctrl+Shift+U", "Link", "Link")
+            line("Ctrl+Shift+7", "Numbered list", "Lista numerada"), line("Ctrl+Shift+8", "Bulleted list", "Lista com marcadores"), line("Ctrl+Shift+9", "Quote", "Citação")
+        ] }
+        Group { en: "Selected message", pt: "Mensagem selecionada", lines: [
+            line("E", "Edit, when it is yours", "Editar, quando é sua"), line("Delete Backspace", "Delete", "Apagar")
+            line("R", "Add a reaction", "Reagir"), line("T Enter", "Open or reply in the thread", "Abrir ou responder na thread")
+            line("A", "Save for later", "Salvar para depois"), line("P", "Pin or unpin", "Fixar ou desafixar"), line("S F", "Forward", "Encaminhar")
+            line("U", "Mark as unread from here", "Marcar como não lida daqui em diante"), line("M", "Remind me", "Lembrar-me"), line("L", "Copy link", "Copiar link")
+        ] }
+        Group { en: "App", pt: "Aplicativo", lines: [
+            line("Ctrl+/ F1", "This list", "Esta lista"), line("Ctrl+, Ctrl+Alt+,", "Settings", "Configurações")
+            line("Ctrl+=", "Zoom in", "Aumentar o zoom"), line("Ctrl+-", "Zoom out", "Diminuir o zoom"), line("Ctrl+0", "Actual size", "Tamanho normal")
+            line("Ctrl+Shift+D", "Fold the list", "Recolher a lista"), line("Ctrl+R", "Reload", "Recarregar"), line("Ctrl+W Ctrl+Q", "Hide the window", "Esconder a janela")
+        ] }
+    ]
+}
