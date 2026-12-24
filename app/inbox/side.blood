@@ -260,7 +260,7 @@ fn side_body(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, line: Line
                     .Drafts => kit.icon(mut v, "d", bloody.pages.icon(.Drafts), 18.0, ink, if x.on { .Fill } else { .Line })
                     .Bot => kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, "USLACKBOT", "Slackbot", 22.0), kit.Portrait { size: 22.0, ground: .Some(ground) })
                     .Add(_) => kit.icon(mut v, "a", .Plus, 16.0, ink)
-                    .Chat(_, i) => lead(st, c, a, i, ink, ground, mut v)
+                    .Chat(_, i) => lead(st, c, a, i, ink, ground, q > 0.9, mut v)
                     .Section(_) => {}
                 } }
             }
@@ -302,7 +302,7 @@ fn after(st: store.Store, i: u64, l: bloody.base.Lang) -> (str, str) {
     ("", "")
 }
 
-fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui.Color, ground: ui.Color, mut v: ui.View<Msg>) {
+fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui.Color, ground: ui.Color, wide: bool, mut v: ui.View<Msg>) {
     let t = c.t
     let x = st.chats[i].chat
     if x.kind.is_channel() || x.external { kit.icon(mut v, "k", if x.external { .Globe } else if x.kind == .PrivateChannel { .Lock } else { .Hash }, 17.0, ink); return }
@@ -312,7 +312,8 @@ fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui
     }
     let here = bloody.base.chat_presence(st, i)
     if !st.account(a).prefs.dm_photos && x.kind == .Direct { kit.presence(mut v, t, "dot", if here == .None { .Away } else { here }, 11.0, ground); return }
-    kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 22.0), kit.Portrait { size: 22.0, presence: here, ground: .Some(ground) })
+    let look = kit.Portrait { size: 22.0, presence: here, ground: .Some(ground) }
+    if wide { kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 22.0), look, c.l.t("Open profile", "Abrir perfil"), .Face(i)) } else { kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 22.0), look) }
 }
 
 fn section_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, k: u64, x: Look, above: f32, full: f32, q: f32, mut v: ui.View<Msg>) {

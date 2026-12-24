@@ -74,3 +74,8 @@ Juntar um branch por vez na main, build e PNG a cada junção; revisão independ
 ## Queda vista pelo dono (24/12)
 - Configurações > Idioma: menu com largura mínima acima de 420 (`Fit.size` em pkg/kit/menu.blood). Corrigida em 2981e81. Reproduzida no binário antigo em 2150x870.
 - `tools/fuzz.py SEED W H FILE` gera um roteiro aleatório para `--script`. Rodar com `xdg-open` e `omarchy-launch-browser` falsos no PATH. Não achou essa queda: na revisão final, abrir também cada menu e diálogo em 2150x870 e em janela estreita.
+
+## Ponto em 24/12, 6a15594
+- Na main: contas, Ctrl+K, inbox, sistema, diálogos, conversa, mídia (parte), páginas e perfil. Matriz: 1.563 done, 13 na, 265 todo.
+- Ainda com agentes: slice/conteudo (F04 e F09; a maior parte já está na main, as linhas da matriz não), slice/composer (final do F05), slice/base (quadros lentos, regra de cantos), slice/conversa (teclas de mensagem, preferências, W-198).
+- Depois: revisão final pelos 8 pontos do DESIGN.md (claro, escuro, largo, estreito, menus e diálogos todos), tempos com a máquina livre, decidir F15, teste real com o dono (docs/teste-real.md).

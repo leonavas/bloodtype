@@ -19,6 +19,8 @@ pub enum Ask {
     Open(model.ChatKey)
     /// Opens the chat at a message, and shows it for a moment.
     Jump(model.MsgKey)
+    /// Opens a thread in the right pane, at one of its messages.
+    JumpIn { place: model.Place, id: str }
     /// Brings a loaded message to the screen, when it is in another part of the history.
     Show { place: model.Place, id: str }
     /// Leaves the open chat.

@@ -24,6 +24,9 @@ pub struct Settings {
     pub list_thin: bool = false
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// Activity and the direct messages show only what waits.
+    pub activity_unread: bool = false
+    pub dms_unread: bool = false
     /// Sections of the sidebar that are closed: "account key/section id". For "silenced" it means open.
     pub folded: Vec<str> = []
     /// The accounts of the rail in one pile.

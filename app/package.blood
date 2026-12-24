@@ -11,6 +11,7 @@ Package {
         Dep { name: "wa", allow_ffi: true }
         Dep { name: "rich" }
         Dep { name: "slacktext" }
+        Dep { name: "composer", allow_ffi: true, caps: [.Env, .Fs, .Process, .Stdio, .Clock] }
         Dep { name: "feed" }
         Dep { name: "film", allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }
@@ -18,6 +19,5 @@ Package {
         Dep { name: "native", allow_ffi: true }
         Dep { name: "omarchy", caps: [.Env, .Fs, .Process] }
         Dep { name: "kit", allow_ffi: true, caps: [.Env, .Fs, .Process] }
-        Dep { name: "composer", allow_ffi: true, caps: [.Env, .Fs, .Process, .Stdio, .Clock] }
     ]
 }

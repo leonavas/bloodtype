@@ -444,7 +444,7 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     v.col("top", ui.Box { h: .Fill }) { mut v =>
         header(s, st, c, i, pane, w, mut v, { move m => wrap(move m) })
         if lines && s.me == .Chat { tab_bar(s, st, c, i, w, mut v, { move m => wrap(move m) }) }
-        kit.rule(mut v, t, "l")
+        if s.me != .Thread { kit.rule(mut v, t, "l") }
         if s.pins { pins_list(st, c, blocks, p.chat, w, mut v, { move m => wrap(move m) }) }
         else { v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             if !lines && c.set.doodle { paper(t, w, s.feed.view, mut v) }
