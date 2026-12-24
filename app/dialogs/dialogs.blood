@@ -1,4 +1,5 @@
-/// Questions over the window. `Confirm` covers every yes or no; the others have a form of their own.
+/// Dialogs and cards over the window. All have one frame, one set of keys and one state: a dialog is a
+/// `Show`, what fills the state when it opens, and a body.
 namespace bloody.dialogs
 
 pub enum Show {
@@ -50,51 +51,418 @@ pub fn clear_chat(st: store.Store, k: model.ChatKey, l: bloody.base.Lang) -> blo
     .Dialog(.Confirm { title: l.t("Clear this conversation?", "Limpar esta conversa?"), text: l.t("The messages of “$name” leave your devices only. The conversation stays in the list.", "As mensagens de “$name” somem só dos seus aparelhos. A conversa continua na lista."), yes: l.t("Clear", "Limpar"), danger: true, msg: .None, asks: [.Do { account: k.account, command: .ClearChat(k.clone()) }] })
 }
 
-pub struct State { at: Option<Show> = .None }
-pub enum Msg { Shut, Yes }
+/// A choice of a menu inside a dialog.
+@derive(Eq) pub enum Act {
+    Sort(str), Archived, After(u8), Day(i64), Until(i64), Custom, PausePrefs
+}
+
+pub enum Msg {
+    Shut
+    /// The main action of the dialog.
+    Go
+    /// The other one: "Delete for me", "Clear status".
+    Other(u64)
+    Field(u64, ui.FieldChange), Clear(u64), Enter(u64)
+    Aim(str)
+    Step(i64), Take(u64), Drop(u64)
+    Roll(kit.ScrollMsg)
+    Flag(bool)
+    Day(i64), Slot(i64), Week(i64)
+    Card(CardDo), PauseMenu(ui.Rect)
+    Open(u64, ui.Rect), Menu(kit.MenuMsg), Do(Act)
+    Smile(ui.Rect), Emo(EmoMsg)
+    Word(str)
+    /// The profile of a person of the list.
+    Who(str)
+    Move { days: i64, slots: i64 }
+}
+
+/// A line of a list to choose from.
+@derive(Eq) pub enum Row { Title(str), Person(u64), Chat(u64), Known(u64), Number(str), Choice(u64) }
+
+pub struct State {
+    at: Option<Show> = .None
+    /// Counts the dialogs, so that an answer for a closed one is dropped.
+    n: u64 = 0
+    f: Vec<ui.TextField> = []
+    err: str = ""
+    busy: bool = false
+    rows: Vec<Row> = []
+    tops: kit.Rows = kit.Rows { tops: [], total: 0.0 }
+    hot: u64 = store.NONE
+    roll: kit.Scroll = kit.Scroll {}
+    picks: Vec<Row> = []
+    /// The account of the list. `.None` looks in all.
+    who: Option<model.AccountId> = .None
+    flag: bool = false
+    word: str = ""
+    /// Civil day and minutes of the day.
+    day: i64 = 0
+    mins: i64 = 0
+    /// First day shown: a week of tiles, or a month.
+    page: i64 = 0
+    emoji: Option<model.Emoji> = .None
+    /// The emoji picker is open over a field.
+    emo: Emo = Emo {}
+    chans: Vec<model.Chat> = []
+    names: Vec<str> = []
+    mails: Vec<Mail> = []
+    lines: Map<str, str> = Map.new()
+    path: str = ""
+    app: Option<model.AppRequest> = .None
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    seen: u64 = 0
+    clock: i64 = 0
+}
 
 pub fn open(s: State) -> bool { s.at.is_some() }
-pub fn shut(mut s: State) { s.at = .None }
+pub fn shut(mut s: State) { s.at = .None; s.menu.close(); s.emo.open = false }
 
-pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {
-    s.at = .Some(match move x {
-        .Delete { chat, ids } => {
-            let all = st.caps(chat.account).delete_for_all
-            let msg: Option<model.MsgKey> = if ids.len() == 1 { .Some(chat.msg(ids[0])) } else { .None }
-            .Confirm {
-                title: if ids.len() == 1 { c.l.t("Delete message", "Apagar mensagem") } else { c.l.n(ids.len(), "message", "messages", "mensagem", "mensagens") }
-                text: c.l.t("This cannot be undone.", "Isso não pode ser desfeito."), yes: c.l.t("Delete", "Apagar"), danger: true, msg
-                asks: [.Do { account: chat.account, command: .Delete { chat: chat.clone(), ids: ids.clone(), for_all: all } }]
-            }
+fn State.text(s: State, i: u64) -> str { s.f[i].value.trim().clone() }
+
+fn State.reset(mut s: State, fields: Vec<str>, tag: str, mut out: Vec<bloody.base.Ask>) {
+    let n = s.n + 1
+    s = State { n }
+    for x in fields { let f = ui.TextField {}; f.set(x); s.f.push(move f) }
+    if !tag.is_empty() { out.push(.Focus(tag.clone())) }
+}
+
+pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match x {
+        .Confirm { .. } => s.reset([], "d-go", mut out)
+        .Delete { chat, ids } => { s.reset([], "d-go", mut out); s.flag = for_all(st, chat, ids) }
+        .Status(a) => s.start_status(a, st, c, mut out)
+        .Pause(_) => s.start_when("", c, mut out)
+        .Remind(_) | .Schedule(_) => s.start_when("", c, mut out)
+        .Section { account, id } => s.start_section(account, id, st, mut out)
+        .AddEmoji(_) => s.reset([""], "d0", mut out)
+        .CreateChannel { .. } => s.reset(["", ""], "d0", mut out)
+        .EditChat(k) => s.start_edit(k, st, mut out)
+        .Forward { chat, .. } => {
+            s.reset(["", ""], "d0", mut out)
+            s.who = .Some(chat.account)
+            if st.caps(chat.account).forward_many { out.push(.Want { from: .Dialogs, tag: s.tag(LINES), account: chat.account, command: .ChatLines }) }
         }
-        x => x
-    })
-}
-
-pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    match move m {
-        .Shut => s.at = .None
-        .Yes => if std.mem.replace(mut s.at, .None) is .Some(.Confirm { asks, .. }) { out.append_move(move asks) }
+        .AddPeople(k) => { s.reset([""], "d0", mut out); s.who = .Some(k.account) }
+        .NewChat => { s.reset([""], "d0", mut out); s.load_people(st, mut out) }
+        .Invite(_) => s.reset(["", "", ""], "d0", mut out)
+        .Shortcuts => s.reset([""], "d0", mut out)
+        .Account { account, .. } => { s.reset([], "card-0", mut out); s.who = .Some(account); s.hot = 0 }
+        .About => s.reset([], "d-go", mut out)
+        .EditMe(a) => s.start_me(a, st, mut out)
+        .Browse(a) => {
+            s.reset([""], "d0", mut out)
+            s.word = c.set.browse_sort.clone()
+            s.who = .Some(a)
+            out.push(.Want { from: .Dialogs, tag: s.tag(LIST), account: a, command: .Feed { kind: .Directory, more: false } })
+        }
+        .People(a) => { s.reset([""], "d0", mut out); s.who = .Some(a) }
+        .Reactions(_) => s.reset([], "d-more", mut out)
+        .React(k) => { s.reset([], "", mut out); s.emo.start(st, k.chat.account, c, ui.Rect.zero(), mut out) }
+        .AppApproval { account, id, .. } => { s.reset([], "d-go", mut out); s.busy = true; out.push(.Want { from: .Dialogs, tag: s.tag(REQUEST), account, command: .AppRequest { id: id.clone() } }) }
+        .Pick { msg, control, .. } => s.start_pick(msg, control, st, c, mut out)
     }
+    s.at = .Some(move x)
+    s.clock = c.now.s
+    s.fill(st, c)
 }
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
 
-pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    let t = c.t
+const ANSWER: u64 = 1
+const LINES: u64 = 2
+const LIST: u64 = 3
+const CHAT: u64 = 4
+const LINK: u64 = 5
+const REQUEST: u64 = 6
+const FILE: u64 = 7
+const JOIN: u64 = 8
+fn State.tag(s: State, k: u64) -> u64 { s.n * 16 + k }
+fn State.want(s: State, k: u64, account: model.AccountId, move command: model.Command) -> bloody.base.Ask { .Want { from: .Dialogs, tag: s.tag(k), account, command: move command } }
+
+/// Makes the list again, for what is typed and what the store has.
+fn State.fill(mut s: State, st: store.Store, c: bloody.base.Ctx) {
+    s.seen = st.rev
     let .Some(x) = s.at else { return }
     match x {
-        .Confirm { title, text, yes, danger, msg, .. } => kit.modal(mut v, t, "confirm", kit.Dialog { title: title.clone(), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
-            v.key(.Enter, ui.Mods {}, .Yes)
-            if !text.is_empty() { kit.para(mut v, t, "p", text, kit.Txt { color: .Some(t.soft) }) }
-            if msg is .Some(k) { if st.find_message(k) is .Some(m) { quoted(st, c, m, mut v) } }
-            kit.actions(mut v, "a") { mut v =>
-                kit.button(mut v, t, "no", c.l.t("Cancel", "Cancelar"), kit.Btn {}, .Shut)
-                kit.button(mut v, t, "yes", yes, kit.Btn { kind: if danger { .Danger } else { .Primary } }, .Yes)
-            }
+        .Forward { chat, .. } => s.fill_forward(chat.account, st, c)
+        .NewChat => s.fill_new(st, c)
+        .AddPeople(k) => s.fill_people(k.account, st)
+        .Browse(a) => s.fill_browse(a, st)
+        .People(a) => s.fill_directory(a, st)
+        .Invite(a) => s.fill_channels(a, st)
+        .Pick { msg, control, .. } => s.fill_pick(msg.chat.account, control, st, c)
+        _ => {}
+    }
+    if s.hot != store.NONE && s.hot >= s.rows.len() && !(s.at is .Some(.Account { .. })) { s.hot = store.NONE }
+    if s.hot == store.NONE && s.wants_hot() { s.hot = s.next(-1, 1) }
+}
+fn State.wants_hot(s: State) -> bool { match s.at { .Some(.Forward { .. }) | .Some(.NewChat) | .Some(.AddPeople(_)) | .Some(.Browse(_)) | .Some(.People(_)) | .Some(.Pick { .. }) => true, .Some(.Invite(_)) => !s.f[1].value.is_empty(), _ => false } }
+
+/// The next row that is not a title.
+fn State.next(s: State, from: i64, by: i64) -> u64 {
+    let n = s.rows.len().to_i64()
+    if n == 0 { return store.NONE }
+    let step: i64 = if by < 0 { -1 } else { 1 }
+    let at = std.num.clamp(from + by, 0, n - 1)
+    while at >= 0 && at < n { if !(s.rows[at.to_u64()] is .Title(_)) { return at.to_u64() }; at += step }
+    if from >= 0 && from < n { from.to_u64() } else { store.NONE }
+}
+
+/// Brings the dialog up to date with the store. It closes when its message is gone.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx) {
+    let .Some(x) = s.at else { return }
+    s.clock = c.now.s
+    if s.seen == st.rev { return }
+    let key: Option<model.MsgKey> = match x {
+        .Confirm { msg, .. } => msg.clone()
+        .Delete { chat, ids } | .Forward { chat, ids } => if ids.len() == 1 { .Some(chat.msg(ids[0])) } else { .None }
+        .Remind(k) | .Reactions(k) | .React(k) => .Some(k.clone())
+        .Pick { msg, .. } => .Some(msg.clone())
+        _ => .None
+    }
+    if key is .Some(k) {
+        let gone = match st.find_message(k) { .Some(i) => st.message(i).kind == .Deleted, .None => true }
+        if gone { shut(mut s); return }
+    }
+    if x is .Reactions(k) { if st.find_message(k) is .Some(i) { if st.message(i).reactions.is_empty() { shut(mut s); return } } }
+    s.fill(st, c)
+}
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move m {
+        .Shut => { shut(mut s); return }
+        .Aim(name) => { out.push(.Focus(name)); return }
+        .Roll(x) => { s.roll.on(x, s.tops.total); return }
+        .Flag(on) => { s.flag = on; s.err = ""; s.fill(st, c) }
+        .Word(x) => { s.word = move x; s.fill(st, c) }
+        .Who(p) => if s.account() is .Some(a) { out.push(.Pane(.Person { who: model.PersonKey.new(a, p), chat: "" })); shut(mut s) }
+        .Move { days, slots } => { s.nudge(days, slots, c); out.push(.Focus("d-day")) }
+        .Field(99, x) => { let _ = s.emo.f.apply_change(x); let _ = s.emo.on(.Type(0), st, c, mut out) }
+        .Field(i, x) => {
+            let _ = s.f[i].apply_change(x)
+            s.err = ""
+            s.typed(i, st, c)
         }
-        _ => kit.modal(mut v, t, "soon", kit.Dialog { title: c.l.t("Almost here", "Quase lá"), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
-            kit.para(mut v, t, "p", c.l.t("This part is on its way.", "Esta parte está a caminho."), kit.Txt { color: .Some(t.soft) })
+        .Clear(i) => { s.f[i].set(""); s.err = ""; s.typed(i, st, c); out.push(.Focus("d$i")) }
+        .Step(by) => s.step(by, mut out)
+        .Smile(at) => if s.account() is .Some(a) { s.emo.start(st, a, c, at, mut out) }
+        .Emo(x) => {
+            let was = s.emo.open
+            if s.emo.on(x, st, c, mut out) is .Some(e) { s.smiled(move e, st, mut out) }
+            else if was && !s.emo.open { if s.at is .Some(.React(_)) { shut(mut s) } else { out.push(.Focus("d0")) } }
+        }
+        .Menu(x) => if s.menu.on(x) is .Some(act) { s.act(move act, st, c, mut out) }
+        .Do(act) => s.act(move act, st, c, mut out)
+        .Open(k, at) => s.open_menu(k, at, st, c)
+        .Card(x) => s.card_do(x, st, c, mut out)
+        .PauseMenu(at) => s.pause_menu(at, st, c)
+        .Day(d) => { s.day = d; s.err = ""; if !(s.at is .Some(.Pick { .. })) { s.keep_future(c) }; out.push(.Focus("d-day")) }
+        .Slot(x) => { s.err = ""; if s.at is .Some(.Status(_)) { if parse_time(s.f[1].value) is .Some(m) { s.f[1].set(c.now.clock(moment(c, s.day, (m + x + 1440) % 1440))) } } else { s.mins = x } }
+        .Week(by) => s.turn_page(by, c)
+        .Take(i) => s.take(i, st, c, mut out)
+        .Drop(i) => s.drop(i, st, c, mut out)
+        .Enter(i) => s.enter(i, st, c, mut out)
+        .Other(k) => s.other(k, st, c, mut out)
+        .Go => s.go(st, c, mut out)
+    }
+}
+
+/// The account that the open dialog is about.
+fn State.account(s: State) -> Option<model.AccountId> {
+    let .Some(x) = s.at else { return .None }
+    match x {
+        .Status(a) | .Pause(a) | .Invite(a) | .AddEmoji(a) | .EditMe(a) | .Browse(a) | .People(a) => .Some(a)
+        .Section { account, .. } | .CreateChannel { account, .. } | .Account { account, .. } | .AppApproval { account, .. } => .Some(account)
+        .Delete { chat, .. } | .Forward { chat, .. } => .Some(chat.account)
+        .AddPeople(k) | .EditChat(k) => .Some(k.account)
+        .Remind(k) | .Reactions(k) | .React(k) => .Some(k.chat.account)
+        .Pick { msg, .. } => .Some(msg.chat.account)
+        .Schedule(o) => .Some(o.place.chat.account)
+        .Confirm { .. } | .NewChat | .Shortcuts | .About => s.who
+    }
+}
+
+fn State.typed(mut s: State, i: u64, st: store.Store, c: bloody.base.Ctx) {
+    match s.at {
+        .Some(.CreateChannel { .. }) => if i == 0 { let v = slug(s.f[0].value); if v != s.f[0].value { s.f[0].set(v) } }
+        .Some(.AddEmoji(_)) => { let v = slug(s.f[0].value); if v != s.f[0].value { s.f[0].set(v) } }
+        .Some(.Invite(_)) => { if i == 0 { s.absorb(false, c.l) }; if i == 1 { s.hot = store.NONE } }
+        .Some(.Forward { .. }) | .Some(.NewChat) | .Some(.AddPeople(_)) | .Some(.Browse(_)) | .Some(.People(_)) | .Some(.Pick { .. }) => if i == 0 { s.hot = store.NONE; s.roll.to = 0.0 }
+        .Some(.Shortcuts) => s.roll.to = 0.0
+        _ => {}
+    }
+    s.fill(st, c)
+}
+
+fn State.step(mut s: State, by: i64, mut out: Vec<bloody.base.Ask>) {
+    if s.at is .Some(.Account { .. }) { out.push(.Focus("card-${s.hot}")); return }
+    if s.at is .Some(.People(_)) && s.hot != store.NONE {
+        s.hot = std.num.clamp(s.hot.to_i64() + by, 0, s.rows.len().to_i64() - 1).to_u64()
+        s.roll.reveal(s.tops, s.hot / CARDS)
+        return
+    }
+    s.hot = s.next(if s.hot == store.NONE { -1 } else { s.hot.to_i64() }, by)
+    if s.hot != store.NONE { s.roll.reveal(s.tops, s.hot) }
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move h {
+        .Answer { tag, outcome } => if tag / 16 == s.n && s.at.is_some() { s.answered(tag % 16, move outcome, st, c, mut out) }
+        .Files { tag, paths } => if tag == s.tag(FILE) && !paths.is_empty() { s.path = paths[0].clone(); s.err = ""; if s.at is .Some(.EditMe(a)) { s.new_photo(a, st, c, mut out) } }
+        _ => {}
+    }
+}
+pub fn due(_s: State) -> u64 { 0 }
+
+fn State.answered(mut s: State, k: u64, move o: model.Outcome, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move o {
+        .Progress { .. } => return
+        .Problem(p) => {
+            s.busy = false
+            if k == LINES || k == LIST { return }
+            if k == JOIN { s.path = "" }
+            s.err = trouble(c.l, p)
+        }
+        .Done => s.finished(k, .None, st, c, mut out)
+        .Reply(r) => s.finished(k, .Some(move r), st, c, mut out)
+    }
+    s.fill(st, c)
+}
+
+/// Words for what a network refuses in a form; the general ones for the rest.
+fn trouble(l: bloody.base.Lang, p: model.Problem) -> str {
+    match p.code {
+        "name_taken" | "name_taken_in_org" => l.t("This name is already in use.", "Este nome já está em uso.")
+        "restricted_action" | "not_allowed" | "no_permission" | "not_authed" => l.t("The workspace does not let you do this.", "O workspace não deixa você fazer isso.")
+        "invalid_name" | "invalid_name_specials" | "invalid_name_punctuation" => l.t("The network does not accept this name.", "A rede não aceita este nome.")
+        "error_name_taken" => l.t("There is already an emoji with this name.", "Já existe um emoji com este nome.")
+        "error_too_big" | "too_large" => l.t("The picture is too large.", "A imagem é grande demais.")
+        "cant_invite_self" => l.t("You are already in this channel.", "Você já está neste canal.")
+        "request_not_found" => l.t("This request has already been handled.", "Este pedido já foi atendido.")
+        "time_in_past" => l.t("Choose a time in the future.", "Escolha um horário no futuro.")
+        _ => bloody.base.problem(l, p)
+    }
+}
+
+fn count(s: str) -> u64 { let n: u64 = 0; for _c in s.chars() { n += 1 }; n }
+/// The first `max` letters.
+fn cut(s: str, max: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for x in s.chars() { if n == max { break }; out.push_char(x); n += 1 }
+    out
+}
+
+/// Letters, digits, hyphens and underscores, as Slack asks for a name.
+fn slug(s: str) -> str {
+    let out = ""
+    let low = std.text.lower(s)
+    let i: u64 = 0
+    while i < low.len() && count(out) < 80 {
+        let ch = std.text.decode_char(low, i)
+        i += ch.len
+        if ch.c == ' ' { if !out.is_empty() { out.push("-") } }
+        else if ch.c == '-' || ch.c == '_' || (ch.c >= '0' && ch.c <= '9') || (ch.c >= 'a' && ch.c <= 'z') || ch.c >= 192 { out.push(low[i - ch.len..i]) }
+    }
+    out
+}
+
+fn sheet(c: bloody.base.Ctx, move title: str, move sub: str, w: f32, h: f32) -> kit.Dialog { kit.Dialog { title: move title, sub: move sub, close: c.l.t("Close", "Fechar"), w, h } }
+
+/// Cancel and the main action. The arrows move between them, and Ctrl+Enter works from any field.
+struct Yes { label: str, danger: bool = false, off: bool = false, busy: bool = false, alone: bool = false }
+fn foot(mut v: ui.View<Msg>, c: bloody.base.Ctx, y: Yes, left: |mut ui.View<Msg>| -> ()) {
+    let t = c.t
+    if !y.off && !y.busy { v.key(.Enter, ui.Mods { cmd: true }, .Go) }
+    v.row("foot", ui.Box { gap: kit.S2, align: .Center, pad: ui.Insets { top: kit.S1 } }) { mut v =>
+        left(mut v)
+        kit.fill(mut v, "gap")
+        if !y.alone {
+            kit.button(mut v, t, "no", c.l.t("Cancel", "Cancelar"), kit.Btn {}, .Shut)
+            kit.tag(mut v, "d-no")
+            v.on_key(.Right, ui.Mods {}, .Aim("d-go"))
+        }
+        kit.button(mut v, t, "go", y.label, kit.Btn { kind: if y.danger { .Danger } else { .Primary }, disabled: y.off, loading: y.busy }, .Go)
+        kit.tag(mut v, "d-go")
+        if !y.alone { v.on_key(.Left, ui.Mods {}, .Aim("d-no")) }
+    }
+}
+fn only(mut _v: ui.View<Msg>) {}
+
+fn oops(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) { if !s.err.is_empty() { kit.notice(mut v, c.t, "err", .Alert, .WarningCircle, s.err) { mut _v => } } }
+
+/// A field of the open dialog. Its tag is "d" and its place.
+fn State.field(s: State, i: u64, mut v: ui.View<Msg>, c: bloody.base.Ctx, move x: kit.Field, clear: bool = false) {
+    kit.field(mut v, c.t, "f$i", s.f[i], kit.Field { tag: "d$i", ..x }, if clear { .Some(.Clear(i)) } else { .None }, { move e => .Field(i, move e) }, .Some(.Enter(i)))
+}
+/// Characters left, only near the end.
+fn State.left(s: State, i: u64, max: u64, from: u64) -> str { let n = count(s.f[i].value); if n >= from { "$n/$max" } else { "" } }
+
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if s.at is .Some(x) { s.paint(x, st, c, mut v) }
+    if s.emo.open && !(s.at is .Some(.React(_))) { s.emo.popover(st, c, mut v) }
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+}
+
+fn State.paint(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    match x {
+        .Confirm { title, text, yes, danger, msg, .. } => s.confirm(title, text, yes, danger, msg, st, c, mut v)
+        .Delete { chat, ids } => s.erase(chat, ids, st, c, mut v)
+        .Forward { chat, ids } => s.forward(chat, ids, st, c, mut v)
+        .NewChat => s.compose(st, c, mut v)
+        .AddPeople(k) => s.add_people(k, st, c, mut v)
+        .Status(a) => s.status(a, st, c, mut v)
+        .Pause(_) | .Remind(_) | .Schedule(_) => s.when(x, st, c, mut v)
+        .CreateChannel { .. } => s.create(c, mut v)
+        .EditChat(k) => s.edit_chat(k, st, c, mut v)
+        .Invite(a) => s.invite(a, st, c, mut v)
+        .Section { id, .. } => s.section(id, st, c, mut v)
+        .AddEmoji(_) => s.add_emoji(c, mut v)
+        .Shortcuts => s.keys(c, mut v)
+        .Account { account, at } => s.card(account, at, st, c, mut v)
+        .About => s.about(st, c, mut v)
+        .EditMe(a) => s.edit_me(a, st, c, mut v)
+        .Browse(a) => s.browse(a, st, c, mut v)
+        .People(a) => s.people(a, st, c, mut v)
+        .Reactions(k) => s.reactions(k, st, c, mut v)
+        .React(_) => s.emo.dialog(st, c, mut v)
+        .AppApproval { approve, .. } => s.approval(approve, st, c, mut v)
+        .Pick { control, at, .. } => s.pick(control, at, st, c, mut v)
+    }
+}
+
+/// Every message is yours, sent, and new enough for the network to take it back.
+fn for_all(st: store.Store, k: model.ChatKey, ids: Vec<str>) -> bool {
+    let caps = st.caps(k.account)
+    if !caps.delete_for_all { return false }
+    for id in ids {
+        let .Some(i) = st.find_message(k.msg(id)) else { return false }
+        let m = st.message(i)
+        if !st.message_actions(i, !m.root.is_empty()).delete_for_all || m.kind == .Call { return false }
+        if caps.delete_for_me && st.now - m.at > 48 * 3600 * model.SECOND { return false }
+    }
+    true
+}
+
+fn State.confirm(_s: State, title: str, text: str, yes: str, danger: bool, msg: Option<model.MsgKey>, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    kit.modal(mut v, c.t, "confirm", sheet(c, title.clone(), "", if msg.is_some() { 520.0 } else { 440.0 }, 0.0), .Shut) { mut v =>
+        if !text.is_empty() { kit.para(mut v, c.t, "p", text, kit.Txt { color: .Some(c.t.soft) }) }
+        if msg is .Some(k) { if st.find_message(k) is .Some(m) { quoted(st, c, m, mut v) } }
+        foot(mut v, c, Yes { label: yes.clone(), danger }, only)
+    }
+}
+
+fn State.erase(s: State, k: model.ChatKey, ids: Vec<str>, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let me = st.caps(k.account).delete_for_me
+    let title = if ids.len() == 1 { l.t("Delete this message?", "Apagar esta mensagem?") } else { l.t("Delete ${ids.len()} messages?", "Apagar ${ids.len()} mensagens?") }
+    let text = if s.flag && me { l.t("For everyone: it leaves the conversation of all people. For you: only your devices.", "Para todos: some da conversa de todas as pessoas. Para você: só dos seus aparelhos.") }
+        else if me { l.t("It leaves your devices only. The others keep it.", "Some só dos seus aparelhos. As outras pessoas continuam com ela.") }
+        else { l.t("This cannot be undone.", "Isso não pode ser desfeito.") }
+    kit.modal(mut v, c.t, "delete", sheet(c, title.clone(), "", 520.0, 0.0), .Shut) { mut v =>
+        kit.para(mut v, c.t, "p", text, kit.Txt { color: .Some(c.t.soft) })
+        if ids.len() == 1 { if st.find_message(k.msg(ids[0])) is .Some(m) { quoted(st, c, m, mut v) } }
+        foot(mut v, c, Yes { label: if s.flag && me { l.t("Delete for everyone", "Apagar para todos") } else if me { l.t("Delete for me", "Apagar para mim") } else { l.t("Delete", "Apagar") }, danger: true, off: !me && !s.flag }) { mut v =>
+            if s.flag && me { kit.button(mut v, c.t, "me", l.t("Delete for me", "Apagar para mim"), kit.Btn { kind: .Ghost }, .Other(0)) }
         }
     }
 }
@@ -102,7 +470,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
 fn quoted(st: store.Store, c: bloody.base.Ctx, slot: u64, mut v: ui.View<Msg>) {
     let t = c.t
     let m = st.message(slot)
-    v.row("q", ui.Box { gap: 10.0, pad: ui.Insets.all(12.0), style: v.style(ui.Style { bg: .Some(t.well), radius: 10.0 }) }) { mut v =>
+    v.row("q", ui.Box { gap: 10.0, pad: ui.Insets.all(12.0), style: v.style(ui.Style { bg: .Some(t.well), radius: 10.0, border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
         kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 28.0), kit.Portrait { size: 28.0, ground: .Some(t.well) })
         v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
             v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v =>

@@ -1,0 +1,413 @@
+/// Dialogs that look for people and conversations: a new conversation, forward, add people.
+namespace bloody.dialogs
+
+const TITLE_H: f32 = 30.0
+
+fn State.measure(mut s: State) { s.tops = kit.Rows.of([if r is .Title(_) { TITLE_H } else { kit.PERSON_ROW } for r in s.rows]) }
+
+fn words(q: str) -> Vec<str> { [w.clone() for w in store.fold(q).split(" ") if !w.is_empty()] }
+fn has(folded: str, ws: Vec<str>) -> bool { ws.all { w => folded.contains(w) } }
+
+fn takes(st: store.Store, i: u64, a: model.AccountId) -> bool {
+    let x = st.chats[i]
+    x.chat.key.account == a && !x.gone && !x.chat.hidden && x.chat.access == .Write && x.chat.membership == .Member && x.chat.shelf != .Retired
+}
+
+fn latest(st: store.Store, move slots: Vec<u64>) -> Vec<u64> {
+    slots.sort_by { (a: u64, b: u64) -> std.Ordering => st.chats[b].chat.at.cmp(st.chats[a].chat.at) }
+    slots
+}
+
+fn State.fill_forward(mut s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) {
+    let l = c.l
+    let q = s.text(0)
+    s.rows = []
+    if q.is_empty() {
+        let all = latest(st, [i for i in 0..st.chats.len() if takes(st, i, a)])
+        for k in 0..std.num.min(all.len(), 200) {
+            if k == 0 { s.rows.push(.Title(l.t("Recent", "Recentes"))) }
+            if k == 5 { s.rows.push(.Title(l.t("Conversations", "Conversas"))) }
+            s.rows.push(.Chat(all[k]))
+        }
+    } else {
+        for h in st.find(store.Query { text: q }, 600) {
+            if s.rows.len() == 200 { break }
+            if h.kind == .Chat { if takes(st, h.slot, a) { s.rows.push(.Chat(h.slot)) } }
+            else if h.kind == .Person { let p = st.people[h.slot]; if st.accounts[p.account].info.id == a && !p.person.deleted { s.rows.push(.Person(h.slot)) } }
+        }
+    }
+    s.measure()
+}
+
+fn State.load_people(s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    for a in bloody.rail.accounts(st) {
+        let caps = st.caps(a)
+        if caps.contacts { if st.feed(a, .Contacts) is .None { out.push(s.want(LIST, a, .Feed { kind: .Contacts, more: false })) } }
+        if caps.browse_channels { if st.feed(a, .Directory) is .None { out.push(s.want(LIST, a, .Feed { kind: .Directory, more: false })) } }
+    }
+}
+
+fn State.mine(s: State, a: model.AccountId) -> bool { s.who.is_none() || s.who == .Some(a) }
+fn State.fill_new(mut s: State, st: store.Store, c: bloody.base.Ctx) {
+    let l = c.l
+    let q = s.text(0)
+    let rows: Vec<Row> = []
+    if q.starts_with("#") {
+        let ws = words(q[1..q.len()].clone())
+        s.chans = []
+        for i in 0..st.chats.len() {
+            let x = st.chats[i].chat
+            if x.kind.is_channel() && x.membership == .Member && x.shelf != .Retired && s.mine(x.key.account) && has(store.fold(x.name), ws) { rows.push(.Chat(i)) }
+        }
+        rows.truncate(60)
+        let others: Vec<Row> = []
+        for a in bloody.rail.accounts(st) {
+            if !s.mine(a) { continue }
+            if st.feed(a, .Directory) is .Some(f) {
+                for x in f.items {
+                    if others.len() == 60 { break }
+                    if x.entry is .Channel(ch) { if ch.shelf != .Retired && has(store.fold(ch.name), ws) {
+                        let member = if st.find_chat(ch.key) is .Some(i) { st.chats[i].chat.membership == .Member } else { false }
+                        if !member { others.push(.Known(s.chans.len())); s.chans.push(ch.clone()) }
+                    } }
+                }
+            }
+        }
+        if !others.is_empty() { rows.push(.Title(l.t("Channels you can join", "Canais em que você pode entrar"))); rows.append_move(move others) }
+    } else if q.is_empty() {
+        let near = latest(st, [i for i in 0..st.chats.len() if st.chats[i].chat.kind == .Direct && !st.chats[i].gone && !st.chats[i].chat.person.is_empty() && s.mine(st.chats[i].chat.key.account)])
+        for i in near {
+            if rows.len() == 40 { break }
+            let k = st.chats[i].chat
+            if st.find_person(model.PersonKey.new(k.key.account, k.person)) is .Some(p) { if !s.picks.contains(.Person(p)) && !st.people[p].person.deleted { rows.push(.Person(p)) } }
+        }
+        if !rows.is_empty() { let _ = rows.insert(0, .Title(l.t("Recent", "Recentes"))) ?? () }
+    } else {
+        for h in st.find(store.Query { scope: .People, text: q.clone() }, 200) {
+            if rows.len() == 60 { break }
+            if h.kind == .Person {
+                let p = st.people[h.slot]
+                if s.mine(st.accounts[p.account].info.id) && !p.person.deleted && !s.picks.contains(.Person(h.slot)) { rows.push(.Person(h.slot)) }
+            } else if h.kind == .Chat {
+                let k = st.chats[h.slot].chat
+                if !s.mine(k.key.account) { continue }
+                if st.find_person(model.PersonKey.new(k.key.account, k.person)) is .Some(p) { if !s.picks.contains(.Person(p)) && !rows.contains(.Person(p)) { rows.push(.Person(p)) } }
+                else if s.picks.is_empty() { rows.push(.Chat(h.slot)) }
+            }
+        }
+        let digits = ""
+        for x in q.chars() { if x >= '0' && x <= '9' { digits.push_char(x) } }
+        if digits.len() >= 8 && digits.len() <= 15 && s.picks.is_empty() && caller(st).is_some() { rows.push(.Number(digits)) }
+    }
+    s.rows = move rows
+    s.measure()
+}
+
+/// The first account that can write to a number.
+fn caller(st: store.Store) -> Option<model.AccountId> { for a in bloody.rail.accounts(st) { if st.caps(a).number_lookup { return .Some(a) } }; .None }
+
+fn State.fill_people(mut s: State, a: model.AccountId, st: store.Store) {
+    let q = s.text(0)
+    let rows: Vec<Row> = []
+    if q.is_empty() {
+        for i in latest(st, [i for i in 0..st.chats.len() if st.chats[i].chat.kind == .Direct && st.chats[i].chat.key.account == a && !st.chats[i].chat.person.is_empty()]) {
+            if rows.len() == 40 { break }
+            if st.find_person(model.PersonKey.new(a, st.chats[i].chat.person)) is .Some(p) { if s.may_add(p, st) { rows.push(.Person(p)) } }
+        }
+    } else {
+        for h in st.find(store.Query { scope: .People, text: q.clone() }, 600) {
+            if rows.len() == 60 { break }
+            let p = if h.kind == .Person { h.slot } else if h.kind == .Chat { let k = st.chats[h.slot].chat; st.find_person(model.PersonKey.new(k.key.account, k.person)) ?? store.NONE } else { store.NONE }
+            if p != store.NONE { if st.accounts[st.people[p].account].info.id == a && s.may_add(p, st) && !rows.contains(.Person(p)) { rows.push(.Person(p)) } }
+        }
+    }
+    s.rows = move rows
+    s.measure()
+}
+fn State.may_add(s: State, p: u64, st: store.Store) -> bool { let x = st.people[p]; !x.person.deleted && x.person.id != st.accounts[x.account].info.me && !s.picks.contains(.Person(p)) }
+
+fn row_name(r: Row, st: store.Store, chans: Vec<model.Chat>) -> str {
+    match r {
+        .Person(p) => st.person_name(st.accounts[st.people[p].account].info.id, st.people[p].person.id, "")
+        .Chat(i) => bloody.base.title(st, i)
+        .Known(i) => "#${chans[i].name}"
+        .Number(n) => bloody.base.phone(n)
+        .Title(s) => s.clone()
+        .Choice(_) => ""
+    }
+}
+
+/// The second line of a row: what tells two of the same name apart.
+fn State.row_line(s: State, r: Row, st: store.Store, c: bloody.base.Ctx) -> str {
+    let l = c.l
+    let many = s.who.is_none() && bloody.rail.accounts(st).len() > 1
+    let (a, line) = match r {
+        .Person(p) => {
+            let x = st.people[p]
+            let a = st.accounts[x.account].info.id
+            let name = st.person_name(a, x.person.id, "")
+            let real = if x.person.real_name != name { x.person.real_name.clone() } else { "" }
+            (a, if !x.person.title.is_empty() { if real.is_empty() { x.person.title.clone() } else { "$real · ${x.person.title}" } } else if !real.is_empty() { real } else if !x.person.phone.is_empty() { bloody.base.phone(x.person.phone) } else { "" })
+        }
+        .Chat(i) => {
+            let x = st.chats[i].chat
+            (x.key.account, s.lines.lookup(x.key.id) ?? (if !x.kind.is_direct() && x.members > 0 { l.n(x.members.to_u64(), "member", "members", "membro", "membros") } else { "" }))
+        }
+        .Known(i) => (s.chans[i].key.account, l.n(s.chans[i].members.to_u64(), "member", "members", "membro", "membros"))
+        .Number(_) => return l.t("Write to this number", "Escrever para este número")
+        _ => return ""
+    }
+    if !many { return line }
+    let name = st.account(a).info.name.clone()
+    if line.is_empty() { name } else { "$line · $name" }
+}
+
+fn State.row_who(s: State, r: Row, st: store.Store, c: bloody.base.Ctx, size: f32) -> kit.Who {
+    match r {
+        .Person(p) => bloody.base.person(st, c, st.accounts[st.people[p].account].info.id, st.people[p].person.id, "", size)
+        .Chat(i) => bloody.base.chat(st, c, i, size)
+        .Known(i) => kit.Who { id: s.chans[i].key.id.clone(), name: s.chans[i].name.clone(), net: bloody.base.net(st, s.chans[i].key.account), icon: .Some(.Hash) }
+        .Number(n) => kit.Who { id: n.clone(), name: "", net: if caller(st) is .Some(a) { bloody.base.net(st, a) } else { .WhatsApp }, icon: .Some(.Phone) }
+        _ => kit.Who { id: "", name: "", net: .Slack }
+    }
+}
+
+fn State.row_presence(_s: State, r: Row, st: store.Store) -> kit.Presence {
+    match r { .Person(p) => bloody.base.presence_of(st, st.accounts[st.people[p].account].info.id, st.people[p].person.id), .Chat(i) => bloody.base.chat_presence(st, i), _ => .None }
+}
+
+/// Arrows move in the list while the field keeps the keyboard.
+fn list_keys(mut v: ui.View<Msg>, page: i64) {
+    v.key(.Up, ui.Mods {}, .Step(-1))
+    v.key(.Down, ui.Mods {}, .Step(1))
+    v.key(.PageUp, ui.Mods {}, .Step(0 - page))
+    v.key(.PageDown, ui.Mods {}, .Step(page))
+}
+fn clear_key(s: State, i: u64, mut v: ui.View<Msg>) { if !s.f[i].value.is_empty() { v.key(ui.KeyIn.Char { ch: 'u' }, ui.Mods { cmd: true }, .Clear(i)) } }
+
+/// `ticks`: each row has a checkbox.
+fn State.rows(s: State, h: f32, ticks: bool, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let g = kit.open_list(mut v, "list", s.tops, s.roll, h)
+    for i in g.first..g.end {
+        let r = s.rows[i]
+        v.col_ix(i, ui.Box {}) { mut v =>
+            match r {
+                .Title(x) => v.row("t", ui.Box { h: .Fixed(TITLE_H), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => kit.text(mut v, t, "s", x, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft) }) }
+                _ => kit.person_row(mut v, t, "r", kit.Person {
+                    who: s.row_who(r, st, c, 36.0), name: row_name(r, st, s.chans), line: s.row_line(r, st, c), presence: s.row_presence(r, st), seal: s.who.is_none()
+                    picked: if ticks { .Some(s.picks.contains(r)) } else { .None }, mark: i == s.hot, badge: if r is .Known(_) { c.l.t("Not joined", "Fora do canal") } else { "" }
+                }, .Take(i))
+            }
+        }
+    }
+    kit.end_list(mut v, t, move g, { m => .Roll(m) })
+}
+
+/// Who was chosen, in lines of chips that wrap.
+fn State.chips(s: State, w: f32, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let names = [row_name(r, st, s.chans) for r in s.picks]
+    let line: Vec<u64> = []
+    let used: f32 = 0.0
+    let lines: Vec<Vec<u64>> = []
+    for i in 0..names.len() {
+        let z = std.num.min(v.measure_text(names[i], kit.font(.Small, .Medium)) + 58.0, w)
+        if used + z > w && !line.is_empty() { lines.push(move line); line = []; used = 0.0 }
+        line.push(i)
+        used += z + 6.0
+    }
+    if !line.is_empty() { lines.push(move line) }
+    v.col("chips", ui.Box { gap: 6.0 }) { mut v =>
+        for k in 0..lines.len() {
+            v.row_ix(k, ui.Box { gap: 6.0 }) { mut v => for i in lines[k] {
+                let r = s.picks[i]
+                v.row("p$i", ui.Box { w: .Hug, max_w: w, h: .Fixed(30.0), gap: 6.0, align: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(c.t.accent.with_alpha(0.14)), hover_bg: .Some(c.t.accent.with_alpha(0.22)), pressed_bg: .Some(c.t.accent.with_alpha(0.3)), pad: ui.Insets { left: 4.0, right: 10.0 }, caret_ink: .Some(c.t.accent), fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+                    v.describe(0, c.l.t("Remove ${names[i]}", "Tirar ${names[i]}"))
+                    kit.portrait(mut v, c.t, "p", s.row_who(r, st, c, 22.0), kit.Portrait { size: 22.0, ground: .Some(c.t.raise) })
+                    kit.text(mut v, c.t, "n", names[i], kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.accent_ink) })
+                    kit.icon(mut v, "x", .X, 11.0, c.t.accent_ink, .Bold)
+                }
+                v.on_click(.Drop(i))
+            } }
+        }
+    }
+}
+
+fn loading(st: store.Store, c: bloody.base.Ctx, s: State) -> bool {
+    let _ = c
+    for a in bloody.rail.accounts(st) {
+        if s.who.is_some() && s.who != .Some(a) { continue }
+        let caps = st.caps(a)
+        let k: model.FeedKind = if caps.contacts { .Contacts } else { .Directory }
+        if !caps.contacts && !caps.browse_channels { continue }
+        if st.feed(a, k) is .Some(f) { if f.loading { return true } } else if st.account(a).conn.is_live() { return true }
+    }
+    false
+}
+
+fn State.compose(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    kit.modal(mut v, c.t, "compose", sheet(c, l.t("New conversation", "Nova conversa"), if s.who is .Some(a) { l.t("In ${st.account(a).info.name}", "Em ${st.account(a).info.name}") } else { "" }, 520.0, 560.0), .Shut) { mut v =>
+        list_keys(mut v, 6)
+        clear_key(s, 0, mut v)
+        if s.f[0].value.is_empty() && !s.picks.is_empty() { v.key(.Backspace, ui.Mods {}, .Drop(s.picks.len() - 1)) }
+        if !s.picks.is_empty() { s.chips(480.0, st, c, mut v) }
+        s.field(0, mut v, c, kit.Field { placeholder: if s.picks.is_empty() { l.t("Name, number, or # for channels", "Nome, número, ou # para canais") } else { l.t("Add another person", "Adicionar outra pessoa") }, icon: .Some(.MagnifyingGlass) }, true)
+        oops(s, c, mut v)
+        v.col("body", ui.Box { h: .Fill }) { mut v =>
+            let h = std.num.min(560.0, v.height() - 32.0) - 134.0 - (if s.picks.is_empty() { 0.0 } else { 98.0 }) - (if s.err.is_empty() { 0.0 } else { 50.0 })
+            if !s.rows.is_empty() { s.rows(h, false, st, c, mut v) }
+            else if loading(st, c, s) { v.col("wait", ui.Box { gap: 14.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v => for i in 0..5u64 { v.row_ix(i, ui.Box { gap: kit.S3, align: .Center }) { mut v => kit.skeleton(mut v, t, "p", 36.0, 36.0, 18.0); v.col("w", ui.Box { gap: 6.0 }) { mut v => kit.skeleton(mut v, t, "a", 160.0, 12.0); kit.skeleton(mut v, t, "b", 100.0, 10.0) } } } } }
+            else if s.f[0].value.starts_with("#") { kit.empty(mut v, t, "e", .Hash, l.t("No channel found", "Nenhum canal encontrado"), l.t("Try another name.", "Tente outro nome."), only) }
+            else if s.f[0].value.is_empty() && !s.picks.is_empty() { kit.empty(mut v, t, "e", .UsersThree, l.t("Everyone is already here", "Todo mundo já está aqui"), "", only) }
+            else { kit.empty(mut v, t, "e", .MagnifyingGlass, l.t("No one found", "Ninguém encontrado"), l.t("Look for a name, or type a number with the country code.", "Busque um nome, ou digite um número com o código do país."), only) }
+        }
+        if !s.picks.is_empty() { foot(mut v, c, Yes { label: l.t("Open conversation", "Abrir conversa"), busy: s.busy }, only) }
+    }
+}
+
+fn State.add_people(s: State, k: model.ChatKey, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let name = if st.find_chat(k) is .Some(i) { bloody.base.title(st, i) } else { "" }
+    kit.modal(mut v, c.t, "add", sheet(c, l.t("Add people", "Adicionar pessoas"), l.t("To $name", "Em $name"), 520.0, 540.0), .Shut) { mut v =>
+        list_keys(mut v, 6)
+        clear_key(s, 0, mut v)
+        if s.f[0].value.is_empty() && !s.picks.is_empty() { v.key(.Backspace, ui.Mods {}, .Drop(s.picks.len() - 1)) }
+        if !s.picks.is_empty() { s.chips(480.0, st, c, mut v) }
+        s.field(0, mut v, c, kit.Field { placeholder: l.t("Name or title", "Nome ou cargo"), icon: .Some(.MagnifyingGlass) }, true)
+        oops(s, c, mut v)
+        v.col("body", ui.Box { h: .Fill }) { mut v =>
+            let h = std.num.min(540.0, v.height() - 32.0) - 202.0 - (if s.picks.is_empty() { 0.0 } else { 46.0 }) - (if s.err.is_empty() { 0.0 } else { 50.0 })
+            if s.rows.is_empty() { kit.empty(mut v, c.t, "e", .MagnifyingGlass, l.t("No one found", "Ninguém encontrado"), l.t("Try another name.", "Tente outro nome."), only) } else { s.rows(h, false, st, c, mut v) }
+        }
+        foot(mut v, c, Yes { label: if s.picks.len() > 1 { l.t("Add ${s.picks.len()} people", "Adicionar ${s.picks.len()} pessoas") } else { l.t("Add", "Adicionar") }, off: s.picks.is_empty(), busy: s.busy }, only)
+    }
+}
+
+fn State.forward(s: State, k: model.ChatKey, ids: Vec<str>, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let caps = st.caps(k.account)
+    let many = caps.forward_many
+    let one = !many && !s.picks.is_empty()
+    let from = if st.find_chat(k) is .Some(i) { bloody.base.title(st, i) } else { "" }
+    let when = if st.find_message(k.msg(ids[0])) is .Some(m) { " · ${c.now.at(st.message(m).at / model.SECOND)}" } else { "" }
+    let sub = if ids.len() > 1 { l.n(ids.len(), "message from $from", "messages from $from", "mensagem de $from", "mensagens de $from") } else { "$from$when" }
+    kit.modal(mut v, c.t, "forward", sheet(c, l.t("Forward", "Encaminhar"), sub.clone(), 520.0, if one { 0.0 } else { 580.0 }), .Shut) { mut v =>
+        if one {
+            s.chips(480.0, st, c, mut v)
+            if caps.forward_note { s.field(1, mut v, c, kit.Field { placeholder: l.t("Add a message, if you'd like", "Escreva uma mensagem, se quiser") }) }
+        } else {
+            list_keys(mut v, 5)
+            clear_key(s, 0, mut v)
+            s.field(0, mut v, c, kit.Field { placeholder: l.t("Person, group or channel", "Pessoa, grupo ou canal"), icon: .Some(.MagnifyingGlass) }, true)
+        }
+        if !one && !many { v.key(.Tab, ui.Mods {}, .Enter(0)) }
+        oops(s, c, mut v)
+        if !one {
+            v.col("body", ui.Box { h: .Fill }) { mut v =>
+                let h = std.num.min(580.0, v.height() - 32.0) - 202.0 - (if many && !s.picks.is_empty() { 34.0 } else { 0.0 }) - (if s.err.is_empty() { 0.0 } else { 50.0 })
+                if s.rows.is_empty() { kit.empty(mut v, c.t, "e", .MagnifyingGlass, l.t("Nothing found", "Nada encontrado"), l.t("Try another name.", "Tente outro nome."), only) } else { s.rows(h, many, st, c, mut v) }
+            }
+        }
+        if many && !s.picks.is_empty() { kit.text(mut v, c.t, "to", std.text.join([row_name(r, st, s.chans) for r in s.picks], ", "), kit.Txt { size: .Small, color: .Some(c.t.soft), w: .Fill }) }
+        if one && ids.len() == 1 { if st.find_message(k.msg(ids[0])) is .Some(m) { quoted(st, c, m, mut v) } }
+        foot(mut v, c, Yes { label: if s.picks.len() > 1 { l.t("Forward to ${s.picks.len()}", "Encaminhar para ${s.picks.len()}") } else { l.t("Forward", "Encaminhar") }, off: s.picks.is_empty(), busy: s.busy }) { mut v =>
+            if caps.message_link && ids.len() == 1 { kit.button(mut v, c.t, "link", l.t("Copy link", "Copiar link"), kit.Btn { kind: .Ghost, icon: .Some(.LinkSimple) }, .Other(0)) }
+        }
+    }
+}
+
+/// People on the picks must have a conversation first. Gives the ids when all have one.
+fn State.targets(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) -> Option<Vec<model.ChatKey>> {
+    let to: Vec<model.ChatKey> = []
+    for i in 0..s.picks.len() {
+        match s.picks[i] {
+            .Chat(k) => to.push(st.chats[k].chat.key.clone())
+            .Person(p) => {
+                let x = st.people[p]
+                if x.direct != store.NONE { to.push(st.chats[x.direct].chat.key.clone()) }
+                else {
+                    s.busy = true
+                    s.page = i.to_i64()
+                    out.push(s.want(CHAT, st.accounts[x.account].info.id, .OpenWith { people: [x.person.id.clone()] }))
+                    return .None
+                }
+            }
+            _ => {}
+        }
+    }
+    .Some(move to)
+}
+
+fn State.take(mut s: State, i: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(x) = s.at else { return }
+    if s.busy || i >= s.rows.len() { return }
+    let r = s.rows[i].clone()
+    if r is .Title(_) { return }
+    match x {
+        .Forward { chat, .. } => {
+            let many = st.caps(chat.account).forward_many
+            if many && s.picks.contains(r) { s.picks.retain { p => p != r } }
+            else { s.picks.push(move r); if !many { s.f[0].set(""); out.push(.Focus(if st.caps(chat.account).forward_note { "d1" } else { "d-go" })) } }
+        }
+        .AddPeople(_) => { s.picks.push(move r); s.f[0].set(""); s.hot = store.NONE; s.fill(st, c); out.push(.Focus("d0")) }
+        .NewChat => match r {
+            .Person(p) => {
+                let a = st.accounts[st.people[p].account].info.id
+                if st.caps(a).group_dm {
+                    if s.picks.len() == 8 { s.err = c.l.t("At most 8 people in a conversation.", "No máximo 8 pessoas em uma conversa."); return }
+                    s.picks.push(.Person(p))
+                    s.who = .Some(a)
+                    s.f[0].set("")
+                    s.hot = store.NONE
+                    s.fill(st, c)
+                    out.push(.Focus("d0"))
+                } else if st.people[p].direct != store.NONE { out.push(.Open(st.chats[st.people[p].direct].chat.key.clone())); shut(mut s) }
+                else { s.busy = true; out.push(s.want(CHAT, a, .OpenWith { people: [st.people[p].person.id.clone()] })) }
+            }
+            .Chat(k) => { out.push(.Open(st.chats[k].chat.key.clone())); shut(mut s) }
+            .Known(k) => s.look(s.chans[k].key.clone(), st, mut out)
+            .Number(n) => if caller(st) is .Some(a) { s.busy = true; out.push(s.want(CHAT, a, .OpenWith { people: ["$n@s.whatsapp.net"] })) }
+            _ => {}
+        }
+        .Browse(_) => if r is .Known(k) { s.look(s.chans[k].key.clone(), st, mut out) }
+        .People(a) => if r is .Person(p) { out.push(.Pane(.Person { who: model.PersonKey.new(a, st.people[p].person.id), chat: "" })); shut(mut s) }
+        .Invite(_) => { s.picks.push(move r); s.f[1].set(""); s.fill(st, c); out.push(.Focus("d1")) }
+        .Pick { control, .. } => s.take_choice(move r, control.clone(), st, c, mut out)
+        _ => {}
+    }
+}
+
+/// Opens a channel, also one that is not in the store yet.
+fn State.look(mut s: State, k: model.ChatKey, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if st.find_chat(k).is_some() { out.push(.Open(k.clone())); shut(mut s); return }
+    s.busy = true
+    s.path = k.id.clone()
+    out.push(s.want(CHAT, k.account, .ChatInfo(k.clone())))
+}
+
+fn State.drop(mut s: State, i: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(x) = s.at else { return }
+    match x {
+        .Reactions(k) => if st.find_message(k) is .Some(m) { let all = st.message(m).reactions; if i < all.len() { out.push(.Do { account: k.chat.account, command: .React { msg: k.clone(), emoji: all[i].emoji.clone(), on: false } }) } }
+        .Browse(a) => if i < s.chans.len() {
+            let ch = s.chans[i].clone()
+            if ch.membership == .Member { out.push(.Do { account: a, command: .Leave(ch.key.clone()) }) } else { s.path = ch.key.id.clone(); out.push(s.want(JOIN, a, .Join(ch.key.clone()))) }
+        }
+        .People(a) => if i < s.rows.len() { if s.rows[i] is .Person(p) {
+            let q = st.people[p]
+            if q.direct != store.NONE { out.push(.Open(st.chats[q.direct].chat.key.clone())); shut(mut s) }
+            else { s.busy = true; out.push(s.want(CHAT, a, .OpenWith { people: [q.person.id.clone()] })) }
+        } }
+        .Invite(_) => if i >= 1000 { s.drop_mail(i - 1000); out.push(.Focus("d0")) } else if i < s.picks.len() { let r = s.picks[i].clone(); s.picks.retain { p => p != r }; out.push(.Focus("d1")) }
+        _ => if i < s.picks.len() {
+            let r = s.picks[i].clone()
+            s.picks.retain { p => p != r }
+            if x is .NewChat && s.picks.is_empty() { s.who = .None }
+            out.push(.Focus("d0"))
+        }
+    }
+    s.err = ""
+    s.fill(st, c)
+}

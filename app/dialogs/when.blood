@@ -1,0 +1,234 @@
+/// A day and a time: pause, reminder, send later, the end of a status.
+namespace bloody.dialogs
+
+const US: i64 = 1000000
+
+fn local(c: bloody.base.Ctx) -> bloody.base.Civil { bloody.base.civil(c.now.s, c.now.zone) }
+/// Seconds since 1970 of a civil day at some minutes.
+fn moment(c: bloody.base.Ctx, day: i64, mins: i64) -> i64 { day * 86400 + mins * 60 - c.now.zone }
+fn tomorrow(c: bloody.base.Ctx) -> i64 { moment(c, local(c).number + 1, 540) }
+fn monday(c: bloody.base.Ctx) -> i64 { let d = local(c); let ahead = (8 - d.weekday.to_i64()) % 7; moment(c, d.number + (if ahead == 0 { 7 } else { ahead }), 540) }
+
+/// The ready pauses: name, the hour when it is not plain, and the end in microseconds.
+pub fn pauses(c: bloody.base.Ctx) -> Vec<(str, str, i64)> {
+    let l = c.l
+    let s = c.now.s
+    [
+        (l.t("30 minutes", "30 minutos"), "", (s + 1800) * US), (l.t("1 hour", "1 hora"), "", (s + 3600) * US), (l.t("2 hours", "2 horas"), "", (s + 7200) * US)
+        (l.t("Until tomorrow", "Até amanhã"), c.now.clock(tomorrow(c)), tomorrow(c) * US), (l.t("Until next week", "Até a próxima semana"), "${l.t("Mon", "seg")} ${c.now.clock(monday(c))}", monday(c) * US)
+    ]
+}
+/// Pauses an account and says until when; 0 ends the pause.
+pub fn pause(id: model.AccountId, until: i64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let at = if bloody.rail.accounts(st).len() > 1 { " · ${st.account(id).info.name}" } else { "" }
+    out.push(.Do { account: id, command: .PauseUntil { until } })
+    out.push(bloody.base.toast(if until == 0 { "${l.t("Notifications resumed", "Notificações retomadas")}$at" } else { "${l.t("Notifications paused ${c.now.until(until / US)}", "Notificações pausadas ${c.now.until(until / US)}")}$at" }))
+}
+
+fn day_name(c: bloody.base.Ctx, day: i64) -> str {
+    let ahead = day - local(c).number
+    if ahead == 0 { return c.l.t("Today", "Hoje") }
+    if ahead == 1 { return c.l.t("Tomorrow", "Amanhã") }
+    let w = bloody.base.civil(day * 86400, 0).weekday
+    match w { 0 => c.l.t("Sunday", "Domingo"), 1 => c.l.t("Monday", "Segunda"), 2 => c.l.t("Tuesday", "Terça"), 3 => c.l.t("Wednesday", "Quarta"), 4 => c.l.t("Thursday", "Quinta"), 5 => c.l.t("Friday", "Sexta"), _ => c.l.t("Saturday", "Sábado") }
+}
+fn month_name(c: bloody.base.Ctx, month: u64) -> str {
+    let en = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    let pt = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+    c.l.t(en[month - 1], pt[month - 1])
+}
+fn short_day(c: bloody.base.Ctx, day: i64) -> str { let d = bloody.base.civil(day * 86400, 0); let m = month_name(c, d.month)[0..3].clone(); c.l.t("$m ${d.day}", "${d.day} $m") }
+
+/// "17:30", "1730", "17h30", "9", "5:30 pm" and "5pm", in minutes of the day.
+fn parse_time(s: str) -> Option<i64> {
+    let x = std.text.lower(s.trim().clone()).replace(" ", "")
+    let half: i64 = -1
+    if x.ends_with("pm") || x.ends_with("p") { half = 12 } else if x.ends_with("am") || x.ends_with("a") { half = 0 }
+    if half >= 0 { x = x.trim_matches("m").trim_matches("p").trim_matches("a").clone() }
+    let bits = x.replace("h", ":").replace(".", ":").split(":")
+    let (h, m): (i64, i64) = if bits.len() == 1 {
+        let n = std.num.parse_u64(bits[0]) ?? return .None
+        if bits[0].len() <= 2 { (n.to_i64(), 0) } else if bits[0].len() <= 4 { ((n / 100).to_i64(), (n % 100).to_i64()) } else { return .None }
+    } else if bits.len() == 2 {
+        let n = std.num.parse_u64(bits[0]) ?? return .None
+        if bits[1].is_empty() { (n.to_i64(), 0) } else if bits[1].len() == 2 { (n.to_i64(), (std.num.parse_u64(bits[1]) ?? return .None).to_i64()) } else { return .None }
+    } else { return .None }
+    if m > 59 { return .None }
+    if half >= 0 { if h < 1 || h > 12 { return .None }; return .Some((h % 12 + half) * 60 + m) }
+    if h > 23 { .None } else { .Some(h * 60 + m) }
+}
+
+fn State.start_when(mut s: State, word: str, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    s.reset([], "d-day", mut out)
+    s.word = word.clone()
+    s.soon(c)
+    s.page = local(c).number
+}
+/// The next half hour.
+fn State.soon(mut s: State, c: bloody.base.Ctx) {
+    let d = local(c)
+    s.day = d.number
+    s.mins = ((d.hour * 60 + d.minute) / 30 + 1).to_i64() * 30
+    if s.mins >= 1440 { s.mins = 0; s.day += 1 }
+}
+fn State.keep_future(mut s: State, c: bloody.base.Ctx) { if moment(c, s.day, s.mins) <= c.now.s { s.soon(c) } }
+fn State.nudge(mut s: State, days: i64, slots: i64, c: bloody.base.Ctx) {
+    let day = s.day + days
+    let mins = s.mins + slots * 30
+    if mins < 0 || mins >= 1440 { return }
+    if day < local(c).number { return }
+    s.day = day
+    s.mins = mins
+    s.keep_future(c)
+    if s.at is .Some(.Pick { .. }) { s.page = month_of(s.day); return }
+    let first = local(c).number
+    s.page = first + (s.day - first) / 7 * 7
+}
+fn State.turn_page(mut s: State, by: i64, c: bloody.base.Ctx) {
+    if s.at is .Some(.Pick { .. }) { s.page += by; return }
+    let first = local(c).number
+    s.page = std.num.max(s.page + by * 7, first)
+}
+/// Months since year 0.
+fn month_of(day: i64) -> i64 { let d = bloody.base.civil(day * 86400, 0); d.year * 12 + d.month.to_i64() - 1 }
+
+fn span(secs: i64, l: bloody.base.Lang) -> str {
+    let m = ((secs + 59) / 60).to_u64()
+    if m < 60 { return "$m min" }
+    if m < 1440 { return if m % 60 == 0 { "${m / 60} h" } else { "${m / 60} h ${m % 60} min" } }
+    l.n((m + 720) / 1440, "day", "days", "dia", "dias")
+}
+
+fn State.when(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let at = moment(c, s.day, s.mins)
+    let ok = at > c.now.s
+    let (title, yes) = match x {
+        .Remind(_) => (l.t("Remind me about this", "Lembrar-me disto"), l.t("Set reminder", "Criar lembrete"))
+        .Schedule(_) => (l.t("Send later", "Enviar depois"), l.t("Schedule", "Agendar"))
+        _ => (l.t("Pause notifications", "Pausar notificações"), l.t("Pause", "Pausar"))
+    }
+    let sub = if s.account() is .Some(a) { if bloody.rail.accounts(st).len() > 1 { l.t("Only in ${st.account(a).info.name}.", "Só em ${st.account(a).info.name}.") } else { "" } } else { "" }
+    kit.modal(mut v, c.t, "when", sheet(c, title.clone(), sub.clone(), 560.0, 0.0), .Shut) { mut v =>
+        v.key(.Left, ui.Mods {}, .Move { days: -1, slots: 0 })
+        v.key(.Right, ui.Mods {}, .Move { days: 1, slots: 0 })
+        v.key(.Up, ui.Mods {}, .Move { days: 0, slots: -1 })
+        v.key(.Down, ui.Mods {}, .Move { days: 0, slots: 1 })
+        v.key(.PageUp, ui.Mods {}, .Move { days: 0, slots: -6 })
+        v.key(.PageDown, ui.Mods {}, .Move { days: 0, slots: 6 })
+        if !(x is .Pause(_)) {
+            v.row("ready", ui.Box { gap: 6.0 }) { mut v =>
+                if x is .Remind(_) {
+                    kit.chip(mut v, t, "a", kit.Chip { label: l.t("In 20 minutes", "Em 20 minutos") }, .Do(.Until((c.now.s + 1200) * US)))
+                    kit.chip(mut v, t, "b", kit.Chip { label: l.t("In 1 hour", "Em 1 hora") }, .Do(.Until((c.now.s + 3600) * US)))
+                    kit.chip(mut v, t, "c", kit.Chip { label: l.t("In 3 hours", "Em 3 horas") }, .Do(.Until((c.now.s + 10800) * US)))
+                }
+                kit.chip(mut v, t, "d", kit.Chip { label: l.t("Tomorrow, ${c.now.clock(tomorrow(c))}", "Amanhã, ${c.now.clock(tomorrow(c))}") }, .Do(.Until(tomorrow(c) * US)))
+                kit.chip(mut v, t, "e", kit.Chip { label: l.t("Monday, ${c.now.clock(monday(c))}", "Segunda, ${c.now.clock(monday(c))}") }, .Do(.Until(monday(c) * US)))
+            }
+        }
+        s.days(c, mut v)
+        s.slots(c, mut v)
+        let words = if !ok { l.t("Pick a date and time in the future.", "Escolha uma data e um horário no futuro.") } else {
+            let u = c.now.status_until(at)
+            let low = "${std.text.lower(u[0..1].clone())}${u[1..u.len()]}"
+            match x {
+                .Pause(_) => l.t("Notifications paused $low, for ${span(at - c.now.s, l)}", "Notificações pausadas $low, por ${span(at - c.now.s, l)}")
+                .Remind(_) => l.t("You get a reminder ${day_name(c, s.day)}, ${c.now.clock(at)}", "O lembrete chega ${std.text.lower(day_name(c, s.day))}, ${c.now.clock(at)}")
+                _ => l.t("Sent ${day_name(c, s.day)}, ${c.now.clock(at)}", "Envio ${std.text.lower(day_name(c, s.day))}, ${c.now.clock(at)}")
+            }
+        }
+        kit.notice(mut v, t, "sum", if ok { .Warn } else { .Alert }, if x is .Pause(_) { .BellZ } else { .Clock }, words, only)
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: yes, off: !ok, busy: s.busy }, only)
+    }
+}
+
+fn State.days(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let first = local(c).number
+    v.row("days", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+        kit.icon_button(mut v, t, "prev", .CaretLeft, kit.IconBtn { size: 28.0, icon: 15.0, disabled: s.page <= first, tip: l.t("Previous week", "Semana anterior") }, .Week(-1))
+        for i in 0..7i64 {
+            let d = s.page + i
+            let on = d == s.day
+            v.col_ix(i.to_u64(), ui.Box { w: .Fill, h: .Fixed(56.0), align: .Center, justify: .Center, gap: 2.0, style: v.style(ui.Style { radius: kit.R, bg: .Some(if on { t.accent } else { t.ink.with_alpha(0.05) }), hover_bg: .Some(if on { t.accent } else { t.hover }), pressed_bg: .Some(if on { t.accent } else { t.press }), caret_ink: .Some(if on { t.ink } else { t.accent }), clip_children: true }) }) { mut v =>
+                v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, "${day_name(c, d)}, ${short_day(c, d)}")
+                kit.text(mut v, t, "n", day_name(c, d), kit.Txt { size: .Tiny, weight: .Medium, color: .Some(if on { t.on_accent } else { t.soft }) })
+                kit.text(mut v, t, "d", short_day(c, d), kit.Txt { size: .Small, weight: .Semi, color: .Some(if on { t.on_accent } else { t.ink }) })
+            }
+            v.on_click(.Day(d))
+            if on { kit.tag(mut v, "d-day"); v.on_key(.Enter, ui.Mods {}, .Go) }
+        }
+        kit.icon_button(mut v, t, "next", .CaretRight, kit.IconBtn { size: 28.0, icon: 15.0, tip: l.t("Next week", "Próxima semana") }, .Week(1))
+    }
+}
+
+fn State.slots(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.col("slots", ui.Box { gap: 4.0 }) { mut v =>
+        for r in 0..8i64 {
+            v.row_ix(r.to_u64(), ui.Box { gap: 4.0 }) { mut v =>
+                for k in 0..6i64 {
+                    let m = (r * 6 + k) * 30
+                    let past = moment(c, s.day, m) <= c.now.s
+                    let on = m == s.mins
+                    v.row_ix(k.to_u64(), ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: kit.R_SMALL, opacity: if past { 0.35 } else { 1.0 }, bg: if on { .Some(t.accent) } else { .None }, hover_bg: if past { .None } else { .Some(if on { t.accent } else { t.hover }) }, pressed_bg: if past { .None } else { .Some(if on { t.accent } else { t.press }) }, caret_ink: .Some(if on { t.ink } else { t.accent }) }) }) { mut v =>
+                        v.describe(if past { ui.DISABLED } else if on { ui.SELECTED } else { ui.SELECTABLE }, c.now.clock(moment(c, s.day, m)))
+                        kit.text(mut v, t, "s", c.now.clock(moment(c, s.day, m)), kit.Txt { size: .Small, weight: if on { .Semi } else { .Regular }, color: .Some(if on { t.on_accent } else { t.ink }) })
+                    }
+                    if !past { v.on_click(.Slot(m)); if on { v.on_key(.Enter, ui.Mods {}, .Go) } }
+                }
+            }
+        }
+    }
+}
+
+/// A month, Sunday first.
+fn State.month(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let year = s.page / 12
+    let m = (s.page % 12).to_u64() + 1
+    let from = first_day(year, m.to_i64())
+    let lead = bloody.base.civil(from * 86400, 0).weekday.to_i64()
+    let many = first_day(if m == 12 { year + 1 } else { year }, if m == 12 { 1 } else { m.to_i64() + 1 }) - from
+    let today = local(c).number
+    v.col("month", ui.Box { gap: 4.0 }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
+            kit.icon_button(mut v, t, "prev", .CaretLeft, kit.IconBtn { size: 28.0, icon: 15.0, tip: l.t("Previous month", "Mês anterior") }, .Week(-1))
+            kit.text(mut v, t, "t", l.t("${month_name(c, m)} $year", "${month_name(c, m)} de $year"), kit.Txt { weight: .Semi, w: .Fill, align: .Center })
+            kit.icon_button(mut v, t, "next", .CaretRight, kit.IconBtn { size: 28.0, icon: 15.0, tip: l.t("Next month", "Próximo mês") }, .Week(1))
+        }
+        v.row("week", ui.Box { h: .Fixed(20.0) }) { mut v => let names = l.t("S M T W T F S", "D S T Q Q S S").split(" "); for i in 0..7u64 { v.row_ix(i, ui.Box { justify: .Center }) { mut v => kit.text(mut v, t, "n", names[i], kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft) }) } } }
+        for r in 0..6i64 {
+            v.row_ix(r.to_u64(), ui.Box { h: .Fixed(34.0) }) { mut v =>
+                for k in 0..7i64 {
+                    let n = r * 7 + k - lead
+                    if n < 0 || n >= many { v.spacer("e$k", .Fill, .Fill); continue }
+                    let d = from + n
+                    let on = d == s.day
+                    v.row_ix(k.to_u64(), ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.row("d", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: if on { .Some(t.accent) } else { .None }, border_w: if d == today { 1.5 } else { 0.0 }, border: .Some(t.accent), hover_bg: .Some(if on { t.accent } else { t.hover }), caret_ink: .Some(if on { t.ink } else { t.accent }) }) }) { mut v =>
+                            v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, short_day(c, d))
+                            kit.text(mut v, t, "n", "${n + 1}", kit.Txt { size: .Small, weight: if on { .Semi } else { .Regular }, color: .Some(if on { t.on_accent } else { t.ink }) })
+                        }
+                        v.on_click(.Day(d))
+                        if on { kit.tag(mut v, "d-day"); v.on_key(.Enter, ui.Mods {}, .Go) }
+                    }
+                }
+            }
+        }
+    }
+}
+/// Civil day number of the first of a month.
+fn first_day(year: i64, month: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let doy = (153 * (month + (if month > 2 { -3 } else { 9 })) + 2) / 5
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}

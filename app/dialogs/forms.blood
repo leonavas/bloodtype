@@ -1,0 +1,233 @@
+/// What the buttons, the Enter key and the answers do in each dialog.
+namespace bloody.dialogs
+
+fn State.enter(mut s: State, i: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(x) = s.at else { return }
+    match x {
+        .NewChat | .AddPeople(_) => if s.f[0].value.is_empty() && !s.picks.is_empty() { s.go(st, c, mut out) } else if s.hot != store.NONE { s.take(s.hot, st, c, mut out) }
+        .Forward { .. } => if i == 1 { s.go(st, c, mut out) } else if s.hot != store.NONE { s.take(s.hot, st, c, mut out) }
+        .Browse(_) | .People(_) => if s.hot != store.NONE { s.take(s.hot, st, c, mut out) }
+        .Pick { control, .. } => if i == 0 { if s.hot != store.NONE { s.take(s.hot, st, c, mut out) } } else { s.pick_go(control.clone(), c, mut out) }
+        .CreateChannel { .. } | .EditChat(_) => if i + 1 < s.f.len() { out.push(.Focus("d${i + 1}")) } else { s.go(st, c, mut out) }
+        .Invite(_) => if i == 0 { if s.f[0].value.is_empty() { out.push(.Focus("d1")) } else { s.absorb(true, c.l) } } else if i == 1 { if s.hot != store.NONE { s.take(s.hot, st, c, mut out) } else { out.push(.Focus("d2")) } } else { s.go(st, c, mut out) }
+        .Shortcuts => {}
+        _ => s.go(st, c, mut out)
+    }
+}
+
+/// The main action. It checks again what the button already shows: Ctrl+Enter comes here too.
+fn State.go(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(x) = s.at else { return }
+    if s.busy { return }
+    let l = c.l
+    s.err = ""
+    match x {
+        .Confirm { asks, .. } => { let _ = asks; if std.mem.replace(mut s.at, .None) is .Some(.Confirm { asks, .. }) { out.append_move(move asks) } }
+        .Delete { chat, ids } => {
+            let me = st.caps(chat.account).delete_for_me
+            if !s.flag && !me { return }
+            out.push(.Do { account: chat.account, command: .Delete { chat: chat.clone(), ids: ids.clone(), for_all: s.flag } })
+            shut(mut s)
+        }
+        .Forward { chat, ids } => {
+            if s.picks.is_empty() { return }
+            let .Some(to) = s.targets(st, mut out) else { return }
+            let name = if to.len() == 1 { row_name(s.picks[0], st, s.chans) } else { l.n(to.len(), "conversation", "conversations", "conversa", "conversas") }
+            let one = to[0].clone()
+            let single = to.len() == 1
+            out.push(.Do { account: chat.account, command: .Forward { chat: chat.clone(), ids: ids.clone(), to: move to, note: if st.caps(chat.account).forward_note { model.Rich.plain(s.text(1)) } else { model.Rich {} } } })
+            out.push(bloody.base.toast(l.t("Forwarded to $name", "Encaminhada para $name")))
+            if single { out.push(.Open(one)) }
+            shut(mut s)
+        }
+        .NewChat => {
+            if s.picks.is_empty() { s.err = l.t("Pick at least one person.", "Escolha ao menos uma pessoa."); return }
+            if s.picks.len() == 1 { if s.picks[0] is .Person(p) { if st.people[p].direct != store.NONE { out.push(.Open(st.chats[st.people[p].direct].chat.key.clone())); shut(mut s); return } } }
+            if s.who is .Some(a) { s.busy = true; out.push(s.want(CHAT, a, .OpenWith { people: s.ids(st) })) }
+        }
+        .AddPeople(k) => if !s.picks.is_empty() { s.busy = true; out.push(s.want(ANSWER, k.account, .AddPeople { chat: k.clone(), people: s.ids(st) })) }
+        .Status(a) => {
+            let ends = s.ends(a, st, c) ?? return
+            if count(s.f[0].value) > 100 { return }
+            let empty = s.text(0).is_empty() && s.emoji.is_none()
+            s.busy = true
+            out.push(s.want(ANSWER, a, .SetStatus(if empty { model.Status {} } else { model.Status { emoji: s.emoji.clone(), text: s.text(0), until: ends } })))
+        }
+        .Pause(a) => { let at = moment(c, s.day, s.mins); if at > c.now.s { pause(a, at * US, st, c, mut out); shut(mut s) } }
+        .Remind(_) | .Schedule(_) => s.at_time(moment(c, s.day, s.mins) * US, st, c, mut out)
+        .CreateChannel { account, section } => {
+            let name = s.f[0].value.trim_matches("-").clone()
+            if name.is_empty() || count(s.f[1].value) > 250 { return }
+            s.busy = true
+            out.push(s.want(CHAT, account, .CreateChannel { name, private: s.flag, purpose: s.text(1), section: section.clone() }))
+        }
+        .EditChat(k) => { let all = s.edits(k, st); if all.is_empty() { return }; s.busy = true; s.page = all.len().to_i64(); for m in move all { out.push(s.want(ANSWER, k.account, move m)) } }
+        .Invite(a) => {
+            s.absorb(true, l)
+            if s.mails.is_empty() { s.err = l.t("Type at least one email address.", "Digite ao menos um e-mail."); out.push(.Focus("d0")); return }
+            if s.mails.any({ m => !m.ok }) { s.err = l.t("Fix or remove the addresses marked in red.", "Corrija ou remova os endereços marcados em vermelho."); out.push(.Focus("d0")); return }
+            s.busy = true
+            out.push(s.want(ANSWER, a, .InvitePeople { emails: [m.text.clone() for m in s.mails], channels: s.ids(st), note: s.text(2) }))
+        }
+        .Section { account, id } => {
+            if s.text(0).is_empty() { s.err = l.t("Give the section a name.", "Dê um nome para a seção."); return }
+            if count(s.f[0].value) > 80 || (!id.is_empty() && !s.section_moved(account, id, st)) { return }
+            let emoji = if s.emoji is .Some(e) { e.name.clone() } else { "" }
+            s.busy = true
+            out.push(s.want(ANSWER, account, if id.is_empty() { .CreateSection { name: s.text(0), emoji } } else { .RenameSection { id: id.clone(), name: s.text(0), emoji } }))
+        }
+        .AddEmoji(a) => if !s.path.is_empty() && !s.f[0].value.is_empty() { s.busy = true; out.push(s.want(ANSWER, a, .AddEmoji { name: s.f[0].value.clone(), path: s.path.clone() })) }
+        .EditMe(a) => { let all = s.changes(a, st); if all.is_empty() || s.text(0).is_empty() { return }; s.busy = true; s.page = all.len().to_i64(); for f in move all { out.push(s.want(ANSWER, a, .SetMe(move f))) } }
+        .AppApproval { account, id, approve } => if s.app is .Some(r) { if !r.handled { s.busy = true; out.push(s.want(ANSWER, account, .AnswerApp { id: id.clone(), approve })) } }
+        .Pick { control, .. } => s.pick_go(control.clone(), c, mut out)
+        .About | .Reactions(_) | .React(_) | .Shortcuts | .Account { .. } | .Browse(_) | .People(_) => shut(mut s)
+    }
+}
+
+fn State.ids(s: State, st: store.Store) -> Vec<str> {
+    [match r { .Person(p) => st.people[p].person.id.clone(), .Chat(i) => st.chats[i].chat.key.id.clone(), _ => "" } for r in s.picks]
+}
+
+/// Sets a reminder, or sends the message later.
+fn State.at_time(mut s: State, at: i64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if at <= c.now.s * US { s.err = c.l.t("Pick a date and time in the future.", "Escolha uma data e um horário no futuro."); return }
+    s.day = bloody.base.civil(at / US, c.now.zone).number
+    s.mins = (at / US + c.now.zone) % 86400 / 60
+    s.busy = true
+    match s.at {
+        .Some(.Remind(k)) => out.push(s.want(ANSWER, k.chat.account, .Remind { msg: k.clone(), at }))
+        .Some(.Schedule(o)) => out.push(s.want(ANSWER, o.place.chat.account, .Schedule { out: o.clone(), when: at }))
+        _ => s.busy = false
+    }
+    let _ = st
+}
+
+fn State.other(mut s: State, k: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(x) = s.at else { return }
+    let l = c.l
+    if k == 9 { s.emoji = .None; return }
+    match x {
+        .Delete { chat, ids } => { out.push(.Do { account: chat.account, command: .Delete { chat: chat.clone(), ids: ids.clone(), for_all: false } }); shut(mut s) }
+        .Forward { chat, ids } => out.push(s.want(LINK, chat.account, .LinkTo(chat.msg(ids[0]))))
+        .Status(a) => if k == 1 { out.push(.Do { account: a, command: .SetStatus(model.Status {}) }); out.push(bloody.base.toast(l.t("Status cleared", "Status limpo"))); shut(mut s) }
+            else if k >= 10 && k < 15 {
+                let r = READY[k - 10]
+                s.f[0].set(l.t(r.en, r.pt))
+                if slacktext.emoji_named(r.emoji) is .Some(g) { s.emoji = .Some(g.emoji(0)) }
+                s.page = r.after.to_i64()
+                out.push(.Focus("d0"))
+            }
+        .Browse(a) => out.push(.Dialog(.CreateChannel { account: a, section: "" }))
+        .People(a) => out.push(.Dialog(.Invite(a)))
+        .About => out.push(.Dialog(.Shortcuts))
+        .AddEmoji(_) => out.push(.PickFiles { from: .Dialogs, tag: s.tag(FILE), title: l.t("Picture for the emoji", "Imagem do emoji"), many: false, exts: "png gif jpg jpeg webp" })
+        .Reactions(m) => out.push(.Dialog(.React(m.clone())))
+        .EditMe(a) => {
+            let info = st.account(a).info
+            match k {
+                0 => out.push(.PickFiles { from: .Dialogs, tag: s.tag(FILE), title: l.t("Profile photo", "Foto do perfil"), many: false, exts: "jpg jpeg png gif" })
+                2 => s.path = ""
+                3 => if st.find_person(model.PersonKey.new(a, info.me)) is .Some(p) { let q = st.people[p].person; out.push(.Look(.Photo { account: a, pic: if q.photo.is_some() { q.photo.clone() } else { q.pic.clone() }, title: st.person_name(a, info.me, "") })) }
+                4 => out.push(.Dialog(.Confirm { title: l.t("Remove your photo?", "Remover sua foto?"), text: l.t("People see your initials in its place.", "As pessoas passam a ver suas iniciais."), yes: l.t("Remove", "Remover"), danger: true, msg: .None, asks: [.Do { account: a, command: .SetMe(.NoPhoto) }, bloody.base.toast(l.t("Profile photo removed", "Foto do perfil removida"))] }))
+                5 => { out.push(.Copy(bloody.base.phone(info.detail))); out.push(bloody.base.toast(l.t("Number copied", "Número copiado"))) }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn State.smiled(mut s: State, move e: model.Emoji, _st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if s.at is .Some(.React(k)) { out.push(.Do { account: k.chat.account, command: .React { msg: k.clone(), emoji: move e, on: true } }); shut(mut s); return }
+    s.emoji = .Some(move e)
+    s.err = ""
+    out.push(.Focus("d0"))
+}
+
+fn State.open_menu(mut s: State, k: u64, at: ui.Rect, st: store.Store, c: bloody.base.Ctx) {
+    let l = c.l
+    let items: Vec<kit.Item<Act>> = []
+    match k {
+        0 => {
+            for x in ["az", "members", "newest"] { items.push(kit.item<Act>(sort_name(x, l), .Sort(x.clone())).check(s.word == x)) }
+            items.push(kit.item_line<Act>())
+            items.push(kit.item<Act>(l.t("Show archived channels", "Mostrar canais arquivados"), .Archived).check(s.flag))
+        }
+        1 => {
+            let had = if s.account() is .Some(a) { if my_status(a, st) is .Some(x) { x.until > 0 } else { false } } else { false }
+            for i in [0u8, 1, 2, 3, 4, 5, 6] { if i > 0 || had { items.push(kit.item<Act>(after_name(i, l), .After(i)).check(s.page == i.to_i64())) } }
+            items.push(kit.item_line<Act>())
+            items.push(kit.item<Act>(l.t("Choose date and time…", "Escolher data e horário…"), .After(7)).check(s.page == 7))
+        }
+        _ => { let first = local(c).number; for i in 0..14i64 { items.push(kit.item<Act>("${day_name(c, first + i)}, ${short_day(c, first + i)}", .Day(first + i)).check(s.day == first + i)) } }
+    }
+    s.menu.show(at, move items, .Below, at.w)
+}
+
+fn State.act(mut s: State, move a: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move a {
+        .Sort(x) => { s.word = x.clone(); s.roll.to = 0.0; let set = c.set.clone(); set.browse_sort = x; out.push(.Settle(move set)); out.push(.Focus("d0")) }
+        .Archived => { s.flag = !s.flag; out.push(.Focus("d0")) }
+        .After(k) => { s.page = k.to_i64(); if k == 7 { out.push(.Focus("d1")) } }
+        .Day(d) => { s.day = d; out.push(.Focus("d1")) }
+        .Until(x) => if s.at is .Some(.Account { account, .. }) { pause(account, x, st, c, mut out); shut(mut s) } else { s.at_time(x, st, c, mut out) }
+        .Custom => if s.account() is .Some(id) { out.push(.Dialog(.Pause(id))) }
+        .PausePrefs => { out.push(.Settings("notify")); shut(mut s) }
+    }
+    s.fill(st, c)
+}
+
+fn State.finished(mut s: State, k: u64, move r: Option<model.Reply>, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let .Some(x) = s.at else { return }
+    match k {
+        LINES => { if r is .Some(.ChatLines(all)) { for y in all { s.lines.insert(y.0.clone(), y.1.clone()) } }; return }
+        LINK => { if r is .Some(.Link(url)) { out.push(.Copy(url.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }; return }
+        REQUEST => { s.busy = false; if r is .Some(.AppRequest(q)) { s.app = .Some(q.clone()) }; return }
+        JOIN => { s.path = ""; return }
+        LIST => {
+            if x is .EditMe(a) { if st.profile(a, st.account(a).info.me, "") is .Some(p) { if s.f.len() == 2 { if s.f[1].value == s.names[1] { s.f[1].set(p.about) }; s.names[1] = p.about.clone() } } }
+            return
+        }
+        CHAT => {
+            s.busy = false
+            let id = if r is .Some(.Chat(i)) { i.clone() } else { s.path.clone() }
+            let .Some(a) = (if s.who.is_some() { s.who } else if s.account().is_some() { s.account() } else { caller(st) }) else { return }
+            let key = model.ChatKey.new(a, id)
+            if x is .Forward { .. } {
+                if st.find_chat(key) is .Some(i) { if s.page.to_u64() < s.picks.len() { s.picks[s.page.to_u64()] = .Chat(i) }; s.go(st, c, mut out) }
+                return
+            }
+            if !id.is_empty() { out.push(.Open(key)) }
+            shut(mut s)
+            return
+        }
+        _ => {}
+    }
+    s.page -= 1
+    match x {
+        .EditChat(_) | .EditMe(_) => { if s.page > 0 { return }; if !s.err.is_empty() { s.busy = false; return }; out.push(bloody.base.toast(if x is .EditMe(_) { l.t("Profile updated", "Perfil atualizado") } else { l.t("Channel updated", "Canal atualizado") })) }
+        .Status(_) => out.push(bloody.base.toast(if s.text(0).is_empty() && s.emoji.is_none() { l.t("Status cleared", "Status limpo") } else { l.t("Status updated", "Status atualizado") }))
+        .AddPeople(k) => out.push(bloody.base.toast(if s.picks.len() == 1 { l.t("${row_name(s.picks[0], st, s.chans)} was added", "${row_name(s.picks[0], st, s.chans)} entrou") } else { l.t("${s.picks.len()} people were added", "${s.picks.len()} pessoas entraram") }))
+        .Remind(_) => out.push(bloody.base.toast(l.t("Reminder set for ${day_name(c, s.day)}, ${c.now.clock(moment(c, s.day, s.mins))}", "Lembrete criado: ${std.text.lower(day_name(c, s.day))}, ${c.now.clock(moment(c, s.day, s.mins))}")))
+        .Schedule(o) => {
+            out.push(.Draft { place: o.place.clone(), text: model.Rich {}, reply: "" })
+            out.push(.Toast { text: l.t("Message scheduled", "Mensagem agendada"), tone: .Quiet, undo: .Some((l.t("See", "Ver"), [.Go { account: .Some(o.place.chat.account), place: .Drafts }])) })
+        }
+        .Section { id, .. } => out.push(bloody.base.toast(if id.is_empty() { l.t("Section created", "Seção criada") } else { l.t("Section renamed", "Seção renomeada") }))
+        .AddEmoji(_) => out.push(bloody.base.toast(l.t(":${s.f[0].value}: is ready to use", ":${s.f[0].value}: já pode ser usado")))
+        .AppApproval { approve, .. } => { let name = if s.app is .Some(q) { q.app.name.clone() } else { "" }; out.push(bloody.base.toast(if approve { l.t("$name is approved for installation", "$name foi aprovado para instalação") } else { l.t("$name can no longer be installed", "$name não pode mais ser instalado") })) }
+        .Invite(_) => {
+            let sent = s.mails.len()
+            if r is .Some(.Invites(all)) {
+                for y in all { for m in mut s.mails { if std.text.lower(m.text) == std.text.lower(y.email) { m.ok = y.problem.is_empty(); m.why = if m.ok { "" } else { why(y.problem, l) } } } }
+                s.mails.retain { m => !m.ok }
+                sent -= s.mails.len()
+            }
+            if sent > 0 { out.push(bloody.base.toast(l.n(sent, "invitation sent", "invitations sent", "convite enviado", "convites enviados"))) }
+            if !s.mails.is_empty() { s.busy = false; out.push(.Focus("d0")); return }
+        }
+        _ => {}
+    }
+    shut(mut s)
+}

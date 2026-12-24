@@ -1,0 +1,365 @@
+/// Channels of a workspace: browse, create, edit; its sections, its people and its invitations.
+namespace bloody.dialogs
+
+const CARDS: u64 = 4
+const CARD_H: f32 = 196.0
+const CHANNEL_H: f32 = 64.0
+
+fn State.fill_browse(mut s: State, a: model.AccountId, st: store.Store) {
+    let q = s.text(0)
+    let ws = words(q.trim_matches("#").clone())
+    s.chans = []
+    let seen: Set<str> = Set.new()
+    for x in st.chats {
+        if x.chat.key.account != a || x.gone || !x.chat.kind.is_channel() || x.chat.membership != .Member { continue }
+        let _ = seen.insert(x.chat.key.id.clone())
+        s.chans.push(x.chat.clone())
+    }
+    if st.feed(a, .Directory) is .Some(f) { for x in f.items { if x.entry is .Channel(ch) { if !seen.contains(ch.key.id) {
+        let y = ch.clone()
+        if st.find_chat(ch.key) is .Some(i) { y.membership = st.chats[i].chat.membership; if y.membership == .Member { y.membership = .Known } }
+        s.chans.push(move y)
+    } } } }
+    let hits: Vec<(u64, str)> = []
+    for i in 0..s.chans.len() {
+        let x = s.chans[i]
+        if x.shelf == .Retired && !s.flag { continue }
+        let name = store.fold(x.name)
+        if ws.is_empty() || has(name, ws) || has("$name ${store.fold(x.purpose.to_plain())} ${store.fold(x.topic.to_plain())}", ws) { hits.push((i, name)) }
+    }
+    let by = s.word.clone()
+    let chans: view Vec<model.Chat> = s.chans
+    hits.sort_by { (x: (u64, str), y: (u64, str)) -> std.Ordering =>
+        let p = chans[x.0]
+        let r = chans[y.0]
+        let o = if by == "members" { r.members.cmp(p.members) } else if by == "newest" { r.created.cmp(p.created) } else { std.Ordering.Equal }
+        if o == .Equal { x.1.cmp(y.1) } else { o }
+    }
+    s.rows = [Row.Known(h.0) for h in hits]
+    s.tops = kit.Rows.same(s.rows.len(), CHANNEL_H)
+}
+
+fn sort_name(k: str, l: bloody.base.Lang) -> str { match k { "members" => l.t("Most members", "Mais membros"), "newest" => l.t("Newest", "Mais novos"), _ => l.t("A to Z", "A a Z") } }
+
+fn State.browse(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let wait = if st.feed(a, .Directory) is .Some(f) { f.loading || !f.loaded } else { true }
+    kit.modal(mut v, c.t, "browse", sheet(c, l.t("Channels", "Canais"), st.account(a).info.name.clone(), 720.0, 640.0), .Shut) { mut v =>
+        list_keys(mut v, 8)
+        clear_key(s, 0, mut v)
+        v.row("top", ui.Box { gap: kit.S2 }) { mut v =>
+            v.col("q", ui.Box { w: .Fill }) { mut v => s.field(0, mut v, c, kit.Field { placeholder: l.t("Name or description", "Nome ou descrição"), icon: .Some(.MagnifyingGlass) }, true) }
+            if st.caps(a).create_channel { kit.button(mut v, t, "new", l.t("Create channel", "Criar canal"), kit.Btn { icon: .Some(.Plus) }, .Other(0)) }
+        }
+        oops(s, c, mut v)
+        v.row("bar", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+            if wait && s.rows.is_empty() { kit.text(mut v, t, "n", l.t("Loading channels…", "Carregando canais…"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            else {
+                kit.text(mut v, t, "n", l.n(s.rows.len(), "channel", "channels", "canal", "canais"), kit.Txt { size: .Small, color: .Some(t.soft) })
+                if wait { v.spacer("g", .Fixed(8.0), .Fixed(1.0)); kit.spinner(mut v, "w", 13.0, t.soft) }
+            }
+            kit.fill(mut v, "f")
+            v.row("sort", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, style: v.style(ui.Style { radius: kit.R_SMALL, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(7.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                kit.icon(mut v, "i", .SortAscending, 14.0, t.soft)
+                kit.text(mut v, t, "s", "${sort_name(s.word, l)}${if s.flag { l.t(" · with archived", " · com arquivados") } else { "" }}", kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft) })
+                kit.icon(mut v, "c", .CaretDown, 11.0, t.soft, .Bold)
+            }
+            kit.anchor_input(mut v) { r => .Open(0, r) }
+        }
+        let h = std.num.min(640.0, v.height() - 32.0) - 194.0 - (if s.err.is_empty() { 0.0 } else { 50.0 })
+        if s.rows.is_empty() && wait {
+            v.col("wait", ui.Box { h: .Fill, gap: 22.0, pad: ui.Insets.xy(10.0, 12.0) }) { mut v => for i in 0..6u64 { v.col_ix(i, ui.Box { gap: 8.0 }) { mut v => kit.skeleton(mut v, t, "a", 140.0 + 22.0 * (i % 3).to_f32(), 13.0); kit.skeleton(mut v, t, "b", 320.0 - 34.0 * (i % 4).to_f32(), 10.0) } } }
+        } else if s.rows.is_empty() {
+            let q = s.f[0].value.trim().clone()
+            v.col("none", ui.Box { h: .Fill }) { mut v => kit.empty(mut v, t, "e", .Hash, if q.is_empty() { l.t("No channels here yet", "Ainda não há canais aqui") } else { l.t("No channels match “$q”", "Nenhum canal combina com “$q”") }, "") { mut v =>
+                if st.caps(a).create_channel { kit.button(mut v, t, "new", l.t("Create channel", "Criar canal"), kit.Btn { icon: .Some(.Plus) }, .Other(0)) }
+            } }
+        } else {
+            let g = kit.open_list(mut v, "list", s.tops, s.roll, h)
+            for i in g.first..g.end { if s.rows[i] is .Known(k) { s.channel(i, k, st, c, mut v) } }
+            kit.end_list(mut v, t, move g, { m => .Roll(m) })
+        }
+    }
+}
+
+fn State.channel(s: State, i: u64, k: u64, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let x = s.chans[k]
+    let member = x.membership == .Member
+    let on = i == s.hot
+    v.row_ix(i, ui.Box { h: .Fixed(CHANNEL_H), gap: kit.S3, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), ..kit.row_style(t, false, on) }) }) { mut v =>
+        v.describe(ui.SELECTABLE, x.name)
+        let near = on || v.hover_within(v.scope_id())
+        kit.icon(mut v, "i", if x.kind == .PrivateChannel { .Lock } else if x.shelf == .Retired { .Archive } else { .Hash }, 18.0, t.soft)
+        v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.row("n", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                kit.text(mut v, t, "n", x.name, kit.Txt { weight: .Semi })
+                if member { kit.label(mut v, t, "j", l.t("Joined", "Participando"), .Good) }
+                if x.shelf == .Retired { kit.label(mut v, t, "a", l.t("Archived", "Arquivado"), .Quiet) }
+            }
+            let about = if x.purpose.is_blank() { x.topic.to_plain() } else { x.purpose.to_plain() }
+            let n = if x.members > 0 { l.n(x.members.to_u64(), "member", "members", "membro", "membros") } else { "" }
+            kit.text(mut v, t, "d", if about.is_empty() { n } else if n.is_empty() { about } else { "$n · $about" }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+        }
+        if near {
+            if !member && x.shelf != .Retired { kit.button(mut v, t, "join", l.t("Join", "Entrar"), kit.Btn { kind: .Primary, small: true, loading: s.path == x.key.id }, .Drop(k)) }
+            else if member && x.kind == .Channel && !x.general && x.shelf != .Retired { kit.button(mut v, t, "leave", l.t("Leave", "Sair"), kit.Btn { small: true }, .Drop(k)) }
+            kit.button(mut v, t, "view", l.t("View", "Ver"), kit.Btn { small: true }, .Take(i))
+        }
+    }
+    v.on_click(.Take(i))
+    let _ = st
+}
+
+fn State.create(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    kit.modal(mut v, c.t, "create", sheet(c, l.t("Create a channel", "Criar um canal"), "", 480.0, 0.0), .Shut) { mut v =>
+        let n = count(s.f[0].value)
+        s.field(0, mut v, c, kit.Field { label: l.t("Name", "Nome"), placeholder: l.t("e.g. plan-budget", "ex.: plano-orcamento"), icon: .Some(if s.flag { .Lock } else { .Hash }), hint: if n >= 60 { l.t("${80 - n} characters left", "Restam ${80 - n} caracteres") } else { l.t("Lowercase, no spaces.", "Minúsculas, sem espaços.") } })
+        s.field(1, mut v, c, kit.Field { label: l.t("Description (optional)", "Descrição (opcional)"), placeholder: l.t("What is it about?", "Sobre o que é?"), error: if count(s.f[1].value) > 250 { l.t("At most 250 characters.", "No máximo 250 caracteres.") } else { "" } })
+        v.col("see", ui.Box { gap: 2.0 }) { mut v =>
+            kit.radio(mut v, c.t, "pub", kit.Choice { label: l.t("Public", "Público"), hint: l.t("Anyone in the workspace can find it and join.", "Qualquer pessoa do workspace pode achar e entrar."), on: !s.flag }, .Flag(false))
+            kit.radio(mut v, c.t, "priv", kit.Choice { label: l.t("Private", "Privado"), hint: l.t("Only people who are added can see it.", "Só quem for adicionado pode ver."), on: s.flag }, .Flag(true))
+        }
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: l.t("Create", "Criar"), off: s.f[0].value.is_empty() || count(s.f[1].value) > 250, busy: s.busy }, only)
+    }
+}
+
+fn State.start_edit(mut s: State, k: model.ChatKey, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if st.find_chat(k) is .Some(i) { let x = st.chats[i].chat; s.reset([x.name.clone(), x.topic.to_plain(), x.purpose.to_plain()], "d1", mut out) } else { s.reset(["", "", ""], "d1", mut out) }
+}
+fn State.edits(s: State, k: model.ChatKey, st: store.Store) -> Vec<model.Command> {
+    let out: Vec<model.Command> = []
+    let .Some(i) = st.find_chat(k) else { return out }
+    let x = st.chats[i].chat
+    if slug(s.text(0)) != x.name && !s.text(0).is_empty() { out.push(.Rename { chat: k.clone(), name: slug(s.text(0)) }) }
+    if s.text(1) != x.topic.to_plain() { out.push(.SetTopic { chat: k.clone(), text: s.text(1) }) }
+    if s.text(2) != x.purpose.to_plain() { out.push(.SetPurpose { chat: k.clone(), text: s.text(2) }) }
+    out
+}
+fn State.edit_chat(s: State, k: model.ChatKey, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    kit.modal(mut v, c.t, "edit", sheet(c, l.t("Edit channel", "Editar canal"), if st.find_chat(k) is .Some(i) { bloody.base.title(st, i) } else { "" }, 480.0, 0.0), .Shut) { mut v =>
+        s.field(0, mut v, c, kit.Field { label: l.t("Name", "Nome"), icon: .Some(.Hash) })
+        s.field(1, mut v, c, kit.Field { label: l.t("Topic", "Tópico"), placeholder: l.t("What is it about now?", "Qual é o assunto agora?"), hint: l.t("Shown at the top of the conversation.", "Aparece no topo da conversa.") })
+        s.field(2, mut v, c, kit.Field { label: l.t("Description", "Descrição"), placeholder: l.t("What is this channel for?", "Para que serve este canal?") })
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: l.t("Save changes", "Salvar"), off: s.edits(k, st).is_empty(), busy: s.busy }, only)
+    }
+}
+
+fn State.start_section(mut s: State, a: model.AccountId, id: str, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let name = ""
+    let emoji: Option<model.Emoji> = .None
+    for x in st.account(a).sections { if x.id == id { name = x.name.clone(); emoji = x.emoji.clone() } }
+    s.reset([name.clone()], "d0", mut out)
+    s.emoji = move emoji
+    s.word = name
+}
+fn State.smile_button(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.row("smile", ui.Box { w: .Fixed(40.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), hover_bg: .Some(ui.Color.mix_srgb(t.well, t.ink, 0.05)), radius: kit.R, caret_ink: .Some(t.accent) }) }) { mut v =>
+        if s.emoji is .Some(e) { face(mut v, "e", e, a, 22.0, st, c) } else { kit.icon(mut v, "e", .Smiley, 20.0, t.soft) }
+    }
+    v.on_input() { move e => match e.kind {
+        .Down { button: .Right, clicks: _ } | .Key { key: .Backspace, repeat: _ } | .Key { key: .Delete, repeat: _ } => .Send(.Other(9))
+        .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.Smile(e.rect))
+        _ => .Pass
+    } }
+    kit.tip(mut v, c.l.t("Choose an emoji. Right click removes it.", "Escolher um emoji. O botão direito tira."))
+}
+fn State.section(s: State, id: str, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let new = id.is_empty()
+    let .Some(a) = s.account() else { return }
+    kit.modal(mut v, c.t, "section", sheet(c, if new { l.t("Create a section", "Criar uma seção") } else { l.t("Rename this section", "Renomear esta seção") }, l.t("Sections are only yours: no one else sees them.", "As seções são só suas: ninguém mais vê."), 460.0, 0.0), .Shut) { mut v =>
+        v.row("r", ui.Box { gap: kit.S2 }) { mut v =>
+            s.smile_button(a, st, c, mut v)
+            v.col("f", ui.Box { w: .Fill }) { mut v => s.field(0, mut v, c, kit.Field { placeholder: l.t("e.g. Project Unicorn", "ex.: Projeto Unicórnio"), hint: s.left(0, 80, 60), error: if count(s.f[0].value) > 80 { l.t("At most 80 characters.", "No máximo 80 caracteres.") } else { "" } }, true) }
+        }
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: if new { l.t("Create", "Criar") } else { l.t("Save", "Salvar") }, off: count(s.f[0].value) > 80 || (!new && !s.section_moved(a, id, st)), busy: s.busy }) { mut v =>
+            if s.emoji.is_some() { kit.button(mut v, c.t, "none", l.t("Remove emoji", "Tirar emoji"), kit.Btn { kind: .Ghost }, .Other(9)) }
+        }
+    }
+}
+fn State.section_moved(s: State, a: model.AccountId, id: str, st: store.Store) -> bool {
+    for x in st.account(a).sections { if x.id == id { return s.text(0) != x.name || s.emoji != x.emoji } }
+    true
+}
+
+fn State.add_emoji(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    kit.modal(mut v, c.t, "add-emoji", sheet(c, l.t("Add emoji", "Adicionar emoji"), l.t("Everyone in the workspace can use it.", "Todos do workspace podem usar."), 460.0, 0.0), .Shut) { mut v =>
+        v.row("pic", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
+            v.row("p", ui.Box { w: .Fixed(72.0), h: .Fixed(72.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: kit.R_CARD, border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
+                if s.path.is_empty() { kit.icon(mut v, "i", .Image, 26.0, t.faint) } else { kit.portrait(mut v, t, "i", kit.Who { id: "new", name: "", net: .Slack, path: s.path.clone(), image: c.pics.get(s.path, 48.0, 48.0), bare: true }, kit.Portrait { size: 48.0 }) }
+            }
+            v.col("w", ui.Box { w: .Fill, gap: kit.S2 }) { mut v =>
+                kit.para(mut v, t, "s", if s.path.is_empty() { l.t("A square picture, under 128 KB. A GIF moves.", "Uma imagem quadrada, até 128 KB. GIF se move.") } else { file_name(s.path) }, kit.Txt { size: .Small, color: .Some(t.soft) })
+                kit.button(mut v, t, "b", if s.path.is_empty() { l.t("Choose picture", "Escolher imagem") } else { l.t("Change picture", "Trocar imagem") }, kit.Btn { small: true, icon: .Some(.Image) }, .Other(0))
+            }
+        }
+        s.field(0, mut v, c, kit.Field { label: l.t("Name", "Nome"), placeholder: "party-parrot", hint: if s.f[0].value.is_empty() { "" } else { l.t("People type :${s.f[0].value}:", "As pessoas digitam :${s.f[0].value}:") } })
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: l.t("Add", "Adicionar"), off: s.path.is_empty() || s.f[0].value.is_empty(), busy: s.busy }, only)
+    }
+}
+fn file_name(p: str) -> str { let bits = p.split("/"); bits[bits.len() - 1].clone() }
+
+fn State.fill_directory(mut s: State, a: model.AccountId, st: store.Store) {
+    let ws = words(s.text(0))
+    let hits: Vec<(u64, str)> = []
+    for i in 0..st.people.len() {
+        let x = st.people[i]
+        if st.accounts[x.account].info.id != a || x.person.kind != .Human || x.person.deleted || x.person.id == "USLACKBOT" { continue }
+        let name = store.fold(st.person_name(a, x.person.id, ""))
+        if name.is_empty() { continue }
+        if ws.is_empty() || has("$name ${store.fold(x.person.real_name)} ${store.fold(x.person.handle)} ${store.fold(x.person.title)}", ws) { hits.push((i, name)) }
+    }
+    hits.sort_by { (x: (u64, str), y: (u64, str)) -> std.Ordering => x.1.cmp(y.1) }
+    s.rows = [Row.Person(h.0) for h in hits]
+    s.tops = kit.Rows.same((s.rows.len() + CARDS - 1) / CARDS, CARD_H)
+}
+
+fn State.people(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let q = s.f[0].value.trim().clone()
+    kit.modal(mut v, c.t, "people", sheet(c, l.t("People", "Pessoas"), "${st.account(a).info.name} · ${l.n(s.rows.len(), "person", "people", "pessoa", "pessoas")}", 860.0, 680.0), .Shut) { mut v =>
+        v.key(.Up, ui.Mods {}, .Step(0 - CARDS.to_i64()))
+        v.key(.Down, ui.Mods {}, .Step(CARDS.to_i64()))
+        if q.is_empty() { v.key(.Left, ui.Mods {}, .Step(-1)); v.key(.Right, ui.Mods {}, .Step(1)) }
+        v.key(.Enter, ui.Mods { cmd: true }, .Drop(s.hot))
+        clear_key(s, 0, mut v)
+        v.row("top", ui.Box { gap: kit.S2 }) { mut v =>
+            v.col("q", ui.Box { w: .Fill }) { mut v => s.field(0, mut v, c, kit.Field { placeholder: l.t("Name or title", "Nome ou cargo"), icon: .Some(.MagnifyingGlass) }, true) }
+            if st.caps(a).invite_people { kit.button(mut v, t, "inv", l.t("Invite people", "Convidar pessoas"), kit.Btn { icon: .Some(.UserPlus) }, .Other(0)) }
+        }
+        oops(s, c, mut v)
+        let h = std.num.min(680.0, v.height() - 32.0) - 156.0 - (if s.err.is_empty() { 0.0 } else { 50.0 })
+        if s.rows.is_empty() {
+            v.col("none", ui.Box { h: .Fill }) { mut v => kit.empty(mut v, t, "e", .UsersThree, if q.is_empty() { l.t("No one here yet", "Ninguém por aqui ainda") } else { l.t("No one matches “$q”", "Ninguém combina com “$q”") }, "") { mut v =>
+                if st.caps(a).invite_people { kit.button(mut v, t, "inv", l.t("Invite people", "Convidar pessoas"), kit.Btn { icon: .Some(.UserPlus) }, .Other(0)) }
+            } }
+        } else {
+            let g = kit.open_list(mut v, "grid", s.tops, s.roll, h)
+            for line in g.first..g.end {
+                v.row_ix(line, ui.Box { h: .Fixed(CARD_H), gap: kit.S3, pad: ui.Insets { bottom: 12.0 } }) { mut v =>
+                    for j in 0..CARDS {
+                        let i = line * CARDS + j
+                        if i < s.rows.len() { if s.rows[i] is .Person(p) { s.person_card(i, p, a, st, c, mut v) } } else { v.spacer("e$j", .Fill, .Fill) }
+                    }
+                }
+            }
+            kit.end_list(mut v, t, move g, { m => .Roll(m) })
+        }
+    }
+}
+
+fn State.person_card(s: State, i: u64, p: u64, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let x = st.people[p]
+    let on = i == s.hot
+    v.col_ix(i, ui.Box { h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { radius: kit.R_CARD, border_w: 1.0, border: .Some(if on { t.accent } else { t.line }), bg: .Some(if on { t.hover } else { t.raise }), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets { left: 12.0, right: 12.0, top: 16.0, bottom: 12.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+        let name = st.person_name(a, x.person.id, "")
+        v.describe(ui.SELECTABLE, name)
+        let near = on || v.hover_within(v.scope_id())
+        kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, x.person.id, "", 64.0), kit.Portrait { size: 64.0, presence: bloody.base.presence_of(st, a, x.person.id), ground: .Some(t.raise) })
+        v.col("w", ui.Box { gap: 1.0 }) { mut v =>
+            v.row("n", ui.Box { justify: .Center, align: .Center, gap: 5.0 }) { mut v =>
+                kit.text(mut v, t, "n", cut(name, 20), kit.Txt { weight: .Semi })
+                if x.person.status.is_set(st.now) { if x.person.status.emoji is .Some(e) { face(mut v, "e", e, a, 16.0, st, c); kit.tip(mut v, x.person.status.text) } }
+            }
+            kit.text(mut v, t, "t", if x.person.title.is_empty() { x.person.handle } else { x.person.title }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
+        }
+        v.spacer("push", .Fill, .Fill)
+        if near && x.person.id != st.account(a).info.me { kit.button(mut v, t, "m", c.l.t("Message", "Conversar"), kit.Btn { small: true, wide: true, icon: .Some(.ChatCircle) }, .Drop(i)) }
+    }
+    v.on_click(.Take(i))
+}
+
+pub struct Mail { text: str, ok: bool, why: str = "" }
+
+fn plausible(e: str) -> bool {
+    let bits = e.split("@")
+    if bits.len() != 2 { return false }
+    let host = bits[1]
+    !bits[0].is_empty() && host.contains(".") && !host.starts_with(".") && !host.ends_with(".") && !host.contains("..")
+}
+/// Whole addresses become chips. `all` takes the last piece too.
+fn State.absorb(mut s: State, all: bool, l: bloody.base.Lang) {
+    let raw = s.f[0].value.replace(",", " ").replace(";", " ")
+    let bits = raw.split(" ")
+    let n = bits.len()
+    if n == 1 && !all { return }
+    for i in 0..n {
+        if i + 1 == n && !all { break }
+        let e = bits[i].replace("mailto:", "").replace("<", "").replace(">", "").replace("\"", "").trim_matches(".").clone()
+        if e.is_empty() || s.mails.any({ m => std.text.lower(m.text) == std.text.lower(e) }) { continue }
+        let ok = plausible(e)
+        s.mails.push(Mail { text: e, ok, why: if ok { "" } else { why("invalid_email", l) } })
+    }
+    s.f[0].set(if all { "" } else { bits[n - 1].clone() })
+}
+fn State.drop_mail(mut s: State, i: u64) { let k: u64 = 0; s.mails.retain { _m => let keep = k != i; k += 1; keep } }
+
+/// Slack's codes for an address, in words.
+fn why(code: str, l: bloody.base.Lang) -> str {
+    match code.trim().replace(" ", "_") {
+        "already_in_team" => l.t("is already in this workspace", "já está neste workspace")
+        "already_invited" | "already_in_team_invited_user" | "already_pending" => l.t("was already invited", "já foi convidado")
+        "invalid_email" | "bad_email" => l.t("isn't a valid email address", "não é um e-mail válido")
+        "sent_recently" => l.t("was invited recently", "foi convidado há pouco")
+        "user_disabled" | "account_disabled" => l.t("belongs to a deactivated account", "é de uma conta desativada")
+        "domain_not_allowed" | "email_domain_not_allowed" => l.t("is from a domain this workspace doesn't allow", "é de um domínio que o workspace não permite")
+        "invite_limit_reached" => l.t("hit the invitation limit", "atingiu o limite de convites")
+        "not_allowed" | "no_perms" => l.t("can't be invited: you don't have permission", "não pode ser convidado: você não tem permissão")
+        "team_invites_disabled" | "invites_disabled" => l.t("can't be invited: invitations are turned off", "não pode ser convidado: os convites estão desligados")
+        "admin_approval_required" => l.t("needs an admin's approval", "precisa da aprovação de um admin")
+        _ => l.t("could not be invited", "não pôde ser convidado")
+    }
+}
+
+fn State.fill_channels(mut s: State, a: model.AccountId, st: store.Store) {
+    let ws = words(s.text(1).trim_matches("#").clone())
+    let hits = latest(st, [i for i in 0..st.chats.len() if takes(st, i, a) && st.chats[i].chat.kind.is_channel() && !s.picks.contains(.Chat(i)) && has(store.fold(st.chats[i].chat.name), ws)])
+    s.rows = [Row.Chat(hits[i]) for i in 0..std.num.min(hits.len(), 4)]
+    s.tops = kit.Rows.same(s.rows.len(), kit.PERSON_ROW)
+}
+
+fn State.invite(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    kit.modal(mut v, c.t, "invite", sheet(c, l.t("Invite people", "Convidar pessoas"), l.t("To ${st.account(a).info.name}", "Para ${st.account(a).info.name}"), 520.0, 0.0), .Shut) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Go)
+        v.col("to", ui.Box { gap: 8.0 }) { mut v =>
+            if s.f[0].value.is_empty() && !s.mails.is_empty() { v.key(.Backspace, ui.Mods {}, .Drop(1000 + s.mails.len() - 1)) }
+            for i in 0..s.mails.len() {
+                let m = s.mails[i]
+                v.row_ix(i, ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+                    let ink = if m.ok { t.accent_ink } else { t.red_ink }
+                    v.row("c", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink.with_alpha(0.13)), hover_bg: .Some(ink.with_alpha(0.22)), pad: ui.Insets.xy(11.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                        kit.text(mut v, t, "s", m.text, kit.Txt { size: .Small, weight: .Medium, color: .Some(ink) })
+                        kit.icon(mut v, "x", .X, 11.0, ink, .Bold)
+                    }
+                    v.on_click(.Drop(1000 + i))
+                    if !m.why.is_empty() { kit.text(mut v, t, "w", m.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill }) }
+                }
+            }
+            s.field(0, mut v, c, kit.Field { label: l.t("Emails", "E-mails"), placeholder: "ana@${if st.account(a).info.detail.is_empty() { "example.com" } else { st.account(a).info.detail.replace(".slack.com", ".com") }}", icon: .Some(.EnvelopeSimple), hint: l.t("Split them with a comma or a space.", "Separe com vírgula ou espaço.") })
+        }
+        v.col("ch", ui.Box { gap: 8.0 }) { mut v =>
+            if !s.picks.is_empty() { s.chips(480.0, st, c, mut v) }
+            s.field(1, mut v, c, kit.Field { label: l.t("Channels (optional)", "Canais (opcional)"), placeholder: l.t("Search your channels", "Buscar seus canais"), icon: .Some(.Hash) }, true)
+            if !s.rows.is_empty() { v.row("sug", ui.Box { gap: 6.0 }) { mut v => for i in 0..s.rows.len() { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.chip(mut v, t, "c", kit.Chip { label: cut(row_name(s.rows[i], st, s.chans), 16), on: i == s.hot }, .Take(i)) } } } }
+        }
+        s.field(2, mut v, c, kit.Field { label: l.t("Message (optional)", "Mensagem (opcional)"), placeholder: l.t("A few words of welcome", "Algumas palavras de boas-vindas") })
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: l.t("Send invitations", "Enviar convites"), off: s.mails.is_empty() && s.f[0].value.is_empty(), busy: s.busy }, only)
+    }
+}

@@ -340,6 +340,7 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         s.run(move more)
     }
     bloody.inbox.follow(mut s.x.inbox, s.st, s.ns)
+    bloody.dialogs.follow(mut s.x.dialogs, s.st, s.c)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
     s.net_at = s.net.deadline(s.st, s.ns)
