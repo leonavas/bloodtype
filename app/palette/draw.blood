@@ -41,7 +41,8 @@ pub fn layer<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks
                                 v.stack("log-$i-$key", ui.Box { h: .Fill, pad: ui.Insets { bottom: 6.0 }, style: v.style(ui.Style { clip_children: true, fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
                                     let empty = if s.pre.line is .Some(x) { st.rows(x).is_empty() } else { true }
                                     if s.alone { v.scope("one", { move m => wrap(move m) }) { mut v => alone(s, st, c, pw, mut v) } }
-                                    else if empty && !(s.peeked && s.pre.line is .Some(x) && !st.timeline(x).loading) { bloody.chat.waiting(t, mut v) }
+                                    else if empty && s.looked { v.col("no", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => kit.text(mut v, t, "s", c.l.t("No messages here yet", "Ainda não há mensagens aqui"), kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+                                    else if empty { bloody.chat.waiting(t, mut v) }
                                     else { bloody.chat.timeline(s.pre, st, c, blocks, now, pw, mut v, { move m => wrap(.Feed(move m)) }) }
                                 }
                                 if s.can_reply(st) { v.scope("write", { move m => wrap(move m) }) { mut v => composer(s, st, c, pw, mut v) } }
@@ -169,6 +170,7 @@ fn tabs(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
                 kit.tip(mut v, tab_name(TABS[i], c.l), .Below, "Alt+${i + 1}")
             }
             kit.fill(mut v, "f")
+            if s.words().is_empty() && s.pills.is_empty() && s.edit.is_none() && !s.sigil && card_w(c) >= 940.0 { kit.text(mut v, t, "h", c.l.t("@ people   # channels   > actions   in: from: has:", "@ pessoas   # canais   > ações   in: from: has:"), kit.Txt { size: .Tiny, color: .Some(t.soft) }); v.spacer("g", .Fixed(8.0), .Fixed(1.0)) }
             if s.tab is .All | .Messages | .Files && !s.lanes.is_empty() {
                 let near = State.sort(c) == .Newest
                 kit.button(mut v, t, "sort", if near { c.l.t("Most recent", "Mais recentes") } else { c.l.t("Most relevant", "Mais relevantes") }, kit.Btn { kind: .Ghost, small: true, icon: .Some(if near { .SortDescending } else { .Sparkle }), tip: c.l.t("Order of messages and files (Ctrl+S)", "Ordem de mensagens e arquivos (Ctrl+S)") }, .Sort)
@@ -268,7 +270,7 @@ fn quiet_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, w: f32, mut 
         }
         .Fault(i) => {
             let x: view Lane = s.lanes[i]
-            let why = if x.phase is .Bad(p) { bloody.base.problem(l, p) } else { "" }
+            let why = if x.phase is .Bad(p) { bloody.base.problem(l, p).split(". ")[0] } else { "" }
             v.row("f", ui.Box { h: .Fill, gap: 9.0, align: .Center, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
                 kit.icon(mut v, "i", .WarningCircle, 16.0, t.red_ink, .Fill)
                 kit.text(mut v, t, "s", "${st.account(x.account).info.name}: $why", kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill })
@@ -296,10 +298,10 @@ fn quiet_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, w: f32, mut 
         if r is .Messages | .Files {
             for i in 0..s.lanes.len() {
                 let x: view Lane = s.lanes[i]
-                if x.files != (r is .Files) || x.phase is .Done { continue }
+                if x.files != (r is .Files) || x.phase is .Done | .Bad(_) { continue }
                 v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(16.0), gap: 5.0, align: .Center }) { mut v =>
-                    if x.phase is .Bad(_) { kit.icon(mut v, "i", .WarningCircle, 13.0, t.red_ink, .Fill) } else { kit.spinner(mut v, "i", 11.0, t.soft) }
-                    kit.text(mut v, t, "n", st.account(x.account).info.name, kit.Txt { size: .Tiny, color: .Some(if x.phase is .Bad(_) { t.red_ink } else { t.soft }) })
+                    kit.spinner(mut v, "i", 11.0, t.soft)
+                    kit.text(mut v, t, "n", st.account(x.account).info.name, kit.Txt { size: .Tiny, color: .Some(t.soft) })
                 }
             }
         }
@@ -319,7 +321,7 @@ fn two_lines(c: bloody.base.Ctx, q: str, name: str, tail: str, line: str, line_q
     v.col("w", ui.Box { w: .Fixed(w), gap: 1.0 }) { mut v =>
         v.row("a", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
             let tw = if tail.is_empty() { 0.0 } else { v.measure_text(tail, kit.font(.Small)) + 8.0 }
-            marked(mut v, t, "n", name, q, kit.Txt { weight: if strong { .Bold } else { .Medium } }, ground, w - std.num.min(tw, w * 0.5))
+            marked(mut v, t, "n", name, q, kit.Txt { weight: if strong { .Bold } else { .Medium } }, ground, w - std.num.min(tw, std.num.max(w * 0.28, 58.0)))
             if !tail.is_empty() { kit.text(mut v, t, "t", tail, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
         }
         if !line.is_empty() { marked(mut v, t, "l", line, line_q, kit.Txt { size: .Small, color: .Some(t.soft) }, ground, w) }
@@ -473,8 +475,9 @@ fn found_message(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, i: u64, 
         let text = m.plain.replace("\n", " ")
         if text.is_empty() { text = l.t("Attachment", "Anexo") }
         let hits = store.highlight(text, q)
-        if !hits.is_empty() && hits[0].0 > 40 && text.len() > 90 {
+        if !hits.is_empty() && hits[0].1.to_u64() + 6 > s.cols * 2 {
             let from = text.floor_char_boundary(hits[0].0.to_u64() - 24)
+            while from < hits[0].0.to_u64() && text.byte(from - 1) != 32 { from += 1 }
             text = "…${text[from..text.len()]}"
             hits = store.highlight(text, q)
         }
@@ -525,6 +528,5 @@ fn foot(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
         kit.fill(mut v, "f")
         if s.opening > 0 { kit.spinner(mut v, "w", 13.0, t.soft) }
         if !s.said.is_empty() { v.row("said", ui.Box { w: .Hug, gap: 5.0, align: .Center, style: v.style(ui.Style { fade_enter: true, fade_exit: true }) }) { mut v => kit.text(mut v, t, "s", s.said, kit.Txt { size: .Small, weight: .Medium }) } }
-        else if s.words().is_empty() && s.pills.is_empty() && s.edit.is_none() && card_w(c) >= 940.0 { kit.text(mut v, t, "h", l.t("@ people   # channels   > actions   in: from: has:", "@ pessoas   # canais   > ações   in: from: has:"), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
     }
 }

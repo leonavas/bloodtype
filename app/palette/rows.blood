@@ -23,7 +23,7 @@ fn State.height(s: State, r: Row) -> f32 {
         .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You | .Pick => 32.0
         .Chat(_) | .Person(_) | .Number(_) => 50.0
         .Act(_) | .Value(_) => 42.0
-        .Msg(l, i) => if s.hit(l, i).plain.len() > 44 { 76.0 } else { 58.0 }
+        .Msg(l, i) => if s.hit(l, i).plain.len() > s.cols { 76.0 } else { 58.0 }
         .File(_, _) => 54.0
         .More(_) | .AllUnread => 34.0
         .Wait => 126.0
@@ -75,6 +75,8 @@ fn State.count(s: State, files: bool) -> u64 {
 /// height on the screen, whatever comes in above it.
 fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
     let old = s.mark.clone()
+    s.known = st.chats.len() + st.people.len()
+    s.cols = ((list_w(c) - 96.0) / 7.9).to_u64()
     let gap = if s.at < s.tops.tops.len() { s.tops.tops[s.at] - s.scroll.to } else { 0.0 }
     let first = store.NONE
     let rows: Vec<Row> = []

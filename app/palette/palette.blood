@@ -52,6 +52,13 @@ pub struct State {
     tops: kit.Rows = kit.Rows { tops: [], total: 0.0 }
     at: u64 = 0
     mark: str = ""
+    /// Chats and people when the rows were built: more of them can come while it is open.
+    known: u64 = 0
+    /// The load of the preview, and that it ended.
+    peeking: u64 = 0
+    looked: bool = false
+    /// Letters in one line of a message.
+    cols: u64 = 44
     scroll: kit.Scroll = kit.Scroll {}
     /// A new number makes the list take its place at once, without a motion.
     turn: u64 = 0
@@ -194,7 +201,7 @@ fn State.lay_lanes(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) 
     let wait = false
     for a in st.accounts {
         let id = a.info.id
-        if a.gone || a.conn.needs_user() || (only.is_some() && only != .Some(id)) || s.tab is .Actions && s.sigil { continue }
+        if a.gone || a.conn.needs_user() || a.conn is .Failed { .. } || (only.is_some() && only != .Some(id)) || s.tab is .Actions && s.sigil { continue }
         let text = s.text_for(a.info.network, words)
         let enough = if a.info.network == .Slack { text.len() >= 2 } else { words.len() >= 2 }
         if !enough || !a.info.caps.search_messages { continue }
@@ -263,6 +270,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, now: u64, st: store.Store,
             if s.peek_at > 0 && now >= s.peek_at { s.peek(st, c, mut out) }
         }
         .Answer { tag, outcome } => {
+            if tag == s.peeking { s.looked = true; return }
             if tag == s.linking {
                 match move outcome { .Reply(.Link(x)) => { out.push(.Copy(move x)); s.say(c.l.t("Link copied", "Link copiado"), now) }, .Problem(p) => s.say(bloody.base.problem(c.l, p), now), _ => {} }
                 return
@@ -376,6 +384,8 @@ fn State.look(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     s.writing = false
     s.answer.set("")
     s.peeked = false
+    s.looked = false
+    s.peeking = 0
     s.peek_at = 0
     s.alone = false
     let .Some((p, id)) = s.place(st) else { bloody.chat.turn(mut s.pre, .None); return }
@@ -394,13 +404,21 @@ fn State.peek(mut s: State, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<b
     s.peeked = true
     if s.place(st) is .Some((p, id)) {
         s.pre.asked = id.clone()
-        out.push(.Do { account: p.chat.account, command: .Load { place: p.clone(), range: if id.is_empty() { .Newest } else { .Around(id.clone()) } } })
+        s.tags += 1
+        s.peeking = s.tags
+        out.push(.Want { from: .Palette, tag: s.tags, account: p.chat.account, command: .Load { place: p.clone(), range: if id.is_empty() { .Newest } else { .Around(id.clone()) } } })
     }
 }
 
 /// Like the ones of `bloody.chat`, for the preview: after every change of the store, and after every frame.
 pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
-    if !s.on || s.alone { return }
+    if !s.on { return }
+    if s.known != st.chats.len() + st.people.len() {
+        let mark = s.mark.clone()
+        s.build(st, c, false)
+        if s.mark != mark { s.look(st, c, now); return }
+    }
+    if s.alone { return }
     let was = s.pre.seek.clone()
     bloody.chat.follow(mut s.pre, st, c, now)
     if !was.is_empty() && s.pre.seek.is_empty() { s.pre.flash_until = std.u64.MAX }
@@ -484,7 +502,7 @@ pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.C
     if s.mark != was { s.look(st, c, now) }
 }
 
-fn State.wipe(mut s: State) { s.f.set(""); s.pills = []; s.edit = .None; s.saved = ""; s.all_unread = false; if s.tab == .Messages { s.tab = .All } }
+fn State.wipe(mut s: State) { if !s.pills.is_empty() && s.tab == .Messages { s.tab = .All }; s.f.set(""); s.pills = []; s.edit = .None; s.saved = ""; s.all_unread = false }
 fn State.leave_edit(mut s: State) { s.edit = .None; let x = s.saved.clone(); s.f.set(x); s.saved = "" }
 
 fn State.take(mut s: State, i: u64, now: u64, st: store.Store, c: bloody.base.Ctx) {
