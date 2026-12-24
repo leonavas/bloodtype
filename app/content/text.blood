@@ -2,7 +2,7 @@
 namespace bloody.content
 
 enum Target { None, Link(str), Person(str), Chat(str) }
-struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool }
+struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool, smiles: Vec<bloody.base.Smile> }
 
 fn face(marks: model.Marks) -> kit.Weight {
     let b = marks.has(model.BOLD)
@@ -15,7 +15,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
     for p in r.paras {
         let size: kit.Size = if r.jumbo { .Huge } else if p.kind is .Heading { level } { if level <= 1 { .Title } else { .Lead } } else { .Body }
         let code = p.kind is .Code { .. }
-        let one = Piece { spans: [], back: [], to: [], x: p.indent.to_f32() * 20.0 + (if p.quote { 12.0 } else { 0.0 }), line: size.line(), bullet: "", code, quote: p.quote }
+        let one = Piece { spans: [], back: [], to: [], x: p.indent.to_f32() * 20.0 + (if p.quote { 12.0 } else { 0.0 }), line: size.line(), bullet: "", code, quote: p.quote, smiles: [] }
         match p.kind {
             .Bullet => { one.bullet = "•"; one.x += 18.0 }
             .Numbered { n } => { one.bullet = "$n."; one.x += 24.0 }
@@ -40,7 +40,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
             match s.atom {
                 .Person(id) => { x.text = "@${st.person_name(e.account, id, if s.text.starts_with("@") { s.text[1..s.text.len()].clone() } else { s.text.clone() })}"; to = .Person(id.clone()) }
                 .Chat(id) => { let k = st.find_chat(model.ChatKey.new(e.account, id)); x.text = if k is .Some(i) { bloody.base.title(st, i) } else { s.text.clone() }; to = .Chat(id.clone()) }
-                .Emoji(m) => { x.text = if m.glyph.is_empty() { ":${m.name}:" } else { m.glyph.clone() }; if bloody.base.picture(st, e.account, m.pic) is .Some(path) { x.image = c.pics.get(path, size.pt() + 4.0, size.pt() + 4.0) } }
+                .Emoji(m) => { let k = bloody.base.smile(st, c, e.account, m, bloody.base.smile_side(size)); x = k.span(x.font, x.color); one.smiles.push(move k) }
                 _ => {}
             }
             if s.atom is .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) {
@@ -81,6 +81,7 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
         let pad: f32 = if p.code { 10.0 } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad * 2.0, p.line)
         v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 2.0 + (if p.code { 8.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
+            for k in p.smiles { k.mark(mut v) }
             if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: 8.0 }) }) }
             if p.quote { v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.line_strong), corners: .Capsule }) }) }
             if !p.bullet.is_empty() { kit.place(mut v, "b", p.x - 18.0, 0.0) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) } }

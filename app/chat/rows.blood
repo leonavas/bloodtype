@@ -55,7 +55,7 @@ fn reactions(x: Row, m: model.Message, ground: ui.Color, mut v: ui.View<Msg>) {
             let r: view model.Reaction = m.reactions[i]
             let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.22 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.3 } else { 0.13 })), corners: .Capsule, caret_ink: .Some(t.accent) })
             v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
-                kit.text(mut v, t, "e", if r.emoji.glyph.is_empty() { ":${r.emoji.name}:" } else { r.emoji.glyph.clone() }, kit.Txt {})
+                bloody.base.emoji(mut v, x.st, x.c, "e", m.key.chat.account, r.emoji)
                 if r.count > 1 || x.st.caps(m.key.chat.account).react_many { kit.text(mut v, t, "n", "${r.count}", kit.Txt { size: .Small, weight: .Medium, color: .Some(if r.mine { t.accent_ink } else { t.soft }) }) }
             }
             v.on_click(.React(x.r.msg, i))

@@ -14,7 +14,11 @@ pub struct Span {
     pub strike: bool = false
     pub atom: bool = false
     pub image: ui.ImageId = ui.ImageId.none()
+    /// Keeps the place of `image` while the picture is on its way, so nothing moves when it comes.
+    pub hold: bool = false
 }
+
+fn Span.is_pic(s: Span) -> bool { s.hold || !s.image.is_none() }
 
 /// A piece of one span on one line. `from..to` are bytes of the span, `at` its byte in the whole text.
 @derive(Copy)
@@ -35,7 +39,7 @@ pub struct Layout {
 const PILL_PAD: f32 = 4.0
 
 fn span_width<Msg>(mut v: ui.View<Msg>, s: Span, text: str) -> f32 {
-    if !s.image.is_none() { return s.font.effective_pt() + 4.0 }
+    if s.is_pic() { return s.font.effective_pt() + 4.0 }
     let w = v.measure_text(text, s.font)
     if s.atom { w + PILL_PAD * 2.0 } else { w }
 }
@@ -135,7 +139,7 @@ pub fn layout_host(host: u64, spans: Vec<Span>, width: f32, line_h: f32, max_lin
                 at = end
                 continue
             }
-            let w = if !s.image.is_none() { s.font.effective_pt() + 4.0 } else {
+            let w = if s.is_pic() { s.font.effective_pt() + 4.0 } else {
                 host_width(host, s.text[at..end], s.font) + (if s.atom { PILL_PAD * 2.0 } else { 0.0 })
             }
             let blank = !s.atom && s.text.byte(at) == 32
@@ -219,7 +223,7 @@ pub fn paint<Msg>(mut v: ui.View<Msg>, spans: Vec<Span>, l: Layout, sel: (u32, u
     for i in 0..l.frags.len() {
         let f = l.frags[i]
         let s: view Span = spans[f.span.to_u64()]
-        if !s.image.is_none() || f.w <= 0.0 { continue }
+        if s.is_pic() || f.w <= 0.0 { continue }
         let y = f.line.to_f32() * l.line_h
         let pad: f32 = if s.atom { PILL_PAD } else { 0.0 }
         let size = s.font.effective_pt()
