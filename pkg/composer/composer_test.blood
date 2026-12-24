@@ -122,3 +122,9 @@ test "a text area keeps words only and stops at its limit" {
     a.put("- c")
     assert a.text() == "a\nb- c"
 }
+
+test "spaces at the end stay home" {
+    let r = model.Rich.plain("oi  tudo \n \n")
+    trim_end(mut r)
+    assert r.to_plain() == "oi  tudo"
+}

@@ -94,6 +94,8 @@ pub fn State.people_shown(s: State) -> Vec<u64> {
     out
 }
 /// The user is at a name, a channel or a command: `Book` must be ready.
+/// Where the box begins on the screen; 0 before the first frame.
+pub fn State.box_top(s: State) -> f32 { s.frame.y }
 pub fn State.asks_names(s: State) -> bool { if s.pad.focused { s.pad.ed.token().is_some() } else { false } }
 /// The list was made from an older `Book`.
 pub fn State.look_again(mut s: State, c: Ctx, b: Book) { if s.pad.focused { s.sug.token = .None; s.sug.rows = []; s.sug.update(s.pad.ed, c, b) } }
@@ -497,13 +499,14 @@ fn State.send(mut s: State, c: Ctx, b: Book, when: Option<i64>, mut out: Vec<Ask
         return
     }
     if !s.ready(c) { return }
+    trim_end(mut text)
     if c.rich() && c.caps.slash_commands && s.files.is_empty() && !c.note && when.is_none() {
         let line = text.to_plain()
         if line.starts_with("/") && line.len() > 1 && line.byte(1) != 47 && line.byte(1) != 32 {
             let cut = std.num.min(line.find(" ") ?? line.len(), line.find("\n") ?? line.len())
             let name = line[1..cut].clone()
             if !name.contains("/") {
-                if !b.commands_wait && !b.commands.any({ x => x.name == name }) { out.push(.Toast { text: c.say("/$name is not a valid command. To send it as a message, put a space before the /.", "/$name não é um comando válido. Para enviar como mensagem, coloque um espaço antes da /."), tone: .Warn }); return }
+                if !b.commands_wait && !b.commands.any({ x => x.name == name }) { out.push(.Toast { text: c.say("/$name does not exist. To send it, put a space before the /", "/$name não existe. Para enviar, ponha um espaço antes da /"), tone: .Warn }); return }
                 let all = slacktext.to_markup(text)
                 out.push(.Slash { name: name.clone(), text: if name.len() + 1 < all.len() { all[name.len() + 1..all.len()].trim().clone() } else { "" } })
                 s.sent(c, false, mut out)
@@ -527,6 +530,22 @@ fn State.send(mut s: State, c: Ctx, b: Book, when: Option<i64>, mut out: Vec<Ask
         out.push(.Schedule { out: move one, when: w, said: c.say("Scheduled for ${when_text(c, w)}", "Agendada para ${when_text(c, w)}") })
     } else { out.push(.Send(move one)) }
     s.sent(c, keep, mut out)
+}
+
+/// Spaces and empty lines at the end do not go: the networks drop them, and then their copy looks like another message.
+fn trim_end(mut r: model.Rich) {
+    while !r.paras.is_empty() {
+        let k = r.paras.len() - 1
+        while !r.paras[k].spans.is_empty() {
+            let i = r.paras[k].spans.len() - 1
+            if !(r.paras[k].spans[i].atom is .None) { return }
+            let t = r.paras[k].spans[i].text.trim_end().clone()
+            if !t.is_empty() { r.paras[k].spans[i].text = move t; return }
+            let _ = r.paras[k].spans.try_remove(i)
+        }
+        if k == 0 || !(r.paras[k].kind is .Plain) { return }
+        let _ = r.paras.try_remove(k)
+    }
 }
 
 fn channel_named(b: Book, name: str) -> Option<model.Atom> {
