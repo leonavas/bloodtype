@@ -350,7 +350,7 @@ W-348	F05-composer	done
 W-349	F05-composer	done	
 W-350	F05-composer	done	
 W-351	F05-composer	done	
-W-352	F05-composer	todo	
+W-352	F05-composer	done	
 W-353	F05-composer	done	
 W-354	F05-composer	done	
 W-355	F05-composer	done	
@@ -363,7 +363,7 @@ W-361	F05-composer	done
 W-362	F05-composer	done	
 W-363	F05-composer	done	
 W-364	F05-composer	done	
-W-365	F05-composer	todo	
+W-365	F05-composer	done	
 W-366	F05-composer	done	
 W-367	F05-composer	done	
 W-368	F05-composer	done	
@@ -407,7 +407,7 @@ W-405	F05-composer	done
 W-406	F05-composer	done	
 W-407	F05-composer	done	
 W-408	F05-composer	done	
-W-409	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-409	F05-composer	done	composer: animação só com o ponteiro em cima
 W-410	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-411	F05-composer	done	
 W-412	F09-midia-arquivos	todo	
@@ -1197,7 +1197,7 @@ S-505	F05-composer	done
 S-506	F05-composer	done	
 S-507	F05-composer	done	
 S-508	F05-composer	done	
-S-509	F05-composer	todo	
+S-509	F05-composer	done	
 S-510	F05-composer	done	
 S-511	F05-composer	done	
 S-512	F05-composer	done	
@@ -1209,8 +1209,8 @@ S-517	F05-composer	done
 S-518	F05-composer	done	
 S-519	F05-composer	done	
 S-520	F05-composer	done	
-S-521	F05-composer	todo	
-S-522	F05-composer	todo	
+S-521	F05-composer	done	
+S-522	F05-composer	done	
 S-523	F05-composer	done	
 S-524	F05-composer	done	
 S-525	F05-composer	done	
@@ -1233,7 +1233,7 @@ S-541	F05-composer	done
 S-542	F05-composer	done	
 S-543	F05-composer	done	
 S-544	F05-composer	done	
-S-545	F05-composer	todo	
+S-545	F05-composer	done	feito no composer; mensagens e reações ainda usam a fonte do sistema (app/base/emoji.blood)
 S-546	F07-ctrlk	done	
 S-547	F07-ctrlk	done	
 S-548	F07-ctrlk	done	
