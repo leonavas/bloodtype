@@ -57,7 +57,7 @@ pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHo
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
 
 /// How much more than a small box it takes from the bottom of the window: toasts go up by this.
-pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
+pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
 
 /// Something of the composer is open over the window and takes the keyboard.
 pub fn busy(s: State) -> bool { s.s.busy_with() }
@@ -314,6 +314,9 @@ pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
     s.w = w
     s.h = h
     let .Some(k) = s.ctx(st, c, w) else { s.heard = []; s.answer(st, c, mut out); return }
+    let at = composer.due(s.s)
+    let woke = at > 0 && at <= s.ns
+    if woke { composer.tick(mut s.s, k, mut s.art, mut s.out) }
     let fresh = s.book(st, c, k, emoji, buried)
     if s.ask_members { s.ask_members = false; s.want(k.place.chat.account, .Hush, .ChatInfo(k.place.chat.clone()), mut out) }
     for x in move std.mem.replace(mut s.heard, []) {
@@ -321,6 +324,7 @@ pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
         composer.heard(mut s.s, move x, k, s.b, mut s.out)
         fresh = true
     }
+    fresh = fresh || woke
     let art = s.art.rev
     s.art.pictures = k.caps.custom_emoji && c.set.slack_emoji
     for x in probe.remotes {

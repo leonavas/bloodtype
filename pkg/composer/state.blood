@@ -246,6 +246,7 @@ pub fn on(mut s: State, move m: Msg, c: Ctx, b: Book, art: Art, mut out: Vec<Ask
     match move m {
         .Pad(p) => { s.pad_on(move p, c, b, mut out) }
         .Note(p) => {
+            if p is .Key { key, mods } { if key == .Enter && mods.cmd { on(mut s, .Ok, c, b, art, mut out); return } }
             let key: Option<(ui.KeyIn, ui.Mods)> = if p is .Key { key, mods } { .Some((key, mods)) } else { .None }
             s.note.on(move p, c.now(), c.ns, s.host)
             if key is .Some(k) { s.note.key(k.0, k.1, c.now(), s.host, b.names) }

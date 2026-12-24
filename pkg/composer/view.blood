@@ -624,6 +624,7 @@ fn State.films_seen(s: State, b: Book, art: Art) -> Vec<str> {
     let out: Vec<str> = []
     for p in s.pad.ed.doc.paras { for x in p.spans { if x.atom is .Emoji(e) { if e.animated { out.push(art.file(e.pic)) } } } }
     if s.pick.open || s.sug.open() { for e in b.custom { if e.animated && out.len() < 40 { out.push(art.file(e.pic)) } } }
+    if s.pick.open && s.pick.tab == 1 { if s.pick.over is .Some(i) { if b.stickers is .Some(all) { if i < all.len() { let f = art.file(all[i].pic); if ext_of(f) == "webp" { out.push(f) } } } } }
     if (s.dlg is .Emoji) && ext_of(s.emoji_path) == "gif" { out.push(s.emoji_path.clone()) }
     out
 }
