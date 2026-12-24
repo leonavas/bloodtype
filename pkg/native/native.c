@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
@@ -124,4 +125,78 @@ int64_t native_accept_read(int32_t fd, uint8_t *buf, uint64_t cap) {
     }
     close(c);
     return (int64_t)n;
+}
+
+// ---- local sockets with a door policy ----
+
+static int32_t native_same_user(int fd) {
+    struct ucred who;
+    socklen_t n = sizeof(who);
+    return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &who, &n) == 0 && who.uid == geteuid();
+}
+
+static int32_t native_address(struct sockaddr_un *a, const uint8_t *path, uint64_t len) {
+    memset(a, 0, sizeof(*a));
+    a->sun_family = AF_UNIX;
+    if (len == 0 || len >= sizeof(a->sun_path) || memchr(path, 0, len)) return -ENAMETOOLONG;
+    memcpy(a->sun_path, path, len);
+    return 0;
+}
+
+// The lock file, not the socket, says who is first: two programs that start together cannot both win.
+int32_t native_listen(const uint8_t *path, uint64_t len) {
+    struct sockaddr_un a;
+    char lock[sizeof(a.sun_path) + 8];
+    int32_t bad = native_address(&a, path, len);
+    if (bad) return bad;
+    memcpy(lock, a.sun_path, len);
+    memcpy(lock + len, ".lock", 6);
+    int held = open(lock, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (held < 0) return -errno;
+    if (flock(held, LOCK_EX | LOCK_NB) != 0) { close(held); return -EADDRINUSE; }
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) { int e = errno; close(held); return -e; }
+    unlink(a.sun_path);
+    mode_t old = umask(0177);
+    int failed = bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(fd, 16) != 0;
+    int e = errno;
+    umask(old);
+    if (failed) { close(fd); close(held); return -e; }
+    return fd;
+}
+
+int32_t native_accept(int32_t listener) {
+    int c = accept4(listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (c < 0) return -errno;
+    if (!native_same_user(c)) { close(c); return -EPERM; }
+    return c;
+}
+
+int32_t native_connect(const uint8_t *path, uint64_t len) {
+    struct sockaddr_un a;
+    int32_t bad = native_address(&a, path, len);
+    if (bad) return bad;
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return -errno;
+    int e = 0;
+    for (int i = 0; i < 50; i++) {
+        e = connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0 ? 0 : errno;
+        if (e == EISCONN) e = 0;
+        if (e != EAGAIN && e != EINTR) break;
+        (void)poll(NULL, 0, 20);
+    }
+    if (e == EINPROGRESS || e == EALREADY) {
+        struct pollfd p = { .fd = fd, .events = POLLOUT };
+        socklen_t n = sizeof(e);
+        if (poll(&p, 1, 1000) != 1) e = ETIMEDOUT;
+        else if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &n) != 0) e = errno;
+    }
+    if (e == 0 && !native_same_user(fd)) e = EPERM;
+    if (e != 0) { close(fd); return -e; }
+    return fd;
+}
+
+int32_t native_wait(int32_t fd, int32_t ms) {
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    return poll(&p, 1, ms) > 0;
 }

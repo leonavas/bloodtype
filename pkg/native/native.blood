@@ -15,6 +15,10 @@ pub shareable extern service Sys {
     priv fn single(path: [u8], msg: [u8]) -> i32 = "native_single_instance"
     priv fn accept_read(fd: i32, mut buf: [u8]) -> i64 = "native_accept_read"
     priv fn watch(path: [u8]) -> i32 = "native_watch_dir"
+    priv fn listen_at(path: [u8]) -> i32 = "native_listen"
+    priv fn accept_one(listener: i32) -> i32 = "native_accept"
+    priv fn connect_to(path: [u8]) -> i32 = "native_connect"
+    priv fn wait_for(fd: i32, ms: i32) -> i32 = "native_wait"
 }
 
 const EAGAIN: i64 = -11
@@ -138,4 +142,91 @@ pub fn accept_line(listener: i32) -> str needs { Sys } {
     let n = Sys.accept_read(listener, mut buf)
     if n <= 0 { return "" }
     std.text.from_utf8_lossy(buf[0..n.to_u64()])
+}
+
+// ---- Local sockets with a door policy ----
+
+const EADDRINUSE: i32 = -98
+
+pub enum Door { Open(i32), Taken, Failed(i32) }
+
+/// A socket that only one process at a time can have, with a lock file beside it. The folder must already
+/// be private.
+pub fn listen(path: str) -> Door needs { Sys } {
+    let fd = Sys.listen_at(path)
+    if fd >= 0 { .Open(fd) } else if fd == EADDRINUSE { .Taken } else { .Failed(fd) }
+}
+
+/// The next waiting connection of this user, not blocking; negative when there is none or it is refused.
+pub fn accept(listener: i32) -> i32 needs { Sys } { Sys.accept_one(listener) }
+
+/// Connects to a socket of this user, not blocking; a negative errno on failure.
+pub fn connect(path: str) -> i32 needs { Sys } { Sys.connect_to(path) }
+
+/// Waits until `fd` has something to read, at most `ms`.
+pub fn wait(fd: i32, ms: i32) -> bool needs { Sys } { Sys.wait_for(fd, ms) != 0 }
+
+/// The other end of a local socket. What it says and what waits for it are both bounded.
+pub struct Peer {
+    pub fd: i32
+    pub open: bool = true
+    max_line: u64
+    max_queue: u64
+    inbuf: std.bytes.Bytes = std.bytes.Bytes.new()
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+pub fn Peer.of_fd(fd: i32, max_line: u64, max_queue: u64) -> Peer { Peer { fd, max_line, max_queue, open: fd >= 0 } }
+
+/// Queues a line and sends what the socket takes now. A peer that does not read is closed when its queue is full.
+pub fn Peer.send(mut p: Peer, line: view str) needs { Sys } {
+    if !p.open { return }
+    if p.out.len() + line.len() + 1 > p.max_queue { p.open = false; return }
+    p.out.push_str(line)
+    p.out.push_byte(10)
+    let _ = p.flush()
+}
+
+/// True while some bytes wait: call again from a short timer.
+pub fn Peer.flush(mut p: Peer) -> bool needs { Sys } {
+    while p.out.len() > 0 && p.open {
+        let n = Sys.write(p.fd, p.out.view_of())
+        if n <= 0 {
+            if n != EAGAIN { p.open = false }
+            break
+        }
+        p.out.consume(n.to_u64())
+    }
+    p.waits()
+}
+pub fn Peer.waits(p: Peer) -> bool { p.out.len() > 0 && p.open }
+
+/// Whole lines that have arrived, from at most 64 KiB a call. A line over the limit closes the peer.
+pub fn Peer.lines(mut p: Peer) -> Vec<str> needs { Sys } {
+    let out: Vec<str> = []
+    if !p.open { return out }
+    let buf: [u8; 4096] = [0; 4096]
+    for _ in 0..16 {
+        let n = Sys.read(p.fd, mut buf)
+        if n == EAGAIN { break }
+        if n <= 0 { p.open = false; break }
+        p.inbuf.push_bytes(buf[0..n.to_u64()])
+    }
+    let start: u64 = 0
+    let v = p.inbuf.view_of()
+    for i in 0..v.len() {
+        if v[i] == 10 {
+            if i - start > p.max_line { p.open = false; return out }
+            out.push(std.text.from_utf8_lossy(v[start..i]))
+            start = i + 1
+        }
+    }
+    p.inbuf.consume(start)
+    if p.inbuf.len() > p.max_line { p.open = false }
+    out
+}
+
+pub fn Peer.close(mut p: Peer) needs { Sys } {
+    if p.fd >= 0 { Sys.close(p.fd) }
+    p.fd = -1
+    p.open = false
 }

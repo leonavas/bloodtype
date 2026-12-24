@@ -35,7 +35,7 @@ LUA
     setsid sh -c 'ulimit -c 0; exec Hyprland "$@"' sh -c "$D/hypr.lua" > "$D/hypr.log" 2>&1 &
   wait_for 'ls "$D/run"/hypr/*/.socket2.sock >/dev/null 2>&1' || return 1
   wait_for '[ "$(ls "$D/run" | grep -cE "^wayland-[0-9]+$")" -ge 2 ]' || return 1
-  sleep 1
+  sleep 1; clean_env HYPRLAND_INSTANCE_SIGNATURE="$(ls "$D/run/hypr" | head -1)" hyprctl dismissnotify >/dev/null 2>&1 || true
   local inner; inner=$(ls "$D/run" | grep -E '^wayland-[0-9]+$' | grep -vx "$outer" | head -1)
   local sig; sig=$(basename "$(dirname "$(ls "$D/run"/hypr/*/.socket2.sock | head -1)")")
   echo "WAYLAND_DISPLAY=$inner HYPRLAND_INSTANCE_SIGNATURE=$sig DBUS_SESSION_BUS_ADDRESS=unix:path=$D/run/bus" > "$D/env"
