@@ -22,6 +22,8 @@ pub struct Editor {
     /// The other end of the selection.
     pub anchor: u64 = 0
     pub dialect: Dialect = .Slack
+    /// Words only: no marks, lists, suggestions or formats while typing.
+    pub plain: bool = false
     /// Changes with each change of the text, not with the selection.
     pub rev: u64 = 0
     /// Emoji of the workspace, for `:name:`. The view sets it.
@@ -51,8 +53,9 @@ pub fn Editor.new(dialect: Dialect) -> Editor { Editor { doc: model.Rich { paras
 pub fn Editor.load(mut e: Editor, text: model.Rich) {
     let rev = e.rev + 1
     let dialect = e.dialect
+    let plain = e.plain
     let custom = std.mem.take(mut e.custom)
-    e = Editor { doc: editable(text, dialect), dialect, rev, custom: move custom }
+    e = Editor { doc: editable(text, dialect), dialect, plain, rev, custom: move custom }
     e.caret = doc_len(e.doc)
     e.anchor = e.caret
 }
@@ -343,7 +346,7 @@ pub fn Editor.insert_text(mut e: Editor, text: str, now: i64) {
     let word = lo == hi && !blank(t) && std.text.next_grapheme(t, 0) == t.len()
     let starts = lo == hi && one
     e.put(lo, hi, plain_ins(t, bits, link), word, now)
-    if starts { let _ = e.autoformat() }
+    if starts && !e.plain { let _ = e.autoformat() }
 }
 
 /// An atom in place of the selection. In WhatsApp an emoji is its character.
@@ -425,6 +428,7 @@ fn Editor.set_kind(mut e: Editor, kind: LineKind) {
 
 /// Off when all the lines have it.
 pub fn Editor.toggle_kind(mut e: Editor, kind: LineKind) {
+    if e.plain { return }
     let (a, b) = e.lines()
     let all = true
     for i in a..b { if line_kind(e.doc.paras[i]) != kind { all = false } }
@@ -475,6 +479,7 @@ fn restyle(p: model.Para, a: u64, b: u64, add: u8, drop: u8) -> Vec<model.Span> 
 
 /// One of `model.BOLD` and the others. Without a selection it is for the next text.
 pub fn Editor.toggle_mark(mut e: Editor, mark: u8) {
+    if e.plain { return }
     if mark == model.UNDERLINE && e.dialect == .WhatsApp { return }
     let (lo, hi) = e.selection()
     let (a, b) = (spot_of(e.doc, lo), spot_of(e.doc, hi))
@@ -627,7 +632,7 @@ pub fn Editor.paste(mut e: Editor, text: str, clip: Option<Clip>, names: Names) 
 
 /// The word before the caret that asks for suggestions, if any.
 pub fn Editor.token(e: Editor) -> Option<Token> {
-    if e.has_selection() { return .None }
+    if e.has_selection() || e.plain { return .None }
     let s = spot_of(e.doc, e.caret)
     let p = e.doc.paras[s.line]
     if p.kind is .Code(_) { return .None }

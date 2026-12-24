@@ -112,3 +112,13 @@ test "dropped lines become paths" {
     assert path_of("http://x/y") == ""
     assert path_of("file:///tmp/%zz%4") == "/tmp/%zz%4"
 }
+
+test "a text area keeps words only and stops at its limit" {
+    let a = Area.new(10)
+    a.set("*oi* :) ção muito longo")
+    assert a.text() == "*oi* :) çã"
+    a.set("a\nb")
+    assert a.text() == "a\nb"
+    a.put("- c")
+    assert a.text() == "a\nb- c"
+}
