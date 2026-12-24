@@ -174,7 +174,7 @@ fn answer(mut s: State, move a: composer.Ask) needs { native.Sys, std.sys.Stdio 
             if !out.text.to_plain().is_empty() { s.said.push(out.text.clone()) }
             for f in out.files { s.said.push(rich_of("[${if f.kind == .Voice { "voice ${f.millis / 1000}s" } else { f.name.clone() }}] ${f.caption}")) }
         }
-        .Schedule { out, when } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
+        .Schedule { out, when, said: _ } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
         .Edit { msg, text } => say(s, "edit $msg ${slacktext.to_markup(text)}")
         .Delete { msg } => say(s, "delete $msg")
         .EditLast => { say(s, "edit_last"); go(mut s, "edit") }

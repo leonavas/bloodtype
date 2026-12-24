@@ -36,11 +36,12 @@ fn span_look(s: model.Span, code: bool, t: kit.Theme, art: Art) -> rich.Span {
     if code { base.font = ui.Font.sized(12.5, kit.FACE_MONO); return base }
     match s.atom {
         .Emoji(e) => {
-            if !e.glyph.is_empty() { base.text = e.glyph.clone(); base.font = ui.Font.sized(15.0, kit.FACE_TEXT); return base }
+            let id = art.emoji(e, EMOJI + 4.0)
+            if !e.glyph.is_empty() && id.is_none() { base.text = e.glyph.clone(); base.font = ui.Font.sized(15.0, kit.FACE_TEXT); return base }
             base.atom = true
             base.font = ui.Font.sized(EMOJI, kit.FACE_TEXT)
             if base.text.is_empty() { base.text = ":${e.name}:" }
-            base.image = art.emoji(e, EMOJI + 4.0)
+            base.image = id
             if base.image.is_none() { base.font = kit.font(.Body); base.color = t.soft }
             return base
         }
@@ -117,6 +118,21 @@ fn Page.fit(mut p: Page, paras: Vec<model.Para>, w: f32, host: u64, rev: u64, t:
     }
     p.lines = move next
     p.h = y
+}
+
+/// Pictures in the text that are not here yet.
+fn Page.missing(p: Page, art: Art) -> Vec<model.Pic> {
+    let out: Vec<model.Pic> = []
+    for l in p.lines { for s in l.para.spans {
+        if s.atom is .Emoji(e) {
+            let pic = art.pic(e)
+            if pic is .None || !art.emoji(e, EMOJI + 4.0).is_none() || out.len() == 40 { continue }
+            let path = art.file(pic)
+            let one: model.Pic = if path.is_empty() { move pic } else { .Path(path) }
+            if !out.contains(one) { out.push(move one) }
+        }
+    } }
+    out
 }
 
 /// The next picture of each film. The layout does not change with it.

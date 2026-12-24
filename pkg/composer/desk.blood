@@ -205,7 +205,7 @@ pub fn dropped(line: str) -> Option<What> {
 
 /// Opens the moving pictures that are on the screen, one at a time, and gives the ready ones to `art`.
 pub fn Desk.films<W: std.Copy + std.Eq, M>(mut d: Desk, s: State, b: Book, mut art: Art, mut r: ui.app.Runner<W, M>, win: W) needs { native.Sys, ui.WindowHost } {
-    for p in art.films_to_open(s.films_seen(b)) { d.waiting.push(p.clone()) }
+    for p in art.films_to_open(s.films_seen(b, art)) { d.waiting.push(p.clone()) }
     if std.mem.replace(mut d.roller, .None) is .Some(x0) {
         let x = move x0
         let _ = x.c.bytes(mut x.px, 2097152)

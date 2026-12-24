@@ -26,7 +26,10 @@ pub struct Book {
     /// Who can be mentioned here, the most likely first in `rank` (higher is better).
     pub people: Vec<Person> = []
     pub channels: Vec<Channel> = []
+    /// Names without "/".
     pub commands: Vec<model.SlashCommand> = []
+    /// Only the usual commands are here; the network did not say the others yet.
+    pub commands_wait: bool = false
     pub custom: Vec<model.CustomEmoji> = []
     /// Names of the emoji the person uses, most first.
     pub used: Vec<str> = []
@@ -79,7 +82,8 @@ fn Ctx.dialect(c: Ctx) -> slacktext.Dialect { if c.caps.rich_compose { .Slack } 
 /// What the composer wants from the app.
 pub enum Ask {
     Send(model.Outgoing)
-    Schedule { out: model.Outgoing, when: i64 }
+    /// `said`: the words of the toast when it worked.
+    Schedule { out: model.Outgoing, when: i64, said: str }
     Edit { msg: str, text: model.Rich }
     /// The message was emptied: ask before it is deleted.
     Delete { msg: str }
