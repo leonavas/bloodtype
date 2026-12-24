@@ -92,7 +92,7 @@ pub fn end_list<Msg>(mut v: ui.View<Msg>, t: Theme, move g: ListGroup, send: |Sc
 /// Look of a row that can be chosen. `on`: it is the open one. `mark`: the keyboard is on it.
 pub fn row_style(t: Theme, on: bool, mark: bool = false) -> ui.Style {
     ui.Style {
-        radius: 10.0, caret_ink: .Some(t.accent)
+        radius: t.rad(10.0), caret_ink: .Some(t.accent)
         bg: if on { .Some(t.sel) } else if mark { .Some(t.hover) } else { .None }
         hover_bg: .Some(if on { t.sel } else { t.hover }), pressed_bg: .Some(if on { t.sel } else { t.press })
     }

@@ -31,7 +31,7 @@ pub fn field<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, f: ui.Text
             let st = v.style(ui.Style {
                 font: font(.Body), color: .Some(if f.value.is_empty() && !x.disabled { t.soft } else if x.secret { ui.Color.clear() } else { t.ink }), caret_ink: .Some(if x.secret && !f.value.is_empty() { ui.Color.clear() } else { t.accent }), bg: .Some(t.well)
                 border_w: 1.0, border: .Some(if bad { t.red } else { t.line }), hover_border: .Some(if bad { t.red } else { t.line_strong }), pressed_border: .Some(if bad { t.red } else { t.accent })
-                radius: if x.round { x.h * 0.5 } else { R }, pad: ui.Insets { left, right: 34.0, top: air, bottom: air }
+                radius: if x.round { x.h * 0.5 } else { t.rad(R) }, pad: ui.Insets { left, right: 34.0, top: air, bottom: air }
             })
             if x.disabled {
                 v.row("in", ui.Box { h: .Fixed(x.h), align: .Center, style: st }) { mut v =>
