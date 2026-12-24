@@ -1,8 +1,13 @@
 /// The list of conversations. At its thinnest it is a column of portraits that have not moved.
 namespace bloody.inbox
 
-@derive(Eq) pub enum Act { Open(u64), Read(u64), Pin(u64), Mute(u64), Archive(u64), Show(store.Tab), Net(model.Network) }
-pub enum Msg { Open(u64), Face(u64), Step(i64), Only(store.Tab), Net(model.Network), Scroll(kit.ScrollMsg), Menu(kit.MenuMsg), RowMenu(u64, ui.Rect), FilterMenu(ui.Rect), Search, Compose, Unfold }
+pub enum Msg {
+    Do(Act), Open(u64), Face(u64), Step(i64), Go(bloody.base.Place), Scroll(kit.ScrollMsg), Menu(kit.MenuMsg), RowMenu(u64, ui.Rect), FilterMenu(ui.Rect), HomeMenu(ui.Rect), Unfold
+    /// The newest conversation that waits.
+    Next
+    /// Lines of the sidebar: press, menu, and the drag of one of them.
+    Line(u64), LineMenu(u64, ui.Rect), Grab(u64, f32, f32, f32), Pull(f32, f32, f32), Drop, Release, Reveal(u64)
+}
 
 pub struct State {
     /// The list of the store that this view reads.
@@ -15,95 +20,110 @@ pub struct State {
     mover: u64
     seen: u64 = 0
     order: Vec<u64> = []
+    /// Only the favorites of `order`: the store has no such list.
+    fav: bool = false
+    secs: Vec<store.SectionRows> = []
+    lines: Vec<Line> = []
+    side_rev: u64 = 0
+    side_of: Option<model.AccountId> = .None
+    side_folds: Vec<str> = []
+    pull: Option<Pull> = .None
+    /// When the list moves again because the dragged line is at its edge, and how far.
+    edge_at: u64 = 0
+    edge_by: f32 = 0.0
 }
 
 pub const ROW: f32 = 64.0
 const HEAD: f32 = 100.0
+/// Height of the footer below the list.
+pub const FOOT: f32 = 60.0
 
 pub fn State.new(mut st: store.Store) -> State { State { list: st.open_inbox(store.Filter {}), mover: store.NONE } }
 
 /// Call after every change of the store: a row that went up travels to its place.
-pub fn follow(mut s: State, st: store.Store, now: u64) {
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
+    let side = sided(s, st)
+    if side is .Some(a) {
+        let rev = st.account(a).sidebar_rev
+        if s.side_of != side || s.side_rev != rev || s.side_folds != c.set.folded {
+            s.side_of = side
+            s.side_rev = rev
+            s.side_folds = c.set.folded.clone()
+            if s.pull.is_none() { s.lay_side(a, st, c) } else { s.side_rev = 0 }
+        }
+    } else { s.side_of = .None }
     let rev = st.inbox_rev(s.list)
     if rev == s.seen { return }
-    let next = st.inbox(s.list)
+    let next: Vec<u64> = if s.fav { [i for i in st.inbox(s.list) if st.chats[i].chat.favorite > 0] } else { [x for x in st.inbox(s.list)] }
     if s.seen > 0 && next.len() + 1 >= s.order.len() && s.order.len() + 1 >= next.len() {
         for i in 0..std.num.min(next.len(), s.order.len()) { if next[i] != s.order[i] {
-            if now >= s.travel_until || s.mover == store.NONE { s.mover = if i + 1 < next.len() && next[i + 1] == s.order[i] { next[i] } else { s.order[i] } }
+            if now >= s.travel_until || s.mover == store.NONE { s.mover = if st.chats[next[i]].chat.at >= st.chats[s.order[i]].chat.at { next[i] } else { s.order[i] } }
             s.travel_until = now + 450000000
             break
         } }
     }
-    s.order = [x for x in next]
+    s.order = move next
     s.seen = rev
 }
 /// Another list: no motion between the two.
-pub fn renew(mut s: State) { s.seen = 0; s.scroll.to = 0.0; s.travel_until = 0 }
+pub fn renew(mut s: State) { s.seen = 0; s.scroll.to = 0.0; s.travel_until = 0; s.pull = .None }
+/// Another account or place: also the filter that only this view knows goes back.
+pub fn enter(mut s: State) { s.fav = false; s.menu.close(); renew(mut s) }
 pub fn top(mut s: State) { s.scroll.to = 0.0 }
-pub fn due(s: State) -> u64 { s.travel_until }
-pub fn tick(mut s: State, now: u64) { if now >= s.travel_until { s.travel_until = 0; s.mover = store.NONE } }
+pub fn due(s: State) -> u64 { if s.pull.is_some() && s.edge_at > 0 { s.edge_at } else { s.travel_until } }
+pub fn heard(mut s: State, move _h: bloody.base.Heard, now: u64) {
+    if s.pull is .Some(p) { if s.edge_at > 0 {
+        s.scroll.on(.Wheel(s.edge_by, true, s.scroll.view), side_rows(s, 1.0).total)
+        s.edge_at = if p.live { now + 16000000 } else { 0 }
+        return
+    } }
+    s.edge_at = 0
+    if now >= s.travel_until { s.travel_until = 0; s.mover = store.NONE }
+}
 
-fn only(st: store.Store, s: State, t: store.Tab) -> bloody.base.Ask { .Filter(store.Filter { tab: t, ..st.filter(s.list) }) }
-fn net_only(st: store.Store, s: State, n: model.Network) -> bloody.base.Ask { let f = st.filter(s.list); .Filter(store.Filter { network: if f.network == .Some(n) { .None } else { .Some(n) }, ..f }) }
-
-/// `Compose` and `Unfold` are of the frame, so they come back as true.
+/// True when the frame must fold or unfold the list.
 pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool {
-    let l = c.l
     match move m {
+        .Do(a) => s.act(move a, st, c, mut out)
         .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
         .Face(i) => out.push(.Pane(.Chat(st.chats[i].chat.key.clone())))
-        .Step(by) => {
-            let list = st.inbox(s.list)
-            if list.is_empty() { return false }
-            let n = list.len().to_i64()
-            let at: i64 = if by > 0 { -1 } else { n }
-            if st.front != store.NONE { if st.inbox_at(s.list, st.front) is .Some(k) { at = k.to_i64() } }
-            let to = std.num.clamp(at + by, 0, n - 1).to_u64()
-            s.scroll.reveal(kit.Rows.same(list.len(), ROW), to)
-            out.push(.Open(st.chats[list[to]].chat.key.clone()))
-        }
-        .Only(t) => { out.push(only(st, s, t)) }
-        .Net(n) => { out.push(net_only(st, s, n)) }
-        .Scroll(x) => s.scroll.on(x, st.inbox(s.list).len().to_f32() * ROW)
-        .Menu(x) => if s.menu.on(x) is .Some(a) { s.act(move a, st, l, mut out) }
-        .RowMenu(i, at) => s.menu.show(at, row_items(st, i, l))
-        .FilterMenu(at) => {
-            let f = st.filter(s.list)
-            let items: Vec<kit.Item<Act>> = [kit.item<Act>(tab_name(x, l), .Show(x)).check(f.tab == x) for x in TABS]
-            if f.account.is_none() {
-                items.push(kit.item_line<Act>())
-                items.push(kit.item<Act>("WhatsApp", .Net(.WhatsApp)).check(f.network == .Some(.WhatsApp)))
-                items.push(kit.item<Act>("Slack", .Net(.Slack)).check(f.network == .Some(.Slack)))
-            }
-            s.menu.show(at, move items, .Right)
-        }
-        .Search => out.push(.Find(""))
-        .Compose => out.push(.Dialog(.NewChat))
+        .Go(place) => out.push(.Go { account: st.filter(s.list).account, place })
+        .Step(by) => s.step(by, st, mut out)
+        .Scroll(x) => { let total = if s.side_of.is_some() { side_rows(s, 1.0).total } else { flat_rows(s, extras(s, st)).total }; s.scroll.on(x, total) }
+        .Menu(x) => if s.menu.on(x) is .Some(a) { s.act(move a, st, c, mut out) }
+        .RowMenu(i, at) => s.menu.show(at, chat_items(st, i, c.l))
+        .FilterMenu(at) => s.menu.show(at, filter_items(s, st, c.l), .Below)
+        .HomeMenu(at) => if st.filter(s.list).account is .Some(a) { s.menu.show(at, home_items(st, a, c), .Below, 240.0) }
+        .Line(k) => if s.side_of is .Some(a) { s.press_line(k, st, c, a, mut out) }
+        .LineMenu(k, at) => if s.side_of is .Some(a) { if k < s.lines.len() { match s.lines[k] {
+            .Chat(_, i) => s.menu.show(at, chat_items(st, i, c.l))
+            .Section(x) => s.menu.show(at, section_items(st, a, s.secs[x], folded(st, a, c.set).contains(s.secs[x].id), c.l))
+            _ => {}
+        } } }
+        .Grab(line, x, y, top) => s.pull = .Some(Pull { line, x0: x, y0: y, x, y, top })
+        .Pull(x, y, h) => s.pulled(x, y, h)
+        .Release => s.pull = .None
+        .Drop => if s.side_of is .Some(a) { s.drop(st, c, a, mut out) }
+        .Reveal(k) => s.scroll.reveal(side_rows(s, 1.0), k, 60.0)
+        .Next => for i in s.order { if st.waits(i) && !st.is_quiet(i) { out.push(.Open(st.chats[i].chat.key.clone())); break } }
         .Unfold => return true
     }
     false
 }
 
-fn send(st: store.Store, i: u64, move command: model.Command) -> bloody.base.Ask { .Do { account: st.chats[i].chat.key.account, command: move command } }
-
-fn State.act(mut s: State, move a: Act, st: store.Store, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) {
-    match move a {
-        .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
-        .Read(i) => {
-            let x = st.chats[i].chat
-            out.push(send(st, i, if st.chat_actions(i).mark_read { .Read { place: x.key.place(), to: std.num.max(x.last.at, x.at), how: .Tell } } else { .MarkUnread(x.key.clone()) }))
-        }
-        .Pin(i) => { let x = st.chats[i].chat; out.push(send(st, i, .PinChat { chat: x.key.clone(), on: x.pin == 0 })) }
-        .Mute(i) => { let x = st.chats[i].chat; out.push(send(st, i, .MuteChat { chat: x.key.clone(), until: if x.is_muted(st.now) { 0 } else { -1 } })) }
-        .Archive(i) => {
-            let x = st.chats[i].chat
-            let on = x.shelf != .Archived
-            out.push(send(st, i, .ShelveChat { chat: x.key.clone(), on }))
-            out.push(.Toast { text: if on { l.t("Conversation archived", "Conversa arquivada") } else { l.t("Conversation is back in the inbox", "A conversa voltou para o inbox") }, tone: .Quiet, undo: .Some((l.t("Undo", "Desfazer"), [send(st, i, .ShelveChat { chat: x.key.clone(), on: !on })])) })
-        }
-        .Show(t) => out.push(only(st, s, t))
-        .Net(n) => out.push(net_only(st, s, n))
-    }
+/// The conversation above or below, in the order that is on the screen.
+fn State.step(mut s: State, by: i64, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let side = s.side_of.is_some()
+    let list: Vec<u64> = []
+    if side { for x in s.lines { if x is .Chat(_, i) { list.push(i) } } } else { list = s.order.clone() }
+    if list.is_empty() { return }
+    let n = list.len().to_i64()
+    let at: i64 = if by > 0 { -1 } else { n }
+    if st.front != store.NONE { if list.find_index({ x => x == st.front }) is .Some(k) { at = k.to_i64() } }
+    let to = std.num.clamp(at + by, 0, n - 1).to_u64()
+    if side { if side_line(s, list[to]) is .Some(k) { s.scroll.reveal(side_rows(s, 1.0), k) } }
+    else { let ex = extras(s, st); s.scroll.reveal(flat_rows(s, ex), to + ex.len()) }
+    out.push(.Open(st.chats[list[to]].chat.key.clone()))
 }
 
 const TABS: [store.Tab; 5] = [.All, .Unread, .Mentions, .Directs, .Groups]
@@ -111,110 +131,284 @@ fn tab_name(t: store.Tab, l: bloody.base.Lang) -> str {
     match t { .All => l.t("All", "Tudo"), .Unread => l.t("Unread", "Não lidas"), .Mentions => l.t("Mentions", "Menções"), .Directs => l.t("Direct", "Diretas"), .Groups => l.t("Groups and channels", "Grupos e canais") }
 }
 
-fn row_items(st: store.Store, i: u64, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
-    let x = st.chats[i].chat
-    let can = st.chat_actions(i)
-    let muted = x.is_muted(st.now)
-    let items: Vec<kit.Item<Act>> = [kit.item<Act>(l.t("Open", "Abrir"), .Open(i)).with_icon(.ChatCircle).with_keys("Enter")]
-    if can.mark_read || can.mark_unread { items.push(kit.item<Act>(if can.mark_read { l.t("Mark as read", "Marcar como lida") } else { l.t("Mark as unread", "Marcar como não lida") }, .Read(i)).with_icon(if can.mark_read { .EnvelopeOpen } else { .Envelope })) }
-    if can.pin || can.mute || can.archive { items.push(kit.item_line<Act>()) }
-    if can.pin { items.push(kit.item<Act>(if x.pin != 0 { l.t("Unpin", "Desafixar") } else { l.t("Pin", "Fixar") }, .Pin(i)).with_icon(if x.pin != 0 { .PushPinSlash } else { .PushPin })) }
-    if can.mute { items.push(kit.item<Act>(if muted { l.t("Unmute", "Reativar som") } else { l.t("Mute", "Silenciar") }, .Mute(i)).with_icon(if muted { .Bell } else { .BellSlash })) }
-    if can.archive { items.push(if x.shelf == .Archived { kit.item<Act>(l.t("Unarchive", "Desarquivar"), .Archive(i)).with_icon(.Archive) } else { kit.item<Act>(l.t("Archive", "Arquivar"), .Archive(i)).with_icon(.Archive).with_note(l.t("Comes back with the next message", "Volta com a próxima mensagem")) }) }
+fn filter_items(s: State, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let f = st.filter(s.list)
+    let native = f.account.is_some()
+    let items: Vec<kit.Item<Act>> = [kit.item<Act>(tab_name(x, l), .Show(x)).check(f.tab == x && !s.fav) for x in TABS]
+    if native {
+        if f.account is .Some(a) { if st.caps(a).favorite_chat && !st.caps(a).sections { items.push(kit.item<Act>(l.t("Favorites", "Favoritas"), .Favorites).check(s.fav)) } }
+    } else {
+        items.push(kit.item_line<Act>())
+        items.push(kit.item<Act>("WhatsApp", .Net(.WhatsApp)).check(f.network == .Some(.WhatsApp)))
+        items.push(kit.item<Act>("Slack", .Net(.Slack)).check(f.network == .Some(.Slack)))
+        items.push(kit.item_line<Act>())
+        let n = st.badge_all()
+        items.push(kit.item<Act>(l.t("Mark all as read", "Marcar tudo como lido"), .Everything).with_note(l.t("In every account", "Em todas as contas")).with_icon(.Checks).off(n.chats + n.dots + n.muted + n.archived == 0))
+    }
     items
 }
 
 /// Menus of the list, over the whole window.
-pub fn layer(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) { kit.menu(mut v, c.t, s.menu) { m => .Menu(m) } }
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if st.filter(s.list).account.is_some() {
+        v.key(.Escape, ui.Mods { shift: true }, .Do(.ReadAll))
+        v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Do(.Reload))
+    }
+    ghost(s, st, c, mut v)
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+}
 
 /// How much of the text shows at width `w`: 0 for portraits only.
 pub fn opened(w: f32) -> f32 { std.num.clamp((w - bloody.base.LIST_THIN - 50.0) / 130.0, 0.0, 1.0) }
 
-pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, title: str, mut v: ui.View<Msg>) {
+/// `h` is the height from the top of the list to the footer.
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, place: bloody.base.Place, w: f32, full: f32, h: f32, mut v: ui.View<Msg>) {
     let q = opened(w)
     let wide = std.num.clamp((q - 0.35) / 0.65, 0.0, 1.0)
     let narrow = std.num.clamp(1.0 - q * 3.0, 0.0, 1.0)
-    v.stack("inbox", ui.Box { h: .Fill }) { mut v =>
-        if wide > 0.0 { kit.place(mut v, "wide", 0.0, 0.0) { mut v => head(s, st, c, full, wide, title, mut v) } }
-        if narrow > 0.0 { thin_head(s, st, c, narrow, mut v) }
-        kit.place(mut v, "body", 0.0, HEAD) { mut v =>
-            v.stack("b", ui.Box { w: .Fixed(w) }) { mut v =>
-                if st.inbox(s.list).is_empty() { if q > 0.4 { nothing(s, st, c, mut v) } } else { rows(s, st, c, w, full, q, mut v) }
-            }
-        }
-    }
-}
-
-fn head(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, q: f32, title: str, mut v: ui.View<Msg>) {
-    let t = c.t
     let f = st.filter(s.list)
-    v.col("h", ui.Box { w: .Fixed(w), h: .Fixed(HEAD), style: v.style(ui.Style { opacity: q }) }) { mut v =>
-        v.row("t", ui.Box { h: .Fixed(kit.HEADER), align: .Center, gap: 2.0, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
-            kit.text(mut v, t, "t", title, kit.Txt { size: .Head, weight: .Semi, w: .Fill })
-            kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search everything", "Buscar em tudo"), keys: "Ctrl+K" }, .Search)
-            kit.icon_button(mut v, t, "n", .NotePencil, kit.IconBtn { tip: c.l.t("New conversation", "Nova conversa"), keys: "Ctrl+N" }, .Compose)
-        }
-        v.row("f", ui.Box { h: .Fixed(36.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 14.0, right: 12.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            let tl = if f.account is .Some(a) { st.badge(a) } else { st.badge_all() }
-            for x in [store.Tab.All, .Unread, .Mentions] {
-                kit.chip(mut v, t, "f${tab_name(x, .En)}", kit.Chip { label: tab_name(x, c.l), on: f.tab == x, count: match x { .Unread => tl.chats, _ => 0 } }, .Only(x))
+    let side = s.side_of.is_some() && sided(s, st) == s.side_of
+    let tall = if side || f.archived { HEAD + (kit.HEADER - HEAD) * wide } else { HEAD }
+    v.stack("inbox", ui.Box { h: .Fill }) { mut v =>
+        if wide > 0.0 { kit.place(mut v, "wide", 0.0, 0.0) { mut v => head(s, st, c, place, full, wide, side, mut v) } }
+        if narrow > 0.0 { thin_head(s, st, c, narrow, side, mut v) }
+        kit.place(mut v, "body", 0.0, tall) { mut v =>
+            v.stack("b", ui.Box { w: .Fixed(w) }) { mut v =>
+                let room = std.num.max(h - tall, 80.0)
+                if side { if s.side_of is .Some(a) { side_draw(s, st, c, a, place, full, q, room, mut v) } }
+                else if s.order.is_empty() && loading(s, st) { shapes(c, full, room, mut v) }
+                else if s.order.is_empty() && extras(s, st).is_empty() { if q > 0.4 { nothing(s, st, c, full, room, mut v) } }
+                else { rows(s, st, c, w, full, q, room, mut v) }
             }
-            let more = f.network.is_some() || f.tab == .Directs || f.tab == .Groups
-            kit.icon_button_at(mut v, t, "more", .FunnelSimple, kit.IconBtn { size: 28.0, icon: 16.0, round: true, active: more, tip: c.l.t("More filters", "Mais filtros") }) { r => .FilterMenu(r) }
         }
     }
 }
 
-fn thin_head(s: State, st: store.Store, c: bloody.base.Ctx, q: f32, mut v: ui.View<Msg>) {
+fn head(s: State, st: store.Store, c: bloody.base.Ctx, place: bloody.base.Place, w: f32, q: f32, side: bool, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let f = st.filter(s.list)
+    v.col("h", ui.Box { w: .Fixed(w), style: v.style(ui.Style { opacity: q }) }) { mut v =>
+        if f.archived { kit.sub_header(mut v, t, "back", bloody.pages.name(.Archived, l), l.t("Back", "Voltar"), .Go(.Home)) { _v => {} }; return }
+        v.row("t", ui.Box { h: .Fixed(kit.HEADER), align: .Center, gap: 2.0, pad: ui.Insets { left: if side { 10.0 } else { 18.0 }, right: 12.0 } }) { mut v =>
+            if f.account is .Some(a) { if place != .Dms {
+                let name = st.account(a).info.name
+                if side {
+                    v.row("ws", ui.Box { w: .Fill, h: .Fixed(36.0) }) { mut v =>
+                        v.row("hit", ui.Box { w: .Hug, max_w: w - 70.0, h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+                            v.describe(ui.SELECTABLE, name)
+                            let most = w - 70.0 - 40.0
+                            let wide = v.measure_text(name, kit.font(.Head, .Semi)) > most
+                            kit.text(mut v, t, "t", name, kit.Txt { size: .Head, weight: .Semi, w: if wide { .Fixed(most) } else { .Hug } })
+                            kit.icon(mut v, "c", .CaretDown, 13.0, t.soft, .Bold)
+                        }
+                        kit.anchor_input(mut v) { r => .HomeMenu(r) }
+                        kit.tip(mut v, l.t("Workspace menu", "Menu do workspace"))
+                    }
+                } else { kit.text(mut v, t, "t", name, kit.Txt { size: .Head, weight: .Semi, w: .Fill }) }
+                kit.icon_button(mut v, t, "n", .NotePencil, kit.IconBtn { tip: if side { l.t("New message", "Nova mensagem") } else { l.t("New chat", "Nova conversa") }, keys: "Ctrl+N" }, .Do(.Compose))
+                if !side { kit.icon_button_at(mut v, t, "m", .DotsThreeVertical, kit.IconBtn { tip: "Menu" }) { r => .HomeMenu(r) } }
+                return
+            } }
+            kit.text(mut v, t, "t", if place == .Dms { bloody.pages.name(.Dms, l) } else { "Inbox" }, kit.Txt { size: .Head, weight: .Semi, w: .Fill })
+            kit.icon_button(mut v, t, "n", .NotePencil, kit.IconBtn { tip: l.t("New conversation", "Nova conversa"), keys: "Ctrl+N" }, .Do(.Compose))
+        }
+        if side { return }
+        v.row("f", ui.Box { h: .Fixed(36.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 14.0, right: 12.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            let n = if f.account is .Some(a) { st.badge(a).chats } else { st.badge_all().chats }
+            if f.account is .Some(a) {
+                let need: f32 = 18.0
+                for x in [tab_name(.All, l), tab_name(.Unread, l), l.t("Favorites", "Favoritas"), l.t("Groups", "Grupos")] { need += v.measure_text(x, kit.font(.Small, .Medium)) + 28.0 }
+                if need + 26.0 > w && !st.caps(a).sections { n = 0 }
+            }
+            kit.chip(mut v, t, "all", kit.Chip { label: tab_name(.All, l), on: f.tab == .All && !s.fav }, .Do(.Show(.All)))
+            kit.chip(mut v, t, "unread", kit.Chip { label: tab_name(.Unread, l), on: f.tab == .Unread, count: n }, toggle(f, .Unread))
+            if f.account is .Some(a) {
+                if st.caps(a).favorite_chat && !st.caps(a).sections { kit.chip(mut v, t, "fav", kit.Chip { label: l.t("Favorites", "Favoritas"), on: s.fav }, .Do(.Favorites)) }
+                if place != .Dms { kit.chip(mut v, t, "groups", kit.Chip { label: l.t("Groups", "Grupos"), on: f.tab == .Groups }, toggle(f, .Groups)) }
+            } else {
+                kit.chip(mut v, t, "at", kit.Chip { label: tab_name(.Mentions, l), on: f.tab == .Mentions }, toggle(f, .Mentions))
+                let more = f.network.is_some() || f.tab == .Directs || f.tab == .Groups
+                kit.icon_button_at(mut v, t, "more", .FunnelSimple, kit.IconBtn { size: 28.0, icon: 16.0, round: true, active: more, tip: l.t("More filters", "Mais filtros") }) { r => .FilterMenu(r) }
+            }
+        }
+    }
+}
+
+/// A second click on a filter goes back to everything.
+fn toggle(f: store.Filter, x: store.Tab) -> Msg { .Do(.Show(if f.tab == x { .All } else { x })) }
+
+fn thin_head(s: State, st: store.Store, c: bloody.base.Ctx, q: f32, side: bool, mut v: ui.View<Msg>) {
     let t = c.t
     let f = st.filter(s.list)
     v.col("th", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fixed(HEAD), align: .Center, gap: 6.0, pad: ui.Insets { top: 11.0 }, style: v.style(ui.Style { opacity: q }) }) { mut v =>
         kit.icon_button(mut v, t, "o", .SidebarSimple, kit.IconBtn { tip: c.l.t("Show the list", "Mostrar a lista"), keys: "Ctrl+Shift+D", side: .Right }, .Unfold)
-        kit.icon_button_at(mut v, t, "f", .FunnelSimple, kit.IconBtn { active: f.tab != .All || f.network.is_some(), tip: tab_name(f.tab, c.l), side: .Right }) { r => .FilterMenu(r) }
+        if side { kit.icon_button(mut v, t, "n", .NotePencil, kit.IconBtn { tip: c.l.t("New message", "Nova mensagem"), keys: "Ctrl+N", side: .Right }, .Do(.Compose)) }
+        else if f.archived { kit.icon_button(mut v, t, "b", .ArrowLeft, kit.IconBtn { tip: c.l.t("Back", "Voltar"), side: .Right }, .Go(.Home)) }
+        else { kit.icon_button_at(mut v, t, "f", .FunnelSimple, kit.IconBtn { active: f.tab != .All || f.network.is_some() || s.fav, tip: if s.fav { c.l.t("Favorites", "Favoritas") } else { tab_name(f.tab, c.l) }, side: .Right }) { r => .FilterMenu(r) } }
     }
 }
 
-fn nothing(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+/// An account of this list still brings its conversations.
+fn loading(s: State, st: store.Store) -> bool {
     let f = st.filter(s.list)
-    let zero = f.tab == .Unread || f.tab == .Mentions
-    v.col("z", ui.Box { h: .Fixed(std.num.max(v.height() - HEAD - 60.0, 200.0)) }) { mut v =>
-        kit.empty(mut v, c.t, "e", if zero { .CheckCircle } else { .Tray }, if zero { c.l.t("All caught up", "Tudo em dia") } else { c.l.t("No conversations here", "Nenhuma conversa aqui") },
-            if zero { c.l.t("Nothing waits for you in any account.", "Nada espera por você em nenhuma conta.") } else { c.l.t("Change the filter to see the others.", "Mude o filtro para ver as outras.") }) { mut v =>
-            if f.tab != .All || f.network.is_some() { kit.button(mut v, c.t, "all", c.l.t("Show all", "Mostrar tudo"), kit.Btn { small: true }, .Only(.All)) }
+    if f.tab != .All || s.fav || f.archived { return false }
+    for a in st.accounts { if !a.gone && (f.account.is_none() || f.account == .Some(a.info.id)) && a.conn is .Preparing | .Starting | .Connecting | .Syncing { .. } { return true } }
+    false
+}
+
+fn shapes(c: bloody.base.Ctx, full: f32, h: f32, mut v: ui.View<Msg>) {
+    v.col("shapes", ui.Box { w: .Fixed(full), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        for i in 0..std.num.min((h / ROW).to_u64(), 9) {
+            v.row_ix(i, ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets { left: 14.0, right: 16.0 } }) { mut v =>
+                kit.skeleton(mut v, c.t, "p", 40.0, 40.0, 20.0)
+                v.col("w", ui.Box { gap: 9.0 }) { mut v =>
+                    kit.skeleton(mut v, c.t, "n", 90.0 + (i * 37 % 60).to_f32(), 11.0)
+                    kit.skeleton(mut v, c.t, "l", 150.0 + (i * 53 % 90).to_f32(), 10.0)
+                }
+            }
         }
     }
 }
 
-fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32, mut v: ui.View<Msg>) {
+fn nothing(s: State, st: store.Store, c: bloody.base.Ctx, full: f32, h: f32, mut v: ui.View<Msg>) {
+    let l = c.l
+    let f = st.filter(s.list)
+    let zero = f.tab == .Unread || f.tab == .Mentions
+    let (icon, title, text) = if s.fav { (kit.Icon.Heart, l.t("No favorites", "Nenhuma favorita"), l.t("Add people or groups to your favorites from a chat's menu.", "Adicione pessoas ou grupos às favoritas pelo menu de uma conversa.")) }
+        else if f.archived { (kit.Icon.Archive, l.t("Nothing archived", "Nada arquivado"), l.t("Archive a chat from its menu to take it out of the list.", "Arquive uma conversa pelo menu dela para tirar da lista.")) }
+        else if zero { (kit.Icon.CheckCircle, if f.account.is_some() && f.tab == .Unread { l.t("No unread chats", "Nenhuma conversa não lida") } else if f.tab == .Unread { l.t("Nothing unread", "Nada não lido") } else { l.t("No mentions", "Nenhuma menção") }, if f.tab == .Mentions { l.t("Messages that name you show here.", "Mensagens que citam você aparecem aqui.") } else { l.t("New messages show here.", "Mensagens novas aparecem aqui.") }) }
+        else if f.tab == .Groups { (kit.Icon.UsersThree, l.t("No groups", "Nenhum grupo"), l.t("The groups you join show here.", "Os grupos em que você entra aparecem aqui.")) }
+        else if f.tab == .Directs { (kit.Icon.ChatCircle, l.t("No direct messages", "Nenhuma mensagem direta"), l.t("Write to someone to begin.", "Escreva para alguém para começar.")) }
+        else { (kit.Icon.Tray, l.t("No conversations here", "Nenhuma conversa aqui"), l.t("Start one, and it shows here.", "Comece uma, e ela aparece aqui.")) }
+    v.col("z", ui.Box { w: .Fixed(full), h: .Fixed(h) }) { mut v =>
+        kit.empty(mut v, c.t, "e", icon, title, text) { mut v =>
+            if f.tab != .All || f.network.is_some() || s.fav { kit.button(mut v, c.t, "all", l.t("Show all", "Mostrar tudo"), kit.Btn { small: true }, .Do(.Show(.All))) }
+            else if !f.archived { kit.button(mut v, c.t, "new", l.t("New conversation", "Nova conversa"), kit.Btn { small: true, icon: .Some(.NotePencil) }, .Do(.Compose)) }
+        }
+    }
+}
+
+/// Lines of the native list that are not conversations. `Private` comes after them, the others before.
+@derive(Copy, Eq) enum Extra { Paused, Sync(u32), Archived(u32), About }
+
+fn extras(s: State, st: store.Store) -> Vec<Extra> {
+    let f = st.filter(s.list)
+    let a = f.account ?? return []
+    if st.caps(a).sections { return [] }
+    if f.archived { return if s.order.is_empty() { [] } else { [.About] } }
+    let out: Vec<Extra> = []
+    if st.account(a).pause.is_on(st.now) { out.push(.Paused) }
+    if st.account(a).conn is .Syncing { percent } { if percent < 100 { out.push(.Sync(percent)) } }
+    if f.tab == .All && !s.fav && shelved(st, a) { out.push(.Archived(st.badge(a).archived)) }
+    out
+}
+fn shelved(st: store.Store, a: model.AccountId) -> bool { for x in st.chats { if x.account == a.n.to_u64() && !x.gone && !x.chat.hidden && x.chat.shelf == .Archived && x.chat.membership == .Member { return true } }; false }
+
+fn private(s: State, st: store.Store) -> bool { if st.filter(s.list).account is .Some(a) { st.caps(a).receipts && !s.order.is_empty() } else { false } }
+
+fn flat_rows(s: State, ex: Vec<Extra>) -> kit.Rows {
+    let n = ex.len() + s.order.len()
+    let tops: Vec<f32> = []
+    let y: f32 = 0.0
+    for k in 0..n { tops.push(y); y += if k < ex.len() { match ex[k] { .Paused => 52.0, .Sync(_) => 64.0, .Archived(_) => 48.0, .About => 76.0 } } else { ROW } }
+    kit.Rows { tops, total: y + TAIL }
+}
+/// Room after the last row; the words about privacy stand there.
+const TAIL: f32 = 48.0
+
+fn extra(x: Extra, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, full: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
-    let list = st.inbox(s.list)
-    let r = kit.Rows.same(list.len(), ROW)
-    let h = std.num.max(v.height() - HEAD - 60.0, 80.0)
+    let l = c.l
+    match x {
+        .Archived(n) => {
+            v.row("pad", ui.Box { h: .Fill, pad: ui.Insets.xy(6.0, 1.0) }) { mut v =>
+                v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, ..kit.row_style(t, false) }) }) { mut v =>
+                    v.describe(ui.SELECTABLE, l.t("Archived", "Arquivadas"))
+                    v.row("r", ui.Box { w: .Fixed(full - 12.0), h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 12.0 } }) { mut v =>
+                        v.row("i", ui.Box { w: .Fixed(40.0), h: .Fill, align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", .Archive, 20.0, if n > 0 { t.accent_ink } else { t.soft }) }
+                        kit.text(mut v, t, "n", l.t("Archived", "Arquivadas"), kit.Txt { weight: .Medium, w: .Fill, opacity: q })
+                        if n > 0 && q > 0.5 { kit.text(mut v, t, "c", "$n", kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink) }) }
+                    }
+                }
+                v.on_click(.Go(.Archived))
+                if q < 0.5 { kit.tip(mut v, if n > 0 { l.t("Archived, $n unread", "Arquivadas, $n não lidas") } else { l.t("Archived", "Arquivadas") }, .Right) }
+            }
+        }
+        _ => {
+            if q < 0.5 {
+                if x == .About { return }
+                v.row("small", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    if x == .Paused { kit.icon_button(mut v, t, "r", .BellZ, kit.IconBtn { tip: l.t("Notifications are paused. Click to resume.", "Notificações pausadas. Clique para retomar."), side: .Right }, .Do(.Pause(0))) }
+                    else { kit.spinner(mut v, "s", 20.0, t.accent_ink); kit.tip(mut v, sync_words(x, l), .Right) }
+                }
+                return
+            }
+            v.col("pad", ui.Box { w: .Fixed(full), h: .Fill, justify: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { opacity: q }) }) { mut v =>
+                match x {
+                    .Paused => kit.notice(mut v, t, "n", .Quiet, .BellZ, if st.account(a).pause.until > 0 { l.t("Paused ${c.now.until(st.account(a).pause.until / model.SECOND)}", "Pausadas ${c.now.until(st.account(a).pause.until / model.SECOND)}") } else { l.t("Notifications are paused", "Notificações pausadas") }) { mut v => kit.button(mut v, t, "r", l.t("Resume", "Retomar"), kit.Btn { small: true, kind: .Ghost }, .Do(.Pause(0))) }
+                    .Sync(p) => v.col("sync", ui.Box { gap: 6.0, pad: ui.Insets.xy(12.0, 8.0), style: v.style(ui.Style { bg: .Some(t.accent_ink.with_alpha(0.09)), radius: t.rad(kit.R) }) }) { mut v =>
+                        kit.text(mut v, t, "a", sync_words(x, l), kit.Txt { size: .Small, weight: .Medium, w: .Fill })
+                        v.stack("bar", ui.Box { h: .Fixed(3.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.ink.with_alpha(0.12)), clip_children: true }) }) { mut v => v.rect("p", ui.Box { w: .Fixed((full - 48.0) * v.spring("p", p.to_f32() / 100.0, kit.REFLOW)), h: .Fill, style: v.style(ui.Style { bg: .Some(t.accent), corners: .Capsule }) }) }
+                        kit.text(mut v, t, "b", l.t("Keep your phone connected.", "Deixe o celular conectado."), kit.Txt { size: .Tiny, color: .Some(t.soft), w: .Fill })
+                    }
+                    _ => kit.centered(mut v, t, "about", l.t("These chats stay archived when new messages arrive. To change this, use Settings > Chats on your phone.", "Estas conversas continuam arquivadas quando chegam mensagens. Para mudar isso, use Configurações > Conversas no celular."), full - 60.0, kit.Txt { size: .Small, color: .Some(t.soft) })
+                }
+            }
+        }
+    }
+}
+fn sync_words(x: Extra, l: bloody.base.Lang) -> str { let p = if x is .Sync(n) { n } else { 0 }; l.t("Syncing older messages, $p%", "Sincronizando mensagens antigas, $p%") }
+
+fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32, h: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let ex = extras(s, st)
+    let r = flat_rows(s, ex)
     let thin = q < 0.05
-    let many = st.filter(s.list).account.is_none()
+    let account = st.filter(s.list).account
     let g = kit.open_list(mut v, "list", r, s.scroll, h)
     let travel = s.travel_until > 0 && !t.reduced
     for k in g.first..g.end {
-        let i = list[k]
+        if k < ex.len() {
+            v.col(match ex[k] { .Paused => "paused", .Sync(_) => "sync", .Archived(_) => "archived", .About => "about" }, ui.Box { h: .Fixed(r.tops[k + 1] - r.tops[k]) }) { mut v => if account is .Some(a) { extra(ex[k], st, c, a, full, q, mut v) } }
+            continue
+        }
+        let i = s.order[k - ex.len()]
         let on = st.front == i
         let lead = travel && s.mover == i
         v.col("c$i", ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: 6.0, right: 6.0, top: 1.0, bottom: 1.0 }, style: v.style(ui.Style { animate: travel, overlay: lead, blocks_input: false, transition: if travel { .Curve(kit.REFLOW.enter) } else { .Inherit } }) }) { mut v =>
             v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, ..(if lead { ui.Style { bg: .Some(if on { t.sel } else { t.raise }), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.3, ..kit.row_style(t, on) } } else { kit.row_style(t, on) }) }) }) { mut v =>
                 v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, st.chat_name(i))
-                row(st, c, i, on, many, full - 12.0, q, mut v)
+                let near = !thin && v.hover_within(v.scope_id())
+                row(st, c, i, on, account.is_none(), near, full - 12.0, q, mut v)
             }
             v.on_input() { move e => match e.kind {
                 .Down { button: .Right, clicks: _ } => .Send(.RowMenu(i, kit.pointer(e)))
-                .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.Open(i))
+                .Down { button: .Middle, clicks: _ } => .Send(.Do(.Read(i)))
+                .Down { button: .Left, clicks: _ } => .Send(if !thin && e.x > e.rect.w - 34.0 && e.y > e.rect.h * 0.5 { .RowMenu(i, ui.Rect { x: e.rect.x + e.rect.w - 30.0, y: e.rect.y + 34.0, w: 20.0, h: 20.0 }) } else { .Open(i) })
+                .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.Open(i))
+                .Key { key: .Right, repeat: _ } => .Send(.RowMenu(i, e.rect))
+                .Wheel { dx: _, dy, precise } => .Send(.Scroll(.Wheel(dy, precise, h)))
                 _ => .Pass
             } }
             if thin { kit.hover_card(mut v, "chat:$i") }
         }
     }
     kit.end_list(mut v, t, move g, { m => .Scroll(m) }, !thin)
+    if private(s, st) && q > 0.5 {
+        let y = r.total - TAIL - std.num.min(s.scroll.to, std.num.max(r.total - h, 0.0))
+        if y < h - 30.0 { kit.place(mut v, "private", 0.0, y + 14.0) { mut v => v.row("p", ui.Box { w: .Fixed(full), gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: q }) }) { mut v => private_words(c, full, mut v) } } }
+    }
 }
 
-fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, w: f32, q: f32, mut v: ui.View<Msg>) {
+fn private_words(c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let long = c.l.t("Your personal messages are end-to-end encrypted", "Suas mensagens pessoais têm criptografia de ponta a ponta")
+    let cut = v.measure_text(long, kit.font(.Small)) > w - 40.0
+    kit.icon(mut v, "i", .LockSimple, 13.0, c.t.soft)
+    kit.text(mut v, c.t, "s", if cut { c.l.t("End-to-end encrypted", "Criptografia de ponta a ponta") } else { long }, kit.Txt { size: .Small, color: .Some(c.t.soft) })
+}
+
+fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, near: bool, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let x = st.chats[i].chat
     let ground = if on { t.sel } else { t.side }
@@ -232,7 +426,10 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, w: f32,
             v.col("w", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { opacity: q }) }) { mut v =>
                 let hot = waits && !quiet
                 v.row("a", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
-                    kit.text(mut v, t, "n", st.chat_name(i), kit.Txt { weight: if hot { .Bold } else { .Medium }, w: .Fill })
+                    let mark = x.verified && v.measure_text(st.chat_name(i), kit.font(.Body, if hot { .Bold } else { .Medium })) < w - 180.0
+                    kit.text(mut v, t, "n", st.chat_name(i), kit.Txt { weight: if hot { .Bold } else { .Medium }, w: if mark { .Hug } else { .Fill } })
+                    if x.verified { kit.icon(mut v, "v", .SealCheck, 15.0, t.accent_ink, .Fill) }
+                    if mark { kit.fill(mut v, "f") }
                     if x.is_muted(st.now) { kit.icon(mut v, "m", .BellSlash, 13.0, t.soft) }
                     if x.pin != 0 { kit.icon(mut v, "pin", .PushPin, 13.0, t.soft, .Fill) }
                     if x.at > 0 { kit.text(mut v, t, "t", c.now.short(x.at / 1000000), kit.Txt { size: .Tiny, weight: if hot { .Semi } else { .Regular }, color: .Some(if hot { t.accent_ink } else { t.soft }) }) }
@@ -243,42 +440,25 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, w: f32,
                     if hits > 0 && !mentions { kit.icon(mut v, "at", .At, 15.0, t.accent_ink, .Bold) }
                     if n > 0 { kit.badge(mut v, t, "u", n, if quiet { .Quiet } else { .Accent }) }
                     else if dot { v.rect("wait", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(if quiet { t.soft } else { t.accent }), corners: .Circle }) }) }
+                    if near { kit.icon(mut v, "menu", .CaretDown, 14.0, t.soft, .Bold) }
                 }
             }
         }
     }
 }
 
-fn preview(st: store.Store, i: u64, c: bloody.base.Ctx, hot: bool, mut v: ui.View<Msg>) {
-    let t = c.t
-    let writing = bloody.base.typing(st, i, "", c.l)
-    if !writing.is_empty() { kit.text(mut v, t, "s", writing, kit.Txt { size: .Small, color: .Some(t.accent_ink), w: .Fill }); return }
-    if st.chats[i].draft && st.front != i { if st.draft(st.chats[i].chat.key.place()) is .Some(d) {
-        kit.text(mut v, t, "dr", c.l.t("Draft:", "Rascunho:"), kit.Txt { size: .Small, weight: .Medium, color: .Some(t.red_ink) })
-        kit.text(mut v, t, "s", d.text.to_plain(), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
-        return
-    } }
-    kit.text(mut v, t, "s", last_line(st, i, c), kit.Txt { size: .Small, color: .Some(if hot { t.ink } else { t.soft }), w: .Fill })
-}
-
-/// "You: …", "Rafael: …" in groups, or only the words.
-fn last_line(st: store.Store, i: u64, c: bloody.base.Ctx) -> str {
-    let x = st.chats[i].chat
-    if x.last.id.is_empty() { return "" }
-    let s = x.last.text.replace("\n", " ")
-    if x.last.mine && x.kind != .Myself { return "${c.l.t("You", "Você")}: $s" }
-    if x.kind == .Direct { return s }
-    "${st.person_name(x.key.account, x.last.author, x.last.author_name).split(" ")[0]}: $s"
-}
-
 /// Hover card of a portrait while the list has no text.
 pub fn card(st: store.Store, c: bloody.base.Ctx, i: u64, at: ui.Rect, side: kit.Side, mut v: ui.View<Msg>) {
     let t = c.t
-    kit.card(mut v, t, "chat", at, side, 280.0, 78.0) { mut v =>
+    let said = last_line(st, i, c)
+    let wide = v.measure_text(said, kit.font(.Small))
+    if wide > 760.0 { said = "${said[0..said.floor_char_boundary((said.len().to_f32() * 720.0 / wide).to_u64())]}…" }
+    let lines = std.f32.ceil(std.num.min(wide, 760.0) / 236.0)
+    kit.card(mut v, t, "chat", at, side, 280.0, 46.0 + 18.0 * std.num.max(lines, 1.0)) { mut v =>
         v.row("a", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
             kit.text(mut v, t, "n", bloody.base.title(st, i), kit.Txt { weight: .Semi, w: .Fill })
             if st.chats[i].chat.at > 0 { kit.text(mut v, t, "t", c.now.short(st.chats[i].chat.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
         }
-        kit.para(mut v, t, "p", last_line(st, i, c), kit.Txt { size: .Small, color: .Some(t.soft) })
+        kit.para(mut v, t, "p", said, kit.Txt { size: .Small, color: .Some(t.soft) })
     }
 }

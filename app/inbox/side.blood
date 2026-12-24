@@ -1,0 +1,371 @@
+/// The list of an account that has sections: the sidebar of its network, with drag, folds and filters.
+namespace bloody.inbox
+
+@derive(Copy, Eq) pub enum Line { Bot, Threads, Drafts, Section(u64), Chat(u64, u64), Add(u64) }
+
+/// A line held by the pointer. `top` is where the list begins in the window. It is a drag after 8 points.
+@derive(Copy) struct Pull { line: u64, x0: f32, y0: f32, x: f32, y: f32, top: f32, live: bool = false }
+
+/// The account whose sections the list shows now.
+fn sided(s: State, st: store.Store) -> Option<model.AccountId> {
+    let f = st.filter(s.list)
+    if f.archived || f.tab != .All { return .None }
+    let a = f.account ?? return .None
+    if st.caps(a).sections { .Some(a) } else { .None }
+}
+
+fn fold_key(st: store.Store, a: model.AccountId, id: str) -> str { "${st.account(a).info.key}/$id" }
+
+/// Ids of the closed sections. Silenced starts closed, so the settings keep it when it is open.
+fn folded(st: store.Store, a: model.AccountId, set: bloody.config.Settings) -> Vec<str> {
+    let head = fold_key(st, a, "")
+    let out: Vec<str> = [x[head.len()..x.len()].clone() for x in set.folded if x.starts_with(head)]
+    if out.contains("silenced") { out.retain { x => x != "silenced" } } else { out.push("silenced") }
+    out
+}
+
+fn State.fold(s: State, id: str, st: store.Store, c: bloody.base.Ctx) -> bloody.base.Ask {
+    let set = c.set.clone()
+    if st.filter(s.list).account is .Some(a) {
+        let k = fold_key(st, a, id)
+        if set.folded.contains(k) { set.folded.retain { x => x != k } } else { set.folded.push(move k) }
+    }
+    .Settle(move set)
+}
+
+fn State.lay_side(mut s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) {
+    let shut = folded(st, a, c.set)
+    s.secs = st.sidebar(a, shut)
+    let x = st.account(a)
+    let lines: Vec<Line> = []
+    if x.prefs.hide_slackbot { lines.push(.Bot) }
+    if x.info.caps.threads { lines.push(.Threads) }
+    if x.info.caps.sent_list { lines.push(.Drafts) }
+    for k in 0..s.secs.len() {
+        lines.push(.Section(k))
+        for i in s.secs[k].chats { lines.push(.Chat(k, i)) }
+        let all = s.secs[k].show == .All && !shut.contains(s.secs[k].id)
+        if all && (s.secs[k].kind == .Channels || (s.secs[k].kind == .Directs && (s.secs[k].chats.len() > 10 || x.prefs.may_invite))) { lines.push(.Add(k)) }
+    }
+    s.lines = move lines
+}
+
+fn gap(s: State, k: u64) -> f32 { if s.lines[k] is .Section(_) { if k > 0 { 10.0 } else { 0.0 } } else { 0.0 } }
+
+/// Heights between the wide list and the portraits.
+fn side_rows(s: State, q: f32) -> kit.Rows {
+    kit.Rows.of([match s.lines[k] { .Section(_) => 14.0 + 16.0 * q + gap(s, k) * q, _ => 42.0 - 12.0 * q } for k in 0..s.lines.len()])
+}
+
+fn side_line(s: State, slot: u64) -> Option<u64> { s.lines.find_index { x => if x is .Chat(_, i) { i == slot } else { false } } }
+
+fn waits_at(s: State, st: store.Store, k: u64) -> (bool, bool) {
+    if s.lines[k] is .Chat(_, i) { (st.waits(i) && !st.is_quiet(i), st.mentions(i) > 0 && st.waits(i)) } else { (false, false) }
+}
+
+/// The nearest line that waits outside of the screen, and if it is a mention. A mention wins.
+fn beyond(s: State, st: store.Store, r: kit.Rows, h: f32, up: bool) -> Option<(u64, bool)> {
+    let from = std.num.clamp(s.scroll.to, 0.0, std.num.max(r.total - h, 0.0))
+    let found: Option<(u64, bool)> = .None
+    for k in 0..s.lines.len() {
+        let mid = r.tops[k] + 15.0
+        if up && mid >= from { break }
+        if !up && mid <= from + h { continue }
+        let (w, m) = waits_at(s, st, k)
+        if !w && !m { continue }
+        let had = if found is .Some(f) { f.1 } else { false }
+        if found.is_none() || (m && !had) || (up && m == had) { found = .Some((k, m)) }
+    }
+    found
+}
+
+fn section_at(s: State, k: u64) -> Option<u64> { match s.lines[k] { .Section(x) | .Chat(x, _) | .Add(x) => .Some(x), _ => .None } }
+
+/// The section under the pointer, when it takes what is held.
+fn target(s: State, st: store.Store) -> Option<u64> {
+    let p = s.pull ?? return .None
+    if !p.live { return .None }
+    let r = side_rows(s, 1.0)
+    let y = p.y - p.top + s.scroll.to
+    if y < 0.0 || y > r.total { return .None }
+    let at: u64 = 0
+    for k in 0..r.tops.len() { if r.tops[k] <= y { at = k } }
+    let to = section_at(s, at) ?? return .None
+    let from = section_at(s, p.line) ?? return .None
+    if to == from { return .None }
+    let sec = s.secs[to]
+    match s.lines[p.line] {
+        .Chat(_, i) => if takes(sec.kind, st.chats[i].chat.kind.is_direct()) { .Some(to) } else { .None }
+        .Section(_) => if sec.kind == .Silenced { .None } else { .Some(to) }
+        _ => .None
+    }
+}
+
+fn State.drop(mut s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, mut out: Vec<bloody.base.Ask>) {
+    let to = target(s, st)
+    let p = std.mem.replace(mut s.pull, .None) ?? return
+    if !p.live { s.press_line(p.line, st, c, a, mut out); return }
+    let into = to ?? return
+    match s.lines[p.line] {
+        .Chat(_, i) => out.push(ask_do(st, i, .MoveToSection { chat: st.chats[i].chat.key.clone(), section: s.secs[into].id.clone() }))
+        .Section(x) => out.push(.Do { account: a, command: .MoveSection { id: s.secs[x].id.clone(), before: s.secs[into].id.clone() } })
+        _ => {}
+    }
+}
+
+fn State.press_line(mut s: State, k: u64, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, mut out: Vec<bloody.base.Ask>) {
+    if k >= s.lines.len() { return }
+    match s.lines[k] {
+        .Chat(_, i) => out.push(.Open(st.chats[i].chat.key.clone()))
+        .Section(x) => out.push(s.fold(s.secs[x].id, st, c))
+        .Threads => { out.push(.Leave); out.push(.Go { account: .Some(a), place: .Threads }) }
+        .Drafts => { out.push(.Leave); out.push(.Go { account: .Some(a), place: .Drafts }) }
+        .Bot => out.push(.Do { account: a, command: .OpenWith { people: ["USLACKBOT"] } })
+        .Add(x) => out.push(.Dialog(if s.secs[x].kind == .Channels { .Browse(a) } else { .Invite(a) }))
+    }
+}
+
+fn State.pulled(mut s: State, x: f32, y: f32, h: f32) {
+    let p = s.pull ?? return
+    let far = std.f32.abs(x - p.x0) + std.f32.abs(y - p.y0) > 8.0
+    let able = match s.lines[p.line] { .Chat(k, _) | .Section(k) => s.lines[p.line] is .Chat(_, _) || s.secs[k].kind != .Silenced, _ => false }
+    s.pull = .Some(Pull { x, y, live: able && (p.live || far), ..p })
+    if !able || !far { return }
+    s.scroll.view = h
+    s.edge_by = if y > p.top + h - 30.0 { 7.0 } else if y < p.top + 30.0 { -7.0 } else { 0.0 }
+    if s.edge_by == 0.0 { s.edge_at = 0 } else if s.edge_at == 0 { s.edge_at = 1 }
+}
+
+fn side_draw(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, place: bloody.base.Place, full: f32, q: f32, h: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let r = side_rows(s, q)
+    let over = target(s, st)
+    v.stack("side", ui.Box { h: .Fixed(h) }) { mut v =>
+        let g = kit.open_list(mut v, "list", r, s.scroll, h)
+        for k in g.first..g.end { side_row(s, st, c, a, place, k, r, full, q, over, h, mut v) }
+        if s.pull is .Some(p) { if p.live && (p.line < g.first || p.line >= g.end) { side_row(s, st, c, a, place, p.line, r, full, q, over, h, mut v) } }
+        kit.end_list(mut v, t, move g, { m => .Scroll(m) }, q > 0.9)
+        if s.pull.is_none() {
+            if beyond(s, st, r, h, true) is .Some((k, hot)) { edge(c, k, hot, true, full, q, h, mut v) }
+            if beyond(s, st, r, h, false) is .Some((k, hot)) { edge(c, k, hot, false, full, q, h, mut v) }
+        }
+    }
+}
+
+fn edge(c: bloody.base.Ctx, k: u64, hot: bool, up: bool, full: f32, q: f32, h: f32, mut v: ui.View<Msg>) {
+    let l = c.l
+    v.col(if up { "up" } else { "down" }, ui.Box { w: .Fixed(if q > 0.5 { full } else { bloody.base.LIST_THIN }), h: .Fixed(h), align: .Center, justify: if up { .Start } else { .End }, pad: ui.Insets.xy(0.0, 8.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let name = if hot { l.t("Unread mentions", "Menções não lidas") } else { l.t("More unread", "Mais não lidas") }
+        if q > 0.5 { kit.edge_pill(mut v, c.t, "p", up, name, hot, .Reveal(k)) }
+        else { kit.icon_button(mut v, c.t, "p", if up { .ArrowUp } else { .ArrowDown }, kit.IconBtn { size: 28.0, icon: 14.0, ink: .Bold, round: true, primary: true, tip: name, side: .Right }, .Reveal(k)) }
+    }
+}
+
+fn dots<M>(mut v: ui.View<M>, key: str, ink: ui.Color, still: bool) {
+    v.canvas(key, ui.Size { w: 20.0, h: 20.0 }) { mut g, tm =>
+        let at = if still { 0.0 } else { tm.cycle_ns(1200000000) }
+        for i in 0..3u32 {
+            let wave = std.f32.sin((at - i.to_f32() * 0.16) * ui.motion.TAU)
+            g.ring(ui.canvas.Pt.new(4.0 + i.to_f32() * 6.0, 10.0 - (if still { 0.0 } else { wave * 1.6 })), 1.0, 0.0, ui.motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 2.0, ink: ink.with_alpha(if still { 0.8 } else { 0.65 + wave * 0.35 }) })
+        }
+    }
+}
+
+struct Look { name: str, bold: bool = false, dim: bool = false, on: bool = false, count: u32 = 0, quiet: bool = false, dot: bool = false }
+
+fn look(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, place: bloody.base.Place, k: u64) -> Look {
+    let l = c.l
+    let x = st.account(a)
+    let free = st.front == store.NONE
+    match s.lines[k] {
+        .Bot => Look { name: "Slackbot" }
+        .Threads => Look { name: bloody.pages.name(.Threads, l), on: free && place == .Threads, bold: x.threads_unread || x.threads_mentions > 0, count: x.threads_mentions, dot: x.threads_unread }
+        .Drafts => {
+            let n: u32 = 0
+            for p in st.all_drafts() { if p.chat.account == a { n += 1 } }
+            Look { name: bloody.pages.name(.Drafts, l), on: free && place == .Drafts, count: n, quiet: true }
+        }
+        .Section(i) => Look { name: section_name(s.secs[i].kind, s.secs[i].name, l), bold: s.secs[i].unread && s.secs[i].kind != .Silenced }
+        .Add(i) => Look { name: if s.secs[i].kind == .Channels { l.t("Add channels", "Adicionar canais") } else { l.t("Invite people", "Convidar pessoas") }, dim: true }
+        .Chat(_, i) => {
+            let y = st.chats[i].chat
+            let waits = st.waits(i)
+            let muted = y.is_muted(st.now) && !y.kind.is_direct()
+            let n = if !waits { 0u32 } else if y.kind.is_direct() { std.num.max(std.num.max(st.mentions(i), y.unread.count), 1) } else { st.mentions(i) }
+            Look { name: st.chat_name(i), bold: waits && !muted, dim: muted, on: st.front == i, count: n, dot: waits && !muted }
+        }
+    }
+}
+
+fn side_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, place: bloody.base.Place, k: u64, r: kit.Rows, full: f32, q: f32, over: Option<u64>, h: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let line = s.lines[k]
+    let into = over.is_some() && section_at(s, k) == over
+    let key = match line { .Bot => "bot", .Threads => "threads", .Drafts => "drafts", .Section(i) => "s${s.secs[i].id}", .Add(i) => "a${s.secs[i].id}", .Chat(_, i) => "c$i" }
+    let tall = (if k + 1 < r.tops.len() { r.tops[k + 1] } else { r.total }) - r.tops[k]
+    let mine = if s.pull is .Some(p) { p.line == k } else { false }
+    let held = if s.pull is .Some(p) { p.live && p.line == k } else { false }
+    let x = look(s, st, c, a, place, k)
+    let wash: Option<ui.Color> = if into { .Some(ui.Color.mix_srgb(t.side, t.accent, 0.12)) } else { .None }
+    v.stack(key, ui.Box { h: .Fixed(tall), style: v.style(ui.Style { bg: wash, opacity: if held { 0.4 } else { 1.0 } }) }) { mut v =>
+        if into && line is .Section(_) { v.rect("mark", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.accent) }) }) }
+        if line is .Section(i) { section_row(s, st, c, a, i, k, x, gap(s, k) * q, full, q, mut v) }
+        else {
+            v.row("pad", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+                let base = kit.row_style(t, x.on)
+                let fill: Option<ui.Color> = if c.set.unread_tint && x.bold && !x.on { .Some(t.accent.with_alpha(0.10)) } else { base.bg }
+                v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { radius: t.rad(8.0), clip_children: true, bg: fill, ..base }) }) { mut v =>
+                    v.describe(if x.on { ui.SELECTED } else { ui.SELECTABLE }, x.name)
+                    side_body(st, c, a, line, x, full - 12.0, q, mut v)
+                }
+                side_input(k, line, r.tops[k], s.scroll.to, h, q > 0.9, mine, mut v)
+                if q < 0.5 { if line is .Chat(_, i) { kit.hover_card(mut v, "chat:$i") } else { kit.tip(mut v, x.name, .Right) } }
+                else if v.measure_text(x.name, kit.font(.Body, if x.bold { .Semi } else { .Regular })) > full - 12.0 - 50.0 - 44.0 { kit.tip(mut v, x.name, .Right) }
+            }
+            if c.set.unread_bar && x.bold && !x.on && q > 0.5 { kit.place(mut v, "bar", 0.0, 6.0) { mut v => v.rect("b", ui.Box { w: .Fixed(3.0), h: .Fixed(std.num.max(tall - 12.0, 4.0)), style: v.style(ui.Style { bg: .Some(t.accent), radii: .Some(ui.CornerRadii { tl: 0.0, tr: 3.0, br: 3.0, bl: 0.0 }) }) }) } }
+        }
+    }
+}
+
+fn side_input(k: u64, line: Line, top: f32, off: f32, h: f32, free: bool, held: bool, mut v: ui.View<Msg>) {
+    v.on_input() { move e =>
+        let at = kit.pointer(e)
+        match e.kind {
+            .Down { button: .Right, clicks: _ } => .Send(.LineMenu(k, at))
+            .Down { button: .Middle, clicks: _ } => if line is .Chat(_, i) { .Send(.Do(.Read(i))) } else { .Pass }
+            .Down { button: .Left, clicks: _ } => .Send(if free { .Grab(k, at.x, at.y, e.rect.y - (top - off)) } else { .Line(k) })
+            .Move => if held { .Send(.Pull(at.x, at.y, h)) } else { .Pass }
+            .Up { button: .Left } => .Send(.Drop)
+            .Cancel => .Send(.Release)
+            .Wheel { dx: _, dy, precise } => .Send(.Scroll(.Wheel(dy, precise, h)))
+            .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.Line(k))
+            .Key { key: .Right, repeat: _ } => .Send(.LineMenu(k, e.rect))
+            _ => .Pass
+        }
+    }
+}
+
+fn side_body(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, line: Line, x: Look, w: f32, q: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let ink = if x.on || x.bold { t.ink } else if x.dim { t.ink.with_alpha(0.5) } else { t.soft }
+    let ground = if x.on { t.sel } else { t.side }
+    let chat: Option<u64> = if line is .Chat(_, i) { .Some(i) } else { .None }
+    v.row("r", ui.Box { w: .Fixed(w), h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
+        v.stack("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0) }) { mut v =>
+            let busy = if chat is .Some(i) { !st.typing_in(i, "").is_empty() } else { false }
+            v.row("i", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                if busy { dots(mut v, "typing", t.accent_ink, t.reduced) }
+                else { match line {
+                    .Threads => kit.icon(mut v, "t", bloody.pages.icon(.Threads), 18.0, ink, if x.on { .Fill } else { .Line })
+                    .Drafts => kit.icon(mut v, "d", bloody.pages.icon(.Drafts), 18.0, ink, if x.on { .Fill } else { .Line })
+                    .Bot => kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, "USLACKBOT", "Slackbot", 22.0), kit.Portrait { size: 22.0, ground: .Some(ground) })
+                    .Add(_) => kit.icon(mut v, "a", .Plus, 16.0, ink)
+                    .Chat(_, i) => lead(st, c, a, i, ink, ground, mut v)
+                    .Section(_) => {}
+                } }
+            }
+            if q < 0.5 && (x.count > 0 || x.dot) {
+                if x.count > 0 { kit.place(mut v, "n", 13.0, 0.0) { mut v => kit.badge(mut v, t, "b", x.count, if x.quiet { .Quiet } else { .Alert }, .Some(ground)) } }
+                else { kit.place(mut v, "n", 17.0, 0.0) { mut v => v.rect("b", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(t.ink), border: .Some(ground), border_w: 2.0, corners: .Circle }) }) } }
+            }
+        }
+        if q > 0.0 {
+            v.row("w", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(ui.Style { opacity: q }) }) { mut v =>
+                v.row("name", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
+                    let extra = if chat is .Some(i) { after(st, i, c.l) } else { ("", "") }
+                    kit.text(mut v, t, "n", x.name, kit.Txt { weight: if x.bold { .Semi } else { .Regular }, color: .Some(ink), w: if extra.0.is_empty() { .Fill } else { .Hug } })
+                    if !extra.0.is_empty() {
+                        kit.text(mut v, t, "x", extra.0, kit.Txt { size: .Small, color: .Some(t.soft), w: .Hug })
+                        kit.tip(mut v, extra.1, .Right)
+                        kit.fill(mut v, "f")
+                    }
+                }
+                if chat is .Some(i) {
+                    if st.chats[i].draft && st.front != i { kit.icon(mut v, "draft", .PencilSimple, 14.0, t.soft) }
+                    if x.dim && x.count == 0 { kit.icon(mut v, "mute", .BellSlash, 13.0, t.soft) }
+                }
+                if x.count > 0 { kit.badge(mut v, t, "b", x.count, if x.quiet { .Quiet } else { .Alert }) }
+            }
+        }
+    }
+}
+
+/// What stands after the name: "you", or the emoji of a status with its words.
+fn after(st: store.Store, i: u64, l: bloody.base.Lang) -> (str, str) {
+    let x = st.chats[i].chat
+    if x.kind == .Myself { return (l.t("you", "você"), "") }
+    if x.kind != .Direct { return ("", "") }
+    if st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) {
+        let y = st.people[p].person.status
+        if y.is_set(st.now) { if y.emoji is .Some(e) { if !e.glyph.is_empty() { return (e.glyph.clone(), y.text.clone()) } } }
+    }
+    ("", "")
+}
+
+fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui.Color, ground: ui.Color, mut v: ui.View<Msg>) {
+    let t = c.t
+    let x = st.chats[i].chat
+    if x.kind.is_channel() || x.external { kit.icon(mut v, "k", if x.external { .Globe } else if x.kind == .PrivateChannel { .Lock } else { .Hash }, 17.0, ink); return }
+    if x.kind == .GroupDirect && !x.pic.is_some() {
+        v.row("many", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.12)), radius: t.rad(5.0) }) }) { mut v => kit.text(mut v, t, "n", "${std.num.max(if x.members > 0 { x.members - 1 } else { x.faces.len().to_u32() }, 2)}", kit.Txt { size: .Tiny, weight: .Bold, color: .Some(ink) }) }
+        return
+    }
+    let here = bloody.base.chat_presence(st, i)
+    if !st.account(a).prefs.dm_photos && x.kind == .Direct { kit.presence(mut v, t, "dot", if here == .None { .Away } else { here }, 11.0, ground); return }
+    kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 22.0), kit.Portrait { size: 22.0, presence: here, ground: .Some(ground) })
+}
+
+fn section_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, k: u64, x: Look, above: f32, full: f32, q: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let sec = s.secs[i]
+    let shut = folded(st, a, c.set).contains(sec.id)
+    let mine = if s.pull is .Some(p) { p.line == k } else { false }
+    if q < 1.0 { v.row("line", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: std.num.clamp(1.0 - q * 2.5, 0.0, 1.0), blocks_input: false }) }) { mut v => if k > 0 { v.rect("l", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line_strong) }) }) } } }
+    if q <= 0.05 { return }
+    v.row("pad", ui.Box { w: .Fixed(full), h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: above }, style: v.style(ui.Style { opacity: std.num.clamp((q - 0.4) / 0.6, 0.0, 1.0) }) }) { mut v =>
+        v.row("hit", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0, right: 4.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.describe(ui.SELECTABLE, x.name)
+            let near = v.hover_within(v.scope_id()) && s.pull.is_none()
+            let ink = if x.bold || near { t.ink } else { t.soft }
+            v.row("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(20.0), align: .Center, justify: .Center }) { mut v =>
+                let mark = if sec.emoji is .Some(e) { e.glyph.clone() } else { "" }
+                if !near && !mark.is_empty() { v.text("e", mark, v.style(ui.Style { font: ui.Font.sized(14.0, kit.FACE_TEXT) })) }
+                else if !near && sec.kind == .Starred { kit.icon(mut v, "s", .Star, 15.0, ink) }
+                else {
+                    let turn = v.spring("turn", if shut { 1.0 } else { 0.0 }, kit.QUICK)
+                    kit.icon(mut v, "c", if turn > 0.5 { .CaretRight } else { .CaretDown }, 13.0, ink, .Bold)
+                }
+            }
+            kit.text(mut v, t, "n", x.name, kit.Txt { size: .Small, weight: .Semi, color: .Some(ink), w: .Fill })
+            if near {
+                if sec.kind is .Channels | .Directs { kit.icon_button(mut v, t, "add", .Plus, kit.IconBtn { size: 24.0, icon: 14.0, tip: if sec.kind == .Channels { c.l.t("Add channels", "Adicionar canais") } else { c.l.t("New message", "Nova mensagem") } }, .Do(if sec.kind == .Channels { .Browse } else { .Compose })) }
+                kit.icon_button_at(mut v, t, "more", .DotsThreeVertical, kit.IconBtn { size: 24.0, icon: 16.0, tip: c.l.t("Section options", "Opções da seção") }) { r => .LineMenu(k, r) }
+            }
+        }
+        let r = side_rows(s, 1.0)
+        side_input(k, .Section(i), r.tops[k] + above, s.scroll.to, s.scroll.view, q > 0.9, mine, mut v)
+    }
+}
+
+/// What follows the pointer during a drag.
+fn ghost(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let p = s.pull ?? return
+    if !p.live || p.line >= s.lines.len() { return }
+    let t = c.t
+    let (name, icon) = match s.lines[p.line] {
+        .Chat(_, i) => (st.chat_name(i), if st.chats[i].chat.kind.is_direct() { kit.Icon.User } else { kit.Icon.Hash })
+        .Section(k) => (section_name(s.secs[k].kind, s.secs[k].name, c.l), kit.Icon.FolderSimple)
+        _ => return
+    }
+    let ok = target(s, st).is_some()
+    v.stack("ghost", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Release)
+        v.decorative()
+        kit.place(mut v, "at", p.x + 10.0, p.y + 6.0) { mut v =>
+            v.row("pill", ui.Box { w: .Hug, h: .Fixed(30.0), max_w: 260.0, gap: 7.0, align: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.raise), border: .Some(if ok { t.accent } else { t.line }), border_w: 1.0, radius: t.rad(8.0), pad: ui.Insets.xy(10.0, 0.0), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.32, opacity: if ok { 1.0 } else { 0.8 } }) }) { mut v =>
+                kit.icon(mut v, "i", icon, 15.0, t.soft)
+                kit.text(mut v, t, "n", name, kit.Txt { weight: .Medium })
+            }
+        }
+    }
+}

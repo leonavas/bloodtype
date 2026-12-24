@@ -21,14 +21,14 @@ fn what_it_is(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, h: f32, mut
             let by = st.person_name(a, f.owner, "")
             card(c, h, mut v, file_name(f), "$what\n$by · ${c.now.at(f.created / 1000000)}", l.t("Open", "Abrir"), !f.link.is_empty() || f.kind is .Image | .Gif) { mut v => file_face(st, c, a, f, w, mut v) }
         }
-        .Some(.Number(a)) => { let (_, phone, there) = s.number(a); card(c, h, mut v, phone, if there == .Some(false) { l.t("This number is not on WhatsApp", "Este número não está no WhatsApp") } else { l.t("On ${st.account(a).info.name}", "Em ${st.account(a).info.name}") }, l.t("Start chat", "Iniciar conversa"), there != .Some(false)) { mut v => badge(t, .Phone, mut v) } }
+        .Some(.Number(a)) => { let (_, phone, there) = s.number(a); card(c, h, mut v, phone, if there == .Some(false) { l.t("This number is not on WhatsApp", "Este número não está no WhatsApp") } else { l.t("On ${bloody.base.label(st, a)}", "Em ${bloody.base.label(st, a)}") }, l.t("Start chat", "Iniciar conversa"), there != .Some(false)) { mut v => badge(t, .Phone, mut v) } }
         .Some(.More(_)) | .Some(.AllUnread) => {}
         _ => help(c, h, mut v)
     }
 }
 
 fn badge(t: kit.Theme, i: kit.Icon, mut v: ui.View<Msg>) {
-    v.row("badge", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: 16.0 }) }) { mut v => kit.icon(mut v, "i", i, 30.0, t.soft) }
+    v.row("badge", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: t.rad(16.0) }) }) { mut v => kit.icon(mut v, "i", i, 30.0, t.soft) }
 }
 
 fn card(c: bloody.base.Ctx, h: f32, mut v: ui.View<Msg>, title: str, text: str, act: str, can: bool, face: |mut ui.View<Msg>| -> ()) {
@@ -69,7 +69,7 @@ fn person_card(st: store.Store, c: bloody.base.Ctx, p: u64, h: f32, mut v: ui.Vi
         if !facts.is_empty() { kit.centered(mut v, t, "f", facts, 360.0, kit.Txt { color: .Some(t.soft) }) }
         let (line, _) = about(x.person, "")
         if !line.is_empty() && line != x.person.title { kit.text(mut v, t, "l", line, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center }) }
-        kit.text(mut v, t, "a", "${st.account(a).info.name} · ${bloody.base.net_name(bloody.base.net(st, a))}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
+        kit.text(mut v, t, "a", "${bloody.base.label(st, a)} · ${bloody.base.net_name(bloody.base.net(st, a))}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
         v.spacer("g2", .Fixed(1.0), .Fixed(10.0))
         v.row("b", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
             if !x.person.deleted { kit.button(mut v, t, "m", l.t("Message", "Mensagem"), kit.Btn { kind: .Primary, keys: "Enter" }, .Do(.Open)) }
@@ -122,7 +122,7 @@ fn alone(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<M
     let .Some(.Msg(k, i)) = s.chosen() else { return }
     let m = s.hit(k, i)
     v.col("a", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
-        v.row("m", ui.Box { gap: 12.0, pad: ui.Insets.all(16.0), style: v.style(ui.Style { bg: .Some(t.raise), radius: 12.0 }) }) { mut v =>
+        v.row("m", ui.Box { gap: 12.0, pad: ui.Insets.all(16.0), style: v.style(ui.Style { bg: .Some(t.raise), radius: t.rad(12.0) }) }) { mut v =>
             kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 36.0), kit.Portrait { size: 36.0, ground: .Some(t.raise) })
             v.col("w", ui.Box { w: .Fixed(w - 128.0), gap: 3.0 }) { mut v =>
                 v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v => kit.text(mut v, t, "n", st.author_name(m), kit.Txt { weight: .Semi }); kit.text(mut v, t, "t", c.now.at(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
@@ -142,7 +142,7 @@ fn composer(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vie
     let round = st.caps(p.chat.account).layout == .Bubbles
     v.row("c", ui.Box { h: .Fixed(58.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 14.0, right: 14.0, bottom: 4.0 } }) { mut v =>
         if s.writing {
-            let look = v.style(ui.Style { font: kit.font(.Body), color: .Some(if s.answer.value.is_empty() { t.soft } else { t.ink }), caret_ink: .Some(t.accent), bg: .Some(t.well), border_w: 1.0, border: .Some(t.accent), radius: if round { 20.0 } else { 8.0 }, pad: ui.Insets { left: 14.0, right: 14.0, top: 10.0, bottom: 10.0 } })
+            let look = v.style(ui.Style { font: kit.font(.Body), color: .Some(if s.answer.value.is_empty() { t.soft } else { t.ink }), caret_ink: .Some(t.accent), bg: .Some(t.well), border_w: 1.0, border: .Some(t.accent), radius: if round { 20.0 } else { t.rad(8.0) }, pad: ui.Insets { left: 14.0, right: 14.0, top: 10.0, bottom: 10.0 } })
             v.col("in", ui.Box { w: .Fill }) { mut v =>
                 v.text_field("text", to, s.answer, ui.FieldSpec { h: .Fixed(40.0), style: look }) { move x => .Write(move x) }
                 v.autofocus()
@@ -151,7 +151,7 @@ fn composer(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vie
             }
             kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 40.0, icon: 18.0, ink: .Fill, round, primary: !s.answer.value.trim().is_empty(), disabled: s.answer.value.trim().is_empty(), tip: l.t("Send", "Enviar"), keys: "Enter", side: .Above }, .Send)
         } else {
-            v.row("off", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, pad: ui.Insets { left: 15.0, right: 10.0 }, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: if round { 20.0 } else { 8.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.row("off", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, pad: ui.Insets { left: 15.0, right: 10.0 }, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: if round { 20.0 } else { t.rad(8.0) }, caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, to)
                 kit.text(mut v, t, "s", to, kit.Txt { color: .Some(t.soft), w: .Fill })
                 if w >= 380.0 { kit.keys(mut v, t, "k", "Ctrl+R", t.soft) }
@@ -167,7 +167,7 @@ fn file_face(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, f: model.F
     let .Some(path) = bloody.base.picture(st, a, pic) else { badge(t, file_icon(f.kind), mut v); return }
     let iw = std.num.min(w - 80.0, 320.0)
     let ih = if f.w > 0 && f.h > 0 { std.num.min(iw * f.h.to_f32() / f.w.to_f32(), 240.0) } else { 180.0 }
-    v.stack("pic", ui.Box { w: .Fixed(iw), h: .Fixed(ih), style: v.style(ui.Style { radius: 10.0, clip_children: true, bg: .Some(t.well) }) }) { mut v =>
+    v.stack("pic", ui.Box { w: .Fixed(iw), h: .Fixed(ih), style: v.style(ui.Style { radius: t.rad(10.0), clip_children: true, bg: .Some(t.well) }) }) { mut v =>
         let im = c.pics.get(path, iw, ih)
         if im.is_none() { kit.wish(mut v, path, iw, ih) } else { v.image("im", ui.Size { w: iw, h: ih }, im) }
     }
