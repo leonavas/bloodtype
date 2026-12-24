@@ -52,6 +52,8 @@ pub struct Settings {
 
     pub enter_sends: bool = true
     pub format_bar: bool = true
+    /// Of emoji, as Slack counts: 0 or 2 to 6.
+    pub skin_tone: u32 = 0
     pub read_receipts: bool = true
     pub auto_photos: bool = true
     pub link_images: bool = true
@@ -66,8 +68,6 @@ pub struct Settings {
     pub sound_file: str = ""
 
     pub update_check: bool = true
-    /// Of emoji, as Slack counts: 0 or 2 to 6.
-    pub skin_tone: u32 = 0
     /// Special workspace of Hyprland where the window hides.
     pub special_name: str = "scratchpad"
     pub open_in_special: bool = false
