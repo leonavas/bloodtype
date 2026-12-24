@@ -21,6 +21,13 @@ pub struct Settings {
     pub list_thin: bool = false
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// Sections of the sidebar that are closed: "account key/section id". For "silenced" it means open.
+    pub folded: Vec<str> = []
+    /// The accounts of the rail in one pile.
+    pub rail_stacked: bool = false
+    /// Marks of an unread row of the sidebar: a bar at its left, and a tint.
+    pub unread_bar: bool = true
+    pub unread_fill: bool = false
     /// In the order of the rail.
     pub accounts: Vec<AccountPref> = []
     /// Order of search results: "relevant" or "newest".

@@ -35,7 +35,7 @@ pub fn Views.new(mut st: store.Store) -> Views { Views { inbox: bloody.inbox.Sta
 fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool {
     match move m {
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
-        .Rail(m) => bloody.rail.on(x.rail, m, mut out)
+        .Rail(m) => bloody.rail.on(mut x.rail, move m, st, c, now, mut out)
         .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(mut x.footer, move m, a, st, c, mut out) }
         .Pages(m) => bloody.pages.on(mut x.pages, m, st, c, mut out)
         .Chat(m) => bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out)
@@ -56,7 +56,9 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
 
 fn Views.heard(mut x: Views, to: bloody.base.View, move h: bloody.base.Heard, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match to {
-        .Inbox | .Footer => {}
+        .Inbox => bloody.inbox.heard(mut x.inbox, move h, now)
+        .Rail => bloody.rail.heard(mut x.rail, move h, st, now, mut out)
+        .Footer => {}
         .Chat => bloody.chat.heard(mut x.chat, move h, st, c, mut out)
         .Thread => bloody.chat.heard(mut x.thread, move h, st, c, mut out)
         .Write => bloody.write.heard(mut x.write, move h, st, c, mut out)
@@ -74,10 +76,10 @@ fn Views.heard(mut x: Views, to: bloody.base.View, move h: bloody.base.Heard, no
     }
 }
 
-const TIMED: [bloody.base.View; 12] = [.Write, .Reply, .Pages, .Profile, .Palette, .Dialogs, .Viewer, .Login, .Prefs, .Content, .System, .Bar]
+const TIMED: [bloody.base.View; 14] = [.Inbox, .Rail, .Write, .Reply, .Pages, .Profile, .Palette, .Dialogs, .Viewer, .Login, .Prefs, .Content, .System, .Bar]
 fn Views.due_of(x: Views, k: bloody.base.View) -> u64 {
     match k {
-        .Inbox => bloody.inbox.due(x.inbox), .Chat => bloody.chat.due(x.chat), .Thread => bloody.chat.due(x.thread), .Footer => 0
+        .Inbox => bloody.inbox.due(x.inbox), .Chat => bloody.chat.due(x.chat), .Thread => bloody.chat.due(x.thread), .Footer => 0, .Rail => bloody.rail.due(x.rail)
         .Write => bloody.write.due(x.write), .Reply => bloody.write.due(x.reply), .Pages => bloody.pages.due(x.pages), .Profile => bloody.profile.due(x.profile)
         .Palette => bloody.palette.due(x.palette), .Dialogs => bloody.dialogs.due(x.dialogs), .Viewer => bloody.viewer.due(x.viewer), .Login => bloody.login.due(x.login)
         .Prefs => bloody.prefs.due(x.prefs), .Content => bloody.content.due(x.blocks), .System => bloody.system.due(x.system), .Bar => bloody.bar.due(x.bar)
@@ -87,11 +89,10 @@ fn Views.due_of(x: Views, k: bloody.base.View) -> u64 {
 fn Views.due(x: Views) -> u64 {
     let at: u64 = 0
     for k in TIMED { let d = x.due_of(k); if d > 0 && (at == 0 || d < at) { at = d } }
-    for k in [bloody.base.View.Inbox, .Chat, .Thread] { let d = x.due_of(k); if d > 0 && (at == 0 || d < at) { at = d } }
+    for k in [bloody.base.View.Chat, .Thread] { let d = x.due_of(k); if d > 0 && (at == 0 || d < at) { at = d } }
     at
 }
 fn Views.tick(mut x: Views, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    bloody.inbox.tick(mut x.inbox, now)
     bloody.chat.tick(mut x.chat, now)
     bloody.chat.tick(mut x.thread, now)
     for k in TIMED { let d = x.due_of(k); if d > 0 && d <= now { x.heard(k, .Due, now, st, c, mut out) } }
@@ -107,7 +108,8 @@ fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: blood
     v.scope("login-l", { move m => .Login(move m) }) { mut v => bloody.login.layer(x.login, st, c, mut v) }
     v.scope("dialogs-l", { move m => .Dialogs(move m) }) { mut v => bloody.dialogs.layer(x.dialogs, st, c, mut v) }
     v.scope("viewer-l", { move m => .Viewer(move m) }) { mut v => bloody.viewer.layer(x.viewer, st, c, mut v) }
-    v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, c, mut v) }
+    v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, st, c, mut v) }
+    v.scope("rail-l", { move m => .Rail(move m) }) { mut v => bloody.rail.layer(x.rail, st, c, mut v) }
     v.scope("footer-l", { move m => .Footer(move m) }) { mut v => bloody.footer.layer(x.footer, c, mut v) }
     v.scope("chat-l", { move m => .Chat(move m) }) { mut v => bloody.chat.layer(x.chat, st, c, mut v) }
     v.scope("thread-l", { move m => .Thread(move m) }) { mut v => bloody.chat.layer(x.thread, st, c, mut v) }
