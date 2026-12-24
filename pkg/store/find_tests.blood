@@ -1,7 +1,7 @@
 namespace store
 
 fn Store.names(s: Store, raw: str) -> Vec<str> {
-    [match h.kind { .Chat => s.chat_name(h.slot), .Person => s.people[h.slot].person.shown(), .Action => s.finder.actions[h.slot].title.clone() } for h in s.find(parse_query(raw), 10)]
+    [match h.kind { .Chat => s.chat_name(h.slot), .Person => s.people[h.slot].person.shown() } for h in s.find(parse_query(raw), 10)]
 }
 
 fn office() -> Store {
@@ -16,7 +16,6 @@ fn office() -> Store {
         model.Person { id: "U3", name: "Marcos André Silva", phone: "+55 11 98888-7777" }
         model.Person { id: "U4", name: "Mariana Lopes" }
     ]))
-    s.set_actions([Action { id: "pause", title: "Pausar notificações", words: "silenciar dnd" }])
     s
 }
 
@@ -29,7 +28,6 @@ test "finds without accents, by initials, by handle, by number and with one typo
     assert s.names("988887777")[0] == "Marcos André Silva"
     assert s.names("silva marcos") == ["Marcos André Silva"]
     for typo in ["mairana", "marana", "mariiana", "maruana"] { assert s.names(typo)[0] == "Mariana Lopes" }
-    assert s.names("silenciar") == ["Pausar notificações"]
     assert s.names("xyzw").is_empty()
 }
 
@@ -49,7 +47,6 @@ test "the match leads, and use decides among near equals" {
 test "scopes and modifiers" {
     let s = office()
     assert s.names("#jo").is_empty() && s.names("@jo").len() == 2
-    assert s.names(">pau") == ["Pausar notificações"]
     let q = parse_query("in:#geral from:\"ana maria\" erro has:")
     assert q.text == "erro has:" && q.mods.len() == 2
     assert q.mods[1].kind == .From && q.mods[1].value == "ana maria"
@@ -75,4 +72,15 @@ test "one chat for a person and the chat with them, and renames are found" {
     assert s.names("mariana").len() == 1 && s.find(parse_query("mariana"), 5)[0].kind == .Chat
     s.tell(a, .People([model.Person { id: "U9", name: "Zeca Pagodinho" }, model.Person { id: "U4", name: "Mari Lopes Albuquerque" }]))
     assert s.names("zeca").len() == 1 && s.names("albuquerque").len() == 1 && s.names("mariana").is_empty()
+}
+
+test "people and groups come apart, with how many there are, and commands rank by title before words" {
+    let w = world()
+    let s = w.s
+    s.tell(w.sl, .People([model.Person { id: "p$i", name: "Produtor $i" } for i in 0..30]))
+    let f = s.find_split(parse_query("produt"), 5)
+    std.test.assert_eq("shown", (f.people.len(), f.groups.len()), (5u64, 2u64))
+    std.test.assert_eq("all", (f.people_n, f.groups_n), (30u64, 2u64))
+    assert rank("Pausar notificações", "silenciar dnd", "pausar") > rank("Pausar notificações", "silenciar dnd", "silenc")
+    assert rank("Pausar notificações", "silenciar dnd", "silenc") > 0 && rank("Pausar notificações", "", "arquivo") == 0
 }

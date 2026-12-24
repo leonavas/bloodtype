@@ -1,0 +1,17 @@
+namespace native
+
+fn all(script: str, max: u64) -> Vec<str> needs { Sys, std.sys.Clock } {
+    let c = Child.spawn(["sh", "-c", script.clone()])
+    let out: Vec<str> = []
+    for _ in 0..400 { out.append_move(c.lines(max)); if !c.open { break }; std.time.sleep(std.time.millis(5)) }
+    c.close()
+    out
+}
+
+test "a line over the limit is dropped, and the ones around it stay" {
+    provide { Sys, std.sys.Clock.Live } {
+        let got = all("echo one; head -c 300000 /dev/zero | tr '\\0' x; echo; echo two; printf abcd; sleep 0.05; echo ef; printf open", 200000)
+        std.test.assert_eq("lines", got, ["one", "two", "abcdef"])
+        std.test.assert_eq("as long as the limit", all("echo abcde; echo abcdef", 5), ["abcde"])
+    }
+}

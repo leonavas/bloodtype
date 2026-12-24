@@ -2,12 +2,13 @@
 /// `draw` calls `get` and marks its wish with `kit.wish`; the loop reads the wishes of the frame.
 namespace bloody.pics
 
-struct Pic { id: ui.ImageId, seen: u64 }
+struct Pic { id: ui.ImageId, seen: u64, bytes: u64 }
 
 pub struct Pics {
     ready: Map<str, Pic>
     asked: Set<str>
     turn: u64 = 0
+    held: u64 = 0
     /// Moves when a picture is ready: part of the `rev` of rows with pictures.
     pub rev: u64 = 0
     /// Files that did not open, for the loop to fetch again.
@@ -20,6 +21,7 @@ pub struct Done { key: str, w: u32, h: u32, px: Vec<u8> }
 const SCALE: u32 = 2
 /// The window holds 4096; the ones not seen lately go first.
 const MOST: u64 = 1500
+const BUDGET: u64 = 96 * 1024 * 1024
 
 pub fn Pics.new() -> Pics { Pics { ready: Map.new(), asked: Set.new() } }
 
@@ -50,17 +52,24 @@ pub fn Pics.jobs(mut p: Pics, wishes: Vec<str>) -> Vec<Job> {
 pub fn Pics.take(mut p: Pics, d: Done, mut w: ui.Window) needs { ui.WindowHost } {
     if d.px.is_empty() { let k = d.key.split("\u{1}"); if k.len() > 3 { p.broken.push(k[3][0..k[3].find("\u{2}") ?? k[3].len()].clone()) }; return }
     let id = w.upload_image(d.px.view_of(), d.w.to_u64(), d.h.to_u64())
-    p.ready.insert(d.key.clone(), Pic { id, seen: p.turn })
+    let bytes = d.px.len()
+    p.held += bytes
+    p.ready.insert(d.key.clone(), Pic { id, seen: p.turn, bytes })
     let _ = p.asked.remove(d.key)
     p.rev += 1
-    if p.ready.len() > MOST { p.drop_old(mut w) }
+    if p.ready.len() > MOST || p.held > BUDGET { p.drop_old(mut w) }
 }
 
 fn Pics.drop_old(mut p: Pics, mut w: ui.Window) needs { ui.WindowHost } {
     let old: Vec<(u64, str)> = []
     p.ready.for_each { k, x => old.push((x.seen, k.clone())) }
     old.sort_by { a, b => a.0.cmp(b.0) }
-    for i in 0..old.len() / 4 { if p.ready.remove(old[i].1) is .Some(x) { w.release_image(x.id) } }
+    let most = MOST / 4 * 3
+    let room = BUDGET / 4 * 3
+    for i in 0..old.len() {
+        if p.ready.len() <= most && p.held <= room || old[i].0 + 1 >= p.turn { return }
+        if p.ready.remove(old[i].1) is .Some(x) { w.release_image(x.id); p.held -= x.bytes }
+    }
 }
 
 fn decode(j: Job) -> Done needs { std.sys.Fs } {
