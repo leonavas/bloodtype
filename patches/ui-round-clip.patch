@@ -1,0 +1,74 @@
+diff --git i/pkg/ui/gpu/encode.blood w/pkg/ui/gpu/encode.blood
+index 0de4e44..60de10f 100644
+--- i/pkg/ui/gpu/encode.blood
++++ w/pkg/ui/gpu/encode.blood
+@@ -789,6 +789,30 @@ priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: Dra
+     }
+ }
+ 
++/// The round clip of image `node`. When the viewport cuts the nearest rounded ancestor, an intersection
++/// rectangle cannot hold its arc, so this gives the whole ancestor: the shader also applies the inline
++/// `ImageInst.clip`, which holds the cut.
++@budget(max_heap_allocs: 0)
++priv fn whole_round_clip(decl: ui.engine.Decl, shown: ui.engine.Shown, node: u64, clip: ui.Rect) -> (ui.Rect, [f32; 4]) {
++    let own = (clip, shown.clip_radii_at(node))
++    if ui.engine.is_no_clip(clip) { return own }
++    let up = decl.parent[node]
++    for _ in 0u64..12u64 {
++        if up == ui.NO_NODE { return own }
++        let k = up.to_u64()
++        if k >= shown.presented.len() { return own }
++        if shown.style[k].clip_children {
++            let (box, radii) = ui.engine.inner_clip_box(shown.style[k], shown.presented[k])
++            if ui.has_clip_radii(radii) {
++                let cut = box.x < clip.x - 0.01 || box.y < clip.y - 0.01 || box.x + box.w > clip.x + clip.w + 0.01 || box.y + box.h > clip.y + clip.h + 0.01
++                return if cut { ui.engine.clip_rounded_to(ui.Rect.zero(), [0.0, 0.0, 0.0, 0.0], box, radii) } else { own }
++            }
++        }
++        up = decl.parent[k]
++    }
++    own
++}
++
+ @inline
+ @budget(max_heap_allocs: 0)
+ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
+@@ -812,7 +836,8 @@ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_n
+                 let flags: u32 = (if overlay { ui.engine.QUAD_OVERLAY } else { 0u32 })
+                     | (band << ui.engine.IMAGE_DRAW_BAND_SHIFT)
+                 let inst = ui.engine.image_inst(at, clip, im.image, flags, alpha)
+-                fb.images.push(apply_image_clip(inst, clip, shown.clip_radii_at(node), mut fb))
++                let (frame, radii) = whole_round_clip(decl, shown, node, clip)
++                fb.images.push(apply_image_clip(inst, frame, radii, mut fb))
+             }
+         }
+     }
+diff --git i/pkg/ui/linux/shaders.wgsl.inc w/pkg/ui/linux/shaders.wgsl.inc
+index f1b5cce..2b47373 100644
+--- i/pkg/ui/linux/shaders.wgsl.inc
++++ w/pkg/ui/linux/shaders.wgsl.inc
+@@ -796,9 +796,8 @@ fn image_fs(in: ImageVOut) -> @location(0) vec4<f32> {
+         if (cslot >= arrayLength(&clips)) { discard; }
+         clip_cov = clip_coverage(clips[cslot], in.pt, 0.5 / max(u.scale, 1.0));
+         if (clip_cov <= 0.0005) { discard; }
+-    } else if (clipped(m.clip, in.pt)) {
+-        discard;
+     }
++    if (clipped(m.clip, in.pt)) { discard; }
+     let c = textureSampleLevel(image_tex, image_samp, in.uv, 0.0);
+     let out_col = vec4<f32>(c.rgb * c.a, c.a) * f16x4(m.tint) * clip_cov;
+     if (out_col.a <= 0.0005) { discard; }
+diff --git i/pkg/ui/win/shaders.hlsl w/pkg/ui/win/shaders.hlsl
+index 50ce6ff..392dc57 100644
+--- i/pkg/ui/win/shaders.hlsl
++++ w/pkg/ui/win/shaders.hlsl
+@@ -842,7 +842,8 @@ float4 image_fs(ImageVOut inp) : SV_Target0 {
+         if (cslot >= clip_count) { discard; }
+         clip_cov = clip_coverage(clips[cslot], inp.pt, 0.5 / max(scale, 1.0));
+         if (clip_cov <= 0.0005) { discard; }
+-    } else if (clipped(m.clip, inp.pt)) {
++    }
++    if (clipped(m.clip, inp.pt)) {
+         discard;
+     }
+     float4 c = image_tex.SampleLevel(image_samp, inp.uv, 0.0);
