@@ -1,0 +1,5 @@
+target/
+*.o
+.blood/
+/tmp/
+*.png.tmp

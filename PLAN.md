@@ -1,0 +1,18 @@
+# Plano e estado
+
+Retomada: leia PRODUCT.md, DESIGN.md, este arquivo e depois só os docs da fatia atual.
+
+## Onda 0: reconhecimento (em andamento)
+- [ ] docs/features/whatsapp.md e whatsapp-bridge.md
+- [ ] docs/features/slack.md
+- [ ] docs/features/slack-core.md
+- [ ] docs/blood/cookbook.md e capabilities.md (spike/)
+- [x] PRODUCT.md e DESIGN.md v1
+
+## Próximo
+Matriz unificada (docs/features/matrix.md) com cada W-xxx e S-xxx ligado a uma fatia, depois contrato de módulos e fatias.
+
+## Decisões
+- Helpers de rede ficam em Go e Python: o TLS do Blood é pré-alfa sem auditoria, e o protocolo do WhatsApp depende do whatsmeow.
+- Desenvolvimento e verificação visual só com dados demo. Nenhum agente usa contas reais.
+- Sessões dos apps atuais não são tocadas; o login no app novo é separado.
