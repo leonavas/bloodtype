@@ -469,96 +469,96 @@ W-467	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; 
 W-468	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-469	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-470	F08-perfil	todo	
-W-471	F10-dialogos-conta	todo	
-W-472	F10-dialogos-conta	todo	
-W-473	F10-dialogos-conta	todo	
-W-474	F10-dialogos-conta	todo	
-W-475	F10-dialogos-conta	todo	
-W-476	F10-dialogos-conta	todo	
-W-477	F10-dialogos-conta	todo	
-W-478	F10-dialogos-conta	todo	
-W-479	F10-dialogos-conta	todo	
-W-480	F10-dialogos-conta	todo	
-W-481	F10-dialogos-conta	todo	
-W-482	F10-dialogos-conta	todo	
-W-483	F10-dialogos-conta	todo	
-W-484	F10-dialogos-conta	todo	
-W-485	F10-dialogos-conta	todo	
-W-486	F10-dialogos-conta	todo	
-W-487	F10-dialogos-conta	todo	
-W-488	F10-dialogos-conta	todo	
-W-489	F10-dialogos-conta	todo	
-W-490	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-491	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-492	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-493	F10-dialogos-conta	todo	
-W-494	F10-dialogos-conta	todo	
-W-495	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-496	F10-dialogos-conta	todo	
-W-497	F10-dialogos-conta	todo	
-W-498	F10-dialogos-conta	todo	
-W-499	F10-dialogos-conta	todo	
-W-500	F10-dialogos-conta	todo	
-W-501	F10-dialogos-conta	todo	
-W-502	F10-dialogos-conta	todo	
-W-503	F10-dialogos-conta	todo	
-W-504	F10-dialogos-conta	todo	
-W-505	F10-dialogos-conta	todo	
-W-506	F10-dialogos-conta	todo	
-W-507	F10-dialogos-conta	todo	
-W-508	F10-dialogos-conta	todo	
-W-509	F10-dialogos-conta	todo	
-W-510	F10-dialogos-conta	todo	
-W-511	F10-dialogos-conta	todo	
-W-512	F10-dialogos-conta	todo	
-W-513	F10-dialogos-conta	todo	
-W-514	F10-dialogos-conta	todo	
-W-515	F10-dialogos-conta	todo	
-W-516	F10-dialogos-conta	todo	
-W-517	F11-config	todo	
-W-518	F11-config	todo	
-W-519	F11-config	todo	
-W-520	F11-config	todo	
-W-521	F11-config	todo	
-W-522	F11-config	todo	
-W-523	F11-config	todo	
-W-524	F11-config	todo	
-W-525	F11-config	todo	
-W-526	F11-config	todo	
-W-527	F11-config	todo	
-W-528	F11-config	todo	
-W-529	F11-config	todo	
-W-530	F11-config	todo	
-W-531	F11-config	todo	
-W-532	F11-config	todo	
-W-533	F11-config	todo	
-W-534	F11-config	todo	
-W-535	F11-config	todo	
-W-536	F11-config	todo	
-W-537	F11-config	todo	
-W-538	F11-config	todo	
-W-539	F11-config	todo	
-W-540	F11-config	todo	
-W-541	F11-config	todo	
-W-542	F11-config	todo	
-W-543	F11-config	todo	
-W-544	F11-config	todo	
-W-545	F11-config	todo	
-W-546	F11-config	todo	
-W-547	F11-config	todo	
-W-548	F11-config	todo	
-W-549	F11-config	todo	
-W-550	F11-config	todo	
-W-551	F11-config	todo	
-W-552	F11-config	todo	
-W-553	F11-config	todo	
-W-554	F11-config	todo	
-W-555	F11-config	todo	
-W-556	F11-config	todo	
-W-557	F11-config	todo	
-W-558	F11-config	todo	
-W-559	F11-config	todo	
-W-560	F11-config	todo	
+W-471	F10-dialogos-conta	done	
+W-472	F10-dialogos-conta	done	
+W-473	F10-dialogos-conta	done	
+W-474	F10-dialogos-conta	done	
+W-475	F10-dialogos-conta	done	
+W-476	F10-dialogos-conta	done	
+W-477	F10-dialogos-conta	done	
+W-478	F10-dialogos-conta	done	
+W-479	F10-dialogos-conta	done	
+W-480	F10-dialogos-conta	done	
+W-481	F10-dialogos-conta	done	
+W-482	F10-dialogos-conta	done	
+W-483	F10-dialogos-conta	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+W-484	F10-dialogos-conta	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+W-485	F10-dialogos-conta	done	
+W-486	F10-dialogos-conta	done	
+W-487	F10-dialogos-conta	done	
+W-488	F10-dialogos-conta	done	
+W-489	F10-dialogos-conta	done	
+W-490	F10-dialogos-conta	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-491	F10-dialogos-conta	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-492	F10-dialogos-conta	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-493	F10-dialogos-conta	done	
+W-494	F10-dialogos-conta	done	
+W-495	F10-dialogos-conta	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-496	F10-dialogos-conta	done	
+W-497	F10-dialogos-conta	done	
+W-498	F10-dialogos-conta	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+W-499	F10-dialogos-conta	done	
+W-500	F10-dialogos-conta	done	
+W-501	F10-dialogos-conta	done	
+W-502	F10-dialogos-conta	done	
+W-503	F10-dialogos-conta	done	
+W-504	F10-dialogos-conta	done	
+W-505	F10-dialogos-conta	done	
+W-506	F10-dialogos-conta	done	
+W-507	F10-dialogos-conta	done	
+W-508	F10-dialogos-conta	done	
+W-509	F10-dialogos-conta	done	Feito no composer (F05): edita na caixa de escrita, sem dialogo
+W-510	F10-dialogos-conta	done	
+W-511	F10-dialogos-conta	done	
+W-512	F10-dialogos-conta	done	
+W-513	F10-dialogos-conta	done	
+W-514	F10-dialogos-conta	done	
+W-515	F10-dialogos-conta	done	
+W-516	F10-dialogos-conta	done	
+W-517	F11-config	done	
+W-518	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+W-519	F11-config	done	
+W-520	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+W-521	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+W-522	F11-config	done	
+W-523	F11-config	done	
+W-524	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+W-525	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+W-526	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+W-527	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+W-528	F11-config	done	
+W-529	F11-config	done	
+W-530	F11-config	done	
+W-531	F11-config	done	
+W-532	F11-config	done	
+W-533	F11-config	done	
+W-534	F11-config	done	
+W-535	F11-config	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+W-536	F11-config	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+W-537	F11-config	done	
+W-538	F11-config	done	
+W-539	F11-config	done	
+W-540	F11-config	done	Som nao ouvido: so rodou em janela headless
+W-541	F11-config	done	
+W-542	F11-config	done	
+W-543	F11-config	done	
+W-544	F11-config	done	Ctrl+Tab muda de conta; a conversa fica em Alt+setas e Ctrl+Alt+Shift+colchetes
+W-545	F11-config	done	Ctrl+Tab muda de conta; a conversa fica em Alt+setas e Ctrl+Alt+Shift+colchetes
+W-546	F11-config	done	
+W-547	F11-config	done	
+W-548	F11-config	done	
+W-549	F11-config	done	
+W-550	F11-config	done	
+W-551	F11-config	done	
+W-552	F11-config	done	
+W-553	F11-config	done	
+W-554	F11-config	done	
+W-555	F11-config	done	
+W-556	F11-config	done	
+W-557	F11-config	done	
+W-558	F11-config	done	
+W-559	F11-config	done	
+W-560	F11-config	done	
 W-561	F00-base	done	
 W-562	F00-base	done	
 W-563	F00-base	done	
@@ -1414,195 +1414,195 @@ S-722	F08-perfil	todo
 S-723	F08-perfil	todo	
 S-724	F08-perfil	todo	
 S-725	F08-perfil	todo	
-S-726	F10-dialogos-conta	todo	
-S-727	F10-dialogos-conta	todo	
-S-728	F10-dialogos-conta	todo	
-S-729	F10-dialogos-conta	todo	
-S-730	F10-dialogos-conta	todo	
-S-731	F10-dialogos-conta	todo	
-S-732	F10-dialogos-conta	todo	
-S-733	F10-dialogos-conta	todo	
-S-734	F10-dialogos-conta	todo	
-S-735	F10-dialogos-conta	todo	
-S-736	F10-dialogos-conta	todo	
-S-737	F10-dialogos-conta	todo	
-S-738	F10-dialogos-conta	todo	
-S-739	F10-dialogos-conta	todo	
-S-740	F10-dialogos-conta	todo	
-S-741	F10-dialogos-conta	todo	
-S-742	F10-dialogos-conta	todo	
-S-743	F10-dialogos-conta	todo	
-S-744	F10-dialogos-conta	todo	
-S-745	F10-dialogos-conta	todo	
-S-746	F10-dialogos-conta	todo	
-S-747	F10-dialogos-conta	todo	
-S-748	F10-dialogos-conta	todo	
-S-749	F10-dialogos-conta	todo	
-S-750	F10-dialogos-conta	todo	
-S-751	F10-dialogos-conta	todo	
-S-752	F10-dialogos-conta	todo	
-S-753	F10-dialogos-conta	todo	
-S-754	F10-dialogos-conta	todo	
-S-755	F10-dialogos-conta	todo	
-S-756	F10-dialogos-conta	todo	
-S-757	F10-dialogos-conta	todo	
-S-758	F10-dialogos-conta	todo	
-S-759	F10-dialogos-conta	todo	
-S-760	F10-dialogos-conta	todo	
-S-761	F10-dialogos-conta	todo	
-S-762	F10-dialogos-conta	todo	
-S-763	F10-dialogos-conta	todo	
-S-764	F10-dialogos-conta	todo	
-S-765	F10-dialogos-conta	todo	
-S-766	F10-dialogos-conta	todo	
-S-767	F10-dialogos-conta	todo	
-S-768	F10-dialogos-conta	todo	
-S-769	F10-dialogos-conta	todo	
-S-770	F10-dialogos-conta	todo	
-S-771	F10-dialogos-conta	todo	
-S-772	F10-dialogos-conta	todo	
-S-773	F10-dialogos-conta	todo	
-S-774	F10-dialogos-conta	todo	
-S-775	F10-dialogos-conta	todo	
-S-776	F10-dialogos-conta	todo	
-S-777	F10-dialogos-conta	todo	
-S-778	F10-dialogos-conta	todo	
-S-779	F10-dialogos-conta	todo	
-S-780	F10-dialogos-conta	todo	
-S-781	F10-dialogos-conta	todo	
-S-782	F10-dialogos-conta	todo	
-S-783	F10-dialogos-conta	todo	
-S-784	F10-dialogos-conta	todo	
-S-785	F10-dialogos-conta	todo	
-S-786	F10-dialogos-conta	todo	
-S-787	F10-dialogos-conta	todo	
-S-788	F10-dialogos-conta	todo	
-S-789	F10-dialogos-conta	todo	
-S-790	F10-dialogos-conta	todo	
-S-791	F10-dialogos-conta	todo	
-S-792	F10-dialogos-conta	todo	
-S-793	F10-dialogos-conta	todo	
-S-794	F10-dialogos-conta	todo	
-S-795	F10-dialogos-conta	todo	
-S-796	F10-dialogos-conta	todo	
-S-797	F10-dialogos-conta	todo	
-S-798	F10-dialogos-conta	todo	
-S-799	F10-dialogos-conta	todo	
-S-800	F10-dialogos-conta	todo	
-S-801	F11-config	todo	
-S-802	F11-config	todo	
-S-803	F11-config	todo	
-S-804	F11-config	todo	
-S-805	F11-config	todo	
-S-806	F11-config	todo	
-S-807	F11-config	todo	
-S-808	F11-config	todo	
-S-809	F11-config	todo	
-S-810	F11-config	todo	
-S-811	F11-config	todo	
-S-812	F11-config	todo	
-S-813	F11-config	todo	
-S-814	F11-config	todo	
-S-815	F11-config	todo	
-S-816	F11-config	todo	
-S-817	F11-config	todo	
-S-818	F11-config	todo	
-S-819	F11-config	todo	
-S-820	F11-config	todo	
-S-821	F11-config	todo	
-S-822	F11-config	todo	
-S-823	F11-config	todo	
-S-824	F11-config	todo	
-S-825	F11-config	todo	
-S-826	F11-config	todo	
-S-827	F10-dialogos-conta	todo	
-S-828	F10-dialogos-conta	todo	
-S-829	F10-dialogos-conta	todo	
-S-830	F10-dialogos-conta	todo	
-S-831	F10-dialogos-conta	todo	
-S-832	F10-dialogos-conta	todo	
-S-833	F10-dialogos-conta	todo	
-S-834	F10-dialogos-conta	todo	
-S-835	F10-dialogos-conta	todo	
-S-836	F10-dialogos-conta	todo	
-S-837	F10-dialogos-conta	todo	
-S-838	F10-dialogos-conta	todo	
-S-839	F10-dialogos-conta	todo	
-S-840	F10-dialogos-conta	todo	
-S-841	F10-dialogos-conta	todo	
-S-842	F10-dialogos-conta	todo	
-S-843	F10-dialogos-conta	todo	
-S-844	F10-dialogos-conta	todo	
-S-845	F10-dialogos-conta	todo	
-S-846	F10-dialogos-conta	todo	
-S-847	F10-dialogos-conta	todo	
-S-848	F10-dialogos-conta	todo	
-S-849	F10-dialogos-conta	todo	
-S-850	F10-dialogos-conta	todo	
-S-851	F10-dialogos-conta	todo	
-S-852	F10-dialogos-conta	todo	
-S-853	F10-dialogos-conta	todo	
-S-854	F10-dialogos-conta	todo	
-S-855	F10-dialogos-conta	todo	
-S-856	F10-dialogos-conta	todo	
-S-857	F10-dialogos-conta	todo	
-S-858	F10-dialogos-conta	todo	
-S-859	F10-dialogos-conta	todo	
-S-860	F10-dialogos-conta	todo	
-S-861	F10-dialogos-conta	todo	
-S-862	F10-dialogos-conta	todo	
-S-863	F10-dialogos-conta	todo	
-S-864	F10-dialogos-conta	todo	
-S-865	F10-dialogos-conta	todo	
-S-866	F10-dialogos-conta	todo	
-S-867	F10-dialogos-conta	todo	
-S-868	F10-dialogos-conta	todo	
-S-869	F10-dialogos-conta	todo	
-S-870	F10-dialogos-conta	todo	
-S-871	F10-dialogos-conta	todo	
-S-872	F10-dialogos-conta	todo	
-S-873	F10-dialogos-conta	todo	
-S-874	F10-dialogos-conta	todo	
-S-875	F11-config	todo	
-S-876	F11-config	todo	
-S-877	F11-config	todo	
-S-878	F11-config	todo	
-S-879	F11-config	todo	
-S-880	F11-config	todo	
-S-881	F11-config	todo	
-S-882	F11-config	todo	
-S-883	F11-config	todo	
-S-884	F11-config	todo	
-S-885	F11-config	todo	
-S-886	F11-config	todo	
-S-887	F11-config	todo	
-S-888	F11-config	todo	
-S-889	F11-config	todo	
-S-890	F11-config	todo	
-S-891	F11-config	todo	
-S-892	F11-config	todo	
-S-893	F11-config	todo	
-S-894	F11-config	todo	
-S-895	F11-config	todo	
-S-896	F11-config	todo	
-S-897	F11-config	todo	
-S-898	F11-config	todo	
-S-899	F11-config	todo	
-S-900	F11-config	todo	
-S-901	F11-config	todo	
-S-902	F11-config	todo	
-S-903	F11-config	todo	
-S-904	F11-config	todo	
-S-905	F11-config	todo	
-S-906	F11-config	todo	
-S-907	F11-config	todo	
-S-908	F11-config	todo	
-S-909	F11-config	todo	
-S-910	F11-config	todo	
-S-911	F11-config	todo	
-S-912	F11-config	todo	
-S-913	F11-config	todo	
-S-914	F11-config	todo	
+S-726	F10-dialogos-conta	done	
+S-727	F10-dialogos-conta	done	
+S-728	F10-dialogos-conta	done	
+S-729	F10-dialogos-conta	done	
+S-730	F10-dialogos-conta	done	
+S-731	F10-dialogos-conta	done	
+S-732	F10-dialogos-conta	done	
+S-733	F10-dialogos-conta	done	Feito em pkg/composer (F05)
+S-734	F10-dialogos-conta	done	Feito em pkg/composer (F05)
+S-735	F10-dialogos-conta	done	Feito em pkg/composer (F05)
+S-736	F10-dialogos-conta	todo	O dialogo de trecho do composer (F05) nao tem quebra de linha nem mensagem
+S-737	F10-dialogos-conta	todo	O dialogo de trecho do composer (F05) nao tem quebra de linha nem mensagem
+S-738	F10-dialogos-conta	done	Feito em pkg/composer (F05)
+S-739	F10-dialogos-conta	done	Feito em pkg/composer (F05)
+S-740	F10-dialogos-conta	done	Feito em pkg/composer (F05)
+S-741	F10-dialogos-conta	done	
+S-742	F10-dialogos-conta	done	
+S-743	F10-dialogos-conta	done	
+S-744	F10-dialogos-conta	done	
+S-745	F10-dialogos-conta	done	
+S-746	F10-dialogos-conta	done	
+S-747	F10-dialogos-conta	done	
+S-748	F10-dialogos-conta	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+S-749	F10-dialogos-conta	done	
+S-750	F10-dialogos-conta	done	
+S-751	F10-dialogos-conta	done	
+S-752	F10-dialogos-conta	done	
+S-753	F10-dialogos-conta	done	
+S-754	F10-dialogos-conta	done	
+S-755	F10-dialogos-conta	done	
+S-756	F10-dialogos-conta	done	
+S-757	F10-dialogos-conta	done	
+S-758	F10-dialogos-conta	done	
+S-759	F10-dialogos-conta	done	
+S-760	F10-dialogos-conta	done	
+S-761	F10-dialogos-conta	done	
+S-762	F10-dialogos-conta	done	
+S-763	F10-dialogos-conta	done	
+S-764	F10-dialogos-conta	done	
+S-765	F10-dialogos-conta	done	
+S-766	F10-dialogos-conta	done	
+S-767	F10-dialogos-conta	done	
+S-768	F10-dialogos-conta	done	
+S-769	F10-dialogos-conta	done	
+S-770	F10-dialogos-conta	done	
+S-771	F10-dialogos-conta	done	
+S-772	F10-dialogos-conta	done	
+S-773	F10-dialogos-conta	done	Area de texto simples, sem formatacao
+S-774	F10-dialogos-conta	done	
+S-775	F10-dialogos-conta	done	
+S-776	F10-dialogos-conta	done	
+S-777	F10-dialogos-conta	done	
+S-778	F10-dialogos-conta	done	
+S-779	F10-dialogos-conta	done	
+S-780	F10-dialogos-conta	done	
+S-781	F10-dialogos-conta	done	
+S-782	F10-dialogos-conta	done	
+S-783	F10-dialogos-conta	done	
+S-784	F10-dialogos-conta	done	
+S-785	F10-dialogos-conta	done	
+S-786	F10-dialogos-conta	done	
+S-787	F10-dialogos-conta	done	
+S-788	F10-dialogos-conta	done	
+S-789	F10-dialogos-conta	done	
+S-790	F10-dialogos-conta	done	
+S-791	F10-dialogos-conta	done	
+S-792	F10-dialogos-conta	done	
+S-793	F10-dialogos-conta	done	
+S-794	F10-dialogos-conta	done	
+S-795	F10-dialogos-conta	done	
+S-796	F10-dialogos-conta	todo	Seletor de arquivo pronto; falta soltar a foto sobre o dialogo
+S-797	F10-dialogos-conta	done	
+S-798	F10-dialogos-conta	done	
+S-799	F10-dialogos-conta	done	
+S-800	F10-dialogos-conta	done	
+S-801	F11-config	done	
+S-802	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+S-803	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+S-804	F11-config	done	Som nao ouvido: so rodou em janela headless
+S-805	F11-config	todo	Tela pronta e valor salvo; a notificacao (sistema) ainda nao le a chave
+S-806	F11-config	done	
+S-807	F11-config	done	
+S-808	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-809	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-810	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-811	F11-config	na	A trilha sempre mostra todas as contas das duas redes
+S-812	F11-config	done	
+S-813	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-814	F11-config	todo	Tela pronta; so o composer le slack_emoji, falta bloody.base.smile
+S-815	F11-config	done	
+S-816	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-817	F11-config	done	
+S-818	F11-config	done	
+S-819	F11-config	done	
+S-820	F11-config	done	
+S-821	F11-config	done	
+S-822	F11-config	done	
+S-823	F11-config	done	
+S-824	F11-config	done	
+S-825	F11-config	done	
+S-826	F11-config	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+S-827	F10-dialogos-conta	done	
+S-828	F10-dialogos-conta	done	
+S-829	F10-dialogos-conta	done	
+S-830	F10-dialogos-conta	done	
+S-831	F10-dialogos-conta	done	
+S-832	F10-dialogos-conta	done	
+S-833	F10-dialogos-conta	done	
+S-834	F10-dialogos-conta	done	
+S-835	F10-dialogos-conta	done	
+S-836	F10-dialogos-conta	done	
+S-837	F10-dialogos-conta	done	Selo de nao perturbe no lugar do z
+S-838	F10-dialogos-conta	done	
+S-839	F10-dialogos-conta	done	
+S-840	F10-dialogos-conta	done	
+S-841	F10-dialogos-conta	done	
+S-842	F10-dialogos-conta	done	
+S-843	F10-dialogos-conta	done	
+S-844	F10-dialogos-conta	done	
+S-845	F10-dialogos-conta	done	
+S-846	F10-dialogos-conta	done	
+S-847	F10-dialogos-conta	done	
+S-848	F10-dialogos-conta	done	
+S-849	F10-dialogos-conta	done	
+S-850	F10-dialogos-conta	done	
+S-851	F10-dialogos-conta	done	
+S-852	F10-dialogos-conta	done	
+S-853	F10-dialogos-conta	done	
+S-854	F10-dialogos-conta	done	
+S-855	F10-dialogos-conta	done	
+S-856	F10-dialogos-conta	done	
+S-857	F10-dialogos-conta	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+S-858	F10-dialogos-conta	todo	Tela pronta; CheckUpdate e DoUpdate ainda nao fazem nada em main.blood (sistema)
+S-859	F10-dialogos-conta	done	
+S-860	F10-dialogos-conta	done	
+S-861	F10-dialogos-conta	done	
+S-862	F10-dialogos-conta	done	
+S-863	F10-dialogos-conta	done	
+S-864	F10-dialogos-conta	done	
+S-865	F10-dialogos-conta	done	
+S-866	F10-dialogos-conta	done	
+S-867	F10-dialogos-conta	done	
+S-868	F10-dialogos-conta	done	
+S-869	F10-dialogos-conta	done	
+S-870	F10-dialogos-conta	done	
+S-871	F10-dialogos-conta	done	
+S-872	F10-dialogos-conta	done	
+S-873	F10-dialogos-conta	done	
+S-874	F10-dialogos-conta	done	
+S-875	F11-config	done	
+S-876	F11-config	done	
+S-877	F11-config	done	
+S-878	F11-config	done	
+S-879	F11-config	done	
+S-880	F11-config	done	
+S-881	F11-config	done	
+S-882	F11-config	done	
+S-883	F11-config	done	
+S-884	F11-config	done	
+S-885	F11-config	done	
+S-886	F11-config	done	
+S-887	F11-config	done	
+S-888	F11-config	done	
+S-889	F11-config	done	
+S-890	F11-config	done	
+S-891	F11-config	done	
+S-892	F11-config	done	
+S-893	F11-config	done	
+S-894	F11-config	done	
+S-895	F11-config	done	
+S-896	F11-config	done	
+S-897	F11-config	done	
+S-898	F11-config	done	
+S-899	F11-config	done	
+S-900	F11-config	done	
+S-901	F11-config	done	
+S-902	F11-config	done	
+S-903	F11-config	done	
+S-904	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-905	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-906	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-907	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-908	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-909	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-910	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-911	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-912	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-913	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-914	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
 S-915	F12-sistema	todo	
 S-916	F12-sistema	todo	
 S-917	F12-sistema	todo	

@@ -273,7 +273,7 @@ fn State.person_card(s: State, i: u64, p: u64, a: model.AccountId, st: store.Sto
         v.col("w", ui.Box { gap: 1.0 }) { mut v =>
             v.row("n", ui.Box { justify: .Center, align: .Center, gap: 5.0 }) { mut v =>
                 kit.text(mut v, t, "n", cut(name, 20), kit.Txt { weight: .Semi })
-                if x.person.status.is_set(st.now) { if x.person.status.emoji is .Some(e) { face(mut v, "e", e, a, 16.0, st, c); kit.tip(mut v, x.person.status.text) } }
+                if x.person.status.is_set(st.now) { if x.person.status.emoji is .Some(e) { face(mut v, "e", e, a, 16.0, st, c); let u = x.person.status; kit.tip(mut v, if u.until > 0 { "${u.text} · ${c.now.until(u.until / US)}" } else { u.text.clone() }) } }
             }
             kit.text(mut v, t, "t", if x.person.title.is_empty() { x.person.handle } else { x.person.title }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
         }
