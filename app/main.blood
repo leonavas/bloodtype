@@ -412,7 +412,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
-                .Link(url) => if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
+                .Link(url) => if s.headless { s.toast.say(s.ns, url) } else if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
                 .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
                 .Focus(name) => { s.focus = move name; s.focus_over = true; s.focus_until = 0 }
                 .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
