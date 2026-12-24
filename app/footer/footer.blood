@@ -79,7 +79,7 @@ pub fn draw(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q:
     v.col("foot", ui.Box { h: .Fixed(60.0) }) { mut v =>
         kit.rule(mut v, t, "l")
         v.row("me", ui.Box { h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
-            v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 8.0 }, style: v.style(ui.Style { radius: 10.0, clip_children: true, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), clip_children: true, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, "$name, ${a.info.name}")
                 let shape = v.spring("shape", kit.shape_of(bloody.base.net(st, id)), kit.MORPH)
                 kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, 36.0), kit.Portrait { size: 36.0, shape: .Some(shape), seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.side) })

@@ -1,0 +1,114 @@
+namespace composer
+
+fn box_of(rich: bool) -> (State, Ctx, Book) {
+    let p = omarchy.parse("", "")
+    let c = Ctx { t: kit.Theme.from_palette(p, 1, false), caps: if rich { model.Caps.slack() } else { model.Caps.whatsapp() }, net: if rich { .Slack } else { .WhatsApp }, kind: if rich { .Channel } else { .Group }, title: "geral", wall: 1766577600, zone: -10800, ns: 1000000000, place: model.Place { chat: model.ChatKey { account: model.AccountId { n: 1 }, id: "C1" } } }
+    let b = Book.new()
+    b.people.push(Person.new("p1", "João Lima", "+55 11", kit.Who { id: "p1", name: "João Lima", net: c.net }, 5))
+    b.channels.push(Channel.new("c1", "design", false, 3))
+    b.commands.push(model.SlashCommand { name: "me", usage: "", about: "", threads: true })
+    (State.new(), c, b)
+}
+
+test "a message with typed references goes out and the box is empty" {
+    let (s, c, b) = box_of(true)
+    let out: Vec<Ask> = []
+    open(mut s, c, .None, mut out)
+    s.pad.ed.insert_text("oi @here e #design", 0)
+    s.send(c, b, .None, mut out)
+    let ok = false
+    for a in out { if a is .Send(x) { ok = slacktext.to_markup(x.text) == "oi <!here> e <#cdesign>" || slacktext.to_markup(x.text).contains("<!here> e <#c1") } }
+    assert ok
+    assert s.pad.ed.is_empty()
+}
+
+test "commands: a known one runs, an unknown one stays, a space sends it" {
+    let (s, c, b) = box_of(true)
+    let out: Vec<Ask> = []
+    open(mut s, c, .None, mut out)
+    s.pad.ed.insert_text("/me dança", 0)
+    s.send(c, b, .None, mut out)
+    assert out.any({ a => if a is .Slash { name, text } { name == "me" && text == "dança" } else { false } })
+    out = []
+    s.pad.ed.insert_text("/nada x", 0)
+    s.send(c, b, .None, mut out)
+    assert !s.pad.ed.is_empty()
+    assert out.any({ a => a is .Toast { .. } })
+    out = []
+    s.pad.ed.clear()
+    s.pad.ed.insert_text(" /nada x", 0)
+    s.send(c, b, .None, mut out)
+    assert out.any({ a => a is .Send(_) })
+}
+
+test "another chat drops the files, the recording and late answers" {
+    let (s, c, b) = box_of(false)
+    let out: Vec<Ask> = []
+    open(mut s, c, .None, mut out)
+    let old = s.key_of()
+    attach(mut s, ["/tmp/a.png"], .Any, true, c, mut out)
+    s.rec = .Some(Rec { from: 0 })
+    s.reply = "m1"
+    c.place.chat.id = "C2"
+    out = []
+    open(mut s, c, .None, mut out)
+    assert out.any({ a => if a is .Do(j) { j is .Forget(_) } else { false } })
+    assert out.any({ a => if a is .Do(j) { j is .StopRecord { .. } } else { false } })
+    assert s.files.is_empty() && s.rec.is_none() && s.reply.is_empty()
+    out = []
+    heard(mut s, .Files { paths: ["/tmp/b.png"], what: .Any, temp: true, for_place: old.clone() }, c, b, mut out)
+    assert s.files.is_empty() && out.len() == 1
+    out = []
+    heard(mut s, .Voice { path: "/tmp/v.ogg", millis: 5000, wave: [], send: true, for_place: old }, c, b, mut out)
+    assert !out.any({ a => a is .Send(_) })
+}
+
+test "typing is told at most each 3 s and ends after 4 s" {
+    let (s, c, b) = box_of(false)
+    let out: Vec<Ask> = []
+    let art = Art.new()
+    open(mut s, c, .None, mut out)
+    for i in 0..5u64 { c.ns = 1000000000 + i * 1000000000; s.pad.ed.insert_text("a", 0); s.changed(c, mut out) }
+    let n: u64 = 0
+    for a in out { if a is .Typing(.Writing) { n += 1 } }
+    assert n == 2
+    c.ns += 3900000000
+    out = []
+    tick(mut s, c, mut art, mut out)
+    assert !out.any({ a => a is .Typing(.Stopped) })
+    c.ns += 200000000
+    tick(mut s, c, mut art, mut out)
+    assert out.any({ a => a is .Typing(.Stopped) })
+    let _ = b
+}
+
+test "an edit that did not change is not sent, an empty one asks to delete, and the draft comes back" {
+    let (s, c, b) = box_of(true)
+    let out: Vec<Ask> = []
+    open(mut s, c, .None, mut out)
+    s.pad.ed.insert_text("rascunho", 0)
+    let was = slacktext.from_markup("texto", b.names)
+    edit(mut s, "m1", was, c, mut out)
+    out = []
+    s.send(c, b, .None, mut out)
+    assert !out.any({ a => a is .Edit { .. } })
+    assert s.pad.ed.doc.to_plain() == "rascunho"
+    edit(mut s, "m1", was, c, mut out)
+    s.pad.ed.clear()
+    s.send(c, b, .None, mut out)
+    assert out.any({ a => a is .Delete { .. } })
+    assert s.pad.ed.doc.to_plain() == "rascunho"
+}
+
+test "scheduled times are nine o'clock where the person is" {
+    let (_, c, _) = box_of(true)
+    assert (day_at(c, 1, 9) + c.zone) % 86400 == 9 * 3600
+    assert day_at(c, 1, 9) > c.wall
+    assert when_text(c, day_at(c, 1, 9)) == "tomorrow at 9:00"
+}
+
+test "dropped lines become paths" {
+    assert path_of("file:///tmp/a%20b%C3%A9.png") == "/tmp/a bé.png"
+    assert path_of("http://x/y") == ""
+    assert path_of("file:///tmp/%zz%4") == "/tmp/%zz%4"
+}

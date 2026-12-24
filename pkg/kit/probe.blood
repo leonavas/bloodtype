@@ -245,7 +245,7 @@ fn keys_width<Msg>(mut v: ui.View<Msg>, ks: str) -> f32 { v.measure_text(ks, fon
 /// A shortcut, such as "Ctrl+K", in a quiet key cap.
 pub fn keys<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, ks: str, color: ui.Color) {
     let w = keys_width(mut v, ks)
-    let st = v.style(ui.Style { bg: .Some(color.with_alpha(0.12)), radius: 4.0 })
+    let st = v.style(ui.Style { bg: .Some(color.with_alpha(0.12)), radius: t.rad(4.0) })
     v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(17.0), align: .Center, justify: .Center, style: st }) { mut v =>
         text(mut v, t, "k", ks, Txt { size: .Tiny, weight: .Medium, color: .Some(color) })
     }

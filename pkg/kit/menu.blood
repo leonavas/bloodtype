@@ -157,7 +157,7 @@ fn Fit.size(z: Fit, min_w: f32) -> (f32, f32) {
 }
 
 fn card_style(t: Theme, dy: f32) -> ui.Style {
-    ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: R_CARD, pad: ui.Insets.all(PAD), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: if t.dark { 0.42 } else { 0.20 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { dy }, transition: .Curve(QUICK.enter) }
+    ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(R_CARD), pad: ui.Insets.all(PAD), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: if t.dark { 0.42 } else { 0.20 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { dy }, transition: .Curve(QUICK.enter) }
 }
 
 /// Draw at the root of the window, after everything that it must cover.
@@ -254,7 +254,7 @@ fn item_row<A, Msg>(mut v: ui.View<Msg>, t: Theme, ix: u64, i: Entry<A>, lead: b
     let on_it = hot && !i.disabled
     let ink = if i.danger { t.red_ink } else { t.ink }
     let bg: Option<ui.Color> = if !on_it { .None } else if i.danger { .Some(t.red.with_alpha(0.17)) } else { .Some(t.ink.with_alpha(0.10)) }
-    let st = v.style(ui.Style { bg, radius: 7.0, opacity: if i.disabled { OFF } else { 1.0 }, pad: ui.Insets { left: 9.0, right: 9.0 } })
+    let st = v.style(ui.Style { bg, radius: t.rad(7.0), opacity: if i.disabled { OFF } else { 1.0 }, pad: ui.Insets { left: 9.0, right: 9.0 } })
     v.row_ix(ix, ui.Box { h: .Fixed(i.height()), gap: 9.0, align: .Center, style: st }) { mut v =>
         v.describe(if i.disabled { ui.DISABLED } else if i.checked == .Some(true) { ui.CHECKED } else { ui.SELECTABLE }, i.label)
         if i.checked is .Some(c) {

@@ -347,3 +347,14 @@ pub fn emoji_search(query: str, custom: Vec<model.CustomEmoji>, frequent: Vec<st
     }
     out
 }
+
+/// Lowercase without accents, for a search in names.
+pub fn fold(s: str) -> str {
+    let out = ""
+    for x in std.text.lower(cap(s, 400)).chars() {
+        let c = bare_letter(x)
+        if c >= 768 && c <= 879 { continue }
+        std.text.push_scalar(mut out, c)
+    }
+    out
+}
