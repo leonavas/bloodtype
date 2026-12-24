@@ -56,13 +56,48 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
             s.menu_slot = slot
             s.menu.show(at, move items)
         }
-        .Fold(name) => s.flip(slot, name)
+        .Fold(name) => { if name.starts_with("code/") && !s.has(slot, name) { s.want(slot, name[5..name.len()].clone(), false, st, mut out) }; s.flip(slot, name) }
+        .CopyCode(id) => if s.texts.lookup(key_of(a, id)) is .Some(x) { out.push(.Copy(x)); out.push(bloody.base.toast(l.t("Snippet copied", "Trecho copiado"))) } else { s.want(slot, id, true, st, mut out) }
+        .Slide(name, by) => { let k = "$slot/$name"; s.slides.insert(k, std.num.max((s.slides.lookup(k) ?? 0.0) + by, 0.0)); touch(mut s, slot) }
+        .Browser => out.push(.Want { from: .Content, tag: OUTSIDE, account: a, command: .LinkTo(k.clone()) })
         .Vote(i) => for b in msg.body { if b is .Poll(x) { out.push(.Do { account: a, command: .Vote { msg: k.clone(), options: vote_of(x, i.to_u64()) } }) } }
         .Votes => s.votes = .Some(slot)
         _ => {}
     }
 }
 fn fetch(k: model.MsgKey, file: str) -> bloody.base.Ask { .Do { account: k.chat.account, command: .Fetch { id: file.clone(), msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } } }
+
+/// The `tag` of the address of a message that opens in the browser.
+pub const OUTSIDE: u64 = 1u64 << 60
+
+fn State.want(mut s: State, slot: u64, id: str, copy: bool, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let k = st.message(slot).key.clone()
+    if s.texts.contains(key_of(k.chat.account, id)) { return }
+    if !(st.fetch(k.chat.account, id) is .Ready(_)) { out.push(fetch(k, id)) }
+    s.wants.push(Want { slot, file: id.clone(), copy })
+}
+
+/// Reads the files that came for a snippet.
+fn State.read(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { std.sys.Fs } {
+    let left: Vec<Want> = []
+    for q in std.mem.replace(mut s.wants, []) {
+        let a = st.message(q.slot).key.chat.account
+        let text: Option<str> = .None
+        let bad = false
+        match st.fetch(a, q.file) {
+            .Ready(p) => { text = try { .Some(std.sys.Fs.read_regular_bounded(p, 4000000)?.to_str()?) } catch { _ => .None }; bad = text.is_none() }
+            .Failed(_) | .Refused => bad = true
+            _ => { left.push(q.clone()); continue }
+        }
+        if bad { out.push(bloody.base.toast(c.l.t("Couldn't load the snippet", "Não deu para carregar o trecho"))); let _ = s.folds.remove("${q.slot}/code/${q.file}") }
+        if text is .Some(x) {
+            if q.copy { out.push(.Copy(x.clone())); out.push(bloody.base.toast(c.l.t("Snippet copied", "Trecho copiado"))) }
+            s.texts.insert(key_of(a, q.file), x)
+        }
+        touch(mut s, q.slot)
+    }
+    s.wants = move left
+}
 
 fn State.pace(mut _s: State, p: u32, st: store.Store, mut out: Vec<bloody.base.Ask>) {
     out.push(.Film(.Speed(p)))
@@ -134,6 +169,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Act>)
 
 pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Answer { tag, outcome } = move h else { return }
+    if tag == OUTSIDE { if outcome is .Reply(.Link(url)) { out.push(.Link(url.clone())) }; return }
     let (slot, id) = if s.wait is .Some(w) { if w.tag != tag { return }; (w.slot, w.file.clone()) } else { return }
     let m = st.message(slot)
     let .Some(f) = file_in(m, id) else { return }
@@ -149,7 +185,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
 pub fn due(_s: State) -> u64 { 0 }
 
 /// After each turn: downloads that a click waits for, players that moved, messages that went away. True asks for a new frame.
-pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool {
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool needs { std.sys.Fs } {
     let moved = s.beat != c.films.beat
     let clip: view bloody.film.Clip = c.films.clip
     if s.beat != c.films.beat { s.beat = c.films.beat; if !clip.key.is_empty() { touch(mut s, clip.slot) } }
@@ -167,6 +203,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bl
     }
     if !clip.key.is_empty() && clip.slot != bloody.film.NO_ROW && gone(st, clip) { out.push(.Film(.Stop)) }
     let was = s.touched
+    if !s.wants.is_empty() { s.read(st, c, mut out) }
     s.voice(st, mut out)
     moved || was != s.touched
 }

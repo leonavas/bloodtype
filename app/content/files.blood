@@ -208,11 +208,14 @@ pub fn part_words(got: u64, total: u64, l: bloody.base.Lang) -> str { "${got * 1
 fn hover_tools(mut v: ui.View<Msg>, t: kit.Theme, f: model.File, l: bloody.base.Lang) {
     v.row("tools", ui.Box { h: .Fixed(58.0), align: .Center, justify: .End, pad: ui.Insets { right: 8.0 }, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
         v.row("t", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(9.0), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.18 }) }) { mut v =>
-            kit.icon_button(mut v, t, "o", .ArrowSquareOut, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Open", "Abrir"), side: .Above }, .Open(f.id.clone()))
-            if f.can_download && !f.external { kit.icon_button(mut v, t, "d", .DownloadSimple, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Download", "Baixar"), side: .Above }, .Save(f.id.clone())) }
-            if !f.link.is_empty() { kit.icon_button(mut v, t, "l", .Link, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Copy link to file", "Copiar link do arquivo"), side: .Above }, .CopyLink(f.id.clone())) }
+            file_tools(mut v, t, f, l)
         }
     }
+}
+fn file_tools(mut v: ui.View<Msg>, t: kit.Theme, f: model.File, l: bloody.base.Lang) {
+    kit.icon_button(mut v, t, "o", .ArrowSquareOut, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Open", "Abrir"), side: .Above }, .Open(f.id.clone()))
+    if f.can_download && !f.external { kit.icon_button(mut v, t, "d", .DownloadSimple, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Download", "Baixar"), side: .Above }, .Save(f.id.clone())) }
+    if !f.link.is_empty() { kit.icon_button(mut v, t, "l", .Link, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Copy link to file", "Copiar link do arquivo"), side: .Above }, .CopyLink(f.id.clone())) }
 }
 
 /// A file of yours on its way up.
