@@ -8,9 +8,11 @@ pub extern service Embed { priv fn icon_font(which: u32, mut out: [u8]) -> u32 =
 /// Registers the text family and the icons. Call it once the loop runs, and again when the
 /// Omarchy font changes.
 pub fn fonts<W, Msg>(mut r: ui.app.Runner<W, Msg>, family: str, first: bool) needs { ui.WindowHost, std.sys.Process, Embed } {
-    for i in 0..4u8 { r.font(FACE_TEXT + i, family, i) }
-    r.font(FACE_ITALIC, italic(family, "regular"))
-    r.font(FACE_BOLD_ITALIC, italic(family, "bold"))
+    // Fontconfig reads its files one time in a process, so after a change only a new process knows the font.
+    let weights: [str; 4] = ["regular", "medium", "semibold", "bold"]
+    for i in 0..4u8 { r.font(FACE_TEXT + i, if first { family.clone() } else { file(family, weights[i.to_u64()]) }, i) }
+    r.font(FACE_ITALIC, file(family, "italic:regular"))
+    r.font(FACE_BOLD_ITALIC, file(family, "italic:bold"))
     if !first { return }
     for i in 0..3u8 {
         let buf: [u8; 64] = [0; 64]
@@ -19,10 +21,10 @@ pub fn fonts<W, Msg>(mut r: ui.app.Runner<W, Msg>, family: str, first: bool) nee
     }
 }
 
-fn italic(family: str, weight: str) -> str needs { std.sys.Process } {
+fn file(family: str, style: str) -> str needs { std.sys.Process } {
     try {
         let c = std.sys.command("fc-match")
-        for a in ["$family:italic:$weight", "-f", "%{file}"] { std.sys.arg(mut c, a) }
+        for a in ["$family:$style", "-f", "%{file}"] { std.sys.arg(mut c, a) }
         std.sys.Process.run(c)?.stdout.trim().clone()
     } catch { _ => family.clone() }
 }

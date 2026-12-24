@@ -24,13 +24,13 @@ pub struct Views {
     palette: bloody.palette.State = bloody.palette.State {}
     dialogs: bloody.dialogs.State = bloody.dialogs.State {}
     viewer: bloody.viewer.State = bloody.viewer.State {}
-    login: bloody.login.State = bloody.login.State {}
+    login: bloody.login.State
     prefs: bloody.prefs.State = bloody.prefs.State {}
     system: bloody.system.State = bloody.system.State {}
     bar: bloody.bar.State = bloody.bar.State {}
 }
 
-pub fn Views.new(mut st: store.Store) -> Views { Views { inbox: bloody.inbox.State.new(mut st), blocks: bloody.content.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
+pub fn Views.new(mut st: store.Store) -> Views { Views { inbox: bloody.inbox.State.new(mut st), blocks: bloody.content.State.new(), login: bloody.login.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
 
 /// Runs the message of a view. True asks the frame to fold or unfold the list.
 fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool {

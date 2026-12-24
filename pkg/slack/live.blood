@@ -435,8 +435,6 @@ fn Space.on_deleted(mut w: Space, chat: str, ts: str) {
     if ts.is_empty() { return }
     let key = "$chat/$ts"
     w.lives.retain { x => x.chat != chat || x.msg.key.id != ts }
-    if w.graves.len() >= 200 { w.graves.drop_front(100) }
-    w.graves.push((w.seq, key.clone()))
     let root = if w.traces.get_view(key) is .Some(t) { t.root.clone() } else { "" }
     if w.memory.lookup(key) is .Some(m) {
         let answered = if m.replies is .Some(r) { r.count > 0 } else { false }

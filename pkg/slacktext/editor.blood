@@ -168,8 +168,21 @@ fn drop_first(mut v: Vec<Change>) {
     v = move next
 }
 
+fn Editor.same_kinds(e: Editor, at: u64, count: u64, lines: Vec<model.Para>) -> bool {
+    if lines.len() != count { return false }
+    for i in 0..count { if lines[i].kind != e.doc.paras[at + i].kind { return false } }
+    true
+}
+
+/// A list of WhatsApp keeps the number it starts with, so the rest of the list is part of the step.
 /// The only place that changes the document. `typed` can join the step before it.
-fn Editor.splice(mut e: Editor, at: u64, count: u64, move lines: Vec<model.Para>, caret: u64, anchor: u64, typed: bool, now: i64) {
+fn Editor.splice(mut e: Editor, at: u64, many: u64, move lines: Vec<model.Para>, caret: u64, anchor: u64, typed: bool, now: i64) {
+    let count = many
+    if e.dialect == .WhatsApp && !e.same_kinds(at, count, lines) {
+        let k = at + count
+        while k < e.doc.paras.len() && line_kind(e.doc.paras[k]).is_list() { lines.push(e.doc.paras[k].clone()); k += 1 }
+        count = k - at
+    }
     let n = lines.len()
     let joins = typed && e.typed_at != 0 && now >= e.typed_at && now - e.typed_at < TYPING_GAP && count == 1 && n == 1 && e.typed_line == at && !e.undo.is_empty()
     let old: Vec<model.Para> = []
@@ -188,7 +201,7 @@ fn Editor.splice(mut e: Editor, at: u64, count: u64, move lines: Vec<model.Para>
         for x in move ins { next.push(move x) }
         e.doc.paras = move next
     }
-    renumber(mut e.doc.paras)
+    renumber(mut e.doc.paras, e.dialect == .WhatsApp)
     if !joins {
         if e.undo.len() >= UNDO_STEPS { drop_first(mut e.undo) }
         e.undo.push(Change { at, count: n, lines: move old, caret: e.caret, anchor: e.anchor })
@@ -218,7 +231,7 @@ fn Editor.swap(mut e: Editor, move c: Change) -> Change {
     }
     for x in move ins { next.push(move x) }
     e.doc.paras = move next
-    renumber(mut e.doc.paras)
+    renumber(mut e.doc.paras, e.dialect == .WhatsApp)
     e.caret = c.caret
     e.anchor = c.anchor
     e.pending = .None
@@ -293,6 +306,7 @@ fn Editor.put(mut e: Editor, a: u64, b: u64, move ins: Vec<Ins>, typed: bool, no
         let p = para_of(k, if e.dialect == .Slack { depth } else { 0 }, move spans)
         if k == .Code { unlook(mut p) }
         if q { p.quote = true }
+        if i == 0 && k == .Numbered && first == .Numbered { p.kind = e.doc.paras[sa.line].kind.clone() }
         lines.push(move p)
         i += 1
     }

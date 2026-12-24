@@ -5,8 +5,8 @@ const MS: u64 = 1000000
 const LINE_MAX: u64 = 33554432
 
 /// Folders as in ARCHITECTURE.md. With `demo`, `helpers/demo/whatsapp.py` takes the place of the
-/// bridge and nothing is written outside `data` and `cache`.
-pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub demo_args: Vec<str> = [] }
+/// bridge and nothing is written outside `data` and `cache`. `empty`: a demo without saved accounts.
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub demo_args: Vec<str> = [], pub empty: bool = false }
 
 struct Saved { key: str, name: str = "", number: str = "", me: str = "" }
 
@@ -91,7 +91,7 @@ pub fn Hub.new(s: Setup) -> Hub needs { std.sys.Fs } {
     let h = Hub { setup: s.clone() }
     if s.demo {
         h.tool = .Ready("")
-        h.saved = [Saved { key: "personal", name: "Marina Duarte" }, Saved { key: "work", name: "Estúdio Lume" }]
+        if !s.empty { h.saved = [Saved { key: "personal", name: "Marina Duarte" }, Saved { key: "work", name: "Estúdio Lume" }] }
         return h
     }
     let raw = try { std.sys.Fs.read_text("${s.config}/whatsapp.json")? } catch { _ => "" }
@@ -266,7 +266,9 @@ fn Hub.after_link(mut h: Hub, k: u64) needs { native.Sys, std.sys.Fs } {
         h.accts[k].link.restart = false
         h.dismiss(k)
         h.accts[k].link.died()
-        if h.accts[k].link.logged_out && !again {
+        let told = h.accts[k].link.conn is .Failed { code } && code != "process"
+        if told && !again { h.accts[k].start_at = 0; h.accts[k].busy = false }
+        else if h.accts[k].link.logged_out && !again {
             h.accts[k].start_at = 0
             h.accts[k].link.give_up()
         } else {
@@ -391,7 +393,7 @@ pub fn Hub.send(mut h: Hub, move r: model.Request, now: i64, mono: u64) needs { 
         return
     }
     if r.command is .Connect {
-        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced
+        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced | .Failed { .. }
         if stuck {
             if h.tool is .Failed(_) { h.tool = .Wanted }
             h.dismiss(k)

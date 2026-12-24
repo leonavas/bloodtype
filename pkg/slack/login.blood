@@ -27,6 +27,7 @@ pub fn Hub.sign_in_token(mut h: Hub, token: str, cookie: str) needs { native.Sys
 /// Late answers of the attempt before are dropped by its number.
 pub fn Hub.cancel_sign_in(mut h: Hub) needs { native.Sys } {
     h.try_no += 1
+    h.ended = 0
     h.challenge = ""
     h.result = ("", "")
     h.window.stop(mut h.dead)
@@ -144,10 +145,13 @@ fn Hub.window_ready(mut h: Hub) needs { native.Sys } {
         h.state = .Checking
     }
     if !gone { return }
-    h.window.stop(mut h.dead)
+    let pid = h.window.child.pid
+    h.window.child.close()
+    h.window.child.pid = 0
+    if pid > 1 { h.dead.push(pid) }
     h.sweep_web = h.mono + 2 * SEC
     let r = std.mem.replace(mut h.result, ("", ""))
-    if r.0.is_empty() { h.state = if h.no_engine { .Failed("no_webengine") } else { .Idle }; return }
+    if r.0.is_empty() { h.state = if h.no_engine { .Failed("no_webengine") } else { .Idle }; if !h.no_engine { h.ended = pid }; return }
     h.errand("read_cookie", Args.new().put("db", "${h.web_dir()}/Cookies"), .Cookie { try_no: h.try_no, team: r.1.clone(), token: r.0.clone() })
 }
 

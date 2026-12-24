@@ -86,3 +86,13 @@ enum Job {
     Cover { id: str }
     Swept
 }
+
+/// A page that no command asked for. A thread in many parts is one page, asked with the first part.
+fn Job.brings_page(j: Job) -> bool {
+    match j {
+        .LastOf(_) => true
+        .History { req, .. } => req.n == 0
+        .Replies { req, pages, .. } => req.n == 0 && pages == 1
+        _ => false
+    }
+}

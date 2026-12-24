@@ -58,7 +58,7 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
         }
         .Fold(name) => { if name.starts_with("code/") && !s.has(slot, name) { s.want(slot, name[5..name.len()].clone(), false, st, mut out) }; s.flip(slot, name) }
         .CopyCode(id) => if s.texts.lookup(key_of(a, id)) is .Some(x) { out.push(.Copy(x)); out.push(bloody.base.toast(l.t("Snippet copied", "Trecho copiado"))) } else { s.want(slot, id, true, st, mut out) }
-        .Slide(name, by) => { let k = "$slot/$name"; s.slides.insert(k, std.num.max((s.slides.lookup(k) ?? 0.0) + by, 0.0)); touch(mut s, slot) }
+        .Slide(name, by) => { let k = "$slot/$name"; let to = std.num.max((s.slides.lookup(k) ?? 0.0) + by, 0.0); s.slides.insert(k, to); touch(mut s, slot) }
         .Browser => out.push(.Want { from: .Content, tag: OUTSIDE, account: a, command: .LinkTo(k.clone()) })
         .Vote(i) => for b in msg.body { if b is .Poll(x) { out.push(.Do { account: a, command: .Vote { msg: k.clone(), options: vote_of(x, i.to_u64()) } }) } }
         .Votes => s.votes = .Some(slot)

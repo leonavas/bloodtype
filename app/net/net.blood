@@ -4,7 +4,7 @@ namespace bloody.net
 
 /// Folders are the final ones: adapters do not add the name of the app. `fake`: invented accounts of this
 /// package in place of the adapters; `many`: how many messages its long chat has.
-pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub fake: bool = false, pub many: u64 = 0 }
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub fake: bool = false, pub many: u64 = 0, pub empty: bool = false, pub wa_args: Vec<str> = [], pub away: Vec<(model.Network, str)> = [] }
 
 /// A command that wants its answer back.
 struct Wait { from: bloody.base.View, tag: u64, loud: bool }
@@ -15,6 +15,8 @@ pub struct Net {
     slack: Vec<slack.Hub> = []
     wa: Vec<wa.Hub> = []
     waits: Map<u64, Wait>
+    /// Accounts of the disk that stay out of the app.
+    away: Vec<(model.Network, str)> = []
     /// Account that the last sign-in by hand made, for the sign-in view.
     pub made: Option<model.AccountId> = .None
 }
@@ -22,16 +24,24 @@ pub struct Net {
 pub struct Answer { pub from: bloody.base.View, pub tag: u64, pub outcome: model.Outcome }
 
 pub fn Net.new(s: Setup, mut st: store.Store) -> Net needs { native.Sys, std.sys.Fs, std.sys.Clock } {
-    let n = Net { fake: Fake.new(s), waits: Map.new() }
+    let n = Net { fake: Fake.new(s), waits: Map.new(), away: s.away.clone() }
     if s.fake { return n }
-    for d in [s.runtime.clone(), s.config.clone(), s.data.clone(), s.cache.clone()] { let _ = try { std.sys.Fs.create_dir_mode(d, 448)? } catch { _ => {} } }
-    n.slack.push(slack.Hub.new(slack.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone() }))
-    n.wa.push(wa.Hub.new(wa.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone() }))
+    for d in [s.runtime.clone(), s.config.clone(), s.data.clone(), s.cache.clone()] { std.sys.Fs.make_dir_all(d[0..std.text.rfind(d, "/") ?? 0]) ?? {}; std.sys.Fs.create_dir_mode(d, 448) ?? {}; only_me(d) }
+    n.slack.push(slack.Hub.new(slack.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone(), empty: s.empty }))
+    n.wa.push(wa.Hub.new(wa.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone(), empty: s.empty, demo_args: s.wa_args.clone() }))
+    let away = n.away.clone()
     for h in mut n.wa {
         let found = h.found()
-        for (key, _) in found { let id = st.add_account(.WhatsApp, key, model.Caps.whatsapp()); h.add(id, key) }
+        for (key, _) in found { if away.contains((.WhatsApp, key.clone())) { continue }; let id = st.add_account(.WhatsApp, key, model.Caps.whatsapp()); h.add(id, key) }
     }
     n
+}
+
+/// The folder may be from another program or an old run, with other rights.
+fn only_me(dir: str) needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(dir, .Read)? } catch { _ => return }
+    std.sys.set_file_mode(fd, 448) ?? {}
+    std.sys.Fs.close(move fd) ?? {}
 }
 
 fn caps(n: model.Network) -> model.Caps { match n { .WhatsApp => model.Caps.whatsapp(), .Slack => model.Caps.slack() } }
@@ -45,9 +55,11 @@ fn Net.join(mut n: Net, mut st: store.Store, mono: u64) needs { native.Sys, std.
     for h in mut n.slack {
         let found = h.found()
         for (key, _) in found {
+            let signed = h.sign_in() == slack.SignIn.Done(key.clone())
+            if signed { n.away.retain { x => x != (model.Network.Slack, key.clone()) } } else if n.away.contains((.Slack, key.clone())) { continue }
             let id = st.add_account(.Slack, key, caps(.Slack))
             h.add(id, key)
-            if h.sign_in() == slack.SignIn.Done(key.clone()) { n.made = .Some(id) }
+            if signed { n.made = .Some(id) }
         }
     }
 }
@@ -127,6 +139,17 @@ pub fn Net.begin(mut n: Net, mut st: store.Store, x: bloody.base.Begin) needs { 
     }
 }
 pub fn Net.sign_in(n: Net) -> slack.SignIn { for h in n.slack { return h.sign_in() }; .Idle }
+
+/// Slack accounts still wait for the keyring, so an empty store says nothing yet.
+pub fn Net.looking(n: Net) -> bool { for h in n.slack { if h.looking() { return true } }; false }
+
+/// An account that left without `wipe` comes back with its session.
+pub fn Net.bring_back(mut n: Net, mut st: store.Store, net: model.Network, key: str) needs { native.Sys, std.sys.Fs } {
+    n.away.retain { x => x != (net, key.clone()) }
+    for a in st.accounts { if !a.gone && a.info.network == net && a.info.key == key { return } }
+    let id = st.add_account(net, key, caps(net))
+    if net == .Slack { for h in mut n.slack { h.add(id, key) } } else { for h in mut n.wa { h.add(id, key) } }
+}
 
 /// Stops an account and takes it out of the store. `wipe` also deletes its secret and its files.
 pub fn Net.forget(mut n: Net, mut st: store.Store, id: model.AccountId, wipe: bool) needs { native.Sys, std.sys.Fs } {
