@@ -238,7 +238,7 @@ fn State.run(mut s: State, move d: Do, x: Subject, key: model.ChatKey, st: store
     s.sure = .None
     match d {
         .Message => out.push(if x.room != store.NONE { .Open(st.chats[x.room].chat.key.clone()) } else { .Want { from: .Profile, tag: OPEN, account: a, command: .OpenWith { people: [x.person.clone()] } } })
-        .Edit => out.push(.Settings(st.account(a).info.key.clone()))
+        .Edit => out.push(.Dialog(.EditMe(a)))
         .Status => out.push(.Dialog(.Status(a)))
         .Vip => if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) { let on = !st.people[p].vip; out.push(.Do { account: a, command: .SetVip { person: x.person.clone(), on } }) }
         .Search => { s.inside = true; out.push(.Pane(.Search { chat: key.clone(), text: "" })) }
