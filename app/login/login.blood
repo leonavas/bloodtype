@@ -51,10 +51,14 @@ pub struct State {
     menu: kit.Menu<Act> = kit.Menu.new<Act>()
     at: u64 = 0
     linked: u64 = 0
+    /// The first face is on its way to the rail.
+    flying: bool = false
+    landing: model.AccountId
+    lands: u64 = 0
 }
 
 fn field(s: str) -> ui.TextField { let f = ui.TextField {}; f.set(s); f }
-pub fn State.new() -> State { State { id: model.AccountId { n: 0 }, number: field("+55 "), space: field(""), token: field(""), cookie: field(""), name: field("") } }
+pub fn State.new() -> State { State { id: model.AccountId { n: 0 }, landing: model.AccountId { n: 0 }, number: field("+55 "), space: field(""), token: field(""), cookie: field(""), name: field("") } }
 
 pub fn open(s: State) -> bool { s.shown }
 
@@ -144,7 +148,7 @@ fn space_of(s: str) -> str {
 pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let l = c.l
     match move m {
-        .Shut => { s.drop_try(st, mut out); s.shown = false; s.hold = false; s.turn(.Choose) }
+        .Shut => { if s.hold && s.step == .Linked && !c.t.reduced { s.flying = true; s.landing = s.id; s.lands = 0 }; s.drop_try(st, mut out); s.shown = false; s.hold = false; s.turn(.Choose) }
         .Back => { s.drop_try(st, mut out); let to: Step = if s.step == .Drop { .Manage } else { .Choose }; s.turn(to) }
         .Add => { s.shown = true; s.turn(.Choose) }
         .Manage => { s.shown = true; s.turn(.Manage) }
@@ -254,6 +258,7 @@ pub fn follow(mut s: State, st: store.Store, _c: bloody.base.Ctx, looking: bool,
     s.at = 0
     if s.since == 0 { s.since = now }
     if s.looking != looking { s.looking = looking }
+    if s.flying { if s.lands == 0 { s.lands = now + 700000000 }; if now >= s.lands { s.flying = false } else { s.at = s.lands; return } }
     if looking && now < s.since + LATE { s.at = s.since + LATE }
     if !s.has || (s.step != .Phone && s.step != .Linked) { return }
     let a = st.account(s.id)

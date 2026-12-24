@@ -3,19 +3,18 @@ namespace bloody.login
 const MOST: u64 = 2
 
 /// Accounts that need the user, then accounts without a connection.
-fn troubled(s: State, st: store.Store, l: bloody.base.Lang) -> (Vec<model.AccountId>, Vec<model.AccountId>) {
+fn troubled(st: store.Store, l: bloody.base.Lang) -> (Vec<model.AccountId>, Vec<model.AccountId>) {
     let bad: Vec<model.AccountId> = []
     let off: Vec<model.AccountId> = []
-    for id in st.account_list() {
-        if s.fresh && s.id == id { continue }
+    for id in bloody.rail.accounts(st) {
         if !trouble(st, id, l).0.is_empty() { bad.push(id) } else if st.account(id).conn is .Offline { off.push(id) }
     }
     (bad, off)
 }
 
 /// The height that `strip` takes in a list `w` wide.
-pub fn strip_h(s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> f32 {
-    let (bad, off) = troubled(s, st, c.l)
+pub fn strip_h(_s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> f32 {
+    let (bad, off) = troubled(st, c.l)
     if bad.is_empty() && off.is_empty() { return 0.0 }
     let h: f32 = 4.0 + std.num.min(bad.len(), MOST).to_f32() * 52.0
     if bad.len() > MOST && w >= 200.0 { h += 32.0 }
@@ -27,7 +26,7 @@ pub fn strip_h(s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> f32 {
 pub fn strip(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
-    let (bad, off) = troubled(s, st, l)
+    let (bad, off) = troubled(st, l)
     let h = v.spring("h", strip_h(s, st, c, w), kit.REFLOW)
     if h < 1.0 { return }
     let thin = w < 200.0

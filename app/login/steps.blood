@@ -2,16 +2,14 @@ namespace bloody.login
 
 /// The mark of a network in its own shape: the thing the user picks, and what waits in the next step.
 fn mark(t: kit.Theme, net: kit.Net, z: f32, lit: bool, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style {
-        radius: kit.portrait_radius(z, kit.shape_of(net)), bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, if t.dark { 0.08 } else { 0.09 }))
-        transition: .Curve(kit.ROUTINE.enter)
-    })
-    v.row("mark", ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center, style: st }) { mut v =>
+    let g = std.f32.round(z * 0.46)
+    v.stack("mark", ui.Box { w: .Fixed(z), h: .Fixed(z) }) { mut v =>
         v.decorative()
-        kit.icon_live(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, std.f32.round(z * 0.46), if lit { t.accent_ink } else { t.ink }, t.accent_ink, .Fill)
-        v.shared(match net { .WhatsApp => "login-logo-wa", .Slack => "login-logo-slack" })
+        v.rect("c", ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { radius: kit.portrait_radius(z, kit.shape_of(net)), bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, if t.dark { 0.08 } else { 0.09 })), transition: .Curve(kit.ROUTINE.enter) }) })
+        kit.place(mut v, "at", (z - g) * 0.5, (z - g) * 0.5) { mut v =>
+            kit.icon_live(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, g, if lit { t.accent_ink } else { t.ink }, t.accent_ink, .Fill)
+        }
     }
-    v.shared(match net { .WhatsApp => "login-mark-wa", .Slack => "login-mark-slack" })
 }
 
 fn way(t: kit.Theme, net: kit.Net, hint: str, z: f32, move msg: Msg, mut v: ui.View<Msg>) {
@@ -168,10 +166,11 @@ fn workspace(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
     let going = busy(s)
     let bad = if s.signing is .Failed(x) { slack_problem(l, x) } else { "" }
     v.col("slack", ui.Box { w: .Fixed(400.0), gap: 12.0, align: .Center }) { mut v =>
-        mark(t, .Slack, 60.0, going, mut v)
+        let short = s.form && c.h < 700.0
+        if !short { mark(t, .Slack, 60.0, going, mut v) }
         v.col("words", ui.Box { gap: 4.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
             kit.centered(mut v, t, "t", if s.has { l.t("Sign in to ${st.account(s.id).info.name} again", "Entre de novo em ${st.account(s.id).info.name}") } else { l.t("Sign in to Slack", "Entre no Slack") }, 400.0, kit.Txt { size: .Head, weight: .Semi, align: .Center })
-            kit.centered(mut v, t, "d", l.t("Slack's sign-in page opens in a window. Your session stays on this computer.", "A página de login do Slack abre numa janela. A sua sessão fica neste computador."), 400.0, kit.Txt { color: .Some(t.soft), align: .Center })
+            if !short { kit.centered(mut v, t, "d", l.t("Slack's sign-in page opens in a window. Your session stays on this computer.", "A página de login do Slack abre numa janela. A sua sessão fica neste computador."), 400.0, kit.Txt { color: .Some(t.soft), align: .Center }) }
         }
         kit.field(mut v, t, "space", s.space, kit.Field { placeholder: l.t("your-workspace.slack.com (optional)", "seu-workspace.slack.com (opcional)"), icon: .Some(.Globe), disabled: going, h: 40.0, tag: "login-space" }, .None, { move x => .Space(move x) }, .Some(Msg.Web))
         if going && !s.by_token {
@@ -224,7 +223,6 @@ fn arrived(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
             kit.place(mut v, "line", 22.0, 22.0) { mut v => around(t, 124.0, shape, p, mut v) }
             kit.place(mut v, "me", 32.0, 32.0) { mut v =>
                 kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, s.id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net }, 104.0), kit.Portrait { size: 104.0 })
-                v.shared("account-${s.id.n}")
             }
             if ready {
                 kit.place(mut v, "ok", 112.0, 112.0) { mut v =>
@@ -288,14 +286,14 @@ fn step(s: State, st: store.Store, c: bloody.base.Ctx, z: f32, mut v: ui.View<Ms
     }
 }
 
-fn promise(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+fn promise(s: State, c: bloody.base.Ctx, end: bool, mut v: ui.View<Msg>) {
     let l = c.l
     let words = match s.step {
         .Phone => l.t("Your personal messages are end-to-end encrypted", "Suas mensagens pessoais são protegidas com a criptografia de ponta a ponta")
         .Choose => l.t("Each session stays only on this computer", "Cada sessão fica só neste computador")
         _ => return
     }
-    v.row("lock", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+    v.row("lock", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center, justify: if end { .End } else { .Center } }) { mut v =>
         kit.icon(mut v, "i", .LockSimple, 14.0, c.t.soft)
         kit.text(mut v, c.t, "s", words, kit.Txt { size: .Small, color: .Some(c.t.soft) })
     }
@@ -326,7 +324,7 @@ pub fn welcome(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg
             }
             v.col("step", ui.Box { w: .Fixed(std.num.min(c.w - 48.0, 720.0)), align: .Center }) { mut v => step(s, st, c, 132.0, mut v) }
         }
-        v.col("foot", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 22.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => promise(s, c, mut v) }
+        v.col("foot", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 22.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => promise(s, c, false, mut v) }
         if s.step is .Phone | .Slack {
             kit.place(mut v, "back", 20.0, 18.0) { mut v => kit.button(mut v, t, "b", l.t("Back", "Voltar"), kit.Btn { kind: .Ghost, icon: .Some(.ArrowLeft) }, .Back) }
             v.key(.Escape, ui.Mods {}, Msg.Back)
@@ -339,17 +337,44 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
     let l = c.l
     if s.shown {
         let looks = s.step is .Manage | .Drop
-        let title = match s.step { .Manage => l.t("Accounts", "Contas"), .Drop | .Linked => "", _ => l.t("Add account", "Adicionar conta") }
+        let title = match s.step { .Manage => l.t("Accounts", "Contas"), .Drop | .Linked => "", _ => if s.has && !s.fresh { l.t("Sign in again", "Entrar de novo") } else { l.t("Add account", "Adicionar conta") } }
         let tall: f32 = if s.step == .Slack && s.form { 640.0 } else if looks { 0.0 } else { 500.0 }
         kit.modal(mut v, t, if looks { "accounts" } else { "login" }, kit.Dialog { title, w: if looks { 520.0 } else { 760.0 }, h: tall, close: l.t("Close", "Fechar") }, .Shut) { mut v =>
             if looks { manage(s, st, c, mut v) } else {
                 v.stack("body", ui.Box { h: .Fill }) { mut v =>
                     v.col("mid", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 24.0, right: 24.0 } }) { mut v => step(s, st, c, 108.0, mut v) }
-                    if s.step is .Phone | .Slack { kit.place(mut v, "back", 0.0, 0.0) { mut v => kit.icon_button(mut v, t, "b", .ArrowLeft, kit.IconBtn { size: 32.0, icon: 18.0, tip: l.t("Back", "Voltar") }, .Back) } }
                 }
-                promise(s, c, mut v)
+                v.stack("foot", ui.Box { h: .Fixed(28.0) }) { mut v =>
+                    v.col("p", ui.Box { h: .Fill, justify: .Center }) { mut v => promise(s, c, s.step is .Phone | .Slack, mut v) }
+                    if s.step is .Phone | .Slack { kit.button(mut v, t, "back", l.t("Back", "Voltar"), kit.Btn { kind: .Ghost, small: true, icon: .Some(.ArrowLeft) }, .Back) }
+                }
             }
         }
     }
+    flight(s, st, c, mut v)
     kit.menu(mut v, t, s.menu) { m => .RowMenu(m) }
 }
+
+/// The first face goes from the welcome to its place in the rail, so the eye learns where the account lives.
+fn flight(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let p = v.spring("fly", if s.flying { 1.0 } else { 0.0 }, FLY)
+    if !s.flying || c.t.reduced || p > 0.995 { return }
+    let a = st.account(s.landing)
+    let (x, y) = bloody.rail.spot(st, s.landing)
+    let z = 104.0 + (34.0 - 104.0) * p
+    let cx = c.w * 0.5 + (x - c.w * 0.5) * p
+    let cy = c.h * 0.5 - FACE_UP + (y - c.h * 0.5 + FACE_UP) * p
+    v.stack("fly", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        kit.place(mut v, "patch", x - 23.0, y - 23.0) { mut v => v.rect("r", ui.Box { w: .Fixed(46.0), h: .Fixed(46.0), style: v.style(ui.Style { bg: .Some(c.t.frame) }) }) }
+        kit.place(mut v, "me", cx - z * 0.5, cy - z * 0.5) { mut v =>
+            let net = bloody.base.net(st, s.landing)
+            let who = bloody.base.with_pic(st, c, s.landing, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net }, 104.0)
+            v.stack("f", ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { radius: kit.portrait_radius(z, kit.shape_of(net)), clip_children: true }) }) { mut v =>
+                if who.image.is_none() { kit.portrait(mut v, c.t, "p", who, kit.Portrait { size: z }) } else { v.image("i", ui.Size { w: z, h: z }, who.image) }
+            }
+        }
+    }
+}
+const FLY: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.45, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 } }
+/// How far over the middle of the window the face of `arrived` is.
+const FACE_UP: f32 = 94.0

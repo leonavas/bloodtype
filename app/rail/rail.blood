@@ -16,7 +16,13 @@ pub fn on(s: State, m: Msg, mut out: Vec<bloody.base.Ask>) {
 }
 
 /// Accounts in the order of the rail and of Ctrl+2 to Ctrl+9.
-pub fn accounts(st: store.Store) -> Vec<model.AccountId> { st.account_list() }
+pub fn accounts(st: store.Store) -> Vec<model.AccountId> { [id for id in st.account_list() if here(st.account(id))] }
+
+/// An account that a phone never read does not have a place yet: the sign-in shows it.
+fn here(a: store.AccountState) -> bool { !a.info.me.is_empty() || !(a.conn is .Off | .Preparing | .Starting | .Pairing(_) | .Connecting) }
+
+/// The middle of an account's portrait in the window.
+pub fn spot(st: store.Store, id: model.AccountId) -> (f32, f32) { (bloody.base.RAIL * 0.5, 94.0 + (accounts(st).find_index { x => x == id } ?? 0).to_f32() * 50.0) }
 
 pub fn places(k: model.Caps) -> Vec<bloody.base.Place> {
     let out: Vec<bloody.base.Place> = [.Home]
@@ -84,7 +90,6 @@ fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.bas
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
         let who = bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, 34.0)
         kit.portrait(mut v, t, "p", who, kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
-        v.shared("account-${id.n}")
         if a.conn.needs_user() || a.conn is .Failed { .. } {
             kit.place(mut v, "warn", 28.0, 27.0) { mut v =>
                 v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
