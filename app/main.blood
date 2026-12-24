@@ -191,7 +191,8 @@ fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
     v.col("c", ui.Box { h: .Fill }) { mut v =>
         v.scope("strip", { move m => .View(.Login(move m)) }) { mut v => bloody.login.strip(s.x.login, s.st, s.c, w, mut v) }
         v.row("top", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            if bloody.pages.owns(place) && bloody.pages.space(place, s.st.front != store.NONE) != .Main {
+            if place == .Files { v.scope("files", { move m => .View(.Files(move m)) }) { mut v => bloody.files.page_draw(s.x.files, s.st, s.c, w, s.c.h - bloody.base.TOP - bloody.inbox.FOOT - bloody.login.strip_h(s.x.login, s.st, s.c, w), mut v) } }
+            else if bloody.pages.owns(place) && bloody.pages.space(place, s.st.front != store.NONE) != .Main {
                 v.scope("pages", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.blocks, r.account, place, w, mut v) }
             } else {
                 let h = s.c.h - bloody.base.TOP - bloody.inbox.FOOT - bloody.login.strip_h(s.x.login, s.st, s.c, w)
@@ -420,6 +421,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
                 .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
+                .Block { slot, msg } => bloody.content.on(mut s.x.blocks, slot, move msg, s.st, s.c, mut more)
                 .Film(d) => { if d is .Play { .. } | .Await { .. } { s.net.silence(.None) }; s.c.films.run(d, s.ns) }
                 .Save { account, files } => for f in files { let to = bloody.os.free_path(s.downloads, f.name, bloody.files.taken(s.x.files)); bloody.files.save(mut s.x.files, account, f, to, s.ns, mut more) }
                 .OpenDoc { account, file } => bloody.files.open_doc(mut s.x.files, account, file, s.st, s.c, mut more)
@@ -832,7 +834,11 @@ pub fn main() -> u8 {
                 let asks: Vec<bloody.base.Ask> = []
                 s.compose(mut r, mut asks)
                 if bloody.content.follow(mut s.x.blocks, s.st, s.c, mut asks) { r.invalidate(.Main) }
-                bloody.files.follow(mut s.x.files, s.st, s.c, s.ns, mut asks)
+                let under: Option<ui.Rect> = .None
+                if bloody.viewer.seeks(s.x.viewer) { if kit.find(mut r, .Main, "media-${bloody.viewer.shown(s.x.viewer)}") is .Some(f) { under = .Some(f.rect) } }
+                if bloody.viewer.follow(mut s.x.viewer, under, s.ns, s.st, s.c, mut asks) { r.invalidate(.Main) }
+                bloody.content.hide(mut s.x.blocks, bloody.viewer.shown(s.x.viewer))
+                bloody.files.follow(mut s.x.files, if s.x.rail.place == .Files { s.x.rail.account } else { .None }, s.st, s.c, s.ns, mut asks)
                 bloody.dialogs.tend(mut s.x.dialogs, mut r, .Main, s.st, s.c.t)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)

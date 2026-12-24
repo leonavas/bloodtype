@@ -1,0 +1,358 @@
+/// The page with the files of an account.
+namespace bloody.files
+
+@derive(Copy, Eq) enum Kinds { Any, Canvas, List, Doc, Pdf, Sheet, Slides, Image, Media, Other }
+const KINDS: [Kinds; 10] = [.Any, .Canvas, .List, .Doc, .Pdf, .Sheet, .Slides, .Image, .Media, .Other]
+const SORTS: [model.Sort; 4] = [.Viewed, .Updated, .Created, .Name]
+
+@derive(Eq) pub enum Act { Open(str), Browser(str), Link(str), Save(str), Star(str, bool), Kind(Kinds), Order(model.Sort) }
+
+pub enum PageMsg {
+    Scope(model.FileScope), Kinds(ui.Rect), Orders(ui.Rect)
+    Type(ui.FieldChange), Clear, Enter, Refresh
+    Move(i64)
+    Scroll(kit.ScrollMsg)
+    Do(Act)
+    More(str, ui.Rect)
+    Menu(kit.MenuMsg)
+}
+
+pub struct Page {
+    account: Option<model.AccountId> = .None
+    scope: model.FileScope = .All
+    kinds: Kinds = .Any
+    sort: model.Sort = .Viewed
+    f: ui.TextField = ui.TextField {}
+    /// What Slack found for `asked`; `look_at` is when to ask for what is in the field.
+    hits: Vec<model.File> = []
+    asked: str = ""
+    look_at: u64 = 0
+    looking: bool = false
+    bad: str = ""
+    tag: u64 = 0
+    pages: u32 = 1
+    scroll: kit.Scroll = kit.Scroll {}
+    mark: Option<u64> = .None
+    /// Stars changed here, before Slack says it.
+    stars: Vec<(str, bool)> = []
+    menu: kit.Menu<Act>
+}
+pub fn Page.new() -> Page { Page { menu: kit.Menu.new() } }
+
+const FOUND: u64 = 1u64 << 60
+const STAR: u64 = 1u64 << 61
+const ROW: f32 = 60.0
+const ENOUGH: u64 = 30
+const MOST_PAGES: u32 = 10
+
+fn Page.kind(p: Page) -> model.FeedKind { .Files { scope: p.scope, sort: p.sort } }
+fn Page.words(p: Page) -> str { store.fold(std.text.trim(p.f.value)) }
+
+fn kind_of(f: model.File) -> Kinds {
+    match bloody.content.sort_of(f) {
+        .Canvas => .Canvas, .List => .List, .Pdf => .Pdf, .Sheet => .Sheet, .Slides => .Slides, .Image | .Gif | .Sticker => .Image
+        .Video | .VideoNote | .Audio | .Voice => .Media, .Document => .Doc, _ => .Other
+    }
+}
+fn kind_words(k: Kinds, l: bloody.base.Lang) -> str {
+    match k {
+        .Any => l.t("All types", "Todos os tipos"), .Canvas => "Canvases", .List => l.t("Lists", "Listas"), .Doc => l.t("Documents", "Documentos"), .Pdf => "PDFs", .Sheet => l.t("Spreadsheets", "Planilhas")
+        .Slides => l.t("Presentations", "Apresentações"), .Image => l.t("Images", "Imagens"), .Media => l.t("Audio and video", "Áudio e vídeo"), .Other => l.t("Other", "Outros")
+    }
+}
+fn sort_words(s: model.Sort, l: bloody.base.Lang) -> str {
+    match s { .Updated => l.t("Recently updated", "Atualizados há pouco"), .Created => l.t("Recently created", "Criados há pouco"), .Name => l.t("Name", "Nome"), _ => l.t("Recently viewed", "Vistos há pouco") }
+}
+fn sort_key(s: model.Sort) -> str { match s { .Updated => "updated", .Created => "created", .Name => "name", _ => "viewed" } }
+fn sort_named(s: str) -> model.Sort { match s { "updated" => .Updated, "created" => .Created, "name" => .Name, _ => .Viewed } }
+fn title_of(f: model.File) -> str { if f.title.is_empty() { f.name.clone() } else { f.title.clone() } }
+
+/// The files to show: those already here with every word, then what Slack found.
+fn Page.rows(p: Page, st: store.Store) -> Vec<model.File> {
+    let out: Vec<model.File> = []
+    let a = p.account ?? return out
+    let q = p.words()
+    let me = st.account(a).info.me
+    if st.feed(a, p.kind()) is .Some(f) { for x in f.items { if x.entry is .File(y) { if p.fits(y, q) { out.push(y.clone()) } } } }
+    if !q.is_empty() && p.asked == q { for y in p.hits {
+        if out.any({ o => o.id == y.id }) || (p.scope == .Mine && y.owner != me) || (p.scope == .Shared && y.owner == me) || !p.fits(y, "") { continue }
+        out.push(y.clone())
+    } }
+    out
+}
+fn Page.fits(p: Page, f: model.File, q: str) -> bool {
+    if p.kinds != .Any && kind_of(f) != p.kinds { return false }
+    if q.is_empty() { return true }
+    let n = store.fold("${f.title} ${f.name}")
+    for w in q.split(" ") { if !n.contains(w) { return false } }
+    true
+}
+fn Page.starred(p: Page, st: store.Store, a: model.AccountId, f: model.File) -> bool {
+    for x in p.stars { if x.0 == f.id { return x.1 } }
+    if st.feed(a, .Starred) is .Some(s) { if s.loaded { for x in s.items { if x.id == f.id { return true } }; return false } }
+    f.starred
+}
+
+fn Page.load(mut p: Page, mut out: Vec<bloody.base.Ask>) {
+    p.scroll.to = 0.0
+    p.mark = .None
+    p.pages = 1
+    if p.account is .Some(a) { out.push(.Do { account: a, command: .Feed { kind: p.kind(), more: false } }) }
+}
+fn Page.look(mut p: Page, mut out: Vec<bloody.base.Ask>) {
+    p.look_at = 0
+    let q = p.words()
+    if q.is_empty() || (q == p.asked && p.bad.is_empty()) { return }
+    let a = p.account ?? return
+    p.tag += 1
+    p.asked = q
+    p.hits = []
+    p.looking = true
+    p.bad = ""
+    out.push(.Want { from: .Files, tag: FOUND + p.tag, account: a, command: .Search { text: std.text.trim(p.f.value).clone(), chat: "", files: true, sort: .Relevant, next: "" } })
+}
+
+fn Page.file(p: Page, st: store.Store, id: str) -> Option<model.File> { for f in p.rows(st) { if f.id == id { return .Some(f.clone()) } }; .None }
+
+fn Page.act(mut p: Page, move m: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let a = p.account ?? return
+    let l = c.l
+    match move m {
+        .Kind(k) => { p.kinds = k; p.scroll.to = 0.0; p.mark = .None; p.pages = 1 }
+        .Order(x) => { p.sort = x; let set = c.set.clone(); set.files_sort = sort_key(x); out.push(.Settle(move set)); p.load(mut out) }
+        .Open(id) => if p.file(st, id) is .Some(f) {
+            if f.external || f.kind is .Canvas | .List { out.push(.Link(f.link.clone())) }
+            else if kind_of(f) == .Image || f.kind == .Video { out.push(.Look(.File { account: a, file: f })) }
+            else { out.push(.OpenDoc { account: a, file: bloody.content.item(f, f.created, l) }) }
+        }
+        .Browser(id) => if p.file(st, id) is .Some(f) { out.push(.Link(f.link.clone())) }
+        .Link(id) => if p.file(st, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
+        .Save(id) => if p.file(st, id) is .Some(f) { out.push(.Save { account: a, files: [bloody.content.item(f, f.created, l)] }) }
+        .Star(id, on) => {
+            p.stars.retain() { x => x.0 != id }
+            p.stars.push((id.clone(), on))
+            out.push(.Want { from: .Files, tag: STAR, account: a, command: .StarFile { id: id.clone(), on } })
+        }
+    }
+}
+
+pub fn page_on(mut p: Page, move m: PageMsg, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    match move m {
+        .Scope(x) => { p.scope = x; p.load(mut out) }
+        .Kinds(at) => { let items: Vec<kit.Item<Act>> = [kit.item(kind_words(k, l), Act.Kind(k)).check(p.kinds == k) for k in KINDS]; p.menu.show(at, move items) }
+        .Orders(at) => { let items: Vec<kit.Item<Act>> = [kit.item(sort_words(k, l), Act.Order(k)).check(p.sort == k) for k in SORTS]; p.menu.show(at, move items) }
+        .Type(ch) => { let was = p.words(); let _ = p.f.apply_change(ch); if p.words() != was { p.scroll.to = 0.0; p.mark = .None; p.look_at = now + 300000000 } }
+        .Clear => { p.f = ui.TextField {}; p.asked = ""; p.hits = []; p.look_at = 0; p.looking = false; p.bad = ""; p.scroll.to = 0.0; p.mark = .None }
+        .Enter => if p.mark is .Some(i) { let r = p.rows(st); if i < r.len() { p.act(.Open(r[i].id.clone()), st, c, mut out) } } else { p.look(mut out) }
+        .Refresh => { p.asked = ""; p.load(mut out); p.look(mut out) }
+        .Move(by) => {
+            let n = p.rows(st).len()
+            if n == 0 { return }
+            let to = if p.mark is .Some(i) { std.num.clamp(i.to_i64() + by, 0, n.to_i64() - 1).to_u64() } else { 0 }
+            p.mark = .Some(to)
+            p.scroll.reveal(kit.Rows.same(n, ROW), to)
+        }
+        .Scroll(x) => { let total = p.rows(st).len().to_f32() * ROW + 44.0; p.scroll.on(x, total) }
+        .Do(x) => p.act(move x, st, c, mut out)
+        .Menu(x) => if p.menu.on(x) is .Some(y) { p.act(move y, st, c, mut out) }
+        .More(id, at) => if p.file(st, id) is .Some(f) { if p.account is .Some(a) {
+            let items: Vec<kit.Item<Act>> = [kit.item(l.t("Open", "Abrir"), Act.Open(id.clone())).with_icon(.ArrowSquareOut)]
+            if !f.link.is_empty() {
+                items.push(kit.item(l.t("Open in browser", "Abrir no navegador"), Act.Browser(id.clone())).with_icon(.Globe))
+                items.push(kit.item(l.t("Copy link", "Copiar link"), Act.Link(id.clone())).with_icon(.Link))
+            }
+            if f.can_download && !f.external { items.push(kit.item(l.t("Download", "Baixar"), Act.Save(id.clone())).with_icon(.DownloadSimple)) }
+            let on = p.starred(st, a, f)
+            items.push(kit.item_line())
+            items.push(kit.item(if on { l.t("Unstar", "Remover dos favoritos") } else { l.t("Star", "Adicionar aos favoritos") }, Act.Star(id.clone(), !on)).with_icon(.Star))
+            p.menu.show(at, move items)
+        } }
+    }
+}
+
+fn Page.heard(mut p: Page, tag: u64, outcome: model.Outcome, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if tag == STAR {
+        if outcome is .Problem(x) { p.stars = []; out.push(bloody.base.toast(bloody.base.problem(c.l, x))) }
+        return
+    }
+    if tag != FOUND + p.tag { return }
+    match outcome {
+        .Reply(.Search(x)) => { p.looking = false; p.hits = x.files.clone() }
+        .Problem(x) => { p.looking = false; p.bad = bloody.base.problem(c.l, x) }
+        _ => {}
+    }
+}
+
+/// `at`: the account whose files are on the screen.
+fn Page.follow(mut p: Page, at: Option<model.AccountId>, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) {
+    if at != p.account {
+        let menu: kit.Menu<Act> = kit.Menu.new()
+        p.menu = move menu
+        p.f = ui.TextField {}
+        p.asked = ""; p.hits = []; p.stars = []; p.looking = false; p.bad = ""; p.look_at = 0
+        p.sort = sort_named(c.set.files_sort)
+        p.account = at
+        p.load(mut out)
+    }
+    let a = p.account ?? return
+    if p.look_at > 0 && now >= p.look_at { p.look(mut out) }
+    let .Some(f) = st.feed(a, p.kind()) else { return }
+    if f.stale && !f.loading { out.push(.Do { account: a, command: .Feed { kind: p.kind(), more: false } }); return }
+    if !f.loaded || f.loading || f.next.is_empty() || f.problem.is_some() { return }
+    let n = p.rows(st).len()
+    let end = p.scroll.to + p.scroll.view > n.to_f32() * ROW - 200.0
+    if (n < ENOUGH && p.pages < MOST_PAGES) || (n >= ENOUGH && end) {
+        p.pages += 1
+        out.push(.Do { account: a, command: .Feed { kind: p.kind(), more: true } })
+    }
+}
+
+/// One line, with the words of the search on yellow.
+fn title(mut v: ui.View<Msg>, t: kit.Theme, s: str, q: str, w: f32) {
+    let f = kit.font(.Body, .Semi)
+    let wide = std.num.min(std.f32.ceil(v.measure_text(s, f)) + 1.0, w)
+    v.stack("t", ui.Box { w: .Fixed(wide), h: .Fixed(20.0) }) { mut v =>
+        if !q.is_empty() { for (a, b) in store.highlight(s, q) {
+            let left = v.measure_text(s[0..a.to_u64()], f)
+            let n = v.measure_text(s[a.to_u64()..b.to_u64()], f)
+            if left + n <= wide { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left - 1.0, y: 1.0, w: n + 2.0, h: 18.0 }, fill: ui.Color.mix_srgb(t.bg, t.yellow, 0.34), radius: t.rad(4.0) }) }
+        } }
+        kit.text(mut v, t, "s", s, kit.Txt { weight: .Semi, w: .Fixed(wide) })
+    }
+}
+
+fn about(f: model.File, sort: model.Sort, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> str {
+    let l = c.l
+    let out = if f.owner.is_empty() { "" } else if f.owner == st.account(a).info.me { l.t("You", "Você") } else { st.person_name(a, f.owner, "") }
+    let by = if sort == .Viewed && f.viewed == 0 { if f.updated > f.created { model.Sort.Updated } else { model.Sort.Created } } else { sort }
+    let at = match by { .Viewed => f.viewed, .Created => f.created, _ => std.num.max(f.updated, f.created) }
+    let when = if at > 0 { c.now.at(at / model.SECOND, true) } else { "" }
+    if !when.is_empty() {
+        if !out.is_empty() { out.push(" · ") }
+        out.push(match by { .Viewed => l.t("Last viewed $when", "Visto $when"), .Created => l.t("Created $when", "Criado $when"), _ => l.t("Updated $when", "Atualizado $when") })
+    }
+    if f.read_minutes > 0 { out.push(l.t(" · ${f.read_minutes} min read", " · ${f.read_minutes} min de leitura")) }
+    else if f.size > 0 { out.push(" · ${bloody.base.size(f.size, l)}") }
+    out
+}
+
+pub fn page_draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let p: view Page = s.page
+    let t = c.t
+    let l = c.l
+    let .Some(a) = p.account else { return }
+    let q = p.words()
+    let files = p.rows(st)
+    let (loading, bad, more) = if st.feed(a, p.kind()) is .Some(f) { (f.loading || !f.loaded, if f.problem is .Some(x) { bloody.base.problem(l, x) } else { "" }, !f.next.is_empty()) } else { (true, "", false) }
+    let side: f32 = 16.0
+    let slim = w < 720.0
+    let head = kit.HEADER + 48.0 + (if slim { 82.0 } else { 46.0 })
+    v.col("files", ui.Box { h: .Fill }) { mut v =>
+        if !p.menu.open {
+            v.key(.Down, ui.Mods {}, .Page(.Move(1)))
+            v.key(.Up, ui.Mods {}, .Page(.Move(-1)))
+            v.key(.Char { ch: 'r' }, ui.Mods { ctrl: true }, .Page(.Refresh))
+            if !p.f.value.is_empty() { v.key(.Escape, ui.Mods {}, .Page(.Clear)) }
+        }
+        v.row("h", ui.Box { h: .Fixed(kit.HEADER), align: .Center, gap: 8.0, pad: ui.Insets { left: side + 4.0, right: 12.0 } }) { mut v =>
+            kit.text(mut v, t, "t", l.t("Files", "Arquivos"), kit.Txt { size: .Head, weight: .Semi, w: .Fill })
+            kit.icon_button(mut v, t, "again", .ArrowClockwise, kit.IconBtn { loading: loading && !files.is_empty(), tip: l.t("Refresh", "Atualizar"), keys: "Ctrl+R" }, .Page(.Refresh))
+        }
+        v.col("find", ui.Box { h: .Fixed(48.0), pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+            kit.field(mut v, t, "q", p.f, kit.Field { placeholder: l.t("Search files", "Buscar arquivos"), icon: .Some(.MagnifyingGlass), loading: p.looking, tag: "files-q" }, .Some(Msg.Page(.Clear)), { move x => .Page(.Type(move x)) }, .Some(Msg.Page(.Enter)))
+        }
+        v.row("chips", ui.Box { h: .Fixed(if slim { 40.0 } else { 46.0 }), gap: 6.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+            for x in [model.FileScope.All, .Mine, .Shared] {
+                let name = match x { .All => l.t("All", "Todos"), .Mine => l.t("Created by you", "Criados por você"), .Shared => l.t("Shared with you", "Compartilhados com você") }
+                kit.chip(mut v, t, "c${name.len()}", kit.Chip { label: name, on: p.scope == x }, .Page(.Scope(x)))
+            }
+            if !slim { kit.fill(mut v, "f"); picks(mut v, p, w, slim, side, t, l) }
+        }
+        if slim { v.row("picks", ui.Box { h: .Fixed(42.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(side, 0.0) }) { mut v => picks(mut v, p, w, slim, side, t, l) } }
+        let room = std.num.max(h - head, 60.0)
+        if files.is_empty() {
+            let wait = loading || p.looking || p.look_at > 0
+            if wait && bad.is_empty() { ghosts(mut v, t, side, room, w) }
+            else { none(mut v, p, if bad.is_empty() { p.bad.clone() } else { bad }, st, c) }
+        } else {
+            let rows = kit.Rows.same(files.len(), ROW)
+            let tail = loading || more || p.looking
+            if tail { rows.tops.push(rows.total); rows.total += 44.0 }
+            let g = kit.open_list(mut v, "list", rows, p.scroll, room)
+            for i in g.first..g.end {
+                v.row_ix(i, ui.Box { h: .Fixed(ROW), pad: ui.Insets.xy(side - 6.0, 1.0) }) { mut v =>
+                    if i < files.len() { row(mut v, p, files[i], p.mark == .Some(i), q, w - side * 2.0 + 12.0, a, st, c) }
+                    else { v.row("wait", ui.Box { h: .Fixed(42.0), gap: 9.0, align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 15.0, t.soft); kit.text(mut v, t, "t", if p.looking { l.t("Searching…", "Buscando…") } else { l.t("Loading…", "Carregando…") }, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+                }
+            }
+            kit.end_list(mut v, t, move g) { m => .Page(.Scroll(m)) }
+        }
+    }
+}
+
+fn picks(mut v: ui.View<Msg>, p: Page, w: f32, slim: bool, side: f32, t: kit.Theme, l: bloody.base.Lang) {
+    v.row("k", ui.Box { w: .Fixed(if slim { (w - side * 2.0 - 8.0) * 0.5 } else { 196.0 }) }) { mut v => kit.select(mut v, t, "s", kind_words(p.kinds, l), kit.Field { h: 32.0, icon: .Some(.Funnel) }) { r => .Page(.Kinds(r)) } }
+    v.row("o", ui.Box { w: .Fixed(if slim { (w - side * 2.0 - 8.0) * 0.5 } else { 206.0 }) }) { mut v => kit.select(mut v, t, "s", sort_words(p.sort, l), kit.Field { h: 32.0, icon: .Some(.SortAscending) }) { r => .Page(.Orders(r)) } }
+}
+
+fn row(mut v: ui.View<Msg>, p: Page, f: model.File, mark: bool, q: str, w: f32, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let id = f.id
+    let star = p.starred(st, a, f)
+    v.stack("r", ui.Box { h: .Fill, style: v.style(kit.row_style(t, false, mark)) }) { mut v =>
+        v.row("b", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { radius: t.rad(10.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+            if kind_of(f) == .Image && f.thumb.is_some() {
+                v.stack("th", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), style: v.style(ui.Style { radius: t.rad(9.0), clip_children: true, bg: .Some(t.ink.with_alpha(0.07)) }) }) { mut v => if !bloody.content.thumb(mut v, st, c, a, f.thumb, .None, 38.0) { bloody.content.type_icon(mut v, t, "i", f, 38.0) } }
+                kit.tag(mut v, "media-${bloody.content.key_of(a, f.id)}")
+            } else { bloody.content.type_icon(mut v, t, "i", f, 38.0) }
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                title(mut v, t, title_of(f), q, std.num.max(w - 70.0 - 116.0, 60.0))
+                kit.text(mut v, t, "s", about(f, p.sort, a, st, c), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+        }
+        v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.Page(.More(id.clone(), kit.pointer(e)))), .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } => .Send(.Page(.Do(.Open(id.clone())))), _ => .Pass } }
+        v.describe(0, title_of(f))
+        v.row("tools", ui.Box { h: .Fill, gap: 2.0, align: .Center, justify: .End, pad: ui.Insets { right: 8.0 } }) { mut v =>
+            v.row("hot", ui.Box { w: .Hug, gap: 2.0, style: v.style(ui.Style { opacity: if mark { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
+                if f.can_download && !f.external { kit.icon_button(mut v, t, "d", .DownloadSimple, kit.IconBtn { size: 32.0, icon: 17.0, tip: l.t("Download", "Baixar"), side: .Above }, .Page(.Do(.Save(id.clone())))) }
+                else if !f.link.is_empty() { kit.icon_button(mut v, t, "d", .ArrowSquareOut, kit.IconBtn { size: 32.0, icon: 17.0, tip: l.t("Open in browser", "Abrir no navegador"), side: .Above }, .Page(.Do(.Browser(id.clone())))) }
+                kit.icon_button_at(mut v, t, "m", .DotsThreeVertical, kit.IconBtn { size: 32.0, icon: 18.0, tip: l.t("More actions", "Mais ações"), side: .Above }) { r => .Page(.More(id.clone(), r)) }
+            }
+            v.row("st", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: if star || mark { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
+                kit.icon_button(mut v, t, "s", .Star, kit.IconBtn { size: 32.0, icon: 17.0, ink: if star { .Fill } else { .Line }, color: if star { .Some(t.yellow_ink) } else { .None }, tip: if star { l.t("Unstar", "Remover dos favoritos") } else { l.t("Star", "Adicionar aos favoritos") }, side: .Above }, .Page(.Do(.Star(id.clone(), !star))))
+            }
+        }
+    }
+}
+
+fn ghosts(mut v: ui.View<Msg>, t: kit.Theme, side: f32, room: f32, w: f32) {
+    v.col("ghosts", ui.Box { h: .Fixed(room), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        for i in 0..std.f32.ceil(room / ROW).to_u64() {
+            v.row_ix(i, ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(side + 4.0, 0.0) }) { mut v =>
+                kit.skeleton(mut v, t, "i", 38.0, 38.0, 9.0)
+                v.col("w", ui.Box { gap: 8.0 }) { mut v =>
+                    kit.skeleton(mut v, t, "a", std.num.min(w * 0.6, 150.0 + (i * 67 % 130).to_f32()), 11.0)
+                    kit.skeleton(mut v, t, "b", std.num.min(w * 0.7, 220.0 + (i * 41 % 90).to_f32()), 9.0)
+                }
+            }
+        }
+    }
+}
+
+fn none(mut v: ui.View<Msg>, p: Page, bad: str, st: store.Store, c: bloody.base.Ctx) {
+    let l = c.l
+    let _ = st
+    let (i, a, b): (kit.Icon, str, str) = if !bad.is_empty() { (.WarningCircle, l.t("Couldn't load the files", "Não deu para carregar os arquivos"), bad.clone()) }
+        else if !p.words().is_empty() { (.MagnifyingGlass, l.t("No files match “${p.f.value}”", "Nenhum arquivo com “${p.f.value}”"), l.t("Try other words, or another type of file.", "Tente outras palavras ou outro tipo de arquivo.")) }
+        else if p.kinds != .Any { (.Files, l.t("No files of this type", "Nenhum arquivo deste tipo"), l.t("Choose another type to see the rest.", "Escolha outro tipo para ver o restante.")) }
+        else if p.scope == .Mine { (.Files, l.t("You haven't created any files yet", "Você ainda não criou arquivos"), l.t("What you send in a conversation shows here.", "O que você envia em uma conversa aparece aqui.")) }
+        else if p.scope == .Shared { (.Files, l.t("Nothing shared with you yet", "Nada compartilhado com você ainda"), l.t("Files from other people show here.", "Os arquivos de outras pessoas aparecem aqui.")) }
+        else { (.Files, l.t("No files yet", "Nenhum arquivo ainda"), l.t("Files from your channels and direct messages show here.", "Os arquivos dos seus canais e mensagens diretas aparecem aqui.")) }
+    kit.empty(mut v, c.t, "none", i, a, b) { mut v =>
+        if !bad.is_empty() { kit.button(mut v, c.t, "again", l.t("Try again", "Tentar de novo"), kit.Btn {}, .Page(.Refresh)) }
+        else if p.kinds != .Any && p.words().is_empty() { kit.button(mut v, c.t, "all", l.t("Show all types", "Ver todos os tipos"), kit.Btn {}, .Page(.Do(.Kind(.Any)))) }
+        else if !p.words().is_empty() { kit.button(mut v, c.t, "clear", l.t("Clear search", "Limpar busca"), kit.Btn {}, .Page(.Clear)) }
+    }
+}

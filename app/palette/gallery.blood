@@ -10,7 +10,7 @@ struct State {
     st: store.Store
     net: bloody.net.Net
     p: bloody.palette.State = bloody.palette.State.new()
-    blocks: bloody.content.State = bloody.content.State.new()
+    blocks: bloody.content.State
     waker: native.Waker
     log: Vec<str> = []
     ns: u64 = 0
@@ -150,7 +150,7 @@ pub fn main() -> u8 {
             let worker = fork { bloody.pics.worker(jobs, done, waker) }
             let st = store.Store.new(std.sys.Clock.wall().ns / 1000)
             let net = bloody.net.Net.new(dirs, mut st)
-            let s = State { c: bloody.base.Ctx { t: kit.Theme.from_palette(theme, 1, set.reduced), l, pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(true), demo: true, set: set.clone(), w, h }, st: move st, net: move net, waker }
+            let s = State { c: bloody.base.Ctx { t: kit.Theme.from_palette(theme, 1, set.reduced), l, pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(true), demo: true, set: set.clone(), w, h }, blocks: bloody.content.State.new(), st: move st, net: move net, waker }
             s.c.now.l = l
             s.c.now.zone = try { std.sys.Clock.zone_offset(std.sys.Clock.wall())? } catch { _ => 0 }
             s.st.set_zone(store.Zone { offset: s.c.now.zone })

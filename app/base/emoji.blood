@@ -26,10 +26,13 @@ fn known(st: store.Store, account: model.AccountId, e: model.Emoji) -> model.Emo
 }
 
 pub fn smile(st: store.Store, c: Ctx, account: model.AccountId, e: model.Emoji, side: f32) -> Smile {
-    if !e.glyph.is_empty() { return Smile { words: e.glyph.clone() } }
-    let x = if e.pic.is_some() { e.clone() } else { known(st, account, e) }
-    if !x.glyph.is_empty() { return Smile { words: x.glyph.clone() } }
-    let s = Smile { words: ":${e.name}:", side, account: account.n, animated: x.animated }
+    let x = if !e.glyph.is_empty() || e.pic.is_some() { e.clone() } else { known(st, account, e) }
+    let words = if x.glyph.is_empty() { ":${e.name}:" } else { x.glyph.clone() }
+    if !x.glyph.is_empty() {
+        if !c.set.slack_emoji || !(st.account(account).info.network is .Slack) { return Smile { words } }
+        x.pic = .Remote(slacktext.slack_picture(x.glyph))
+    }
+    let s = Smile { words, side, account: account.n, animated: x.animated }
     if picture(st, account, x.pic) is .Some(p) { s.pic = true; s.image = c.pics.get(p, side, side); s.path = p.clone(); s.moves = x.animated && !c.t.reduced; if s.moves { if c.films.frame(.Loop, p, side, side) is .Some((id, _, _)) { s.image = id } } }
     else if x.pic is .Remote(url) {
         let f = st.fetch(account, url)

@@ -35,13 +35,21 @@ fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 fn dot<M>(mut v: ui.View<M>, key: str) { v.rect(key, ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) }
 
+/// Pictures of other sites load only when the setting says so; those of Slack always.
+fn may_load(p: model.Pic, c: bloody.base.Ctx) -> bool {
+    let .Remote(u) = p else { return true }
+    if c.set.link_images { return true }
+    let host = host_of(u)
+    host == "slack.com" || host.ends_with(".slack.com") || host.ends_with("slack-edge.com") || host.ends_with("slack-files.com")
+}
+
 /// One picture that fills a box: a small blur first, then the sharp one over it. True when something shows.
 fn picture_in<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, small: model.Pic, sharp: Option<str>, z: ui.Size, blur: bool) -> bool {
     let done = false
     let soft = ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }
     v.stack("pic", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) }) { mut v =>
         let full = if sharp is .Some(p) { c.pics.get(p, z.w, z.h) } else { ui.ImageId.none() }
-        if full.is_none() {
+        if full.is_none() && may_load(small, c) {
             if bloody.base.picture(st, a, small) is .Some(p) {
                 let sw = if blur { std.num.max(z.w / 8.0, 12.0) } else { z.w }
                 let sh = if blur { std.num.max(z.h / 8.0, 12.0) } else { z.h }
@@ -50,7 +58,7 @@ fn picture_in<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: mode
                 dot(mut v, "w")
                 kit.wish(mut v, p, sw, sh)
             } else if small is .Remote(url) { if st.fetch(a, url) is .Idle { dot(mut v, "r"); kit.wish_remote(mut v, a.n, url) } }
-        } else { v.stack("full", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(soft) }) { mut v => v.image("i", z, full) }; done = true }
+        } else if !full.is_none() { v.stack("full", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(soft) }) { mut v => v.image("i", z, full) }; done = true }
         if sharp is .Some(p) { dot(mut v, "wf"); kit.wish(mut v, p, z.w, z.h) }
     }
     done
@@ -125,7 +133,7 @@ fn media(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, 
     let a = e.account
     let key = key_of(a, f.id)
     let round = f.kind == .VideoNote
-    if s.hidden == key { v.stack("hole", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { _v => {} }; return }
+    if s.hidden == key { v.stack("hole", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { _v => {} }; kit.tag(mut v, "media-$key"); return }
     let mine = c.films.is(key) && !c.films.clip.src.is_empty()
     let path = path_of(st, a, f)
     v.stack("m", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { mut v =>
@@ -147,7 +155,7 @@ fn media(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, 
         v.on_click(if f.kind == .Image { .Look(f.id.clone()) } else { .Play(f.id.clone()) })
         if live && mine && !round { video_bar(mut v, f.id, z.w, false, c) }
     }
-    if s.hidden.is_empty() { v.shared("media-$key") }
+    kit.tag(mut v, "media-$key")
 }
 
 fn sticker(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) {
@@ -174,11 +182,11 @@ fn sticker(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: blood
 }
 
 /// The controls of a video: over its lower edge, while the pointer is on it or it is paused.
-fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, always: bool, c: bloody.base.Ctx) {
+pub fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, big: bool, c: bloody.base.Ctx) {
     let t = c.t
     let l = c.l
     let clip: view bloody.film.Clip = c.films.clip
-    let near = always || v.hover_within(v.scope_id()) || !clip.playing
+    let near = big || v.hover_within(v.scope_id()) || !clip.playing
     let a = v.spring("bar", if near { 1.0 } else { 0.0 }, kit.ROUTINE)
     if a < 0.02 { return }
     v.col("bar", ui.Box { h: .Fill, justify: .End, style: v.style(ui.Style { opacity: a }) }) { mut v =>
@@ -194,11 +202,14 @@ fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, always: bool, c: bloody.base.
                 }
                 over_button(mut v, t, "mute", if c.films.muted { .SpeakerSlash } else { .SpeakerHigh }, if c.films.muted { l.t("Sound on", "Ativar som") } else { l.t("Mute", "Silenciar") }, .Mute)
                 v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise: _ } => .Send(.Volume(if dy > 0.0 { -10 } else { 10 })), _ => .Pass } }
-                over_button(mut v, t, "big", .ArrowsOut, l.t("Open", "Abrir"), .Expand(id.clone()))
+                if big && w > 300.0 { let loud = c.films.volume; seek_line(mut v, t, "loud", 72.0, if c.films.muted { 0 } else { loud.to_u64() }, 100, WHITE) { p => .Volume((p * 100.0).to_i32() - loud) }; v.describe(0, "Volume") }
+                if !big { over_button(mut v, t, "big", .ArrowsOut, l.t("Open", "Abrir"), .Expand(id.clone())) }
             }
         }
     }
 }
+/// A picture that fills a square, for lists of media.
+pub fn thumb<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, small: model.Pic, sharp: Option<str>, side: f32) -> bool { picture_in(mut v, st, c, a, small, sharp, ui.Size { w: side, h: side }, false) }
 fn over_look(t: kit.Theme) -> ui.Style { ui.Style { radius: t.rad(7.0), hover_bg: .Some(WHITE.with_alpha(0.18)), pressed_bg: .Some(WHITE.with_alpha(0.28)), caret_ink: .Some(WHITE) } }
 pub fn over_button<M>(mut v: ui.View<M>, t: kit.Theme, key: str, i: kit.Icon, tip: str, move m: M) {
     v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(over_look(t)) }) { mut v => kit.icon(mut v, "i", i, 17.0, WHITE, .Fill) }
@@ -221,7 +232,7 @@ pub fn seek_line<M: std.Clone>(mut v: ui.View<M>, t: kit.Theme, key: str, w: f32
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y, w, h: th }, fill: ink.with_alpha(0.28), radius: th * 0.5 })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y, w: std.num.max(w * part, th), h: th }, fill: ink, radius: th * 0.5 })
         if g > 0.05 { let d = 12.0 * g; let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.clamp(w * part - d * 0.5, 0.0, w - d), y: 7.0 - d * 0.5, w: d, h: d }, fill: ink, radius: d * 0.5 }) }
-        v.rect("hit", ui.Box { w: .Fixed(w), h: .Fixed(14.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), caret_ink: .Some(t.accent), radius: 7.0 }) })
+        v.rect("hit", ui.Box { w: .Fixed(w), h: .Fixed(14.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), caret_ink: .Some(t.accent), radius: t.rad(7.0) }) })
         v.on_drag() { e => if e.kind is .Cancel | .End { .None } else { .Some(send(std.num.clamp((e.x - e.rect.x) / std.num.max(e.rect.w, 1.0), 0.0, 1.0))) } }
     }
 }
@@ -257,5 +268,5 @@ fn tile(mut v: ui.View<(u64, Msg)>, k: u64, f: model.File, slots: Vec<u64>, i: u
             kit.hand(mut v)
         }
     }
-    if s.hidden.is_empty() { v.shared("media-$key") }
+    kit.tag(mut v, "media-$key")
 }

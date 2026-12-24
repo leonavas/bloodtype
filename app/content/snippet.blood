@@ -123,14 +123,14 @@ fn snippet(mut v: ui.View<Msg>, x: model.Snippet, e: Env, s: State, c: bloody.ba
             let far = std.num.max(lay.w - room, 0.0)
             let off = std.num.min(s.slides.lookup("${e.msg}/$id") ?? 0.0, far)
             v.stack("code", ui.Box { h: .Fixed(n.to_f32() * SNIP_LINE + 16.0) }) { mut v =>
+                let f = ui.Font.sized(kit.Size.Small.pt(), kit.FACE_MONO)
+                for i in 0..n { let s = "${i + 1}"; let nw = v.measure_text(s, f); let _ = v.paint_text(s, ui.PaintText { at: ui.Rect { x: digits - 14.0 - nw, y: 8.0 + i.to_f32() * SNIP_LINE + 1.5, w: nw + 2.0, h: SNIP_LINE }, color: t.soft, font: f }) }
                 kit.place(mut v, "at", digits, 8.0) { mut v =>
                     v.stack("cut", ui.Box { w: .Fixed(room), h: .Fixed(n.to_f32() * SNIP_LINE), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                         for i in 0..lay.frags.len() { lay.frags[i].x -= off }
                         rich.paint(mut v, spans, lay, (0u32, 0u32), t.sel)
                     }
                 }
-                let f = ui.Font.sized(kit.Size.Small.pt(), kit.FACE_MONO)
-                for i in 0..n { let s = "${i + 1}"; let nw = v.measure_text(s, f); let _ = v.paint_text(s, ui.PaintText { at: ui.Rect { x: digits - 14.0 - nw, y: 8.0 + i.to_f32() * SNIP_LINE + 1.5, w: nw + 2.0, h: SNIP_LINE }, color: t.faint, font: f }) }
                 if more > 0 && !long {
                     v.col("fade", ui.Box { h: .Fill, justify: .End }) { mut v => v.rect("g", ui.Box { h: .Fixed(44.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: t.well.with_alpha(0.0), to: t.well, vertical: true }) }) }) }
                 }
