@@ -21,6 +21,8 @@ pub struct State {
     line: Option<u64> = .None
     /// The message in the composer, being changed.
     pub editing: str = ""
+    /// Reads are not told to the others.
+    quiet: bool = false
     pub feed: feed.Feed
     seen: u64 = 0
     /// The first page was placed: at the unread band, or at the end.
@@ -124,6 +126,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     let .Some(p) = s.place else { return }
     let .Some(l) = st.line(p) else { return }
     s.line = .Some(l)
+    s.quiet = !c.set.read_receipts
     let tl = st.timeline(l)
     let rows = st.rows(l)
     if tl.rev != s.seen {
@@ -223,7 +226,7 @@ pub fn tend(mut s: State, st: store.Store, focused: bool, mut out: Vec<bloody.ba
         if st.find_chat(p.chat) is .Some(i) {
             let u = st.chats[i].chat.unread
             let last = st.message(x.ids[x.ids.len() - 1]).at
-            if (u.any || u.count > 0) && last > s.read_to { s.read_to = last; out.push(.Do { account: a, command: .Read { place: p.clone(), to: last, how: .Tell } }) }
+            if (u.any || u.count > 0) && last > s.read_to { s.read_to = last; out.push(.Do { account: a, command: .Read { place: p.clone(), to: last, how: if s.quiet && caps.quiet_read { .Quiet } else { .Tell } } }) }
         }
     }
 }
@@ -450,7 +453,7 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
         kit.rule(mut v, t, "l")
         if s.pins { pins_list(st, c, blocks, p.chat, w, mut v, { move m => wrap(move m) }) }
         else { v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            if !lines { paper(t, w, s.feed.view, mut v) }
+            if !lines && c.set.doodle { paper(t, w, s.feed.view, mut v) }
             timeline(s, st, c, blocks, now, w, mut v, { move m => wrap(move m) })
             if lines && !s.choosing { bar_of(s, st, c, mut v, { move m => wrap(move m) }) }
         } }
@@ -478,7 +481,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     }
     let home = v.scope_id()
     let inside = v.hover_within(home)
-    let base = bloody.base.mix(bloody.base.mix(c.rev(), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
+    let base = bloody.base.mix(bloody.base.mix(c.rev() + (if c.set.spacing == "compact" { 1 } else { 0 }), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
     let at = s.feed.at()
     let z = s.ends(st)
     let held = s.grab is .Some(g) && g.held
