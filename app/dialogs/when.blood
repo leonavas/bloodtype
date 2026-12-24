@@ -22,7 +22,7 @@ pub fn pauses(c: bloody.base.Ctx) -> Vec<(str, str, i64)> {
 pub fn pause(id: model.AccountId, until: i64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let l = c.l
     let at = if bloody.rail.accounts(st).len() > 1 { " · ${bloody.base.label(st, id)}" } else { "" }
-    out.push(.Do { account: id, command: .PauseUntil { until } })
+    out.push(.Pause { account: .Some(id), until })
     out.push(bloody.base.toast(if until == 0 { "${l.t("Notifications resumed", "Notificações retomadas")}$at" } else { "${l.t("Notifications paused ${c.now.until(until / US)}", "Notificações pausadas ${c.now.until(until / US)}")}$at" }))
 }
 

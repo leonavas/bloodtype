@@ -1,7 +1,27 @@
 /// Who you are in the open conversation. Between networks the portrait changes shape.
 namespace bloody.footer
 
-pub enum Msg { Open(ui.Rect) }
+pub enum Msg { Open(ui.Rect), Mood }
+
+fn nine(day: i64, c: bloody.base.Ctx) -> i64 { (day * 86400 - c.now.zone + 9 * 3600) * model.SECOND }
+
+/// How long a pause can be, with the moment when it ends. Days begin at nine.
+pub fn pauses(c: bloody.base.Ctx) -> Vec<(str, i64)> {
+    let l = c.l
+    let today = bloody.base.civil(c.now.s, c.now.zone)
+    let from = c.now.s * model.SECOND
+    let monday = 8 - (if today.weekday == 0 { 7 } else { today.weekday.to_i64() })
+    [
+        (l.t("For 30 minutes", "Por 30 minutos"), from + 1800 * model.SECOND), (l.t("For 1 hour", "Por 1 hora"), from + 3600 * model.SECOND), (l.t("For 2 hours", "Por 2 horas"), from + 7200 * model.SECOND)
+        (l.t("Until tomorrow", "Até amanhã"), nine(today.number + 1, c)), (l.t("Until next week", "Até a próxima semana"), nine(today.number + monday, c))
+    ]
+}
+
+/// `until` 0 turns the notifications on again.
+pub fn pause(id: model.AccountId, until: i64, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    out.push(.Pause { account: .Some(id), until })
+    out.push(bloody.base.toast(if until == 0 { c.l.t("Notifications are on again", "Notificações ligadas de novo") } else { c.l.t("Notifications paused ${c.now.until(until / model.SECOND)}", "Notificações pausadas ${c.now.until(until / model.SECOND)}") }))
+}
 
 /// The account of the open chat, else the one of the rail, else the first.
 pub fn whose(st: store.Store, rail: Option<model.AccountId>) -> Option<model.AccountId> {
@@ -11,7 +31,9 @@ pub fn whose(st: store.Store, rail: Option<model.AccountId>) -> Option<model.Acc
     if all.is_empty() { .None } else { .Some(all[0]) }
 }
 
-pub fn on(m: Msg, id: model.AccountId, mut out: Vec<bloody.base.Ask>) { match m { .Open(at) => out.push(.Dialog(.Account { account: id, at })) } }
+pub fn on(m: Msg, id: model.AccountId, mut out: Vec<bloody.base.Ask>) {
+    match m { .Open(at) => out.push(.Dialog(.Account { account: id, at })), .Mood => out.push(.Dialog(.Status(id))) }
+}
 
 /// The second line: a problem first, then the status, then the account.
 fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
@@ -32,12 +54,37 @@ fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
     if a.info.detail.is_empty() { a.info.name.clone() } else { "${a.info.name} · ${a.info.detail}" }
 }
 
+/// The emoji and the words of your status, with its end.
+fn mood(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> Option<(str, str)> {
+    let p = st.find_person(model.PersonKey.new(id, st.account(id).info.me)) ?? return .None
+    let x = st.people[p].person.status
+    if !x.is_set(st.now) { return .None }
+    let glyph = if x.emoji is .Some(e) { e.glyph.clone() } else { "" }
+    .Some((if glyph.is_empty() { "💬" } else { glyph }, if x.until > 0 { "${x.text} · ${c.now.status_until(x.until / model.SECOND)}" } else { x.text.clone() }))
+}
+
 pub fn draw(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
     let name = st.person_name(id, a.info.me, a.info.me)
     let under = state(st, id, c)
-    v.col("foot", ui.Box { h: .Fixed(60.0) }) { mut v =>
+    v.stack("foot", ui.Box { h: .Fixed(60.0) }) { mut v =>
+        body(id, st, c, name, under, q, mut v)
+        if q < 0.5 { if mood(st, id, c) is .Some(m) { kit.place(mut v, "mood", 41.0, 5.0) { mut v =>
+            v.row("m", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.side), hover_bg: .Some(t.raise), corners: .Circle, opacity: 1.0 - q * 2.0, caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.describe(0, m.1)
+                v.text("e", m.0, v.style(ui.Style { font: ui.Font.sized(12.0, kit.FACE_TEXT) }))
+            }
+            v.on_click(.Mood)
+            kit.tip(mut v, m.1, .Right)
+        } } }
+    }
+}
+
+fn body(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, name: str, under: str, q: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let a = st.account(id)
+    v.col("all", ui.Box { h: .Fixed(60.0) }) { mut v =>
         kit.rule(mut v, t, "l")
         v.row("me", ui.Box { h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
             v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), clip_children: true, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
@@ -55,7 +102,7 @@ pub fn draw(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q:
                 }
             }
             kit.anchor_input(mut v) { r => .Open(r) }
-            if q < 0.5 { kit.tip(mut v, "$name · ${a.info.name}", .Right) }
+            if q < 0.5 { kit.tip(mut v, if mood(st, id, c) is .Some(m) { "$name · ${m.1}" } else { "$name · ${a.info.name}" }, .Right) }
         }
     }
 }

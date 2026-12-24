@@ -201,7 +201,7 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
             if s.me == .Thread { kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, wrap(.Close)) }
             else {
                 kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, wrap(.Search))
-                kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Ctrl+I" }, wrap(.Profile))
+                kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Alt+I" }, wrap(.Profile))
             }
         }
         kit.rule(mut v, t, "l")

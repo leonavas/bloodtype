@@ -1,0 +1,36 @@
+/// One JSON object on one line, written field by field, and small reads of one.
+namespace bloody.os
+
+pub struct Json { b: std.bytes.Bytes, open: bool = false }
+
+/// Starts with `"c": command`, or empty with `Json.object()`.
+pub fn Json.new(command: str) -> Json { let j = Json.object(); j.s("c", command); j }
+pub fn Json.object() -> Json { let j = Json { b: std.bytes.Bytes.new() }; j.b.push_byte(123); j }
+
+fn Json.key(mut j: Json, key: str) {
+    if j.open { j.b.push_byte(44) }
+    j.open = true
+    std.json.push_str(mut j.b, key)
+    j.b.push_byte(58)
+}
+pub fn Json.s(mut j: Json, key: str, v: str) { j.key(key); std.json.push_str(mut j.b, v) }
+/// Left out when it is empty.
+pub fn Json.some(mut j: Json, key: str, v: str) { if !v.is_empty() { j.s(key, v) } }
+pub fn Json.b(mut j: Json, key: str, v: bool) { j.key(key); j.b.push_str(if v { "true" } else { "false" }) }
+pub fn Json.i(mut j: Json, key: str, v: i64) { j.key(key); j.b.push_i64(v) }
+/// `v` is JSON already.
+pub fn Json.raw(mut j: Json, key: str, v: str) { j.key(key); j.b.push_str(v) }
+pub fn Json.list(mut j: Json, key: str, v: Vec<str>) {
+    j.key(key)
+    j.b.push_byte(91)
+    for i in 0..v.len() { if i > 0 { j.b.push_byte(44) }; std.json.push_str(mut j.b, v[i]) }
+    j.b.push_byte(93)
+}
+pub fn Json.end(move j: Json) -> str { j.b.push_byte(125); j.b.into_str_lossy() }
+
+/// Objects as a JSON list.
+pub fn array(v: Vec<str>) -> str { "[${std.text.join(v, ",")}]" }
+
+pub fn text_of(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+pub fn flag_of(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+pub fn whole_of(n: std.json.DocNode, key: str) -> i64 { if n.get(key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }

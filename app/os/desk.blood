@@ -1,0 +1,313 @@
+/// The desktop around the window. `Desk` owns the helper process (notifications, places of the window,
+/// updates) and the socket that the bar widget and the command line use. Views ask with `Wish` and hear `Word`.
+namespace bloody.os
+
+@derive(Copy, Eq, Show) pub enum Op { Toggle, Show, Hide, Launch, Normal }
+
+/// A picture for a notification: a photo with the shape of its network, or initials on a color.
+@derive(Eq, Show) pub struct Face { pub path: str = "", pub round: bool = false, pub initials: str = "", pub ground: str = "", pub ink: str = "" }
+
+@derive(Eq, Show) pub enum Wish {
+    /// A line to one client of the socket.
+    Say { to: u64, line: str }
+    Drop(u64)
+    /// `body` is limited markup. `link` is what a click opens, and it works after the app restarts.
+    Notify { key: str, title: str, body: str, face: Face, link: str, open: str, reply: str, sticky: bool }
+    /// Takes back the notifications whose key starts with this.
+    Dismiss(str)
+    Window(Op)
+    Quit
+    Check { source: str, hand: bool }
+    /// Starts the updater with these arguments.
+    Update(Vec<str>)
+    /// Looks for the end of the updater: once, or until it comes.
+    Outcome { wait: bool }
+}
+
+@derive(Eq, Show) pub enum Word {
+    Line { from: u64, text: str }
+    Gone(u64)
+    Clicked(str)
+    Replied { key: str, text: str }
+    Checked { version: str, hand: bool, why: str }
+    UpdateFailed
+    /// How the last run of the updater ended. `open`: the window was open.
+    Updated { code: i64, from: str, to: str, open: bool, log: str }
+    /// The window came to the screen, left it, or changed its workspace.
+    Moved
+}
+
+/// What the views may know about the window.
+@derive(Copy, Eq, Show) pub struct Look { pub mapped: bool = true, pub parked: bool = false, pub on_screen: bool = true, pub focused: bool = false }
+
+struct Client { id: u64, peer: native.Peer }
+
+const MAX_CLIENTS: u64 = 8
+const MAX_LINE: u64 = 16384
+const MAX_QUEUE: u64 = 1048576
+
+pub struct Desk {
+    helper: native.Child
+    listener: i32 = -1
+    clients: Vec<Client> = []
+    next: u64 = 1
+    pub look: Look = Look {}
+    /// The window is on its way to a place out of sight: nothing in it counts as read.
+    pub stowing: bool = false
+    /// Title that a one-time rule of the compositor waits for.
+    title: str = ""
+    pub quit: bool = false
+    /// The compositor says who has the focus; else the window's own word counts.
+    knows: bool = false
+    argv: Vec<str> = []
+    faces: str = ""
+    runtime: str = ""
+    /// The helper must answer a launch until then, or the window shows without it.
+    patience: u64 = 0
+    options: str = ""
+    busy: bool = false
+}
+
+/// `listener` negative: no socket. `argv` starts this program again.
+pub fn Desk.new(listener: i32, shown: bool, argv: Vec<str>, runtime: str) -> Desk {
+    Desk { helper: native.Child.of_fd(-1), listener, look: Look { mapped: shown }, argv: argv.clone(), faces: "$runtime/faces", runtime: runtime.clone() }
+}
+
+pub fn Desk.start(mut d: Desk, helpers: str, icon: str) needs { native.Sys } {
+    d.helper = native.Child.spawn(["python3", "-u", "-I", "$helpers/desktop/desktop.py"])
+    let j = Json.new("hello")
+    j.s("sounds", "$helpers/sounds")
+    j.s("icon", icon)
+    j.s("app", "bloody-chat")
+    j.s("base", "${d.runtime}/update")
+    d.helper.send(j.end())
+    if !d.options.is_empty() { d.helper.send(d.options) }
+}
+
+pub fn Desk.fds(d: Desk) -> Vec<i32> {
+    let out: Vec<i32> = []
+    if d.helper.fd >= 0 { out.push(d.helper.fd) }
+    if d.listener >= 0 { out.push(d.listener) }
+    for x in d.clients { out.push(x.peer.fd) }
+    out
+}
+/// Some bytes wait for a slow reader: call `flush` again soon.
+pub fn Desk.waits(d: Desk) -> bool {
+    for x in d.clients { if x.peer.waits() { return true } }
+    d.helper.fd >= 0 && d.busy
+}
+pub fn Desk.due(d: Desk) -> u64 { d.patience }
+pub fn Desk.has_clients(d: Desk) -> bool { !d.clients.is_empty() }
+pub fn Desk.name(d: Desk, title: str) -> str { if d.title.is_empty() { title.clone() } else { d.title.clone() } }
+
+/// How the window opens and hides. Goes to the helper when it changes.
+pub fn Desk.set(mut d: Desk, special: str, in_special: bool, hide: bool, foreground: bool) needs { native.Sys } {
+    let j = Json.new("options")
+    j.s("special", special)
+    j.b("in_special", in_special)
+    j.b("hide", hide)
+    j.b("foreground", foreground)
+    let line = j.end()
+    if line == d.options { return }
+    d.options = move line
+    if d.helper.fd >= 0 { d.helper.send(d.options) }
+}
+
+pub fn Desk.ready(mut d: Desk, fd: i32, now: u64) -> Vec<Word> needs { native.Sys } {
+    let out: Vec<Word> = []
+    if fd == d.listener { d.welcome(); return out }
+    if fd == d.helper.fd {
+        let lines = d.helper.lines()
+        for l in lines { d.hear(l, mut out) }
+        if !d.helper.open {
+            d.helper.close()
+            let _ = native.Sys.reap(d.helper.pid)
+            d.title = ""
+            d.stowing = false
+            if d.patience > 0 { d.look.mapped = true; d.patience = 0 }
+        }
+        return out
+    }
+    for i in 0..d.clients.len() {
+        if d.clients[i].peer.fd != fd { continue }
+        let lines = d.clients[i].peer.lines()
+        for l in move lines { out.push(.Line { from: d.clients[i].id, text: move l }) }
+        break
+    }
+    d.sweep(mut out)
+    let _ = now
+    out
+}
+
+/// Sends what waits, and lets go of clients that ended.
+pub fn Desk.flush(mut d: Desk) -> Vec<Word> needs { native.Sys } {
+    let out: Vec<Word> = []
+    for x in mut d.clients { let _ = x.peer.flush() }
+    if d.helper.fd >= 0 { d.busy = d.helper.flush() }
+    d.sweep(mut out)
+    out
+}
+
+pub fn Desk.focus(mut d: Desk, on: bool) { if !d.knows { d.look.focused = on } }
+
+/// `due` has come. The helper did not answer in time: the window shows without it.
+pub fn Desk.tick(mut d: Desk, now: u64) { if d.patience > 0 && d.patience <= now { d.patience = 0; d.title = ""; d.stowing = false; d.look.mapped = true } }
+
+fn Desk.welcome(mut d: Desk) needs { native.Sys } {
+    for _ in 0..16u8 {
+        let fd = native.accept(d.listener)
+        if fd == -1 { continue }
+        if fd < 0 { return }
+        if d.clients.len() >= MAX_CLIENTS { native.Sys.close(fd); continue }
+        d.clients.push(Client { id: d.next, peer: native.Peer.of_fd(fd, MAX_LINE, MAX_QUEUE) })
+        d.next += 1
+    }
+}
+
+fn Desk.sweep(mut d: Desk, mut out: Vec<Word>) needs { native.Sys } {
+    let i: u64 = 0
+    while i < d.clients.len() {
+        if d.clients[i].peer.open { i += 1; continue }
+        d.clients[i].peer.close()
+        out.push(.Gone(d.clients[i].id))
+        let _ = try { d.clients.remove(i)? } catch { _ => return }
+    }
+}
+
+pub fn Desk.run(mut d: Desk, move w: Wish, now: u64) needs { native.Sys, std.sys.Fs } {
+    match move w {
+        .Say { to, line } => for x in mut d.clients { if x.id == to { x.peer.send(line) } }
+        .Drop(to) => { for x in mut d.clients { if x.id == to { x.peer.close() } }; d.clients.retain { x => x.id != to } }
+        .Notify { key, title, body, face, link, open, reply, sticky } => {
+            let j = Json.new("notify")
+            j.s("key", key)
+            j.s("title", title)
+            j.s("body", body)
+            j.s("image", face.file(d.faces))
+            j.s("open", open)
+            j.s("reply", reply)
+            j.b("sticky", sticky)
+            let argv = d.argv.clone()
+            argv.push("--open")
+            argv.push(move link)
+            j.list("argv", argv)
+            d.tell(j.end())
+        }
+        .Dismiss(key) => { let j = Json.new("dismiss"); j.s("key", key); d.tell(j.end()) }
+        .Window(op) => d.window(op, now)
+        .Quit => d.quit = true
+        .Check { source, hand } => { let j = Json.new("check"); j.s("source", source); j.b("hand", hand); d.tell(j.end()) }
+        .Outcome { wait } => { let j = Json.new("outcome"); j.b("wait", wait); d.tell(j.end()) }
+        .Update(argv) => { let j = Json.new("update"); j.list("argv", argv); d.tell(j.end()) }
+    }
+}
+
+fn Desk.tell(mut d: Desk, move line: str) needs { native.Sys } {
+    if d.helper.fd < 0 { return }
+    d.helper.send(line)
+    d.busy = d.helper.flush()
+}
+
+fn Desk.window(mut d: Desk, op: Op, now: u64) needs { native.Sys } {
+    if d.helper.fd < 0 {
+        d.look.mapped = match op { .Hide => false, .Toggle => !(d.look.mapped && d.look.focused), _ => true }
+        return
+    }
+    let j = Json.new("window")
+    j.s("op", match op { .Toggle => "toggle", .Show => "show", .Hide => "hide", .Launch => "launch", .Normal => "normal" })
+    j.b("mapped", d.look.mapped)
+    j.b("focused", d.look.focused && d.look.on_screen)
+    d.tell(j.end())
+    if !d.look.mapped && op != .Hide && d.patience == 0 { d.patience = now + 2500000000 }
+}
+
+fn Desk.hear(mut d: Desk, line: str, mut out: Vec<Word>) {
+    let doc = try { std.json.Doc.parse(line)? } catch { _ => return }
+    let n = doc.root()
+    match text_of(n, "e") {
+        "map" => {
+            d.patience = 0
+            d.title = text_of(n, "title")
+            d.stowing = flag_of(n, "stowing")
+            d.look.mapped = true
+            d.look.on_screen = !d.stowing
+            out.push(.Moved)
+        }
+        "stay" => d.patience = 0
+        "settled" => { d.title = ""; d.stowing = false; out.push(.Moved) }
+        "unmap" => { d.patience = 0; d.title = ""; d.stowing = false; d.look = Look { mapped: false, on_screen: false }; d.knows = false; out.push(.Moved) }
+        "placed" => {
+            d.look.parked = flag_of(n, "parked")
+            d.look.on_screen = flag_of(n, "shown")
+            d.look.focused = flag_of(n, "focused")
+            d.knows = true
+            out.push(.Moved)
+        }
+        "clicked" => out.push(.Clicked(text_of(n, "key")))
+        "reply" => out.push(.Replied { key: text_of(n, "key"), text: text_of(n, "text") })
+        "checked" => out.push(.Checked { version: text_of(n, "version"), hand: flag_of(n, "hand"), why: text_of(n, "why") })
+        "updated" => out.push(.Updated { code: whole_of(n, "code"), from: text_of(n, "from"), to: text_of(n, "to"), open: flag_of(n, "open"), log: text_of(n, "log") })
+        "update-failed" => out.push(.UpdateFailed)
+        _ => {}
+    }
+}
+
+pub fn Desk.close(mut d: Desk) needs { native.Sys } {
+    for x in mut d.clients { x.peer.close() }
+    if d.helper.fd >= 0 { d.helper.close(); native.Sys.kill(d.helper.pid, 15) }
+}
+
+const FACE: u32 = 96
+
+/// The file of the picture, made once for each photo. A file and not bytes: the daemon shows it again in its history.
+fn Face.file(f: Face, dir: str) -> str needs { std.sys.Fs } {
+    if f.path.is_empty() && f.initials.is_empty() { return "" }
+    let h: u64 = 14695981039346656037
+    for b in std.bytes.of_str("${f.path}|${f.round}|${f.initials}|${f.ground}") { h = (h ^ b.to_u64()).wrapping_mul(1099511628211) }
+    let at = "$dir/$h.${if f.path.is_empty() { "svg" } else { "png" }}"
+    if try { std.sys.Fs.exists(at)? } catch { _ => false } { return at }
+    let _ = try { std.sys.Fs.create_dir_mode(dir, 448)? } catch { _ => {} }
+    let bytes: Vec<u8> = if f.path.is_empty() { std.bytes.of_str(f.svg()) } else { shaped(f.path[0..f.path.find("\u{2}") ?? f.path.len()], f.round) }
+    if bytes.is_empty() {
+        if f.initials.is_empty() { return "" }
+        return Face { round: f.round, initials: f.initials.clone(), ground: f.ground.clone(), ink: f.ink.clone() }.file(dir)
+    }
+    try { std.sys.Fs.write_atomic(at, bytes.view_of())?; at } catch { _ => "" }
+}
+
+fn Face.svg(f: Face) -> str {
+    let r = kit.portrait_radius(FACE.to_f32(), if f.round { 0.0 } else { 1.0 }).to_u32()
+    let s = f.initials.replace("&", "&amp;").replace("<", "&lt;")
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"96\" height=\"96\"><rect width=\"96\" height=\"96\" rx=\"$r\" fill=\"${f.ground}\"/><text x=\"48\" y=\"61\" font-family=\"sans-serif\" font-size=\"37\" font-weight=\"600\" text-anchor=\"middle\" fill=\"${f.ink}\">$s</text></svg>"
+}
+
+fn shaped(path: str, round: bool) -> Vec<u8> needs { std.sys.Fs } {
+    try {
+        let raw = std.sys.Fs.read(path)?
+        let img = image.decode(raw.view_of(), image.Caps.default())?
+        let k = std.num.max(FACE.to_f64() / img.w.to_f64(), FACE.to_f64() / img.h.to_f64())
+        let w = std.num.max((img.w.to_f64() * k + 0.5).to_u32(), FACE)
+        let h = std.num.max((img.h.to_f64() * k + 0.5).to_u32(), FACE)
+        let s = image.resample(img, w, h, .Box)?
+        let x0 = ((w - FACE) / 2).to_u64()
+        let y0 = ((h - FACE) / 2).to_u64()
+        let side = FACE.to_u64()
+        let px: Vec<u8> = Vec.with_capacity(side * side * 4)
+        let half = FACE.to_f64() / 2.0
+        let r = kit.portrait_radius(FACE.to_f32(), if round { 0.0 } else { 1.0 }).to_f64()
+        for y in 0..side {
+            for x in 0..side {
+                let i = ((y + y0) * w.to_u64() + x + x0) * 4
+                let dx = std.num.max(std.f64.abs(x.to_f64() + 0.5 - half) - (half - r), 0.0)
+                let dy = std.num.max(std.f64.abs(y.to_f64() + 0.5 - half) - (half - r), 0.0)
+                let a = std.num.clamp(r - std.f64.sqrt(dx * dx + dy * dy) + 0.5, 0.0, 1.0)
+                for c in 0..3u64 { px.push(s.pixels[i + c]) }
+                px.push((s.pixels[i + 3].to_f64() * a).to_u8())
+            }
+        }
+        s.w = FACE
+        s.h = FACE
+        s.pixels = move px
+        image.png_encode(s)?
+    } catch { _ => [] }
+}

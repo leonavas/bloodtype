@@ -251,7 +251,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, _c: blood
             }
         }
         .Files { .. } => {}
-        .Due => {}
+        .Due | .Desk(_) => {}
     }
     let _ = out
 }

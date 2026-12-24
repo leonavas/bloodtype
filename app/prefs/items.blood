@@ -11,7 +11,7 @@ pub const SOUNDS: [Tune; 12] = [
 fn tune(id: str, l: bloody.base.Lang) -> str { for x in SOUNDS { if x.id == id { return l.t(x.en, x.pt) } }; id.clone() }
 
 @derive(Copy, Eq) pub enum Page { General, Look, Alerts, Messages, Accounts, Files, WhatsApp, Slack, One(model.AccountId) }
-@derive(Copy, Eq) pub enum Flip { Reduced, ThemeFont, Bar, Tint, Notify, Preview, Reactions, Enter, Toolbar, Updates, Receipts, Photos, Doodle, LinkImages }
+@derive(Copy, Eq) pub enum Flip { Reduced, ThemeFont, Bar, Tint, Notify, Preview, Reactions, Enter, Toolbar, Updates, Receipts, Photos, Doodle, LinkImages, Start, Front, Special, Hides }
 @derive(Copy, Eq) pub enum Sel { Lang, Clock, Spacing, Emoji, Faces }
 @derive(Copy, Eq) pub enum Go { Keys, About, Config, Cache, Add, Manage, Update, Me(model.AccountId), Edit(model.AccountId), Rename(model.AccountId), Status(model.AccountId), Out(model.AccountId), Again(model.AccountId), Web(model.AccountId) }
 
@@ -52,6 +52,7 @@ fn flag(s: bloody.config.Settings, f: Flip) -> bool {
     match f {
         .Reduced => s.reduced, .ThemeFont => s.theme_font, .Bar => s.unread_bar, .Tint => s.unread_tint, .Notify => s.notify, .Preview => s.notify_preview, .Reactions => s.notify_reactions
         .Enter => s.enter_sends, .Toolbar => s.format_bar, .Updates => s.update_check, .Receipts => s.read_receipts, .Photos => s.auto_photos, .Doodle => s.doodle, .LinkImages => s.link_images
+        .Start => s.auto_start, .Front => s.launch_foreground, .Special => s.open_in_special, .Hides => s.hide_mode
     }
 }
 fn flip(mut s: bloody.config.Settings, f: Flip) {
@@ -59,6 +60,7 @@ fn flip(mut s: bloody.config.Settings, f: Flip) {
     match f {
         .Reduced => s.reduced = on, .ThemeFont => s.theme_font = on, .Bar => s.unread_bar = on, .Tint => s.unread_tint = on, .Notify => s.notify = on, .Preview => s.notify_preview = on, .Reactions => s.notify_reactions = on
         .Enter => s.enter_sends = on, .Toolbar => s.format_bar = on, .Updates => s.update_check = on, .Receipts => s.read_receipts = on, .Photos => s.auto_photos = on, .Doodle => s.doodle = on, .LinkImages => s.link_images = on
+        .Start => s.auto_start = on, .Front => s.launch_foreground = on, .Special => s.open_in_special = on, .Hides => s.hide_mode = on
     }
 }
 
@@ -131,6 +133,12 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
             Batch { title: l.t("Updates", "Atualização"), items: [
                 Item { label: l.t("Look for new versions", "Procurar versões novas"), hint: l.t("A little after the app starts, and every six hours. Off, only when you ask.", "Um pouco depois de abrir, e a cada seis horas. Desligado, só quando você pede."), words: "update updates version atualizar atualização versão", ctl: .Switch(.Updates) }
                 Item { label: l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), hint: update_words(c), words: "check now version verificar agora versão", ctl: .Update }
+            ] }
+            Batch { title: l.t("Window", "Janela"), items: [
+                Item { label: l.t("Open when the session starts", "Abrir quando a sessão começa"), words: "autostart startup login inicio início boot", ctl: .Switch(.Start) }
+                Item { label: l.t("Come to the front on launch", "Vir para a frente ao abrir"), words: "launch foreground focus frente foco", ctl: .Switch(.Front) }
+                Item { label: l.t("Open in the special workspace", "Abrir no workspace especial"), hint: l.t("“${set.special_name}”, over the other windows.", "“${set.special_name}”, sobre as outras janelas."), words: "scratchpad special hyprland especial", ctl: .Switch(.Special) }
+                Item { label: l.t("A click on the bar hides the window", "Um clique na barra esconde a janela"), hint: l.t("Off, the click only brings the focus.", "Desligado, o clique só traz o foco."), words: "bar hide toggle barra esconder", ctl: .Switch(.Hides) }
             ] }
             Batch { title: l.t("On this computer", "Neste computador"), items: [
                 push_button(l.t("Settings and sessions", "Configurações e sessões"), if c.config.is_empty() { l.t("The demo keeps nothing", "A demonstração não guarda nada") } else { c.config.clone() }, "folder config settings.json pasta", .Config, l.t("Open", "Abrir"), .Some(.FolderOpen))

@@ -1,0 +1,112 @@
+/// The last message of a conversation in one line: a mark for its kind, then its words.
+namespace bloody.inbox
+
+struct Short { icon: Option<kit.Icon> = .None, text: str = "", red: bool = false }
+
+fn or(said: str, name: str) -> str { if said.is_empty() { name.clone() } else { said.clone() } }
+
+fn short(st: store.Store, i: u64, l: bloody.base.Lang) -> Short {
+    let m = st.chats[i].chat.last
+    let a = st.chats[i].chat.key.account
+    let said = m.text.replace("\n", " ")
+    let clock = "${m.millis / 60000}:${if m.millis / 1000 % 60 < 10 { "0" } else { "" }}${m.millis / 1000 % 60}"
+    let block: Option<view model.Block> = if m.detail.is_empty() { .None } else { .Some(m.detail[0]) }
+    match m.kind {
+        .Image => Short { icon: .Some(.Camera), text: or(said, l.t("Photo", "Foto")) }
+        .Video => Short { icon: .Some(.VideoCamera), text: or(said, l.t("Video", "Vídeo")) }
+        .VideoNote => Short { icon: .Some(.VideoCamera), text: l.t("Video message", "Mensagem de vídeo") }
+        .Gif => Short { icon: .Some(.Gif), text: or(said, "GIF") }
+        .Voice => Short { icon: .Some(.Microphone), text: if m.millis > 0 { clock } else { l.t("Voice message", "Mensagem de voz") } }
+        .Audio => Short { icon: .Some(.Headphones), text: or(said, l.t("Audio", "Áudio")) }
+        .Document => Short { icon: .Some(.FileText), text: or(said, l.t("Document", "Documento")) }
+        .Sticker => Short { icon: .Some(.Sticker), text: l.t("Sticker", "Figurinha") }
+        .Location => Short { icon: .Some(.MapPin), text: or(said, l.t("Location", "Localização")) }
+        .LiveLocation => Short { icon: .Some(.MapPin), text: l.t("Live location", "Localização em tempo real") }
+        .Contact => {
+            let n: u64 = if block is .Some(.Contacts(x)) { x.len() } else { 1 }
+            Short { icon: .Some(.User), text: if n > 1 { l.n(n, "contact", "contacts", "contato", "contatos") } else { or(said, l.t("Contact", "Contato")) } }
+        }
+        .Poll => Short { icon: .Some(.ChartBar), text: if block is .Some(.Poll(x)) { x.question.clone() } else { or(said, l.t("Poll", "Enquete")) } }
+        .Event => Short { icon: .Some(.CalendarBlank), text: if block is .Some(.Event(x)) { x.name.clone() } else { or(said, l.t("Event", "Evento")) } }
+        .Invite => Short { icon: .Some(.LinkSimple), text: or(said, l.t("Group invite", "Convite para grupo")) }
+        .Call => if block is .Some(.Call(x)) { call(x, m.mine, l) } else { Short { icon: .Some(.Phone), text: l.t("Call", "Ligação") } }
+        .Huddle => Short { icon: .Some(.Headphones), text: "Huddle" }
+        .Deleted => Short { icon: .Some(.Prohibit), text: if m.mine { l.t("You deleted this message", "Você apagou esta mensagem") } else { l.t("This message was deleted", "Esta mensagem foi apagada") } }
+        .ViewOnce => Short { icon: .Some(.Camera), text: if block is .Some(.ViewOnce(.Video)) { l.t("View once video", "Vídeo de visualização única") } else if block is .Some(.ViewOnce(.Voice)) { l.t("View once voice message", "Mensagem de voz de visualização única") } else { l.t("View once photo", "Foto de visualização única") } }
+        .Waiting => Short { icon: .Some(.Clock), text: l.t("Waiting for this message", "Aguardando esta mensagem") }
+        .Unsupported => Short { text: l.t("This message can't be shown here", "Não é possível exibir esta mensagem aqui") }
+        .System | .Join | .Leave => Short { text: if block is .Some(.System(x)) { event(st, a, x, m, l) } else { said } }
+        .Text | .Card | .Me => Short { text: said }
+    }
+}
+
+fn call(x: model.Call, mine: bool, l: bloody.base.Lang) -> Short {
+    if x.outcome == .Missed && !mine { return Short { icon: .Some(.PhoneX), red: true, text: if x.video { l.t("Missed video call", "Chamada de vídeo perdida") } else { l.t("Missed voice call", "Ligação de voz perdida") } } }
+    Short { icon: .Some(if x.video { .VideoCamera } else { .Phone }), text: match (x.video, x.group) {
+        (true, true) => l.t("Group video call", "Chamada de vídeo em grupo"), (true, false) => l.t("Video call", "Chamada de vídeo")
+        (false, true) => l.t("Group voice call", "Ligação de voz em grupo"), (false, false) => l.t("Voice call", "Ligação de voz")
+    } }
+}
+
+/// "Marina added Rafael": shorter than in the conversation, because a row has one line.
+fn event(st: store.Store, a: model.AccountId, x: model.System, m: model.Last, l: bloody.base.Lang) -> str {
+    let id = if x.who.is_empty() { m.author.clone() } else { x.who.clone() }
+    let who = if m.mine || id.is_empty() { l.t("You", "Você") } else { first(st.person_name(a, id, m.author_name)) }
+    let them = if x.people.is_empty() { who.clone() } else if x.people.len() == 1 { first(st.person_name(a, x.people[0], "")) } else { l.n(x.people.len(), "person", "people", "pessoa", "pessoas") }
+    match x.kind {
+        .Created => l.t("$who created the group", "$who criou o grupo"), .Renamed => l.t("$who changed the name to ${x.text}", "$who mudou o nome para ${x.text}"), .Pictured => l.t("$who changed the picture", "$who mudou a imagem")
+        .Described | .Purpose => l.t("$who changed the description", "$who mudou a descrição"), .Topic => l.t("$who changed the topic", "$who mudou o tópico"), .OnlyAdminsEdit | .OnlyAdminsSend => l.t("$who changed the group settings", "$who mudou as configurações do grupo")
+        .Added => l.t("$who added $them", "$who adicionou $them"), .Removed => l.t("$who removed $them", "$who removeu $them"), .Joined => l.t("$them joined", "$them entrou"), .Left => l.t("$them left", "$them saiu")
+        .Promoted => l.t("$them is now an admin", "$them agora é admin"), .Demoted => l.t("$them is no longer an admin", "$them não é mais admin"), .NumberChanged => l.t("$them changed their phone number", "$them mudou de número")
+        .Disappearing => if x.secs > 0 { l.t("$who turned on disappearing messages", "$who ativou as mensagens temporárias") } else { l.t("$who turned off disappearing messages", "$who desativou as mensagens temporárias") }
+        .SecurityCode => l.t("The security code changed", "O código de segurança mudou"), .Pinned => l.t("$who pinned a message", "$who fixou uma mensagem"), .Unpinned => l.t("$who unpinned a message", "$who desafixou uma mensagem")
+        .Archived => l.t("$who archived the channel", "$who arquivou o canal"), .Unarchived => l.t("$who unarchived the channel", "$who desarquivou o canal"), .MadePrivate => l.t("$who made the channel private", "$who tornou o canal privado"), .MadePublic => l.t("$who made the channel public", "$who tornou o canal público")
+    }
+}
+
+fn first(name: str) -> str { let w = name.split(" "); if w.is_empty() { "" } else { w[0].clone() } }
+
+/// "Rafael: " in groups, "You: " where the network has no ticks, else empty.
+fn author(st: store.Store, i: u64, l: bloody.base.Lang) -> str {
+    let x = st.chats[i].chat
+    if x.last.kind is .System | .Join | .Leave | .Deleted | .Call { return "" }
+    if x.last.mine { return if x.kind == .Myself || st.caps(x.key.account).receipts { "" } else { "${l.t("You", "Você")}: " } }
+    if x.kind is .Direct | .App | .Official | .Myself { return "" }
+    "${first(st.person_name(x.key.account, x.last.author, x.last.author_name))}: "
+}
+
+fn ticks(st: store.Store, i: u64, t: kit.Theme) -> Option<(kit.Icon, ui.Color)> {
+    let x = st.chats[i].chat
+    if !x.last.mine || x.last.kind is .System | .Join | .Leave | .Deleted | .Call { return .None }
+    if x.last.delivery is .Failed(_) | .Unsure { return .Some((.WarningCircle, t.red_ink)) }
+    if !st.caps(x.key.account).receipts { return .None }
+    match x.last.delivery { .Pending => .Some((.Clock, t.soft)), .Sent => .Some((.Check, t.soft)), .Delivered => .Some((.Checks, t.soft)), .Read | .Played => .Some((.Checks, t.accent_ink)), _ => .None }
+}
+
+/// The whole line as plain words, for the hover card.
+fn last_line(st: store.Store, i: u64, c: bloody.base.Ctx) -> str {
+    if st.chats[i].chat.last.id.is_empty() { return "" }
+    "${author(st, i, c.l)}${short(st, i, c.l).text}"
+}
+
+fn preview(st: store.Store, i: u64, c: bloody.base.Ctx, hot: bool, mut v: ui.View<Msg>) {
+    let t = c.t
+    let writing = bloody.base.typing(st, i, "", c.l)
+    if !writing.is_empty() { kit.text(mut v, t, "s", writing, kit.Txt { size: .Small, color: .Some(t.accent_ink), w: .Fill }); return }
+    if st.chats[i].draft && st.front != i { if st.draft(st.chats[i].chat.key.place()) is .Some(d) {
+        kit.text(mut v, t, "dr", c.l.t("Draft:", "Rascunho:"), kit.Txt { size: .Small, weight: .Medium, color: .Some(t.accent_ink) })
+        kit.text(mut v, t, "s", d.text.to_plain().replace("\n", " "), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+        return
+    } }
+    if st.chats[i].chat.last.id.is_empty() { v.spacer("s", .Fill, .Fixed(1.0)); return }
+    let x = short(st, i, c.l)
+    let ink = if hot { t.ink } else { t.soft }
+    if ticks(st, i, t) is .Some(k) { kit.icon(mut v, "tick", k.0, 15.0, k.1, .Bold) }
+    if x.icon is .Some(ic) {
+        let who = author(st, i, c.l)
+        if !who.is_empty() { kit.text(mut v, t, "who", who.trim(), kit.Txt { size: .Small, color: .Some(ink) }) }
+        let heard = st.chats[i].chat.last.kind == .Voice && st.chats[i].chat.last.delivery == .Played
+        kit.icon(mut v, "k", ic, 15.0, if x.red { t.red_ink } else if heard { t.accent_ink } else { ink })
+        kit.text(mut v, t, "s", x.text, kit.Txt { size: .Small, color: .Some(ink), w: .Fill })
+    } else { kit.text(mut v, t, "s", "${author(st, i, c.l)}${x.text}", kit.Txt { size: .Small, color: .Some(ink), w: .Fill }) }
+}
