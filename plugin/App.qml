@@ -50,7 +50,7 @@ Item {
     startLimit.restart()
     launcher.command = ["sh", "-c",
       'PATH="$HOME/.local/bin:$PATH"; command -v "$0" >/dev/null 2>&1 || exit 127; '
-      + 'if [ -z "$BLOODY_SOCKET" ] && command -v uwsm-app >/dev/null 2>&1; then exec setsid -f uwsm-app -- "$0" "$@"; fi; exec setsid -f "$0" "$@"',
+      + 'if [ -S "$XDG_RUNTIME_DIR/systemd/private" ] && command -v uwsm-app >/dev/null 2>&1; then exec setsid -f uwsm-app -- "$0" "$@"; fi; exec setsid -f "$0" "$@"',
       root.command].concat(args)
     launcher.running = true
   }

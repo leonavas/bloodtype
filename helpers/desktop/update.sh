@@ -56,7 +56,7 @@ restart() {
   [ "$open" != true ] || args=(--show)
   "$app/bloody" --quit >/dev/null 2>&1
   for _ in $(seq 50); do "$app/bloody" --status >/dev/null 2>&1 || break; sleep 0.1; done
-  if have uwsm-app; then setsid -f uwsm-app -- "$app/bloody" "${args[@]}" >/dev/null 2>&1 </dev/null
+  if [ -S "$XDG_RUNTIME_DIR/systemd/private" ] && have uwsm-app; then setsid -f uwsm-app -- "$app/bloody" "${args[@]}" >/dev/null 2>&1 </dev/null
   else setsid -f "$app/bloody" "${args[@]}" >/dev/null 2>&1 </dev/null; fi
 }
 

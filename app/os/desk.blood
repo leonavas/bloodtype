@@ -177,7 +177,7 @@ fn Desk.sweep(mut d: Desk, mut out: Vec<Word>) needs { native.Sys } {
 pub fn Desk.run(mut d: Desk, move w: Wish, now: u64) needs { native.Sys, std.sys.Fs } {
     match move w {
         .Say { to, line } => for x in mut d.clients { if x.id == to { x.peer.send(line) } }
-        .Drop(to) => for x in mut d.clients { if x.id == to { x.peer.open = false } }
+        .Drop(to) => { for x in mut d.clients { if x.id == to { x.peer.close() } }; d.clients.retain { x => x.id != to } }
         .Notify { key, title, body, face, link, open, reply, sticky } => {
             let j = Json.new("notify")
             j.s("key", key)
