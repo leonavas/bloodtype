@@ -260,7 +260,7 @@ W-258	F04-conteudo	done
 W-259	F04-conteudo	done	
 W-260	F04-conteudo	done	
 W-261	F04-conteudo	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-262	F04-conteudo	todo	
+W-262	F04-conteudo	done	app/film abre o mpv quando o primeiro quadro falha; nao roda em script
 W-263	F04-conteudo	done	
 W-264	F04-conteudo	done	
 W-265	F04-conteudo	done	
@@ -337,7 +337,7 @@ W-335	F03-conversa	done
 W-336	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-337	F03-conversa	done	
 W-338	F03-conversa	done	
-W-339	F03-conversa	todo	sem Ask para copiar imagem
+W-339	F03-conversa	done	wl-copy le o arquivo direto, sem copia temporaria
 W-340	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-341	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-342	F03-conversa	done	
@@ -430,7 +430,7 @@ W-428	F08-perfil	done
 W-429	F08-perfil	done	
 W-430	F08-perfil	done	
 W-431	F08-perfil	done	
-W-432	F08-perfil	todo	O texto e os links aparecem; falta selecionar o texto (pkg/rich nao tem selecao fora da conversa)
+W-432	F08-perfil	done	Selecao propria do perfil: app/content/choose.blood
 W-433	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-434	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-435	F08-perfil	done	
@@ -605,7 +605,7 @@ W-603	F09-midia-arquivos	done
 W-604	F09-midia-arquivos	done	
 W-605	F09-midia-arquivos	done	
 W-606	F09-midia-arquivos	done	
-W-607	F09-midia-arquivos	todo	
+W-607	F09-midia-arquivos	done	find na pasta do composer em XDG_RUNTIME_DIR, sem seguir links
 W-608	F13-barra	done	
 W-609	F13-barra	done	
 W-610	F13-barra	done	
@@ -943,7 +943,7 @@ S-251	F03-conversa	done
 S-252	F03-conversa	done	
 S-253	F03-conversa	done	
 S-254	F03-conversa	done	
-S-255	F03-conversa	todo	o aviso é o geral de problema (Sua conta não pode fazer isso.)
+S-255	F03-conversa	done	Vale para canal que as listas nao tem: o adapter pergunta e o erro vira este aviso
 S-256	F03-conversa	todo	marcar tudo como lido fica no inbox
 S-257	F03-conversa	done	
 S-258	F03-conversa	done	
@@ -1029,7 +1029,7 @@ S-337	F03-conversa	done
 S-338	F03-conversa	done	
 S-339	F03-conversa	done	
 S-340	F03-conversa	done	
-S-341	F03-conversa	todo	pílula feita, sem o ícone
+S-341	F03-conversa	done	
 S-342	F03-conversa	done	
 S-343	F03-conversa	done	
 S-344	F03-conversa	done	
@@ -1069,7 +1069,7 @@ S-377	F04-conteudo	done
 S-378	F04-conteudo	done	
 S-379	F04-conteudo	done	
 S-380	F04-conteudo	done	
-S-381	F04-conteudo	todo	
+S-381	F04-conteudo	done	
 S-382	F04-conteudo	done	
 S-383	F04-conteudo	done	
 S-384	F04-conteudo	done	
@@ -1104,7 +1104,7 @@ S-412	F04-conteudo	done
 S-413	F04-conteudo	done	
 S-414	F04-conteudo	done	
 S-415	F04-conteudo	done	
-S-416	F04-conteudo	todo	
+S-416	F04-conteudo	done	
 S-417	F09-midia-arquivos	done	
 S-418	F09-midia-arquivos	done	
 S-419	F09-midia-arquivos	done	
@@ -1117,7 +1117,7 @@ S-425	F09-midia-arquivos	done
 S-426	F09-midia-arquivos	done	
 S-427	F09-midia-arquivos	done	
 S-428	F09-midia-arquivos	done	
-S-429	F09-midia-arquivos	todo	
+S-429	F09-midia-arquivos	done	Pinca pelo patch ui-pinch.patch; falta conferir em um touchpad real
 S-430	F09-midia-arquivos	done	
 S-431	F09-midia-arquivos	done	
 S-432	F09-midia-arquivos	done	
@@ -1424,8 +1424,8 @@ S-732	F10-dialogos-conta	done
 S-733	F10-dialogos-conta	done	Feito em pkg/composer (F05)
 S-734	F10-dialogos-conta	done	Feito em pkg/composer (F05)
 S-735	F10-dialogos-conta	done	Feito em pkg/composer (F05)
-S-736	F10-dialogos-conta	todo	O dialogo de trecho do composer (F05) nao tem quebra de linha nem mensagem
-S-737	F10-dialogos-conta	todo	O dialogo de trecho do composer (F05) nao tem quebra de linha nem mensagem
+S-736	F10-dialogos-conta	done	
+S-737	F10-dialogos-conta	done	
 S-738	F10-dialogos-conta	done	Feito em pkg/composer (F05)
 S-739	F10-dialogos-conta	done	Feito em pkg/composer (F05)
 S-740	F10-dialogos-conta	done	Feito em pkg/composer (F05)
@@ -1484,7 +1484,7 @@ S-792	F10-dialogos-conta	done
 S-793	F10-dialogos-conta	done	
 S-794	F10-dialogos-conta	done	
 S-795	F10-dialogos-conta	done	
-S-796	F10-dialogos-conta	todo	Seletor de arquivo pronto; falta soltar a foto sobre o dialogo
+S-796	F10-dialogos-conta	done	Soltar conferido por teste de unidade, nao com um arrasto real
 S-797	F10-dialogos-conta	done	
 S-798	F10-dialogos-conta	done	
 S-799	F10-dialogos-conta	done	
@@ -1502,7 +1502,7 @@ S-810	F11-config	done	A lista do inbox le a chave
 S-811	F11-config	na	A trilha sempre mostra todas as contas das duas redes
 S-812	F11-config	done	
 S-813	F11-config	done	
-S-814	F11-config	todo	Tela pronta; so o composer le slack_emoji, falta bloody.base.smile
+S-814	F11-config	done	
 S-815	F11-config	done	
 S-816	F11-config	done	
 S-817	F11-config	done	
