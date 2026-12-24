@@ -1,0 +1,198 @@
+/// Lines that the app writes: who came and went, what changed in the chat.
+namespace bloody.chat
+
+struct Bit { text: str, person: str = "" }
+
+fn bits_text(bs: Vec<Bit>) -> str { let out = ""; for b in bs { out.push(b.text) }; out }
+
+fn name_in(st: store.Store, a: model.AccountId, l: bloody.base.Lang, id: str, fallback: str = "") -> str {
+    if !id.is_empty() && id == st.account(a).info.me { return l.t("You", "Você") }
+    st.person_name(a, id, fallback)
+}
+
+fn people_in(st: store.Store, a: model.AccountId, l: bloody.base.Lang, ids: Vec<str>) -> str {
+    let out = ""
+    for i in 0..ids.len() {
+        if i > 0 { out.push(if i + 1 == ids.len() { l.t(" and ", " e ") } else { ", " }) }
+        out.push(name_in(st, a, l, ids[i]))
+    }
+    out
+}
+
+/// A notice of a WhatsApp group: a whole sentence with its subject.
+fn group_line(st: store.Store, a: model.AccountId, l: bloody.base.Lang, s: model.System, m: model.Message) -> str {
+    let who = if m.mine { l.t("You", "Você") } else { name_in(st, a, l, if s.who.is_empty() { m.author.id.clone() } else { s.who.clone() }, m.author.name) }
+    let them = people_in(st, a, l, s.people)
+    let some = if them.is_empty() { who.clone() } else { them.clone() }
+    let x = s.text
+    match s.kind {
+        .Created => l.t("$who created group \"$x\"", "$who criou o grupo \"$x\"")
+        .Renamed => l.t("$who changed the group name to \"$x\"", "$who mudou o nome do grupo para \"$x\"")
+        .Pictured => l.t("$who changed this group's icon", "$who mudou a imagem deste grupo")
+        .Described | .Topic | .Purpose => l.t("$who changed the group description", "$who mudou a descrição do grupo")
+        .OnlyAdminsEdit => if s.on { l.t("$who changed this group's settings to allow only admins to edit this group's info", "$who mudou as configurações do grupo para permitir que somente admins editem os dados do grupo") } else { l.t("$who changed this group's settings to allow all members to edit this group's info", "$who mudou as configurações do grupo para permitir que todos os membros editem os dados do grupo") }
+        .OnlyAdminsSend => if s.on { l.t("$who changed this group's settings to allow only admins to send messages to this group", "$who mudou as configurações do grupo para permitir que somente admins enviem mensagens") } else { l.t("$who changed this group's settings to allow all members to send messages to this group", "$who mudou as configurações do grupo para permitir que todos os membros enviem mensagens") }
+        .Added => l.t("$who added $them", "$who adicionou $them")
+        .Removed => l.t("$who removed $them", "$who removeu $them")
+        .Left => l.t("$some left", "$some saiu")
+        .Joined => l.t("$some joined using an invite link", "$some entrou usando o link de convite deste grupo")
+        .Promoted => l.t("$some is now an admin", "$some agora é admin")
+        .Demoted => l.t("$some is no longer an admin", "$some não é mais admin")
+        .NumberChanged => l.t("$some changed their phone number", "$some mudou de número de telefone")
+        .Disappearing => if s.secs == 0 { l.t("$who turned off disappearing messages", "$who desativou as mensagens temporárias") } else {
+            let days = (s.secs + 43200) / 86400
+            let span = if days >= 90 { l.t("90 days", "90 dias") } else if days >= 7 { l.t("7 days", "7 dias") } else { l.t("24 hours", "24 horas") }
+            l.t("$who turned on disappearing messages. New messages will disappear from this chat $span after they're sent.", "$who ativou as mensagens temporárias. As novas mensagens vão desaparecer desta conversa $span após o envio.")
+        }
+        .SecurityCode => l.t("Your security code with $some changed.", "Seu código de segurança com $some mudou.")
+        .Pinned => l.t("$who pinned a message", "$who fixou uma mensagem")
+        .Unpinned => l.t("$who unpinned a message", "$who desafixou uma mensagem")
+        .Archived => l.t("$who archived the group", "$who arquivou o grupo")
+        .Unarchived => l.t("$who unarchived the group", "$who desarquivou o grupo")
+        .MadePrivate => l.t("$who made the group private", "$who tornou o grupo privado")
+        .MadePublic => l.t("$who made the group public", "$who tornou o grupo público")
+    }
+}
+
+/// The body of a channel notice; the name of who did it is the header of its row.
+fn channel_line(st: store.Store, a: model.AccountId, l: bloody.base.Lang, s: model.System) -> str {
+    let x = s.text
+    match s.kind {
+        .Topic => if x.is_empty() { l.t("cleared the channel topic", "limpou o tópico do canal") } else { l.t("set the channel topic: $x", "definiu o tópico do canal: $x") }
+        .Purpose | .Described => if x.is_empty() { l.t("cleared the channel description", "limpou a descrição do canal") } else { l.t("set the channel description: $x", "definiu a descrição do canal: $x") }
+        .Renamed => if s.old.is_empty() { l.t("renamed the channel to #$x", "renomeou o canal para #$x") } else { l.t("renamed the channel from #${s.old} to #$x", "renomeou o canal de #${s.old} para #$x") }
+        .Joined => l.t("joined the channel", "entrou no canal")
+        .Added => if s.who.is_empty() { l.t("joined the channel", "entrou no canal") } else { l.t("was added by ${name_in(st, a, l, s.who)}", "foi adicionado(a) por ${name_in(st, a, l, s.who)}") }
+        .Left | .Removed => l.t("left the channel", "saiu do canal")
+        .Archived => l.t("archived the channel", "arquivou o canal")
+        .Unarchived => l.t("unarchived the channel", "desarquivou o canal")
+        .MadePrivate => l.t("made the channel private", "tornou o canal privado")
+        .MadePublic => l.t("made the channel public", "tornou o canal público")
+        .Pinned => l.t("pinned a message to this channel", "fixou uma mensagem neste canal")
+        .Unpinned => l.t("unpinned a message from this channel", "desafixou uma mensagem deste canal")
+        .Created => l.t("created the channel", "criou o canal")
+        _ => if x.is_empty() { l.t("changed the channel", "mudou o canal") } else { x.clone() }
+    }
+}
+
+struct Mover { id: str, first: bool, last: bool, by: str }
+
+fn some_of(st: store.Store, a: model.AccountId, l: bloody.base.Lang, all: Vec<Mover>, who: Vec<u64>, mut out: Vec<Bit>) {
+    let n = who.len()
+    out.push(Bit { text: name_in(st, a, l, all[who[0]].id), person: all[who[0]].id.clone() })
+    if n == 2 { out.push(Bit { text: l.t(" and ", " e ") }); out.push(Bit { text: name_in(st, a, l, all[who[1]].id), person: all[who[1]].id.clone() }) }
+    else if n > 2 { out.push(Bit { text: l.t(" and ${n - 1} others", " e mais ${n - 1} pessoas") }) }
+}
+
+/// "A and 3 others joined #x. Also, B left."
+fn moves(st: store.Store, l: bloody.base.Lang, slots: Vec<u64>) -> (Vec<Bit>, bool) {
+    let all: Vec<Mover> = []
+    let a = st.message(slots[0]).key.chat.account
+    for i in slots {
+        let m = st.message(i)
+        let came = m.kind != .Leave
+        let by = ""
+        for b in m.body { if b is .System(s) { if s.kind == .Added && s.who != m.author.id { by = s.who.clone() } } }
+        let k = all.find_index { x => x.id == m.author.id } ?? store.NONE
+        if k == store.NONE { all.push(Mover { id: m.author.id.clone(), first: came, last: came, by }) } else { all[k].last = came; if !by.is_empty() { all[k].by = by } }
+    }
+    let cats: Vec<Vec<u64>> = [[], [], []]
+    let order: Vec<u64> = []
+    for i in 0..all.len() {
+        let c: u64 = if !all[i].last { 1 } else if !all[i].first { 2 } else { 0 }
+        if cats[c].is_empty() { order.push(c) }
+        cats[c].push(i)
+    }
+    let main = order[0]
+    for c in order { if cats[c].len() > cats[main].len() { main = c } }
+    let chan = if st.find_chat(st.message(slots[0]).key.chat) is .Some(i) { bloody.base.title(st, i) } else { l.t("the channel", "o canal") }
+    let out: Vec<Bit> = []
+    some_of(st, a, l, all, cats[main], mut out)
+    let many = cats[main].len() > 1
+    let by = all[cats[main][0]].by.clone()
+    for i in cats[main] { if all[i].by != by { by = "" } }
+    if main == 0 && !by.is_empty() {
+        out.push(Bit { text: if many { l.t(" were added to $chan by ", " entraram em $chan a convite de ") } else { l.t(" was added to $chan by ", " entrou em $chan a convite de ") } })
+        out.push(Bit { text: name_in(st, a, l, by), person: by.clone() })
+        out.push(Bit { text: "." })
+    } else {
+        out.push(Bit { text: match main {
+            0 => if many { l.t(" joined $chan.", " entraram em $chan.") } else { l.t(" joined $chan.", " entrou em $chan.") }
+            1 => if many { l.t(" left $chan.", " saíram de $chan.") } else { l.t(" left $chan.", " saiu de $chan.") }
+            _ => if many { l.t(" rejoined $chan.", " voltaram para $chan.") } else { l.t(" rejoined $chan.", " voltou para $chan.") }
+        } })
+    }
+    let k: u64 = 0
+    for c in order {
+        if c == main { continue }
+        out.push(Bit { text: if k == 0 { l.t(" Also, ", " Além disso, ") } else { l.t(" and ", " e ") } })
+        some_of(st, a, l, all, cats[c], mut out)
+        let few = cats[c].len() == 1
+        out.push(Bit { text: match c { 0 => if few { l.t(" joined", " entrou") } else { l.t(" joined", " entraram") }, 1 => if few { l.t(" left", " saiu") } else { l.t(" left", " saíram") }, _ => if few { l.t(" rejoined", " voltou") } else { l.t(" rejoined", " voltaram") } } })
+        k += 1
+    }
+    if k > 0 { out.push(Bit { text: "." }) }
+    (out, main == 1 && order.len() == 1)
+}
+
+/// The words that say what a message is, for a notice, copy and the names of rows.
+fn notice_text(st: store.Store, l: bloody.base.Lang, m: model.Message) -> str {
+    let a = m.key.chat.account
+    for b in m.body { if b is .System(s) { return if st.caps(a).layout == .Bubbles { group_line(st, a, l, s, m) } else { channel_line(st, a, l, s) } } }
+    if m.kind == .Join { return l.t("joined the channel", "entrou no canal") }
+    if m.kind == .Leave { return l.t("left the channel", "saiu do canal") }
+    m.plain.clone()
+}
+
+/// Row of a WhatsApp notice: a chip in the middle.
+fn chip(x: Row, s: str, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    let most = std.num.min(x.w - 80.0, 520.0)
+    let one = v.measure_text(s, kit.font(.Small))
+    let w = std.num.min(one + 1.0, most)
+    v.row("note", ui.Box { justify: .Center, pad: ui.Insets.xy(20.0, 5.0) }) { mut v =>
+        v.col("chip", ui.Box { w: .Fixed(w + 24.0), pad: ui.Insets.xy(12.0, 5.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.raise, 0.85)), radius: 9.0, shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v =>
+            kit.centered(mut v, t, "s", s, w, kit.Txt { size: .Small, color: .Some(t.soft) })
+        }
+    }
+}
+
+/// Row of who came and went in a channel: one line, with names that open profiles.
+fn moved(x: Row, m: model.Message, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    let (bits, gone) = moves(x.st, c.l, x.st.row_messages(x.line, x.r))
+    let clock = c.now.clock(m.at / 1000000)
+    let spans: Vec<rich.Span> = []
+    let to: Vec<str> = []
+    for b in bits {
+        let one = rich.Span { text: b.text.clone(), font: kit.font(.Small, if b.person.is_empty() { .Regular } else { .Medium }), color: t.soft }
+        if !b.person.is_empty() { to.push(b.person.clone()); one.link = to.len().to_u32() }
+        spans.push(move one)
+    }
+    spans.push(rich.Span { text: "  $clock", font: kit.font(.Tiny), color: t.faint })
+    let w = std.num.max(x.w - 88.0, 80.0)
+    let l = rich.layout(mut v, spans, w, 18.0)
+    v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 4.0 }, style: v.style(ui.Style { radius: 8.0, bg: row_bg(x, false) }) }) { mut v =>
+            v.row("i", ui.Box { w: .Fixed(36.0), h: .Fixed(18.0), align: .Center, justify: .End }) { mut v => kit.icon(mut v, "i", if gone { .UserMinus } else { .UserPlus }, 15.0, t.faint) }
+            v.col("w", ui.Box { w: .Fill }) { mut v =>
+                v.stack("t", ui.Box { w: .Fixed(w), h: .Fixed(l.h) }) { mut v =>
+                    rich.paint(mut v, spans, l, (0u32, 0u32), t.sel)
+                    for k in 0..l.frags.len() {
+                        let f = l.frags[k]
+                        let link = spans[f.span.to_u64()].link
+                        if link == 0 || f.w <= 0.0 { continue }
+                        v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * 18.0 } }) { mut v =>
+                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(18.0), style: v.style(ui.Style { radius: 4.0, hover_bg: .Some(t.ink.with_alpha(0.10)), caret_ink: .Some(t.accent) }) })
+                            v.on_click(.Person(to[link.to_u64() - 1].clone()))
+                            kit.hand(mut v)
+                        }
+                    }
+                }
+                reactions(x, m, t.bg, mut v)
+            }
+        }
+    }
+    touch(x, mut v)
+}
