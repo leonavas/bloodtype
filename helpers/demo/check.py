@@ -255,7 +255,7 @@ def rows(v, path):
 
 HOURS = {"day": int, "mode": {"specific_hours", "open_24h", "appointment_only"}, "open": int, "close": int}
 EVENTS = {
-    "build": {"state": {"start", "done", "failed"}, "error?": {"no_go", "build"}}, "state": {"state": set("starting pairing qr_timeout paired connecting ready offline replaced logged_out".split()), "me?": ME}, "qr": {"code": str, "rows": rows, "timeout": int},
+    "build": {"state": {"start", "done", "failed"}, "error?": {"no_go", "build"}}, "state": {"state": set("starting pairing qr_timeout paired connecting ready offline replaced refused logged_out".split()), "me?": ME, "why?": {"clock", "outdated", "banned"}, "until?": int}, "qr": {"code": str, "rows": rows, "timeout": int},
     "pair_code": {"code": str, "phone": str}, "sync": {"progress": int, "type": str}, "offline_sync": {"total": int, "done": bool}, "me": {"me": ME, "name": str}, "about": {"about": str}, "photo_set": {"removed": bool}, "chats": {"full": bool, "chats": [chat], "gone": [str]},
     "message": {"msg": msg, "new?": bool}, "history": {"chat": str, "msgs": [msg], "more": bool, "page": bool}, "older": {"chat": str, "asked": bool}, "refresh": {"chat": str, "older?": bool}, "removed": {"chat": str, "ids": [str], "expired?": bool}, "cleared": {"chat": str, "deleted": bool},
     "status": {"chat": str, "ids": [str], "status": STATUS}, "read": {"chat": str}, "reaction": {"chat": str, "id": str, "emoji": str, "who": str, "ts": int}, "typing": {"chat": str, "jid": str, "who": str, "state": {"composing", "recording", "paused"}}, "presence": {"jid": str, "online": bool, "last_seen?": int},
@@ -444,7 +444,7 @@ def whatsapp():
         {"do": "message", "chat": "rafa", "text": "Oi! *tudo* bem?"}, {"do": "message", "chat": "rafa", "kind": "view_once", "of": "image"}, {"do": "burst", "chat": "rafa", "count": 3}, {"do": "edit", "chat": "rafa", "text": "corrigida"}, {"do": "react", "chat": "rafa", "from": "rafa", "emoji": "🔥"},
         {"do": "typing", "chat": "rafa", "for": 1}, {"do": "typing", "chat": "rafa", "state": "recording"}, {"do": "presence", "who": "rafa"}, {"do": "presence", "who": "rafa", "online": False}, {"do": "status", "chat": "rafa", "status": 4}, {"do": "delete", "chat": "rafa"}, {"do": "removed", "chat": "rafa"}, {"do": "expire", "chat": "rafa"},
         {"do": "call", "chat": "rafa"}, *({"do": "call", "chat": "rafa", "outcome": o, "video": True} for o in sorted(OUTCOMES)), {"do": "vote", "chat": "otavio", "id": "enquete", "from": "otavio", "options": [0]}, {"do": "read_elsewhere", "chat": "rafa"}, {"do": "chat", "chat": "rafa", "set": {"pin": CLOCK}}, {"do": "avatar", "who": "rafa", "photo": "p_bia"}, {"do": "me", "name": "Outro"}, {"do": "sync"},
-        {"do": "offline", "for": 0.5, "missed": 2}, {"do": "replaced"}, {"do": "online"}, {"do": "clear", "chat": "bia"}, {"do": "emit", "event": {"t": "refresh", "chat": "x"}}])]
+        {"do": "offline", "for": 0.5, "missed": 2}, {"do": "replaced"}, {"do": "refused", "why": "banned", "secs": 3600}, {"do": "online"}, {"do": "clear", "chat": "bia"}, {"do": "emit", "event": {"t": "refresh", "chat": "x"}}])]
     p0 = session("personal")
     vote = pick(p0, kind="poll")
     groups = [j for j, c in p0.chats.items() if c["kind"] == "group" and "ro" not in c]

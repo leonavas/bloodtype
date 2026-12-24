@@ -24,13 +24,15 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [x] pkg/slacktext: textos das duas redes, núcleo do composer, emoji (30 testes, 4.720 vetores)
 - [x] pkg/slack: 101 métodos, 55 eventos, só contra o demo; falta testar com o transport e o login reais
 - [ ] Slack não tem player de áudio: usar mpv no app (F09)
-- [ ] F05 composer em pkg/composer (agente texto)
+- [x] F05 composer em pkg/composer: na main, 145 de 152 linhas done
+- [ ] montar o composer em app/write, conversa e thread (agente texto)
 - [x] pkg/kit, shell, i18n, lista colapsável, rodapé, com dados inventados (74 linhas done)
 - [x] app lê o store com os adapters reais no demo; conversa virtualizada (p99 2,1 ms com 10 mil mensagens). `./preview.sh` abre a prévia
 - [ ] resto da F00, janela ao vivo e testes da conversa (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 
-- [ ] F01 contas em app/login (agente slack, slice/contas)
+- [x] F01 contas: na main, 71 linhas done; roteiro em docs/teste-real.md
+- [ ] F01 resto: última conversa, rascunhos e dobras restaurados; bridge informa relógio errado, versão antiga e banimento (agente slack)
 - [ ] F12, F13, F14 em app/system, app/bar e plugin/ (agente sistema, slice/sistema)
 
 ## Onda 2: fatias em paralelo (em andamento)
@@ -50,9 +52,12 @@ Briefing comum: docs/slice-brief.md. Worktrees em /work/bloody-wt, branch slice/
 | dialogos | F10, F11 |
 
 ## Onda 3: juntar e validar
+Em clone novo, registrar os drivers de merge (`tools/merge.py`, ver .gitattributes): `git config merge.matrix.driver "python3 $PWD/tools/merge.py matrix %O %A %B"` e o mesmo para `workspace`.
+
 Juntar um branch por vez na main, build e PNG a cada junção; revisão independente por fatia (critérios do DESIGN.md) e devolução ao agente até passar; teste com contas reais junto com o dono; status.tsv junta pelo melhor estado de cada linha.
 
 ## Decisões
+- Mudança própria no bridge Go: eventos de relógio errado, cliente desatualizado e banimento temporário. Registrar em helpers/whatsapp/README.md.
 - Defeitos do omaslack que corrigimos: aba Arquivadas do Later vazia, "Convidar pessoas" que ignora o workspace escolhido, menção a grupo que mostra o id cru.
 - Barra: plugin QML mínimo que conversa com o app, porque a barra do Omarchy é Quickshell.
 - WhatsApp: compilar o bridge uma vez e rodar o binário direto, um processo por conta, com trava por diretório. Chave de tudo: (conta, conversa, mensagem). Ao tocar áudio em uma conta, parar as outras.

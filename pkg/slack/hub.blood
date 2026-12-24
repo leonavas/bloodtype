@@ -1,7 +1,7 @@
 namespace slack
 
-/// Folders of the app, already made; no secrets. `config`, `cache` and `runtime` end in the name of the app.
-pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str = "en" }
+/// `empty`: a demo without saved accounts. Folders of the app, already made; no secrets. `config`, `cache` and `runtime` end in the name of the app.
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str = "en", pub empty: bool = false }
 
 /// `Done` has the team id. `Failed` has a stable code for the i18n.
 @derive(Eq, Show) pub enum SignIn { Idle, Starting, Waiting(str), Checking, Done(str), Failed(str) }
@@ -40,6 +40,8 @@ pub struct Hub {
     challenge: str = ""
     result: (str, str)
     no_engine: bool = false
+    /// The window that closed without a session, until its exit code comes.
+    ended: u32 = 0
     sweep_web: u64 = 0
     dead: Vec<u32> = []
 }
@@ -95,7 +97,7 @@ fn Hub.read_accounts(mut h: Hub) needs { std.sys.Fs } {
             return
         }
     }
-    if h.setup.demo {
+    if h.setup.demo && !h.setup.empty {
         h.saved.push(Saved { team: "T0DEMO", domain: "acme", name: "Acme", user: "U0ME", vault: true, sample: true })
         h.saved.push(Saved { team: "T0SIDE", domain: "sideprojects", name: "Side Projects", user: "U0ME", vault: true, sample: true })
     }
@@ -129,6 +131,9 @@ fn Hub.store_secret(mut h: Hub, i: u64) needs { native.Sys } {
     let secret = Args.new().put("token", x.token).put("cookie", x.cookie).done()
     h.errand("secret_store", Args.new().put("team", x.team).put("label", "Bloody Chat: ${x.name}").put("secret", secret), .Stored(x.team.clone()))
 }
+
+/// Saved accounts still wait for the keyring.
+pub fn Hub.looking(h: Hub) -> bool { h.saved.any({ x => !x.ready }) }
 
 /// Accounts to add to the store: key and name. Each one comes out once.
 pub fn Hub.found(mut h: Hub) -> Vec<(str, str)> { std.mem.take(mut h.found) }
@@ -165,6 +170,7 @@ pub fn Hub.add(mut h: Hub, id: model.AccountId, key: str) needs { native.Sys, st
     w.previews = h.previews
     w.auto_max = h.auto_max
     w.cache = "${h.setup.cache}/slack"
+    for f in std.sys.Fs.list("${w.cache}/files/$key") ?? [] { w.on_disk.insert(f.name.clone()) }
     w.clock(h.now, h.mono)
     w.tell_account()
     let seat = Seat { space: move w }
@@ -280,7 +286,7 @@ pub fn Hub.tick(mut h: Hub, now: i64, mono: u64) needs { native.Sys, std.sys.Fs 
     let late = [i for i in 0..h.checks.len() if h.checks[i].until <= mono]
     late.reverse()
     for i in late { h.end_check(i, "offline") }
-    if h.sweep_web > 0 && h.sweep_web <= mono { h.sweep_web = 0; h.clean_web() }
+    if h.sweep_web > 0 && h.sweep_web <= mono { h.sweep_web = 0; if h.ended > 1 { native.Sys.kill(h.ended, 9) }; h.clean_web() }
     h.settle()
 }
 
@@ -297,6 +303,7 @@ pub fn Hub.deadline(h: Hub) -> u64 {
     if h.aux_again > 0 { best = std.num.min(best, h.aux_again) }
     if h.aux.waiting { best = std.num.min(best, h.mono + 20 * MS) }
     if h.sweep_web > 0 { best = std.num.min(best, h.sweep_web) }
+    if h.ended > 0 { best = std.num.min(best, h.mono + 50 * MS) }
     if best == std.u64.MAX { 0 } else { best }
 }
 
@@ -366,7 +373,10 @@ fn Hub.settle(mut h: Hub) needs { native.Sys, std.sys.Fs } {
 }
 
 fn Hub.reap(mut h: Hub) needs { native.Sys } {
-    for p in move std.mem.take(mut h.dead) { if native.Sys.reap(p) == -1 { h.dead.push(p) } }
+    for p in move std.mem.take(mut h.dead) { let r = native.Sys.reap(p)
+        if r == -1 { h.dead.push(p); continue }
+        if p == h.ended { h.ended = 0; if r != 0 && r != 255 && h.state is .Idle { h.state = .Failed("window:$r") } }
+    }
 }
 
 /// Names and counts of what went to Slack and came from it, without content. For `slack.probe`.

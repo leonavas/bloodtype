@@ -54,7 +54,7 @@ Faça essa parte em um commit só dela, com o título `Seam: ...`.
 | Diálogo | `.Dialog(show)` com `bloody.dialogs.Show`. Sim ou não: `.Dialog(.Confirm { .., asks })`; `asks` roda no sim |
 | Mídia em tela cheia | `.Look(show)` com `bloody.viewer.Show` |
 | Ctrl+K com palavras | `.Find(texto)` |
-| Contas | `.AddAccount`, `.SignIn(conta)`, `.Accounts(conta?)`, `.Begin(..)`, `.Forget { .. }` |
+| Contas | `.AddAccount`, `.SignIn(conta)`, `.Accounts(conta?)`, `.Begin(..)`, `.Forget { .. }`, `.BringBack(chave)`, `.AccountMenu { account, at }`, `.NameAccount { .. }`, `.MoveAccount { .. }` |
 | Trocar conta ou lugar | `.Go { account, place }`; `account: .None` é o inbox de todas |
 | Configurações | ler em `c.set`; mudar uma cópia e pedir `.Settle(cópia)`. Abrir: `.Settings(seção)` |
 | Toast | `bloody.base.toast(texto)`, ou `.Toast { text, tone, undo: .Some((rótulo, asks)) }` |
@@ -97,4 +97,6 @@ Por caminho. `c.pics.get(caminho, w, h)` devolve a imagem se está pronta, e `ki
 ## Rodar
 - `--demo`: adapters reais com serviços falsos (`helpers/demo`), sem tocar em conta, config ou cache.
 - `--demo --fake`: contas inventadas em `app/net/fake.blood`, sem processo. Ctrl+J traz uma mensagem. `--many` põe 10.000 mensagens em "histórico".
+- `--demo --first-run`: sem contas salvas. `--demo --wa="--build-fail no_go"`: argumentos para as contas falsas de WhatsApp.
+- `--demo --keep`: guarda configurações e memória (última conversa, lugar, rascunhos) na pasta do demo, para testar o reinício.
 - `--script ARQ`: sem janela, com cliques e PNG. `--lang=en`, `--size=1280x800`, `--thin`, `--reduced`, `--stats` (tempo de cada volta).

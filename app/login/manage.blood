@@ -1,0 +1,74 @@
+namespace bloody.login
+
+fn face(st: store.Store, c: bloody.base.Ctx, id: model.AccountId, z: f32, seal: bool, mut v: ui.View<Msg>) {
+    let a = st.account(id)
+    kit.portrait(mut v, c.t, "p", bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, std.num.max(z, 34.0)), kit.Portrait { size: z, seal, ground: .Some(c.t.raise), off: seal && quiet(a.conn) })
+}
+
+/// Out for a moment, with nothing to do: only then the portrait fades. A warning goes on a clear portrait.
+pub fn quiet(k: model.Conn) -> bool { !k.is_live() && !k.needs_user() && !(k is .Failed { .. }) }
+
+fn manage(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if s.step == .Drop { leave(s, st, c, mut v); return }
+    let t = c.t
+    let l = c.l
+    let all = st.account_list()
+    v.col("list", ui.Box { gap: 2.0 }) { mut v =>
+        for i in 0..all.len() {
+            let id = all[i]
+            let a = st.account(id)
+            let (what, way) = trouble(st, id, c)
+            v.row("a${id.n}", ui.Box { h: .Fixed(60.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 4.0 }, style: v.style(ui.Style { radius: 10.0, animate: true, bg: if s.has && s.id == id { .Some(t.hover) } else { .None }, transition: .Curve(kit.REFLOW.enter) }) }) { mut v =>
+                face(st, c, id, 40.0, true, mut v)
+                if s.editing && s.id == id {
+                    v.col("edit", ui.Box { w: .Fill }) { mut v => kit.field(mut v, t, "f", s.name, kit.Field { placeholder: a.own_name.clone(), tag: "login-name" }, .None, { move x => .Name(move x) }, .Some(Msg.Named)) }
+                    kit.icon_button(mut v, t, "ok", .Check, kit.IconBtn { tip: l.t("Save", "Salvar"), keys: "Enter" }, .Named)
+                    kit.icon_button(mut v, t, "no", .X, kit.IconBtn { tip: l.t("Cancel", "Cancelar") }, .Unname)
+                } else {
+                    v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                        kit.text(mut v, t, "n", a.info.name, kit.Txt { weight: .Semi, w: .Fill })
+                        let more = if a.alias.is_empty() { a.info.detail.clone() } else { a.own_name.clone() }
+                        kit.text(mut v, t, "s", if !what.is_empty() { what.clone() } else if more.is_empty() { state(st, id, c) } else { "${state(st, id, c)} · $more" }, kit.Txt { size: .Small, color: .Some(if what.is_empty() { t.soft } else { t.yellow_ink }), w: .Fill })
+                    }
+                    if !way.is_empty() { kit.button(mut v, t, "fix", way, kit.Btn { small: true }, .Fix(id)) }
+                    if all.len() > 1 {
+                        kit.icon_button(mut v, t, "up", .ArrowUp, kit.IconBtn { size: 28.0, icon: 15.0, disabled: i == 0, tip: l.t("Move up", "Mover para cima") }, .Move(id, if i > 0 { i - 1 } else { 0 }))
+                        kit.icon_button(mut v, t, "down", .ArrowDown, kit.IconBtn { size: 28.0, icon: 15.0, disabled: i + 1 == all.len(), tip: l.t("Move down", "Mover para baixo") }, .Move(id, i + 1))
+                    }
+                    kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { tip: l.t("More", "Mais") }) { r => .Row(id, r) }
+                }
+            }
+        }
+    }
+    kit.actions(mut v, "act") { mut v => kit.button(mut v, t, "add", l.t("Add account", "Adicionar conta"), kit.Btn { kind: .Primary, icon: .Some(.Plus) }, .Add) }
+}
+
+/// Taking an account out: what happens to its session and files is a choice, in words.
+fn leave(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let a = st.account(s.id)
+    let name = a.info.name.clone()
+    let slack = a.info.network == .Slack
+    v.row("who", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+        face(st, c, s.id, 48.0, true, mut v)
+        v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            kit.para(mut v, t, "t", if slack { l.t("Sign out of $name?", "Sair de $name?") } else { l.t("Remove $name?", "Remover $name?") }, kit.Txt { size: .Title, weight: .Semi })
+            kit.para(mut v, t, "d", if slack { l.t("Your browser stays signed in to Slack.", "O seu navegador continua conectado ao Slack.") } else { l.t("The chats stay on the phone.", "As conversas continuam no celular.") }, kit.Txt { color: .Some(t.soft) })
+        }
+    }
+    v.col("how", ui.Box { gap: 4.0 }) { mut v =>
+        kit.radio(mut v, t, "all", kit.Choice {
+            label: l.t("Erase it from this computer", "Apagar deste computador"), on: s.wipe
+            hint: if slack { l.t("The session, the drafts and the files kept here go away. To come back, sign in again.", "A sessão, os rascunhos e os arquivos guardados aqui somem. Para voltar, entre de novo.") } else { l.t("The session, the history and the files kept here go away, and the phone unlinks this computer.", "A sessão, o histórico e os arquivos guardados aqui somem, e o celular desconecta este computador.") }
+        }, .Wipe(true))
+        kit.radio(mut v, t, "keep", kit.Choice {
+            label: l.t("Only take it out of the app", "Só tirar do app"), on: !s.wipe
+            hint: l.t("It stops here, but the session and the files stay on this computer. Bring it back in Add account, without signing in.", "Ela para aqui, mas a sessão e os arquivos ficam neste computador. Traga de volta em Adicionar conta, sem entrar de novo.")
+        }, .Wipe(false))
+    }
+    kit.actions(mut v, "act") { mut v =>
+        kit.button(mut v, t, "no", l.t("Cancel", "Cancelar"), kit.Btn { kind: .Ghost }, .Back)
+        kit.button(mut v, t, "yes", if !s.wipe { l.t("Take out", "Tirar") } else if slack { l.t("Sign out", "Sair") } else { l.t("Remove", "Remover") }, kit.Btn { kind: if s.wipe { .Danger } else { .Primary } }, .Drop)
+    }
+}

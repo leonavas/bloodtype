@@ -2,6 +2,11 @@
 /// as `settings.json.bad`.
 namespace bloody.config
 
+/// What this computer knows about an account. `key`: "slack/T123" or "wa/KEY". `away`: taken out of the app with
+/// its session kept, so it can come back without a sign-in; `was` is its name then.
+@derive(std.Json, Eq)
+pub struct AccountPref { pub key: str, pub name: str = "", pub away: bool = false, pub was: str = "" }
+
 @derive(std.Json, Eq)
 pub struct Settings {
     /// "", "pt" or "en"; empty follows the system.
@@ -16,8 +21,17 @@ pub struct Settings {
     pub list_thin: bool = false
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// In the order of the rail.
+    pub accounts: Vec<AccountPref> = []
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "relevant"
+}
+
+pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }
+pub fn account_of(k: str) -> Option<(model.Network, str)> {
+    if k.starts_with("slack/") { return .Some((.Slack, k[6..k.len()].clone())) }
+    if k.starts_with("wa/") { return .Some((.WhatsApp, k[3..k.len()].clone())) }
+    .None
 }
 
 pub fn dir() -> str needs { std.sys.Env } {
@@ -34,6 +48,6 @@ pub fn load(dir: str) -> Settings needs { std.sys.Fs } {
 /// An empty `dir` writes nothing: that is demo mode.
 pub fn Settings.save(s: Settings, dir: str) -> bool needs { std.sys.Fs } {
     if dir.is_empty() { return true }
-    let _ = try { std.sys.Fs.create_dir(dir)? } catch { _ => {} }
-    try { std.sys.Fs.write_atomic("$dir/settings.json", std.bytes.of_str(std.json.encode(s)).view_of())?; true } catch { _ => false }
+    let _ = try { std.sys.Fs.create_dir_mode(dir, 448)? } catch { _ => {} }
+    write_private("$dir/settings.json", std.json.encode(s))
 }

@@ -241,7 +241,7 @@ Every field is optional in the JSON decoder; the ones listed are the ones the co
 | `t` | Fields | When | QML app uses it | Source |
 |---|---|---|---|---|
 | `build` | `state`: start, done, failed; `error`: no_go, build | From `run.sh`, not from the binary | Yes | `run.sh` |
-| `state` | `state`, `me?` | See section 8 | Yes | `main.go`, `pair.go` |
+| `state` | `state`, `me?`; with `refused`: `why`, `until` | See section 8 | Yes | `main.go`, `pair.go` |
 | `qr` | `code`, `rows` (strings of 0 and 1, no border), `timeout` (s) | New QR while pairing | `rows`, `code` | `pair.go:61` |
 | `pair_code` | `code`, `phone` | After `pair_phone` | `code` | `pair.go:92` |
 | `sync` | `progress` (0-100), `type` | Each history sync block | `progress` | `message.go:498` |
@@ -298,6 +298,7 @@ state:starting
   session:     state:connecting (me) -> state:ready (me)
 running:       state:offline <-> state:ready
                state:replaced        (another client took this device; no automatic return)
+               state:refused         (why: clock | outdated | banned; until: Unix seconds, 0 when unknown)
                state:logged_out      (then the process exits 0)
 ```
 
@@ -308,6 +309,7 @@ running:       state:offline <-> state:ready
 - **On ready**: presence, group list, one-time app state reads (`resynced`, `calls`, `stickers` in `meta`), business names, own avatar (`main.go:465-478`).
 - **Reconnect**: whatsmeow does it. `Disconnected` and `KeepAliveTimeout` give `offline`; `Connected` and `KeepAliveRestored` give `ready`.
 - **First connect fails** (no network at start): `error` `connect`, and the process stays alive. Nothing in this code tries again (`main.go:325-327`, `pair.go:50-53`). whatsmeow retries the first connection only if `InitialAutoReconnect` is set, and it is not set here. *From knowledge of whatsmeow, not tested.* The host should restart the process on `connect`.
+- **Refused** (Bloody Chat only, not in omawhats): `clock` when the certificate of TLS or of the handshake is outside its dates, `outdated` from `events.ClientOutdated`, `banned` from `events.TemporaryBan`. The process stays alive. After `clock` in a reconnection whatsmeow goes on trying; in the other cases nothing tries again until the host starts the process again.
 - **Process death**: the client restarts it after `min(30 s, 1 s x 2^min(n,5))`, so 2, 4, 8, 16, 30 s. The counter returns to 0 on `ready`. A failed build waits for a manual retry (`core/Bridge.qml:75-83`).
 - **Logout here**: only online. Unlink, wipe, `logged_out`, exit 0. The client then starts it again, and it shows a new QR.
 - **Logout from the phone**: same, through `events.LoggedOut` (`main.go:487-492`).
