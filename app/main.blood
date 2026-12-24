@@ -217,7 +217,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     if s.c.demo { v.key(ui.KeyIn.Char { ch: 'j' }, ctrl, .Poke) }
 }
 
-fn State.save(mut s: State) { s.save_at = s.ns + 1200000000 }
+fn State.save(mut s: State) { s.save_at = s.ns + 600000000 }
 
 fn State.visit(mut s: State, i: u64) needs { native.Sys, std.sys.Fs } {
     let key = s.st.chats[i].chat.key.clone()

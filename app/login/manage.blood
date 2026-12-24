@@ -2,7 +2,7 @@ namespace bloody.login
 
 fn face(st: store.Store, c: bloody.base.Ctx, id: model.AccountId, z: f32, seal: bool, mut v: ui.View<Msg>) {
     let a = st.account(id)
-    kit.portrait(mut v, c.t, "p", bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, z), kit.Portrait { size: z, seal, ground: .Some(c.t.raise), off: seal && !a.conn.is_live() })
+    kit.portrait(mut v, c.t, "p", bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, std.num.max(z, 34.0)), kit.Portrait { size: z, seal, ground: .Some(c.t.raise), off: seal && !a.conn.is_live() })
 }
 
 fn manage(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
