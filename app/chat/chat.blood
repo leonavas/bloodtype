@@ -541,11 +541,11 @@ fn bar_of<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui
     let y = s.feed.y_of(k) + above(rows[k], k == 0, start, true) - 14.0
     if y + 34.0 < 0.0 || y > s.feed.view { return }
     v.row("bar-at", ui.Box { justify: .End, pad: ui.Insets { top: std.num.max(y, 4.0), right: 16.0 } }) { mut v =>
-        v.row("tools", ui.Box { w: .Hug, h: .Fixed(34.0), gap: 1.0, align: .Center, pad: ui.Insets.xy(3.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line_strong), border_w: 1.0, radius: 9.0, shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.22 }) }) { mut v =>
+        v.row("tools", ui.Box { w: .Hug, h: .Fixed(34.0), gap: 1.0, align: .Center, pad: ui.Insets.xy(3.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line_strong), border_w: 1.0, radius: t.rad(9.0), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.22 }) }) { mut v =>
             if a.react {
                 let q = quick(st, m.key.chat.account, 3)
                 for i in 0..q.len() {
-                    v.row_at("q", i, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v => emoji(mut v, t, st, c, m.key.chat.account, "e", q[i], 16.0) }
+                    v.row_at("q", i, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(6.0), hover_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v => emoji(mut v, t, st, c, m.key.chat.account, "e", q[i], 16.0) }
                     v.describe(0, q[i].name)
                     v.on_click(wrap(.Do(slot, .React(q[i].clone()))))
                     kit.tip(mut v, ":${q[i].name}:", .Above)

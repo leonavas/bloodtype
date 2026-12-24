@@ -42,7 +42,7 @@ fn swatch<Msg>(mut v: ui.View<Msg>, c: ui.Color) {
     v.rect("s${v.node_count()}", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: v.style(ui.Style { bg: .Some(c), radius: 6.0 }) })
 }
 
-fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } {
     match msg {
         .Helper => for l in s.helper.lines() { s.say("helper: $l") }
         .ThemeDir => { let _ = native.drain(s.watch); s.theme_due = s.now + 60000000 }

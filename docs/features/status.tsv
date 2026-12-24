@@ -571,7 +571,7 @@ W-569	F00-base	done
 W-570	F00-base	done	
 W-571	F00-base	done	
 W-572	F00-base	done	
-W-573	F00-base	todo	
+W-573	F00-base	na	lists are places in the rail
 W-574	F00-base	done	
 W-575	F00-base	done	
 W-576	F12-sistema	todo	
@@ -766,7 +766,7 @@ S-074	F00-base	done
 S-075	F00-base	done	
 S-076	F00-base	done	
 S-077	F00-base	done	
-S-078	F00-base	todo	
+S-078	F00-base	done	
 S-079	F00-base	done	
 S-080	F00-base	done	
 S-081	F00-base	done	
@@ -1756,11 +1756,11 @@ S-1064	F00-base	done
 S-1065	F00-base	done	
 S-1066	F00-base	done	compila; seletor nao aberto em teste sem janela
 S-1067	F00-base	done	
-S-1068	F00-base	todo	
+S-1068	F00-base	done	
 S-1069	F00-base	done	mistura propria com contraste garantido
 S-1070	F00-base	done	
 S-1071	F00-base	done	
-S-1072	F00-base	todo	
+S-1072	F00-base	done	
 S-1073	F00-base	done	
 S-1074	F00-base	done	
 S-1075	F00-base	done	

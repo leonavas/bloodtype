@@ -26,7 +26,8 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [ ] Slack não tem player de áudio: usar mpv no app (F09)
 - [ ] F05 composer em pkg/composer (agente texto)
 - [x] pkg/kit, shell, i18n, lista colapsável, rodapé, com dados inventados (74 linhas done)
-- [ ] trocar app/demo por pkg/store, conversa virtualizada, resto da F00 (agente kit)
+- [x] app lê o store com os adapters reais no demo; conversa virtualizada (p99 2,1 ms com 10 mil mensagens). `./preview.sh` abre a prévia
+- [ ] resto da F00, janela ao vivo e testes da conversa (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 
 - [ ] F01 contas em app/login (agente slack, slice/contas)

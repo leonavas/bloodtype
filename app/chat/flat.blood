@@ -14,7 +14,7 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let ground = if bg is .Some(b) { ui.Color.mix_srgb(t.bg, b.with_alpha(1.0), b.a) } else { t.bg }
     let w = std.num.max(x.w - 16.0 - 12.0 - 36.0 - 12.0 - 16.0, 80.0)
     v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
-        v.stack("ring", ui.Box { style: v.style(ui.Style { radius: 8.0, bg, border: if x.k.ring { .Some(t.accent) } else { .None }, border_w: if x.k.ring { 2.0 } else { 0.0 } }) }) { mut v =>
+        v.stack("ring", ui.Box { style: v.style(ui.Style { radius: t.rad(8.0), bg, border: if x.k.ring { .Some(t.accent) } else { .None }, border_w: if x.k.ring { 2.0 } else { 0.0 } }) }) { mut v =>
             if mention { v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.yellow), corners: .Capsule }) }) }
             v.col("hit", ui.Box { pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 3.0 }, bottom: 3.0 } }) { mut v =>
                 marks(x, m, mut v)
@@ -43,7 +43,7 @@ fn face_of(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let c = x.c
     let t = c.t
     if m.author.emoji is .Some(e) {
-        v.row("p", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.07)), radius: 9.0, hover_opacity: .Some(0.86) }) }) { mut v => emoji(mut v, t, x.st, c, m.key.chat.account, "e", e, 21.0) }
+        v.row("p", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.07)), radius: t.rad(9.0), hover_opacity: .Some(0.86) }) }) { mut v => emoji(mut v, t, x.st, c, m.key.chat.account, "e", e, 21.0) }
         v.on_click(.Person(m.author.id.clone()))
         return
     }
@@ -81,7 +81,7 @@ fn name_line(x: Row, m: model.Message, clock: str, mut v: ui.View<Msg>) {
     let t = c.t
     let a = m.key.chat.account
     v.row("h", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
-        v.row("n", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 4.0, hover_opacity: .Some(0.78), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "n", x.st.author_name(m), kit.Txt { weight: .Bold }) }
+        v.row("n", ui.Box { w: .Hug, style: v.style(ui.Style { radius: t.rad(4.0), hover_opacity: .Some(0.78), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "n", x.st.author_name(m), kit.Txt { weight: .Bold }) }
         v.on_click(.Person(m.author.id.clone()))
         kit.hand(mut v)
         if m.author.app { v.row("app", ui.Box { w: .Hug }) { mut v => kit.label(mut v, t, "a", "APP") }; v.on_click(.Person(m.author.id.clone())) }
@@ -131,7 +131,7 @@ fn state(x: Row, m: model.Message, mut v: ui.View<Msg>) {
 }
 
 fn word_button(t: kit.Theme, key: str, s: str, color: ui.Color, move msg: Msg, mut v: ui.View<Msg>) {
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, style: v.style(ui.Style { radius: 4.0, hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", s, kit.Txt { size: .Small, weight: .Semi, color: .Some(color) }) }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", s, kit.Txt { size: .Small, weight: .Semi, color: .Some(color) }) }
     v.on_click(move msg)
     kit.hand(mut v)
 }
@@ -139,7 +139,7 @@ fn word_button(t: kit.Theme, key: str, s: str, color: ui.Color, move msg: Msg, m
 fn replies(x: Row, m: model.Message, r: model.Replies, ground: ui.Color, mut v: ui.View<Msg>) {
     let c = x.c
     let t = c.t
-    v.row("thread", ui.Box { w: .Fill, max_w: 560.0, h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 4.0, right: 10.0 }, style: v.style(ui.Style { radius: 8.0, border: .Some(ui.Color.clear()), border_w: 1.0, hover_border: .Some(t.line_strong), hover_bg: .Some(t.bg), caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row("thread", ui.Box { w: .Fill, max_w: 560.0, h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 4.0, right: 10.0 }, style: v.style(ui.Style { radius: t.rad(8.0), border: .Some(ui.Color.clear()), border_w: 1.0, hover_border: .Some(t.line_strong), hover_bg: .Some(t.bg), caret_ink: .Some(t.accent) }) }) { mut v =>
         for i in 0..std.num.min(r.people.len(), 5) { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.person(x.st, c, m.key.chat.account, r.people[i], "", 24.0), kit.Portrait { size: 24.0, ground: .Some(ground) }) } }
         kit.text(mut v, t, "n", c.l.n(r.count.to_u64(), "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(kit.readable(t.accent_ink, [ground], 4.5)) })
         v.stack("when", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>

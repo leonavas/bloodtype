@@ -29,7 +29,7 @@ fn sealed(c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
     let most = std.num.min(w - 80.0, 460.0)
     let ink = kit.readable(ui.Color.mix_srgb(t.yellow_ink, t.ink, 0.35), [t.raise], 4.5)
     v.row("sealed", ui.Box { justify: .Center, pad: ui.Insets { top: 12.0, bottom: 4.0 } }) { mut v =>
-        v.col("chip", ui.Box { w: .Fixed(most + 28.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.raise, t.yellow, 0.08)), radius: 9.0, pad: ui.Insets.xy(14.0, 7.0), shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v => kit.centered(mut v, t, "s", "🔒 $s", most, kit.Txt { size: .Small, color: .Some(ink) }) }
+        v.col("chip", ui.Box { w: .Fixed(most + 28.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.raise, t.yellow, 0.08)), radius: t.rad(9.0), pad: ui.Insets.xy(14.0, 7.0), shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v => kit.centered(mut v, t, "s", "🔒 $s", most, kit.Txt { size: .Small, color: .Some(ink) }) }
     }
 }
 

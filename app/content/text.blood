@@ -19,7 +19,7 @@ pub enum Hand {
 }
 
 enum Target { None, Link(str), Person(str), Chat(str), Copy(str) }
-struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool, tight: bool, wishes: Vec<str> }
+struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool, tight: bool, smiles: Vec<bloody.base.Smile> }
 
 const LONG: u64 = 2000
 const CODE_PAD: f32 = 10.0
@@ -116,7 +116,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
         let (pt, line) = if r.jumbo { jumbo(r, e) } else { (size.pt(), size.line()) }
         let code = p.kind is .Code { .. }
         let deep = std.num.min(p.indent, 8).to_f32()
-        let one = Piece { spans: [], back: [], to: [], x: deep * 20.0 + (if p.quote { 14.0 } else { 0.0 }), line: if code { 19.0 } else { line }, bullet: "", code, quote: p.quote, tight: false, wishes: [] }
+        let one = Piece { spans: [], back: [], to: [], x: deep * 20.0 + (if p.quote { 14.0 } else { 0.0 }), line: if code { 19.0 } else { line }, bullet: "", code, quote: p.quote, tight: false, smiles: [] }
         match p.kind {
             .Bullet => { one.bullet = match p.indent % 3 { 0 => "•", 1 => "◦", _ => "▪" }; one.x += 18.0 }
             .Numbered { n } => { one.bullet = number(n, p.indent); one.x += 24.0 }
@@ -150,10 +150,9 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
                 .Chat(id) => { let k = st.find_chat(model.ChatKey.new(e.account, id)); x.text = if k is .Some(i) { bloody.base.title(st, i) } else { s.text.clone() }; to = .Chat(id.clone()) }
                 .Broadcast(b) => if !e.lines { x.text = c.l.t("@everyone", "@todos") } else if x.text.is_empty() { x.text = match b { .Here => "@here", .Channel => "@channel", .Everyone => "@everyone" } }
                 .Emoji(m) => {
-                    x.text = if m.glyph.is_empty() { ":${m.name}:" } else { m.glyph.clone() }
-                    x.atom = m.glyph.is_empty()
-                    let side = pt + 4.0
-                    if bloody.base.picture(st, e.account, m.pic) is .Some(path) { x.image = c.pics.get(path, side, side); one.wishes.push(kit.wish_key(path, side, side, false)) }
+                    let k = bloody.base.smile(st, c, e.account, m, pt + 4.0)
+                    x = k.span(x.font, x.color)
+                    one.smiles.push(move k)
                     if e.lines && s.link.is_empty() { to = .Copy(x.text.clone()) }
                 }
                 .Date { at, format } => x.text = dated(c.now, at / 1000000, format)
@@ -178,7 +177,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
     }
     if e.edited && !out.is_empty() {
         let k = out.len() - 1
-        if out[k].code || r.jumbo { out.push(Piece { spans: [], back: [], to: [], x: 0.0, line: 17.0, bullet: "", code: false, quote: false, tight: false, wishes: [] }); k += 1 }
+        if out[k].code || r.jumbo { out.push(Piece { spans: [], back: [], to: [], x: 0.0, line: 17.0, bullet: "", code: false, quote: false, tight: false, smiles: [] }); k += 1 }
         out[k].spans.push(rich.Span { text: "${if out[k].spans.is_empty() { "" } else { " " }}${c.l.t("(edited)", "(editada)")}", font: kit.font(.Tiny), color: t.soft })
         out[k].back.push(.None)
     }
@@ -258,7 +257,7 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
         let pad: f32 = if p.code { CODE_PAD } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad * 2.0, p.line)
         v.stack_at("p", i, ui.Box { h: .Fixed(l.h + (if p.code { 24.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
-            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.05)), border: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.14)), border_w: 1.0, radius: 8.0 }) }) }
+            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.05)), border: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.14)), border_w: 1.0, radius: t.rad(8.0) }) }) }
             if p.quote { v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.28)), corners: .Capsule }) }) }
             if !p.bullet.is_empty() {
                 let bw = v.measure_text(p.bullet, kit.font(.Body))
@@ -266,14 +265,14 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
             }
             kit.place(mut v, "at", p.x + pad, if p.code { 8.0 } else { 0.0 }) { mut v => spread(p, l, i.to_u32(), std.num.max(e.w - p.x - pad * 2.0, 1.0), e, c, mut v) }
             if p.code && !e.edited || p.code && e.lines { v.row("copy", ui.Box { justify: .End, pad: ui.Insets { top: 4.0, right: 4.0 } }) { mut v =>
-                v.row("o", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, bg: .Some(e.ground), radius: 6.0 }) }) { mut v =>
+                v.row("o", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, bg: .Some(e.ground), radius: t.rad(6.0) }) }) { mut v =>
                     kit.icon_button(mut v, t, "c", .Copy, kit.IconBtn { size: 26.0, icon: 15.0, tip: c.l.t("Copy code", "Copiar código"), side: .Above }, .Hand(.Take(joined(p))))
                 }
             } }
         }
     }
     if long(r, e) {
-        v.row("more", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, style: v.style(ui.Style { radius: 5.0, hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "m", c.l.t("Read more", "Ler mais"), kit.Txt { weight: .Medium, color: .Some(kit.readable(t.accent_ink, [e.ground], 4.5)) }) }
+        v.row("more", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, style: v.style(ui.Style { radius: t.rad(5.0), hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "m", c.l.t("Read more", "Ler mais"), kit.Txt { weight: .Medium, color: .Some(kit.readable(t.accent_ink, [e.ground], 4.5)) }) }
         v.on_click(.Rest)
         kit.hand(mut v)
     }
@@ -282,16 +281,16 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
 fn spread(p: Piece, l: rich.Layout, para: u32, w: f32, e: Env, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     v.stack("x", ui.Box { w: .Fixed(w), h: .Fixed(l.h) }) { mut v =>
-        for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: 4.0 }) } }
+        for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(4.0) }) } }
         rich.paint(mut v, p.spans, l, e.reach.of(para), t.accent.with_alpha(0.35))
         rich.pictures(mut v, p.spans, l)
-        for k in p.wishes { v.describe(0, "\u{1}P$k") }
+        for k in p.smiles { k.mark(mut v) }
         for k in 0..l.frags.len() {
             let f = l.frags[k]
             let s: view rich.Span = p.spans[f.span.to_u64()]
             if s.link == 0 || f.w <= 0.0 { continue }
             v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * p.line } }) { mut v =>
-                v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: 4.0, hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
+                v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: t.rad(4.0), hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
                 v.describe(0, s.text)
                 match p.to[s.link.to_u64() - 1] {
                     .Link(url) => { v.on_click(.Link(url.clone())); if url != s.text { kit.tip(mut v, url, .Above) } }

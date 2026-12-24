@@ -151,7 +151,7 @@ fn chip(x: Row, s: str, mut v: ui.View<Msg>) {
     let one = v.measure_text(s, kit.font(.Small))
     let w = std.num.min(one + 1.0, most)
     v.row("note", ui.Box { justify: .Center, pad: ui.Insets.xy(20.0, 5.0) }) { mut v =>
-        v.col("chip", ui.Box { w: .Fixed(w + 24.0), pad: ui.Insets.xy(12.0, 5.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.raise, 0.85)), radius: 9.0, shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v =>
+        v.col("chip", ui.Box { w: .Fixed(w + 24.0), pad: ui.Insets.xy(12.0, 5.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.raise, 0.85)), radius: t.rad(9.0), shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v =>
             kit.centered(mut v, t, "s", s, w, kit.Txt { size: .Small, color: .Some(t.soft) })
         }
     }
@@ -174,7 +174,7 @@ fn moved(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let w = std.num.max(x.w - 88.0, 80.0)
     let l = rich.layout(mut v, spans, w, 18.0)
     v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
-        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 4.0 }, style: v.style(ui.Style { radius: 8.0, bg: row_bg(x, false) }) }) { mut v =>
+        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 4.0 }, style: v.style(ui.Style { radius: t.rad(8.0), bg: row_bg(x, false) }) }) { mut v =>
             v.row("i", ui.Box { w: .Fixed(36.0), h: .Fixed(18.0), align: .Center, justify: .End }) { mut v => kit.icon(mut v, "i", if gone { .UserMinus } else { .UserPlus }, 15.0, t.faint) }
             v.col("w", ui.Box { w: .Fill }) { mut v =>
                 v.stack("t", ui.Box { w: .Fixed(w), h: .Fixed(l.h) }) { mut v =>
@@ -184,7 +184,7 @@ fn moved(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                         let link = spans[f.span.to_u64()].link
                         if link == 0 || f.w <= 0.0 { continue }
                         v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * 18.0 } }) { mut v =>
-                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(18.0), style: v.style(ui.Style { radius: 4.0, hover_bg: .Some(t.ink.with_alpha(0.10)), caret_ink: .Some(t.accent) }) })
+                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(18.0), style: v.style(ui.Style { radius: t.rad(4.0), hover_bg: .Some(t.ink.with_alpha(0.10)), caret_ink: .Some(t.accent) }) })
                             v.on_click(.Person(to[link.to_u64() - 1].clone()))
                             kit.hand(mut v)
                         }

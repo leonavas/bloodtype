@@ -44,7 +44,8 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     if m.quote is .Some(q) { inner = std.num.max(inner, std.num.min(std.num.max(v.measure_text(q.text, kit.font(.Small)) + 26.0, 160.0), std.num.min(most, 360.0))) }
     if m.forwarded > 0 { inner = std.num.max(inner, 170.0) }
     inner = std.num.min(std.num.max(inner + 1.0, sw), most)
-    let radii = ui.CornerRadii { tl: if x.r.head && !m.mine { 0.0 } else { ROUND }, tr: if x.r.head && m.mine { 0.0 } else { ROUND }, br: ROUND, bl: ROUND }
+    let round = t.rad(ROUND)
+    let radii = ui.CornerRadii { tl: if x.r.head && !m.mine { 0.0 } else { round }, tr: if x.r.head && m.mine { 0.0 } else { round }, br: round, bl: round }
     let acts = st.message_actions(x.r.msg, x.thread)
     v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 14.0, right: 14.0, top: if x.r.head { 10.0 } else { 2.0 } } }) { mut v =>
         v.row("line", ui.Box { w: .Hug, align: .Start }) { mut v =>
@@ -121,7 +122,7 @@ fn chevron(x: Row, fill: ui.Color, bare: bool, mut v: ui.View<Msg>) {
     let t = x.c.t
     let slot = x.r.msg
     v.row("chev", ui.Box { justify: .End, pad: ui.Insets { top: 2.0, right: 3.0 } }) { mut v =>
-        v.row("b", ui.Box { w: .Fixed(26.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 7.0, bg: .Some(if bare { t.raise } else { fill }), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, caret_ink: .Some(t.accent) }) }) { mut v => kit.icon(mut v, "i", .CaretDown, 14.0, t.soft, .Bold) }
+        v.row("b", ui.Box { w: .Fixed(26.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(7.0), bg: .Some(if bare { t.raise } else { fill }), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, caret_ink: .Some(t.accent) }) }) { mut v => kit.icon(mut v, "i", .CaretDown, 14.0, t.soft, .Bold) }
         kit.anchor_input(mut v) { r => .Menu(slot, r) }
         v.describe(0, "Menu")
     }
@@ -151,7 +152,7 @@ fn quote(x: Row, q: model.Quote, ground: ui.Color, w: f32, mut v: ui.View<Msg>) 
     let words: Vec<rich.Span> = [rich.Span { text: if q.text.is_empty() { kind_name(q.kind, x.c.l) } else { q.text.clone() }, font: kit.font(.Small), color: kit.readable(t.soft, [back], 4.5) }]
     let l = rich.layout(mut v, words, room, 17.0, 3)
     let h = std.num.max(l.h + 17.0 + 12.0, if thumb.is_some() { 50.0 } else { 0.0 })
-    v.row("q", ui.Box { h: .Fixed(h), gap: 9.0, style: v.style(ui.Style { bg: .Some(back), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.12)), radius: 7.0, clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row("q", ui.Box { h: .Fixed(h), gap: 9.0, style: v.style(ui.Style { bg: .Some(back), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.12)), radius: t.rad(7.0), clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
         v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hue) }) })
         v.col("w", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
             kit.text(mut v, t, "n", if q.mine { x.c.l.t("You", "Você") } else if q.name.is_empty() { x.st.person_name(a, q.author, "") } else { q.name.clone() }, kit.Txt { size: .Small, weight: .Semi, color: .Some(hue), w: .Fill })
