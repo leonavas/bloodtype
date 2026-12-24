@@ -46,7 +46,7 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
         .Dialogs(m) => bloody.dialogs.on(mut x.dialogs, move m, st, c, mut out)
         .Viewer(m) => bloody.viewer.on(mut x.viewer, move m, st, c, mut out)
         .Login(m) => bloody.login.on(mut x.login, move m, st, c, mut out)
-        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, mut out)
+        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, now, mut out)
         .System(m) => bloody.system.on(mut x.system, m, st, c, mut out)
         .Bar(m) => bloody.bar.on(mut x.bar, m, st, c, mut out)
     }

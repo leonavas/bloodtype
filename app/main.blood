@@ -306,7 +306,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Voice(a) => s.net.silence(a)
                 .SignOut(a) => bloody.login.show(mut s.x.login, .Leave(a), s.st, s.c, mut more)
                 .Accounts(a) => bloody.login.show(mut s.x.login, .Manage(a), s.st, s.c, mut more)
-                .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
+                .Settings(x) => bloody.prefs.show(mut s.x.prefs, x, s.st, mut more)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
                 .Folder(p) => if s.c.demo { more.push(bloody.base.toast(p)) } else { bloody.os.open_folder(p) }
@@ -654,6 +654,10 @@ pub fn main() -> u8 {
                     } else if s.st.front == store.NONE && !s.focus_over { s.focus = "" }
                 }
                 if !script.step(mut r, .Main) { break }
+                if !script.show.is_empty() {
+                    if bloody.dialogs.sample(script.show, s.st, s.c) is .Some(a) { s.run([move a]); r.invalidate(.Main) }
+                    script.show = ""
+                }
                 was = ui.WindowHost.now_ns()
             }
             r.close()
