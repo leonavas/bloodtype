@@ -63,6 +63,8 @@ pub enum Ask {
     Settings(str)
     Toast { text: str, tone: kit.Tone, undo: Option<(str, Vec<Ask>)> }
     Copy(str)
+    /// The picture in a file of this computer.
+    CopyPicture(str)
     /// The answer in a control of a message, kept until the app reads it.
     Pick { slot: u64, control: model.Control, pick: model.Pick }
     /// The same as a click on a block of this message, such as play or save.

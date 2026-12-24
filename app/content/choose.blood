@@ -1,0 +1,85 @@
+/// Words chosen with the mouse in one text that stands alone, such as in a profile.
+namespace bloody.content
+
+/// Where a paragraph is in the window, read from the last frame.
+@derive(Copy) pub struct Seat { pub slot: u64, pub block: u32, pub para: u32, pub rect: ui.Rect }
+
+pub fn seats<W: std.Copy + std.Eq, M>(mut r: ui.app.Runner<W, M>, win: W) -> Vec<Seat> {
+    let out: Vec<Seat> = []
+    if r.find_slot(win) is .Some(ix) { if r.take_slot(ix) is .Some(lw) {
+        {
+            let sc = lw.session.scene
+            let d: view ui.engine.Decl = sc.slab.v.decl
+            for m in d.marks {
+                if m.value_len < 6 { continue }
+                let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
+                if b[0] != 1 || b[1] != 'T' { continue }
+                let part = std.text.from_utf8_lossy(b[2..b.len()]).split(".")
+                let n = m.node.to_u64()
+                if part.len() != 3 || n >= sc.slab.shown.presented.len() { continue }
+                out.push(Seat { slot: std.num.parse_u64(part[0]) ?? 0, block: (std.num.parse_u64(part[1]) ?? 0).to_u32(), para: (std.num.parse_u64(part[2]) ?? 0).to_u32(), rect: sc.slab.shown.presented[n] })
+            }
+        }
+        r.restore_slot(ix, move lw)
+    } }
+    out
+}
+
+/// A place in the text: the paragraph and the byte in it, in one number that sorts.
+fn at_of(para: u32, at: u32) -> u64 { (para.to_u64() << 32) | at.to_u64() }
+
+pub struct Choice { text: Option<model.Rich> = .None, block: u32 = 0, a: u64 = 0, b: u64 = 0, held: bool = false, host: u64 = 0, seats: Vec<Seat> = [] }
+
+fn Choice.is(x: Choice, block: u32, r: model.Rich) -> bool { x.block == block && x.text is .Some(t) && t == r }
+pub fn Choice.reach(x: Choice, block: u32, r: model.Rich) -> Reach {
+    if !x.is(block, r) || (x.a == x.b && !x.held) { return Reach {} }
+    let (p, q) = if x.a < x.b { (x.a, x.b) } else { (x.b, x.a) }
+    Reach { on: p != q, p: (p >> 32).to_u32(), a: (p & 0xFFFFFFFF).to_u32(), q: (q >> 32).to_u32(), b: (q & 0xFFFFFFFF).to_u32(), held: x.held }
+}
+
+/// Call after each frame.
+pub fn Choice.settle<W: std.Copy + std.Eq, M>(mut x: Choice, mut r: ui.app.Runner<W, M>, win: W) {
+    x.host = r.window_handle(win)
+    if x.held { x.seats = [q for q in seats(mut r, win) if q.slot == store.NONE && q.block == x.block] } else if !x.seats.is_empty() { x.seats = [] }
+}
+
+/// Gives back what is not for the words: the wheel, and Escape with nothing chosen.
+pub fn Choice.on(mut x: Choice, move h: Hand, r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> Option<Hand> needs { ui.WindowHost } {
+    match move h {
+        .Down { block, para, x: px, y, w, clicks, more } => {
+            let (from, to) = text_hit(r, e, st, c, x.host, para, px, y, w, clicks)
+            let keep = more && x.is(block, r)
+            x.text = .Some(r.clone())
+            x.block = block
+            if !keep { x.a = at_of(para, from) }
+            x.b = at_of(para, to)
+            x.held = true
+        }
+        .Drag(px, y) => {
+            if !x.held || x.seats.is_empty() { return .None }
+            let best = 0u64
+            let far: f32 = 1000000.0
+            for i in 0..x.seats.len() {
+                let q = x.seats[i].rect
+                let d = if y < q.y { q.y - y } else if y > q.bottom() { y - q.bottom() } else { 0.0 }
+                if d < far { far = d; best = i }
+            }
+            let q = x.seats[best]
+            let (_, at) = text_hit(r, e, st, c, x.host, q.para, px - q.rect.x, y - q.rect.y, q.rect.w, 1)
+            x.b = at_of(q.para, at)
+        }
+        .Up => x.held = false
+        .Key(k, mods) => match k {
+            .Escape => { if x.a == x.b { return .Some(.Key(k, mods)) }; x.b = x.a }
+            .Char { ch } => if mods.cmd && ch == 'c' {
+                let z = x.reach(x.block, r)
+                if z.on { out.push(.Copy(text_slice(r, e, st, c, z))); out.push(bloody.base.toast(c.l.t("Copied", "Copiado"))) }
+            } else if mods.cmd && ch == 'a' { x.text = .Some(r.clone()); x.a = 0; x.b = std.u64.MAX }
+            _ => {}
+        }
+        .Take(s) => { out.push(.Copy(s.clone())); out.push(bloody.base.toast(c.l.t("Copied", "Copiado"))) }
+        .Wheel(dy, precise) => return .Some(.Wheel(dy, precise))
+        _ => {}
+    }
+    .None
+}

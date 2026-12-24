@@ -3,8 +3,6 @@ namespace bloody.chat
 
 @derive(Copy, Eq) struct Spot { slot: u64, block: u32, para: u32, at: u32 }
 struct Grab { a: Spot, b: Spot, held: bool, moved: bool }
-/// Where a paragraph is in the window, read from the last frame.
-@derive(Copy) struct Seat { slot: u64, block: u32, para: u32, rect: ui.Rect }
 
 /// Row and place in it, to know which end comes first.
 fn State.rank(s: State, st: store.Store, x: Spot) -> (u64, u64, u64, u64) {
@@ -146,23 +144,6 @@ pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>,
     if !held { if !s.seats.is_empty() { s.seats = [] }; if s.walk.is_none() { return } }
     if s.place is .Some(p) { if kit.find(mut r, win, list_tag(p)) is .Some(f) { s.frame = f.rect } }
     if !held { return }
-    s.seats = []
-    if r.find_slot(win) is .Some(ix) { if r.take_slot(ix) is .Some(lw) {
-        {
-            let sc = lw.session.scene
-            let d: view ui.engine.Decl = sc.slab.v.decl
-            for m in d.marks {
-                if m.value_len < 6 { continue }
-                let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
-                if b[0] != 1 || b[1] != 'T' { continue }
-                let part = std.text.from_utf8_lossy(b[2..b.len()]).split(".")
-                let n = m.node.to_u64()
-                if part.len() != 3 || n >= sc.slab.shown.presented.len() { continue }
-                let q = sc.slab.shown.presented[n]
-                if q.x < s.frame.x || q.x > s.frame.right() { continue }
-                s.seats.push(Seat { slot: std.num.parse_u64(part[0]) ?? 0, block: (std.num.parse_u64(part[1]) ?? 0).to_u32(), para: (std.num.parse_u64(part[2]) ?? 0).to_u32(), rect: q })
-            }
-        }
-        r.restore_slot(ix, move lw)
-    } }
+    let f = s.frame
+    s.seats = [q for q in bloody.content.seats(mut r, win) if q.rect.x >= f.x && q.rect.x <= f.right()]
 }

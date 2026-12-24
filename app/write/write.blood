@@ -321,6 +321,23 @@ pub fn share_drop(mut chat: State, mut thread: State, edge: f32) {
     thread.heard.push(.Over(chat.desk.over && there))
 }
 
+/// Takes the files dropped on the window for something that lies over the chat, and says if some are over it.
+pub fn take_drop(mut chat: State) -> (bool, Vec<str>) {
+    let some: Vec<str> = []
+    let mine: Vec<composer.What> = []
+    for w in move std.mem.replace(mut chat.heard, []) {
+        match move w {
+            .Over(_) => {}
+            .Files { paths, for_place, what, temp } => if for_place.is_empty() { for p in paths { some.push(p.clone()) } } else { mine.push(.Files { paths, for_place, what, temp }) }
+            x => mine.push(move x)
+        }
+    }
+    chat.heard = move mine
+    (chat.desk.over, move some)
+}
+/// Deletes what an old run left: only its own pasted pictures and voice notes, older than a day.
+pub fn State.sweep(s: State) needs { native.Sys } { s.desk.sweep() }
+
 /// What the programs behind the composer said.
 pub fn State.listen(mut s: State, l: bloody.base.Lang) needs { native.Sys } {
     for j in move std.mem.replace(mut s.jobs, []) { s.desk.run(j) }
