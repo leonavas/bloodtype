@@ -662,7 +662,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             }
             return
         }
-        .Esc => if bloody.write.escape(mut s.x.reply, s.st, s.c, mut asks) || bloody.write.escape(mut s.x.write, s.st, s.c, mut asks) || bloody.chat.back(mut s.x.chat) || bloody.chat.back(mut s.x.thread) {} else if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if bloody.profile.back(mut s.x.profile, s.st, s.c, mut asks) {} else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
+        .Esc => if bloody.write.escape(mut s.x.reply, s.st, s.c, mut asks) || bloody.write.escape(mut s.x.write, s.st, s.c, mut asks) || bloody.write.escape(mut s.x.pages.reply, s.st, s.c, mut asks) || bloody.chat.back(mut s.x.chat) || bloody.chat.back(mut s.x.thread) {} else if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if bloody.profile.back(mut s.x.profile, s.st, s.c, mut asks) {} else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
             let i = s.st.front
             let waits = i != store.NONE && s.st.waits(i) && s.st.caps(s.st.chats[i].chat.key.account).mark_unread_from
             if waits { let k = s.st.chats[i].chat.key.clone(); asks.push(.Do { account: k.account, command: .Read { place: k.place(), to: 0, how: .Tell } }) } else { s.leave() }
