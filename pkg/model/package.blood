@@ -1,0 +1,6 @@
+Package {
+    name: "model"
+    caps: []
+    deps: []
+    batches: [Batch { name: "source", include: ["pkg/model/*.blood"] }]
+}

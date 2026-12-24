@@ -1,0 +1,109 @@
+namespace model
+
+/// Goes up only, except to `Failed`. `Unsure`: the answer to the send was lost, and it is not sent again alone.
+@derive(Eq, Show) pub enum Delivery { None, Pending, Unsure, Failed(str), Sent, Delivered, Read, Played }
+
+pub fn Delivery.rank(d: Delivery) -> u32 {
+    match d {
+        .None => 0
+        .Pending => 1
+        .Unsure => 2
+        .Failed(_) => 2
+        .Sent => 3
+        .Delivered => 4
+        .Read => 5
+        .Played => 6
+    }
+}
+
+/// `Direct` is your name or number; it gets through a muted channel.
+@derive(Copy, Eq, Show) pub enum Mention { None, Broadcast, Group, Keyword, Direct }
+
+/// `id` is a person. The other fields are what the message itself says, for apps that post under another name.
+@derive(Eq, Show) pub struct Author { pub id: str = "", pub name: str = "", pub pic: Pic = .None, pub emoji: Option<Emoji> = .None, pub app: bool = false, pub app_id: str = "" }
+
+/// `count` can be larger than `who`.
+@derive(Eq, Show) pub struct Reaction { pub emoji: Emoji, pub count: u32, pub mine: bool = false, pub who: Vec<str> = [] }
+
+@derive(Eq, Show) pub struct Quote { pub id: str, pub author: str = "", pub name: str = "", pub mine: bool = false, pub kind: Kind = .Text, pub text: str = "", pub thumb: Pic = .None }
+
+/// On the first message of a thread.
+@derive(Eq, Show) pub struct Replies { pub count: u32 = 0, pub people: Vec<str> = [], pub people_count: u32 = 0, pub latest: i64 = 0, pub followed: bool = false, pub read_to: i64 = 0 }
+
+@derive(Eq, Show) pub struct Message {
+    pub key: MsgKey
+    /// Order in the chat is by `at`, then by id.
+    pub at: i64
+    pub kind: Kind = .Text
+    pub author: Author = Author {}
+    pub mine: bool = false
+    pub body: Vec<Block> = []
+    /// One line for previews, notifications and copy. `Message.fill_plain` makes it from the body.
+    pub plain: str = ""
+    pub delivery: Delivery = .None
+    pub edited: i64 = 0
+    pub quote: Option<Quote> = .None
+    pub reactions: Vec<Reaction> = []
+    pub mention: Mention = .None
+    pub forwarded: u32 = 0
+    pub starred: bool = false
+    pub saved: bool = false
+    pub pinned: bool = false
+    pub pinned_by: str = ""
+    /// Empty when the message is not a reply in a thread.
+    pub root: str = ""
+    /// A reply that is also shown in the channel.
+    pub broadcast: bool = false
+    pub replies: Option<Replies> = .None
+    /// Only you see it, and it is gone after a reload.
+    pub ephemeral: bool = false
+    pub expires: i64 = 0
+    /// Never counts as unread nor notifies (notices, answered calls).
+    pub silent: bool = false
+    /// The local id of the send, when the network gives it back.
+    pub local: str = ""
+}
+
+pub fn Message.fill_plain(mut m: Message) {
+    m.plain = ""
+    for b in m.body {
+        let one = ""
+        b.push_plain(mut one)
+        if one.is_empty() { continue }
+        if !m.plain.is_empty() { m.plain.push(" ") }
+        m.plain.push(one)
+    }
+}
+
+/// Place in `body` of the text a user wrote.
+pub fn Message.text_at(m: Message) -> Option<u64> { m.body.find_index { b => b is .Text(_) } }
+
+pub fn Message.has_files(m: Message) -> bool { m.body.any { b => b is .File(_) | .Snippet(_) } }
+
+/// Last line of a chat in the list. `detail` holds the block when words depend on it: call, notice, poll.
+@derive(Eq, Show) pub struct Last {
+    pub id: str = ""
+    pub at: i64 = 0
+    pub kind: Kind = .Text
+    pub mine: bool = false
+    pub author: str = ""
+    pub author_name: str = ""
+    pub delivery: Delivery = .None
+    pub text: str = ""
+    pub millis: u64 = 0
+    pub expires: i64 = 0
+    pub detail: Vec<Block> = []
+}
+
+pub fn Message.last(m: Message) -> Last {
+    let l = Last { id: m.key.id.clone(), at: m.at, kind: m.kind, mine: m.mine, author: m.author.id.clone(), author_name: m.author.name.clone(), delivery: m.delivery.clone(), expires: m.expires }
+    l.text = m.plain[0..m.plain.floor_char_boundary(std.num.min(m.plain.len(), 300))].clone()
+    for b in m.body {
+        match b {
+            .File(f) => l.millis = f.millis
+            .Call(_) | .System(_) | .Poll(_) | .Event(_) | .Contacts(_) | .ViewOnce(_) => if l.detail.is_empty() { l.detail.push(b.clone()) }
+            _ => {}
+        }
+    }
+    l
+}

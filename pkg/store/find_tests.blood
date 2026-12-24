@@ -1,0 +1,78 @@
+namespace store
+
+fn Store.names(s: Store, raw: str) -> Vec<str> {
+    [match h.kind { .Chat => s.chat_name(h.slot), .Person => s.people[h.slot].person.shown(), .Action => s.finder.actions[h.slot].title.clone() } for h in s.find(parse_query(raw), 10)]
+}
+
+fn office() -> Store {
+    let s = Store.new(T0)
+    let a = s.add_account(.Slack, "T1", model.Caps.slack())
+    let old = T0 - 9000000 * model.SECOND
+    let names = ["produto", "time-produto", "producao", "geral", "design-sistema", "reproducoes"]
+    s.tell(a, .Chats { chats: [model.Chat { key: model.ChatKey.new(a, "C$i"), kind: .Channel, name: names[i].clone(), at: old } for i in 0..names.len()], full: true })
+    s.tell(a, .People([
+        model.Person { id: "U1", name: "João Conceição", handle: "jconceicao" }
+        model.Person { id: "U2", name: "Joana Prado" }
+        model.Person { id: "U3", name: "Marcos André Silva", phone: "+55 11 98888-7777" }
+        model.Person { id: "U4", name: "Mariana Lopes" }
+    ]))
+    s.set_actions([Action { id: "pause", title: "Pausar notificações", words: "silenciar dnd" }])
+    s
+}
+
+test "finds without accents, by initials, by handle, by number and with one typo" {
+    let s = office()
+    assert s.names("conceicao")[0] == "João Conceição"
+    assert s.names("CONCEIÇÃO")[0] == "João Conceição"
+    assert s.names("mas")[0] == "Marcos André Silva"
+    assert s.names("jconc")[0] == "João Conceição"
+    assert s.names("988887777")[0] == "Marcos André Silva"
+    assert s.names("silva marcos") == ["Marcos André Silva"]
+    for typo in ["mairana", "marana", "mariiana", "maruana"] { assert s.names(typo)[0] == "Mariana Lopes" }
+    assert s.names("silenciar") == ["Pausar notificações"]
+    assert s.names("xyzw").is_empty()
+}
+
+test "the match leads, and use decides among near equals" {
+    let s = office()
+    assert s.names("produto") == ["produto", "time-produto"]
+    assert s.names("prod").slice(0, 3) == ["produto", "producao", "time-produto"]
+    let far = s.find_chat(model.ChatKey.new(model.AccountId { n: 0 }, "C1")) ?? NONE
+    for _ in 0..6 { s.go(far); s.leave() }
+    assert s.names("prod")[0] == "time-produto"
+    assert s.names("produto")[0] == "produto"
+    s.tell(model.AccountId { n: 0 }, .Chat { id: "C2", field: .Unread(model.Unread { any: true }) })
+    let p = s.names("produ")
+    assert (p.find_index { x => x == "producao" } ?? 9) < (p.find_index { x => x == "produto" } ?? 0)
+}
+
+test "scopes and modifiers" {
+    let s = office()
+    assert s.names("#jo").is_empty() && s.names("@jo").len() == 2
+    assert s.names(">pau") == ["Pausar notificações"]
+    let q = parse_query("in:#geral from:\"ana maria\" erro has:")
+    assert q.text == "erro has:" && q.mods.len() == 2
+    assert q.mods[1].kind == .From && q.mods[1].value == "ana maria"
+    assert highlight("João Conceição", "conc") == [(6, 10)]
+    assert highlight("Marcos André Silva", "mas").len() == 3
+}
+
+test "empty: unread, then recent, with the last chat selected" {
+    let s = office()
+    let a = model.AccountId { n: 0 }
+    s.tell(a, .Chat { id: "C3", field: .Unread(model.Unread { any: true, mentions: .Some(2) }) })
+    s.go(4)
+    s.go(1)
+    let q = s.quick(.All, 5)
+    assert q.hits[0].slot == 3 && q.hits[q.pick].slot == 4
+    assert !(q.hits.any { h => h.slot == 1 })
+}
+
+test "one chat for a person and the chat with them, and renames are found" {
+    let s = office()
+    let a = model.AccountId { n: 0 }
+    s.tell(a, .Chats { chats: [model.Chat { key: model.ChatKey.new(a, "D4"), kind: .Direct, person: "U4" }, model.Chat { key: model.ChatKey.new(a, "D9"), kind: .Direct, person: "U9" }], full: false })
+    assert s.names("mariana").len() == 1 && s.find(parse_query("mariana"), 5)[0].kind == .Chat
+    s.tell(a, .People([model.Person { id: "U9", name: "Zeca Pagodinho" }, model.Person { id: "U4", name: "Mari Lopes Albuquerque" }]))
+    assert s.names("zeca").len() == 1 && s.names("albuquerque").len() == 1 && s.names("mariana").is_empty()
+}

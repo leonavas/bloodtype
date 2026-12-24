@@ -1,0 +1,219 @@
+namespace model
+
+@derive(Copy, Eq, Hash, Show) pub enum Network { WhatsApp, Slack }
+
+@derive(Copy, Eq, Show) pub enum Layout { Bubbles, Lines }
+
+/// `Chats`: the number is how many chats wait. `Mentions`: direct messages plus mentions, a dot for the rest.
+@derive(Copy, Eq, Show) pub enum BadgeRule { Chats, Mentions }
+
+/// What an account can do. False hides the control; the UI asks this and not the network.
+/// What a chat or a message allows on top of it comes from `store.chat_actions` and `store.message_actions`.
+@derive(Copy, Eq, Show) pub struct Caps {
+    pub layout: Layout = .Bubbles
+    pub badge: BadgeRule = .Chats
+    /// The store adds to the unread count when a message arrives; otherwise only `Event.Counts` moves it.
+    pub counts_live: bool = false
+    /// Messages lost while offline come back as events, so history has no hole after a reconnect.
+    pub replays: bool = false
+
+    pub pin_chat: bool = false
+    pub pin_limit: u32 = 0
+    pub archive_chat: bool = false
+    pub mute_chat: bool = false
+    pub mute_timed: bool = false
+    pub notify_levels: bool = false
+    pub favorite_chat: bool = false
+    pub mark_chat_unread: bool = false
+    pub mark_unread_from: bool = false
+    pub clear_chat: bool = false
+    pub delete_chat: bool = false
+    pub close_chat: bool = false
+    pub leave_chat: bool = false
+    pub sections: bool = false
+    pub section_filters: bool = false
+    pub chat_link: bool = false
+
+    pub browse_channels: bool = false
+    pub create_channel: bool = false
+    pub edit_channel: bool = false
+    pub channel_admin: bool = false
+    pub channel_managers: bool = false
+    pub add_members: bool = false
+    pub remove_members: bool = false
+    pub group_dm: bool = false
+    pub contacts: bool = false
+    pub number_lookup: bool = false
+    pub people_directory: bool = false
+    pub invite_people: bool = false
+
+    pub quote_reply: bool = false
+    pub threads: bool = false
+    pub follow_threads: bool = false
+    pub thread_broadcast: bool = false
+    pub rich_compose: bool = false
+    pub edit: bool = false
+    pub delete_for_all: bool = false
+    pub delete_for_me: bool = false
+    pub select_many: bool = false
+    pub forward: bool = false
+    pub forward_many: bool = false
+    pub forward_note: bool = false
+    pub react: bool = false
+    pub react_many: bool = false
+    pub custom_emoji: bool = false
+    pub add_emoji: bool = false
+    pub star_message: bool = false
+    pub save_later: bool = false
+    pub remind: bool = false
+    pub pin_message: bool = false
+    pub message_link: bool = false
+    pub message_info: bool = false
+    pub schedule: bool = false
+    pub slash_commands: bool = false
+    pub preview_before_send: bool = false
+    pub remove_preview: bool = false
+    pub vote: bool = false
+    pub interactive: bool = false
+    pub app_approval: bool = false
+
+    pub attach: bool = false
+    pub max_files: u32 = 0
+    pub caption_per_file: bool = false
+    pub cancel_upload: bool = false
+    pub snippets: bool = false
+    pub voice_notes: bool = false
+    pub stickers: bool = false
+    pub file_browser: bool = false
+    pub star_file: bool = false
+    pub media_list: bool = false
+
+    pub receipts: bool = false
+    pub quiet_read: bool = false
+    pub typing: bool = false
+    /// How long a typing notice lives without news.
+    pub typing_secs: u32 = 0
+    pub recording: bool = false
+    pub presence: bool = false
+    pub last_seen: bool = false
+    pub set_presence: bool = false
+    pub status: bool = false
+    pub pause_on_server: bool = false
+    pub vip: bool = false
+    pub group_mentions: bool = false
+
+    pub edit_name: bool = false
+    pub edit_about: bool = false
+    pub edit_photo: bool = false
+    pub edit_title: bool = false
+
+    pub search_messages: bool = false
+    pub search_files: bool = false
+    pub search_modifiers: bool = false
+    pub search_sort: bool = false
+    pub activity: bool = false
+    pub sent_list: bool = false
+}
+
+pub fn Caps.whatsapp() -> Caps {
+    Caps {
+        layout: .Bubbles, badge: .Chats, replays: true
+        pin_chat: true, pin_limit: 3, archive_chat: true, mute_chat: true, mute_timed: true, favorite_chat: true
+        mark_chat_unread: true, clear_chat: true, delete_chat: true
+        contacts: true, number_lookup: true
+        quote_reply: true, edit: true, delete_for_all: true, delete_for_me: true, select_many: true
+        forward: true, forward_many: true, react: true, star_message: true, message_info: true
+        preview_before_send: true, vote: true
+        attach: true, max_files: 30, caption_per_file: true, voice_notes: true, stickers: true, media_list: true
+        receipts: true, quiet_read: true, typing: true, typing_secs: 15, recording: true, presence: true, last_seen: true, group_mentions: true
+        edit_name: true, edit_about: true, edit_photo: true, search_messages: true
+    }
+}
+
+pub fn Caps.slack() -> Caps {
+    Caps {
+        layout: .Lines, badge: .Mentions, counts_live: true
+        mute_chat: true, notify_levels: true, favorite_chat: true, mark_unread_from: true, close_chat: true, leave_chat: true
+        sections: true, section_filters: true, chat_link: true
+        browse_channels: true, create_channel: true, edit_channel: true, channel_admin: true, channel_managers: true
+        add_members: true, remove_members: true, group_dm: true, people_directory: true, invite_people: true
+        threads: true, follow_threads: true, thread_broadcast: true, rich_compose: true, edit: true, delete_for_all: true
+        forward: true, forward_note: true, react: true, react_many: true, custom_emoji: true, add_emoji: true
+        save_later: true, remind: true, pin_message: true, message_link: true, schedule: true, slash_commands: true
+        remove_preview: true, interactive: true, app_approval: true
+        attach: true, max_files: 10, cancel_upload: true, snippets: true, file_browser: true, star_file: true
+        typing: true, typing_secs: 6, presence: true, set_presence: true, status: true, pause_on_server: true, vip: true, group_mentions: true
+        edit_name: true, edit_photo: true, edit_title: true
+        search_messages: true, search_files: true, search_modifiers: true, search_sort: true, activity: true, sent_list: true
+    }
+}
+
+/// `rows` are the lines of the QR code, '1' for a dark cell, no border.
+@derive(Eq, Show) pub enum Pairing { Waiting, Qr { rows: Vec<str>, text: str, until: i64 }, Code { code: str, phone: str }, TimedOut }
+
+/// `Degraded` works but has no live updates. `Expired`, `Replaced` and `LoggedOut` need the user.
+@derive(Eq, Show) pub enum Conn {
+    Off
+    Preparing
+    Starting
+    Pairing(Pairing)
+    Connecting
+    Syncing { percent: u32 }
+    Ready
+    Degraded
+    Offline
+    Expired { reason: str }
+    Replaced
+    LoggedOut
+    Failed { code: str }
+}
+
+pub fn Conn.is_live(c: Conn) -> bool { c is .Ready | .Syncing { .. } }
+pub fn Conn.needs_user(c: Conn) -> bool { c is .Expired { .. } | .Replaced | .LoggedOut | .Pairing(_) }
+
+@derive(Copy, Eq, Show) pub enum Presence { Unknown, Active, Away }
+
+@derive(Eq, Show) pub struct Status { pub emoji: Option<Emoji> = .None, pub text: str = "", pub until: i64 = 0 }
+
+pub fn Status.is_set(s: Status, now: i64) -> bool {
+    (s.emoji.is_some() || !s.text.is_empty()) && (s.until == 0 || s.until > now)
+}
+
+/// `until` -1 is without an end. `by_user` false is the schedule of the account.
+@derive(Copy, Eq, Show) pub struct Pause { pub until: i64 = 0, pub by_user: bool = true }
+
+pub fn Pause.is_on(p: Pause, now: i64) -> bool { p.until < 0 || p.until > now }
+
+@derive(Copy, Eq, Show) pub enum NotifyLevel { Inherit, All, Mentions, Vips, Nothing }
+
+pub struct Account {
+    pub id: AccountId
+    /// Team id on Slack, our own name for the device on WhatsApp. Names folders and config.
+    pub key: str
+    pub network: Network
+    pub caps: Caps
+    /// Name of the workspace, or of the person.
+    pub name: str = ""
+    /// Slack domain, or the phone number.
+    pub detail: str = ""
+    pub pic: Pic = .None
+    pub me: str = ""
+    pub paid: bool = false
+    pub admin: bool = false
+    pub business: bool = false
+    pub url: str = ""
+}
+
+/// Settings that live on the server.
+@derive(Eq, Show) pub struct Prefs {
+    pub notify: NotifyLevel = .All
+    pub quick_reactions: Vec<Emoji> = []
+    pub section_show: SectionShow = .All
+    pub hide_slackbot: bool = false
+    pub dm_photos: bool = true
+    pub emoji_use: Vec<EmojiUse> = []
+    pub may_invite: bool = true
+    pub may_add_emoji: bool = true
+}
+
+@derive(Eq, Show) pub struct EmojiUse { pub name: str, pub count: u32 }

@@ -1,0 +1,106 @@
+namespace store
+
+/// One section of the native list of an account, with its chats in order. `more` counts what the filter
+/// or the fold hides.
+pub struct SectionRows {
+    pub id: str
+    pub kind: model.SectionKind
+    pub name: str = ""
+    pub emoji: Option<model.Emoji> = .None
+    pub show: model.SectionShow
+    pub chats: Vec<u64> = []
+    pub more: u32 = 0
+    pub unread: bool = false
+    pub mentions: u32 = 0
+}
+
+fn Store.keeps(s: Store, c: u64, show: model.SectionShow) -> bool {
+    if show == .All || c == s.front || s.chats[c].draft || s.mentions(c) > 0 { return true }
+    if show == .Mentions { return false }
+    if s.waits(c) { return true }
+    if show == .Unread { return false }
+    s.recents.contains(c) || !s.chats[c].chat.dormant || s.now - s.chats[c].chat.at < 30 * 86400 * model.SECOND
+}
+
+fn seat_of(defs: Vec<model.SectionDef>, k: model.SectionKind) -> u64 { defs.find_index { d => d.kind == k } ?? NONE }
+
+/// The list the network itself shows: Slack's sections and their rules. Make it again when
+/// `AccountState.sidebar_rev` moves; `folded` are the ids of closed sections ("silenced" is one).
+pub fn Store.sidebar(s: Store, id: model.AccountId, folded: Vec<str>) -> Vec<SectionRows> {
+    let a = id.n.to_u64()
+    let defs: Vec<model.SectionDef> = s.accounts[a].sections.clone()
+    if defs.is_empty() {
+        defs = [
+            model.SectionDef { id: "starred", kind: .Starred }
+            model.SectionDef { id: "directs", kind: .Directs }
+            model.SectionDef { id: "channels", kind: .Channels }
+        ]
+    }
+    let starred = seat_of(defs, .Starred)
+    let directs = seat_of(defs, .Directs)
+    let channels = seat_of(defs, .Channels)
+    let external = seat_of(defs, .External)
+    if seat_of(defs, .Apps) == NONE { defs.push(model.SectionDef { id: "apps", kind: .Apps }) }
+    let apps = seat_of(defs, .Apps)
+    defs.push(model.SectionDef { id: "silenced", kind: .Silenced })
+    let silenced = defs.len() - 1
+    let claim: Map<str, u64> = Map.new()
+    for pass in 0..2 {
+        for k in 0..defs.len() {
+            let own = defs[k].kind == .Own
+            if (pass == 0 && !own) || (pass == 1 && (defs[k].kind != .UserGroup || defs[k].hidden)) { continue }
+            for c in defs[k].chats { if !claim.contains(c) { claim.insert(c.clone(), k) } }
+        }
+    }
+    let rows: Vec<Vec<(str, u64)>> = [[] for _ in defs]
+    let global = s.accounts[a].prefs.section_show
+    for c in 0..s.chats.len() {
+        let st = s.chats[c]
+        let ch = st.chat
+        if st.account != a || st.gone || ch.hidden || ch.shelf != .Active || ch.membership != .Member || s.is_deactivated(c) { continue }
+        let by = claim.lookup(ch.key.id) ?? NONE
+        if by == NONE || defs[by].kind != .Own { if ch.favorite > 0 { by = starred } }
+        if !ch.kind.is_direct() && ch.is_muted(s.now) {
+            if by == starred || global != .Active || s.keeps(c, .Active) { by = silenced } else { continue }
+        }
+        if by == NONE {
+            by = if ch.kind is .App | .Official { apps } else if ch.external && !ch.kind.is_direct() && external != NONE { external } else if ch.kind.is_direct() { directs } else { channels }
+        }
+        if by == NONE { continue }
+        if (by == directs || by == apps) && !ch.open && c != s.front && !s.waits(c) { continue }
+        rows[by].push((fold(s.chat_name(c)), c))
+    }
+    let out: Vec<SectionRows> = []
+    for k in 0..defs.len() {
+        if rows[k].is_empty() { continue }
+        let d = defs[k]
+        let me = d.kind is .Starred
+        let live = d.kind is .Directs
+        rows[k].sort_by { x, y =>
+            if live {
+                let p = s.waits(x.1)
+                let q = s.waits(y.1)
+                if p != q { return if p { .Less } else { .Greater } }
+                if p { return s.chats[y.1].chat.at.cmp(s.chats[x.1].chat.at) }
+            }
+            if me {
+                let p = s.chats[x.1].chat.kind == .Myself
+                let q = s.chats[y.1].chat.kind == .Myself
+                if p != q { return if p { .Less } else { .Greater } }
+            }
+            x.0.cmp(y.0)
+        }
+        let show = d.show ?? (if d.kind is .Silenced || (d.kind is .Starred && global == .Active) { .All } else if d.kind is .Directs && global == .Mentions { .Unread } else { global })
+        let fold_here = folded.contains(d.id)
+        let sec = SectionRows { id: d.id.clone(), kind: d.kind, name: d.name.clone(), emoji: d.emoji.clone(), show }
+        for x in rows[k] {
+            let c = x.1
+            let waits = s.waits(c)
+            if waits { sec.unread = true; sec.mentions += s.mentions(c) }
+            let stays = if fold_here { c == s.front || s.mentions(c) > 0 || (waits && d.kind != .Silenced) } else { s.keeps(c, show) }
+            if stays { sec.chats.push(c) } else { sec.more += 1 }
+        }
+        out.push(move sec)
+    }
+    out
+}

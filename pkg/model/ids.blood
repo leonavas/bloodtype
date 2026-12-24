@@ -1,0 +1,40 @@
+/// Types shared by both networks. Every id is scoped by its account: native ids repeat between accounts.
+/// Times are UTC microseconds in `i64`, 0 for none, unless the field name says otherwise.
+namespace model
+
+/// Dense and stable for one run. `Account.key` is the name that survives a restart.
+@derive(Copy, Eq, Ord, Hash, Show) pub struct AccountId { pub n: u32 }
+
+@derive(Copy, Eq, Ord, Hash, Show) pub struct RequestId { pub n: u64 = 0 }
+
+@derive(Eq, Hash, Show) pub struct ChatKey { pub account: AccountId, pub id: str }
+
+@derive(Eq, Hash, Show) pub struct MsgKey { pub chat: ChatKey, pub id: str }
+
+@derive(Eq, Hash, Show) pub struct PersonKey { pub account: AccountId, pub id: str }
+
+@derive(Eq, Hash, Show) pub struct ThreadKey { pub chat: ChatKey, pub root: str }
+
+/// Where a message is written: the chat, or a thread when `root` is not empty.
+@derive(Eq, Hash, Show) pub struct Place { pub chat: ChatKey, pub root: str = "" }
+
+pub const SECOND: i64 = 1000000
+
+pub fn RequestId.is_some(r: RequestId) -> bool { r.n != 0 }
+
+pub fn ChatKey.new(account: AccountId, id: str) -> ChatKey { ChatKey { account, id: id.clone() } }
+pub fn ChatKey.msg(k: ChatKey, id: str) -> MsgKey { MsgKey { chat: k.clone(), id: id.clone() } }
+pub fn ChatKey.place(k: ChatKey) -> Place { Place { chat: k.clone() } }
+pub fn ChatKey.thread(k: ChatKey, root: str) -> Place { Place { chat: k.clone(), root: root.clone() } }
+pub fn PersonKey.new(account: AccountId, id: str) -> PersonKey { PersonKey { account, id: id.clone() } }
+
+/// A picture the UI may draw. `Remote` is an address only the adapter opens: ask with `Command.Fetch`.
+@derive(Eq, Hash, Show) pub enum Pic { None, Path(str), Remote(str) }
+
+pub fn Pic.is_some(p: Pic) -> bool { !(p is .None) }
+
+/// A thing on disk or on the way to it. `id` is the native id of a file, or the address of a `Pic.Remote`.
+@derive(Eq, Hash, Show) pub struct AssetKey { pub account: AccountId, pub id: str }
+
+/// `Refused` was turned down on purpose (size, type, automatic download off) and can be asked by hand.
+@derive(Eq, Show) pub enum Fetch { Idle, Loading { got: u64, total: u64 }, Ready(str), Refused, Failed(str) }

@@ -1,0 +1,234 @@
+namespace store
+
+@derive(Copy, Eq, Show) pub enum Tab { All, Unread, Mentions, Directs, Groups }
+
+/// `None` for every network or account. `archived` shows only what was put away.
+@derive(Copy, Eq) pub struct Filter {
+    pub tab: Tab = .All
+    pub network: Option<model.Network> = .None
+    pub account: Option<model.AccountId> = .None
+    pub archived: bool = false
+}
+
+struct Inbox { filter: Filter, rows: Vec<Rank> = [], slots: Vec<u64> = [], rev: u64 = 0, open: bool = true }
+
+/// Counts of unread, added up. `number` is the red number, by the rule of the network; `dots` are
+/// unread channels that only deserve a dot. `chats` is how many chats wait, `direct` and `group` how many
+/// messages (mentions, in Slack channels). `muted` and `archived` wait in silence.
+@derive(Copy, Eq, Show) pub struct Tally {
+    pub number: u32 = 0
+    pub chats: u32 = 0
+    pub direct: u32 = 0
+    pub group: u32 = 0
+    pub mentions: u32 = 0
+    pub dots: u32 = 0
+    pub muted: u32 = 0
+    pub archived: u32 = 0
+}
+
+fn Tally.add(mut a: Tally, b: Tally) {
+    a.number += b.number
+    a.chats += b.chats
+    a.direct += b.direct
+    a.group += b.group
+    a.mentions += b.mentions
+    a.dots += b.dots
+    a.muted += b.muted
+    a.archived += b.archived
+}
+
+fn Tally.sub(mut a: Tally, b: Tally) {
+    a.number -= b.number
+    a.chats -= b.chats
+    a.direct -= b.direct
+    a.group -= b.group
+    a.mentions -= b.mentions
+    a.dots -= b.dots
+    a.muted -= b.muted
+    a.archived -= b.archived
+}
+
+fn before(a: Rank, b: Rank) -> bool {
+    if a.pin != b.pin { return a.pin > b.pin }
+    if a.at != b.at { return a.at > b.at }
+    a.slot < b.slot
+}
+
+fn rank_at(rows: Vec<Rank>, r: Rank) -> u64 {
+    let lo: u64 = 0
+    let hi = rows.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if before(rows[mid], r) { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// Has something unread, and is not what the user is looking at.
+pub fn Store.waits(s: Store, slot: u64) -> bool {
+    let c = s.chats[slot].chat
+    if slot == s.front && s.focused && !c.unread.marked { return false }
+    c.unread.any || c.unread.count > 0 || c.unread.marked || s.mentions(slot) > 0
+}
+
+pub fn Store.mentions(s: Store, slot: u64) -> u32 { s.chats[slot].chat.unread.mentions ?? s.chats[slot].mentions }
+
+/// Muted, or set to notify only for mentions or never: waits without a badge.
+pub fn Store.is_quiet(s: Store, slot: u64) -> bool {
+    let c = s.chats[slot].chat
+    c.is_muted(s.now) || (!c.kind.is_direct() && c.notify is .Mentions | .Vips | .Nothing)
+}
+
+fn Store.is_deactivated(s: Store, slot: u64) -> bool {
+    let c = s.chats[slot].chat
+    if c.access is .Read(.Deactivated) { return true }
+    if !(c.kind is .Direct | .App) || c.person.is_empty() { return false }
+    if s.find_person(model.PersonKey.new(c.key.account, c.person)) is .Some(p) { s.people[p].person.deleted } else { false }
+}
+
+fn Store.tally_of(s: Store, slot: u64) -> Tally {
+    let t = Tally {}
+    let c = s.chats[slot].chat
+    if s.chats[slot].gone || c.hidden || !s.waits(slot) { return t }
+    if c.membership != .Member || c.shelf == .Retired || s.is_deactivated(slot) { return t }
+    if c.shelf == .Archived { t.archived = 1; return t }
+    let mentions = s.mentions(slot)
+    match s.accounts[s.chats[slot].account].info.caps.badge {
+        .Chats => {
+            if c.is_muted(s.now) { t.muted = 1; return t }
+            let n = std.num.max(c.unread.count, 1)
+            t.number = 1
+            t.chats = 1
+            t.mentions = mentions
+            if c.kind == .Group { t.group = n } else { t.direct = n }
+        }
+        .Mentions => {
+            if c.kind.is_direct() {
+                let n = std.num.max(std.num.max(mentions, c.unread.count), 1)
+                t.number = n
+                t.chats = 1
+                t.direct = n
+                return t
+            }
+            t.number = mentions
+            t.group = mentions
+            t.mentions = mentions
+            if mentions > 0 { t.chats = 1 }
+            if c.unread.any || c.unread.marked { if s.is_quiet(slot) { t.muted = 1 } else { t.dots = 1 } }
+        }
+    }
+    t
+}
+
+fn Store.shows(s: Store, slot: u64, f: Filter) -> bool {
+    let st = s.chats[slot]
+    let c = st.chat
+    if st.gone || c.hidden || s.accounts[st.account].gone { return false }
+    if f.account is .Some(a) { if a != c.key.account { return false } }
+    if f.network is .Some(n) { if n != s.accounts[st.account].info.network { return false } }
+    if c.shelf != (if f.archived { model.Shelf.Archived } else { model.Shelf.Active }) { return false }
+    let front = slot == s.front
+    if c.membership != .Member || (!c.open && !front && !s.waits(slot) && !st.draft) || s.is_deactivated(slot) { return false }
+    match f.tab {
+        .All => true
+        .Unread => front || s.waits(slot)
+        .Mentions => front || (s.mentions(slot) > 0 && s.waits(slot)) || (c.kind.is_direct() && s.waits(slot) && s.accounts[st.account].info.caps.badge == .Mentions)
+        .Directs => c.kind.is_direct()
+        .Groups => !c.kind.is_direct()
+    }
+}
+
+/// Takes the chat out of the lists and counts. Every change to what they depend on goes between `lift` and `settle`.
+fn Store.lift(mut s: Store, slot: u64) {
+    let r = s.chats[slot].rank
+    let rev = s.rev + 1
+    for b in mut s.inboxes {
+        let i = rank_at(b.rows, r)
+        if i < b.rows.len() && b.rows[i].slot == slot {
+            splice(mut b.rows, i, 1, [])
+            splice(mut b.slots, i, 1, [])
+            b.rev = rev
+        }
+    }
+    let t = s.chats[slot].tally
+    s.accounts[s.chats[slot].account].tally.sub(t)
+    s.chats[slot].tally = Tally {}
+}
+
+fn Store.settle(mut s: Store, slot: u64) {
+    let rev = s.bump()
+    let c = s.chats[slot].chat
+    let r = Rank { pin: c.pin, at: c.at, slot }
+    s.chats[slot].rank = r
+    s.chats[slot].rev = rev
+    for k in 0..s.inboxes.len() {
+        if !s.inboxes[k].open || !s.shows(slot, s.inboxes[k].filter) { continue }
+        let i = rank_at(s.inboxes[k].rows, r)
+        splice(mut s.inboxes[k].rows, i, 0, [r])
+        splice(mut s.inboxes[k].slots, i, 0, [slot])
+        s.inboxes[k].rev = rev
+    }
+    let t = s.tally_of(slot)
+    let a = s.chats[slot].account
+    s.chats[slot].tally = t
+    s.accounts[a].tally.add(t)
+    s.accounts[a].sidebar_rev = rev
+}
+
+fn Store.resettle(mut s: Store, slot: u64) { if slot != NONE { s.lift(slot); s.settle(slot) } }
+
+/// Opens a list that stays up to date by itself. Call from `on`, once for each list on the screen.
+pub fn Store.open_inbox(mut s: Store, f: Filter) -> u64 {
+    let at = s.inboxes.find_index { b => !b.open } ?? s.inboxes.len()
+    if at == s.inboxes.len() { s.inboxes.push(Inbox { filter: f }) }
+    s.set_filter(at, f)
+    at
+}
+
+pub fn Store.close_inbox(mut s: Store, inbox: u64) {
+    s.inboxes[inbox].open = false
+    s.inboxes[inbox].rows = []
+    s.inboxes[inbox].slots = []
+}
+
+pub fn Store.filter(s: Store, inbox: u64) -> Filter { s.inboxes[inbox].filter }
+
+pub fn Store.set_filter(mut s: Store, inbox: u64, f: Filter) {
+    let rows: Vec<Rank> = [s.chats[c].rank for c in 0..s.chats.len() if s.shows(c, f)]
+    rows.sort_unstable_by { a, b => if before(a, b) { .Less } else if before(b, a) { .Greater } else { .Equal } }
+    let rev = s.bump()
+    s.inboxes[inbox] = Inbox { filter: f, slots: [r.slot for r in rows], rows: move rows, rev }
+}
+
+/// Chat slots in the order of the list.
+pub fn Store.inbox(s: Store, inbox: u64) -> [u64] { s.inboxes[inbox].slots }
+pub fn Store.inbox_rev(s: Store, inbox: u64) -> u64 { s.inboxes[inbox].rev }
+
+/// Place of a chat in the list, by its rank and not by a scan.
+pub fn Store.inbox_at(s: Store, inbox: u64, slot: u64) -> Option<u64> {
+    let i = rank_at(s.inboxes[inbox].rows, s.chats[slot].rank)
+    if i < s.inboxes[inbox].slots.len() && s.inboxes[inbox].slots[i] == slot { .Some(i) } else { .None }
+}
+
+/// Counts of one account, with the threads it follows.
+pub fn Store.badge(s: Store, id: model.AccountId) -> Tally {
+    let a = s.accounts[id.n.to_u64()]
+    let t = a.tally
+    t.number += a.threads_mentions
+    t.group += a.threads_mentions
+    t.mentions += a.threads_mentions
+    t
+}
+
+pub fn Store.badge_all(s: Store) -> Tally {
+    let t = Tally {}
+    for a in s.accounts { if !a.gone { t.add(s.badge(a.info.id)) } }
+    t
+}
+
+/// For the desktop bar: an account you paused gives nothing. A pause by schedule still counts.
+pub fn Store.badge_bar(s: Store) -> Tally {
+    let t = Tally {}
+    for a in s.accounts { if !a.gone && !(a.pause.by_user && a.pause.is_on(s.now)) { t.add(s.badge(a.info.id)) } }
+    t
+}

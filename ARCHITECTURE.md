@@ -17,7 +17,8 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 | pkg/model | tipos e nada mais: Account, Chat, Person, Message, conteúdo, Caps, Event, Command, chaves | - |
 | pkg/store | estado em memória, redutor de Event, seletores (inbox, badges, busca local), sem IO | model |
 | pkg/wa | adapter do bridge | model, native |
-| pkg/slack | adapter do transport: API, socket, mrkdwn, Block Kit, rascunhos | model, native |
+| pkg/slacktext | mrkdwn, rich_text, Block Kit e anexos para model; composer para rich_text; tabela de emoji. Puro | model |
+| pkg/slack | adapter do transport: contas, API, socket, envio, arquivos | model, native, slacktext |
 | pkg/kit | tokens de tema, ícones, portrait, botão, menu, modal, tooltip, campo, toast, scroll, motion | ui, rich, omarchy |
 | app | main, shell, uma pasta por view, i18n, configurações | todos |
 | helpers/ | processos de rede e os falsos de demo | - |
@@ -25,12 +26,20 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 ## Regras de dados
 - Chave de conversa: (conta, id nativo). Chave de mensagem: (conversa, id nativo). Nunca só o id nativo.
 - Conteúdo de mensagem é uma lista de blocos tipados, comum às duas redes. O que só uma rede tem é uma variante a mais, não um campo solto em JSON.
-- Texto é uma árvore de spans tipados. Offsets em bytes UTF-8; a conversão de UTF-16 fica no adapter.
+- Texto é `Rich` > `Para` > `Span` (plano: vizinhos com o mesmo `link` são um link). Offsets em bytes UTF-8; a conversão de UTF-16 fica no adapter.
 - Histórico por conversa é uma lista de spans contíguos, para buraco nunca parecer histórico completo.
 - Envio otimista: id local, estados pendente, enviado, entregue, lido, falhou. Escrita com resposta perdida vira "incerto" e não repete sozinha.
 - Uma fila de envio por conversa ou thread.
 - Todo dado da rede tem limite de tamanho e profundidade no adapter. Link só abre http, https, mailto e tel.
 - Credencial nunca entra em log, argv, estado da UI nem pacote que não seja o adapter.
+
+## Contrato do store
+- Todo comando termina com exatamente um Done, Reply ou Problem. Em envio, `Sent` vem antes de `Done`.
+- `Problem.Unknown` em envio vira "incerto"; os outros tipos viram "falhou". Outras mudanças otimistas voltam atrás, menos `Read`.
+- `fresh: true` só para mensagem escrita agora. `Page.range` é exato.
+- A fila de envio é do adapter. A view só muda o estado por `issue` ou `go`, e abre conversa com `go` e depois `issue(.Open)`.
+- `edits_since` igual a `.None` pede para refazer o feed. Um só timer, em `next_deadline`.
+- Estrela do Slack é `favorite`, não fixa no topo do inbox.
 
 ## Regras de UI
 - `draw` puro; efeito só no laço ou em `on`.

@@ -1,0 +1,131 @@
+namespace model
+
+/// What an adapter sends up. `request` is the command it answers, or 0.
+/// Each command ends with exactly one `Done`, `Reply` or `Problem`; `Progress` can come before.
+pub struct Envelope { pub account: AccountId, pub request: RequestId = RequestId {}, pub event: Event }
+
+pub fn Envelope.of(account: AccountId, move event: Event) -> Envelope { Envelope { account, event } }
+pub fn Envelope.answer(account: AccountId, request: RequestId, move event: Event) -> Envelope { Envelope { account, request, event } }
+
+/// Which stretch of history a page is. The page has no hole inside; `Before` and `After` touch that message.
+@derive(Eq, Show) pub enum PageRange { Newest, Before(str), After(str), Around(str) }
+
+/// Messages in any order. A loaded message inside the stretch and not in the page was deleted.
+@derive(Eq, Show) pub struct Page {
+    pub place: Place
+    pub range: PageRange = .Newest
+    pub msgs: Vec<Message> = []
+    /// There are older ones than this page (for `After`, ignored).
+    pub older: bool = false
+    /// There are newer ones than this page (for `Newest` and `Before`, ignored).
+    pub newer: bool = false
+    /// From our own cache: shown until the first real page takes its place.
+    pub cached: bool = false
+}
+
+@derive(Copy, Eq, Show) pub enum Typing { Writing, Recording, Stopped }
+
+@derive(Copy, Eq, Show) pub enum Why { Deleted, DeletedForMe, Expired }
+
+/// One change to a message. The store ignores it when the message is not loaded, except where noted.
+@derive(Eq, Show) pub enum MsgField {
+    Starred(bool)
+    Saved(bool)
+    Pinned { on: bool, by: str }
+    Followed(bool)
+    Replies(Option<Replies>)
+    Reactions(Vec<Reaction>)
+    Body { body: Vec<Block>, plain: str, edited: i64 }
+    Attachments(Vec<Block>)
+}
+
+/// `Unknown`: the network did not answer, so the change may have happened. `code` is stable, for the i18n; `text` is for the log.
+@derive(Copy, Eq, Show) pub enum ProblemKind { Refused, Unknown, Offline, Limited, NotAllowed, Unsupported, Canceled }
+@derive(Eq, Show) pub struct Problem { pub kind: ProblemKind = .Refused, pub code: str, pub text: str = "", pub retry_at: i64 = 0 }
+
+@derive(Eq, Show) pub enum Event {
+    Conn(Conn)
+    AccountInfo { name: str, detail: str, pic: Pic, me: str, url: str, paid: bool, admin: bool, business: bool }
+    Caps(Caps)
+    Prefs(Prefs)
+    MyPresence(Presence)
+    MyPause(Pause)
+
+    /// `full` drops the chats that are not in it.
+    Chats { chats: Vec<Chat>, full: bool }
+    ChatsGone(Vec<str>)
+    Chat { id: str, field: ChatField }
+    /// Drops messages; `gone` drops the row too.
+    Cleared { chat: str, gone: bool }
+    Sections(Vec<SectionDef>)
+
+    People(Vec<Person>)
+    Presence { person: str, presence: Presence, last_seen: i64 }
+    Paused { person: str, pause: Pause }
+    Vips(Vec<str>)
+    Typing { chat: str, root: str, person: str, name: str, state: Typing }
+
+    Page(Page)
+    /// New, or changed as a whole. `fresh` only when it was written now: it counts as unread and can notify.
+    /// A change to a message that is not loaded is not added.
+    Message { msg: Message, fresh: bool }
+    Patch { chat: str, ids: Vec<str>, field: MsgField }
+    /// `count` is not needed. `mine` when it is your own reaction.
+    React { chat: str, id: str, emoji: Emoji, person: str, mine: bool, on: bool }
+    /// Somebody reacted to a message of yours. Notifies; the message itself changes by the others.
+    ReactedToMe { chat: str, id: str, root: str, emoji: Emoji, person: str, text: str, at: i64 }
+    Removed { chat: str, ids: Vec<str>, why: Why }
+    Delivery { chat: str, ids: Vec<str>, state: Delivery }
+    /// A send got its real id. May come before or after the message itself.
+    Sent { chat: str, local: str, id: str, at: i64 }
+
+    ThreadState { chat: str, root: str, followed: bool, read_to: i64, unread: u32, mentions: u32 }
+    ThreadTotals { unread: bool, mentions: u32 }
+    ActivityTotal { unread: u32 }
+
+    /// `append` adds to the end of what is loaded; `next` empty when there is no more.
+    Feed { kind: FeedKind, items: Vec<FeedItem>, append: bool, next: str }
+    FeedItem { kind: FeedKind, item: FeedItem }
+    FeedGone { kind: FeedKind, ids: Vec<str> }
+    FeedStale(FeedKind)
+
+    Fetch { id: str, state: Fetch }
+    Upload { local: str, file: u32, got: u64, total: u64 }
+    Profile(Profile)
+    Emoji(Vec<CustomEmoji>)
+    Slash(Vec<SlashCommand>)
+    Player(Player)
+    /// An app opened a window that only the browser can show.
+    OpenOutside { chat: str, id: str }
+    /// For a toast, without a request.
+    Notice(Problem)
+
+    Progress { got: u64, total: u64 }
+    Done
+    Reply(Reply)
+    Problem(Problem)
+}
+
+/// Answers that belong to one view, and are not kept in the store.
+@derive(Eq, Show) pub enum Reply {
+    Search(SearchPage)
+    LinkPreview(Option<LinkCard>)
+    MessageInfo { receipts: Vec<Receipt>, others: bool }
+    /// A chat that was opened, created or found.
+    Chat(str)
+    Link(str)
+    /// Lines under the names in the forward dialog.
+    ChatLines(Vec<(str, str)>)
+    Invites(Vec<InviteResult>)
+    AppRequest(AppRequest)
+    /// Whether the phone was asked for older messages.
+    Asked(bool)
+    Saved { path: str }
+    Text(str)
+    Message(Message)
+    StickerFavorite(bool)
+}
+
+/// An answer for the view that asked. `store.apply` returns it.
+pub struct Settled { pub account: AccountId, pub request: RequestId, pub outcome: Outcome }
+@derive(Eq, Show) pub enum Outcome { Progress { got: u64, total: u64 }, Done, Reply(Reply), Problem(Problem) }

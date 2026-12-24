@@ -1,0 +1,348 @@
+namespace store
+
+enum Undo {
+    Chat { chat: u64, field: model.ChatField }
+    Message { chat: u64, id: str, field: model.MsgField }
+    Back { chat: u64, msg: model.Message }
+    Local { chat: u64, id: str }
+    Vip { person: u64, on: bool }
+    MyPresence { account: u64, presence: model.Presence }
+    MyPause { account: u64, pause: model.Pause }
+    MyStatus { person: u64, status: model.Status }
+    Loading { line: u64, range: model.PageRange }
+    Feed(model.FeedKey)
+}
+
+struct Pending { seq: u64, undo: Vec<Undo> }
+
+/// Turns a wish of the user into a request for the adapter, and shows its effect at once.
+/// If the answer is a `Problem`, the effect goes back; a failed send stays, marked.
+pub fn Store.issue(mut s: Store, account: model.AccountId, move c: model.Command) -> model.Request {
+    let id = model.RequestId { n: s.next_request }
+    s.next_request += 1
+    s.seq += 1
+    let undo: Vec<Undo> = []
+    let command = s.foresee(account, id, move c, mut undo)
+    s.pending.insert(id.n, Pending { seq: s.seq, undo: move undo })
+    model.Request { id, account, command: move command }
+}
+
+fn Store.finish(mut s: Store, r: model.RequestId) {
+    let .Some(p) = s.pending.remove(r.n) else { return }
+    for u in p.undo {
+        match u {
+            .Loading { line, range } => s.loaded(line, range)
+            .Local { chat, id } => if s.cell_ix.lookup(CellKey { chat, id: id.clone() }) is .Some(i) {
+                if s.cell(i).local { s.set_delivery(i, .Unsure) }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn Store.set_delivery(mut s: Store, i: u64, d: model.Delivery) {
+    s.slab[i >> 6][i & 63].msg.delivery = d.clone()
+    let c = s.cell(i).chat
+    if s.chats[c].chat.last.id == s.message(i).key.id { s.chats[c].chat.last.delivery = d.clone(); s.chats[c].rev = s.rev + 1 }
+    s.touch(i)
+}
+
+fn Store.fail(mut s: Store, r: model.RequestId, why: model.Problem) {
+    let .Some(p) = s.pending.remove(r.n) else { return }
+    p.undo.reverse()
+    for u in move p.undo {
+        match move u {
+            .Chat { chat, field } => { let _ = s.put_chat(chat, move field) }
+            .Message { chat, id, field } => { let _ = s.patch(chat, id, move field) }
+            .Back { chat, msg } => {
+                let key = CellKey { chat, id: msg.key.id.clone() }
+                let _ = s.orphans.remove(key)
+                s.on_message(s.chats[chat].account, move msg, false)
+            }
+            .Local { chat, id } => if s.cell_ix.lookup(CellKey { chat, id }) is .Some(i) {
+                if s.cell(i).local { s.set_delivery(i, if why.kind == .Unknown { .Unsure } else { .Failed(why.code.clone()) }) }
+            }
+            .Vip { person, on } => { s.people[person].vip = on; s.people[person].rev = s.bump() }
+            .MyPresence { account, presence } => { s.accounts[account].presence = presence; s.accounts[account].rev = s.bump() }
+            .MyPause { account, pause } => { s.accounts[account].pause = pause; s.accounts[account].rev = s.bump() }
+            .MyStatus { person, status } => { s.people[person].person.status = move status; let v = s.bump(); s.people[person].rev = v; s.people_rev = v }
+            .Loading { line, range } => s.loaded(line, range)
+            .Feed(k) => {
+                let rev = s.bump()
+                let _ = s.feeds.modify(k) { mut f => f.loading = false; f.problem = .Some(why.clone()); f.rev = rev }
+            }
+        }
+    }
+}
+
+fn Store.chat_wish(mut s: Store, key: model.ChatKey, move f: model.ChatField, mut undo: Vec<Undo>) {
+    let .Some(c) = s.find_chat(key) else { return }
+    let old = s.put_chat(c, move f)
+    undo.push(.Chat { chat: c, field: move old })
+}
+
+fn Store.msg_wish(mut s: Store, chat: model.ChatKey, id: str, move f: model.MsgField, mut undo: Vec<Undo>) {
+    let .Some(c) = s.find_chat(chat) else { return }
+    if s.patch(c, id, move f) is .Some(old) { undo.push(.Message { chat: c, id: id.clone(), field: old.clone() }) }
+}
+
+fn Store.load_wish(mut s: Store, place: model.Place, range: model.PageRange, open: bool, mut undo: Vec<Undo>) {
+    let .Some(c) = s.find_chat(place.chat) else { return }
+    let l = s.line_for(c, place.root)
+    match range {
+        .Before(_) => s.lines[l].loading_older = true
+        .After(_) => s.lines[l].loading_newer = true
+        .Newest | .Around(_) => s.lines[l].loading = true
+    }
+    if open || range is .Around(_) { s.lines[l].want = .Some(range.clone()) }
+    s.lines[l].rev = s.bump()
+    undo.push(.Loading { line: l, range: range.clone() })
+}
+
+/// Shows a message that is still on its way, after everything else.
+fn Store.add_local(mut s: Store, place: model.Place, id: model.RequestId, move body: Vec<model.Block>, kind: model.Kind, reply: str, broadcast: bool, mut undo: Vec<Undo>) -> str {
+    let local = "local:${id.n}"
+    let .Some(c) = s.find_chat(place.chat) else { return local }
+    let me = s.accounts[s.chats[c].account].info.me.clone()
+    let m = model.Message { key: place.chat.msg(local), at: s.now, kind, author: model.Author { id: move me }, mine: true, body: move body, delivery: .Pending, root: place.root.clone(), broadcast, local: local.clone() }
+    if !reply.is_empty() {
+        if s.cell_ix.lookup(CellKey { chat: c, id: reply.clone() }) is .Some(q) {
+            let x = s.message(q)
+            m.quote = .Some(model.Quote { id: reply.clone(), author: x.author.id.clone(), name: x.author.name.clone(), mine: x.mine, kind: x.kind, text: x.plain.clone() })
+        }
+    }
+    m.fill_plain()
+    let rev = s.bump()
+    let i = s.alloc(Cell { msg: move m, chat: c, order: LOCAL + id.n.to_i64(), local: true, born: s.seq, touched: 0, rev, refs: 0 })
+    s.cell_ix.insert(CellKey { chat: c, id: local.clone() }, i)
+    let l = s.line_for(c, place.root)
+    let _ = s.place(l, i, true)
+    if !place.root.is_empty() && broadcast { let main = s.line_for(c, ""); let _ = s.place(main, i, true) }
+    let _ = s.show_newest(l)
+    if place.root.is_empty() || broadcast { s.follow_last(c, i, true) }
+    undo.push(.Local { chat: c, id: local.clone() })
+    local
+}
+
+fn kind_of(f: model.Upload) -> model.FileKind {
+    match f.kind {
+        .Image => .Image
+        .Video => .Video
+        .Audio => .Audio
+        .Voice => .Voice
+        .Sticker => .Sticker
+        .Auto | .Document => .Document
+    }
+}
+
+fn message_kind(k: model.FileKind) -> model.Kind {
+    match k {
+        .Image => .Image
+        .Video => .Video
+        .Gif => .Gif
+        .VideoNote => .VideoNote
+        .Audio => .Audio
+        .Voice => .Voice
+        .Sticker => .Sticker
+        .Document | .Canvas | .List | .Sheet | .Slides | .Pdf | .Archive | .Code => .Document
+    }
+}
+
+fn Store.react_wish(mut s: Store, key: model.MsgKey, emoji: model.Emoji, on: bool, mut undo: Vec<Undo>) {
+    let .Some(c) = s.find_chat(key.chat) else { return }
+    let .Some(i) = s.cell_ix.lookup(CellKey { chat: c, id: key.id.clone() }) else { return }
+    let old = s.message(i).reactions.clone()
+    let me = s.accounts[s.chats[c].account].info.me.clone()
+    s.on_react(c, key.id, emoji, me, true, on)
+    undo.push(.Message { chat: c, id: key.id.clone(), field: .Reactions(move old) })
+}
+
+fn Store.vote_wish(mut s: Store, key: model.MsgKey, options: Vec<u32>, mut undo: Vec<Undo>) {
+    let .Some(i) = s.find_message(key) else { return }
+    let me = s.accounts[key.chat.account.n.to_u64()].info.me.clone()
+    let m = s.message(i)
+    let body = m.body.clone()
+    for b in mut body {
+        match b {
+            .Poll(p) => {
+                let q = p.clone()
+                for k in 0..q.options.len() {
+                    let on = options.contains(k.to_u32())
+                    if on == q.options[k].mine { continue }
+                    q.options[k].mine = on
+                    if on { q.options[k].count += 1; q.options[k].who.push(me.clone()) } else {
+                        q.options[k].count -= std.num.min(q.options[k].count, 1)
+                        q.options[k].who.retain { x => x != me }
+                    }
+                }
+                b = .Poll(move q)
+            }
+            _ => {}
+        }
+    }
+    let field = model.MsgField.Body { body: move body, plain: m.plain.clone(), edited: m.edited }
+    s.msg_wish(key.chat, key.id, move field, mut undo)
+}
+
+fn Store.edit_wish(mut s: Store, key: model.MsgKey, text: model.Rich, mut undo: Vec<Undo>) {
+    let .Some(i) = s.find_message(key) else { return }
+    let m = s.message(i)
+    let body = m.body.clone()
+    if m.text_at() is .Some(at) { body[at] = .Text(text.clone()) } else { body.push(.Text(text.clone())) }
+    let field = model.MsgField.Body { body: move body, plain: "", edited: s.now }
+    s.msg_wish(key.chat, key.id, move field, mut undo)
+}
+
+fn Store.delete_wish(mut s: Store, chat: model.ChatKey, ids: Vec<str>, for_all: bool, mut undo: Vec<Undo>) {
+    let .Some(c) = s.find_chat(chat) else { return }
+    let leaves_mark = for_all && s.caps(chat.account).delete_for_me
+    for id in ids {
+        let .Some(i) = s.cell_ix.lookup(CellKey { chat: c, id: id.clone() }) else { continue }
+        let m = s.message(i).to_owned()
+        let answered = if m.replies is .Some(r) { r.count > 0 } else { false }
+        if leaves_mark || answered {
+            let d = m.clone()
+            d.kind = .Deleted
+            d.body = [.Deleted]
+            d.plain = ""
+            d.quote = .None
+            s.slab[i >> 6][i & 63].msg = move d
+            s.touch(i)
+            s.follow_last(c, i, false)
+        } else { s.on_removed(c, [id.clone()]) }
+        undo.push(.Back { chat: c, msg: move m })
+    }
+}
+
+fn Store.read_wish(mut s: Store, place: model.Place) {
+    let .Some(c) = s.find_chat(place.chat) else { return }
+    if !place.root.is_empty() {
+        let t = s.thread_for(c, place.root)
+        let a = s.chats[c].account
+        s.accounts[a].threads_mentions -= std.num.min(s.threads[t].mentions, s.accounts[a].threads_mentions)
+        s.threads[t].unread = 0
+        s.threads[t].mentions = 0
+        s.accounts[a].sidebar_rev = s.bump()
+        return
+    }
+    let u = s.chats[c].chat.unread
+    let to = std.num.max(u.latest, s.chats[c].chat.last.at)
+    let _ = s.put_chat(c, .Unread(model.Unread { read_to: to, latest: to, mentions: if u.mentions.is_some() { .Some(0) } else { .None } }))
+}
+
+/// Shows the effect of a command. Commands whose effect only the network knows pass through.
+fn Store.foresee(mut s: Store, account: model.AccountId, id: model.RequestId, move c: model.Command, mut undo: Vec<Undo>) -> model.Command {
+    let a = account.n.to_u64()
+    match move c {
+        .Send { out, local: _ } => {
+            let body: Vec<model.Block> = []
+            let kind: model.Kind = if out.emote { .Me } else { .Text }
+            for k in 0..out.files.len() {
+                let f = out.files[k]
+                if k == 0 { kind = message_kind(kind_of(f)) }
+                body.push(.File(model.File { id: "local:${id.n}:$k", kind: kind_of(f), name: f.name.clone(), size: f.size, w: f.w, h: f.h, millis: f.millis, wave: f.wave.clone(), thumb: if f.kind is .Image | .Sticker { .Path(f.path.clone()) } else { .None } }))
+            }
+            if !out.text.is_blank() { body.push(.Text(out.text.clone())) }
+            if out.preview is .Some(l) { body.push(.Link(l.clone())) }
+            let local = s.add_local(out.place, id, move body, kind, out.reply, out.broadcast, mut undo)
+            s.set_draft(out.place, model.Rich {}, "")
+            .Send { out: move out, local: move local }
+        }
+        .SendSticker { place, reply, sticker, local: _ } => {
+            let local = s.add_local(place, id, [.File(model.File { id: "local:${id.n}:0", kind: .Sticker })], .Sticker, reply, false, mut undo)
+            .SendSticker { place: move place, reply: move reply, sticker: move sticker, local: move local }
+        }
+        .SendSnippet { place, title, lang, text, note, local: _ } => {
+            let file = model.File { id: "local:${id.n}:0", kind: .Code, title: title.clone() }
+            let lines = text.lines()
+            let shown = std.text.join(lines.slice(0, std.num.min(lines.len(), 5)), "\n")
+            let body: Vec<model.Block> = [.Snippet(model.Snippet { file: move file, lang: lang.clone(), preview: move shown, lines: lines.len().to_u32() })]
+            if !note.is_blank() { body.push(.Text(note.clone())) }
+            let local = s.add_local(place, id, move body, .Document, "", false, mut undo)
+            .SendSnippet { place: move place, title: move title, lang: move lang, text: move text, note: move note, local: move local }
+        }
+        x => { s.foresee_rest(a, account, x, mut undo); x }
+    }
+}
+
+fn Store.foresee_rest(mut s: Store, a: u64, account: model.AccountId, c: model.Command, mut undo: Vec<Undo>) {
+    match c {
+        .Open(p) => s.load_wish(p, .Newest, true, mut undo)
+        .Load { place, range } => s.load_wish(place, range, false, mut undo)
+        .Read { place, .. } => s.read_wish(place)
+        .ReadAll => for x in 0..s.chats.len() {
+            if s.chats[x].account == a && s.waits(x) { let p = s.chats[x].chat.key.place(); s.read_wish(p) }
+        }
+        .MarkUnread(k) => if s.find_chat(k) is .Some(x) { let u = s.chats[x].chat.unread; u.marked = true; s.chat_wish(k, .Unread(u), mut undo) }
+        .MarkUnreadFrom(k) => if s.find_message(k) is .Some(i) {
+            let at = s.message(i).at
+            let x = s.cell(i).chat
+            let u = s.chats[x].chat.unread
+            u.any = true
+            u.read_to = at - 1
+            u.latest = std.num.max(u.latest, at)
+            s.chat_wish(k.chat, .Unread(u), mut undo)
+            let l = s.line_for(x, "")
+            s.lines[l].new_from = at
+            s.touch(i)
+        }
+        .React { msg, emoji, on } => s.react_wish(msg, emoji, on, mut undo)
+        .Vote { msg, options } => s.vote_wish(msg, options, mut undo)
+        .Edit { msg, text } => s.edit_wish(msg, text, mut undo)
+        .Delete { chat, ids, for_all } => s.delete_wish(chat, ids, for_all, mut undo)
+        .Star { chat, ids, on } => for x in ids { s.msg_wish(chat, x, .Starred(on), mut undo) }
+        .SaveLater { msg, on } => s.msg_wish(msg.chat, msg.id, .Saved(on), mut undo)
+        .Pin { msg, on } => { let me = s.accounts[a].info.me.clone(); s.msg_wish(msg.chat, msg.id, .Pinned { on, by: move me }, mut undo) }
+        .Follow { place, on } => {
+            if s.find_chat(place.chat) is .Some(x) { let t = s.thread_for(x, place.root); s.threads[t].followed = on }
+            s.msg_wish(place.chat, place.root, .Followed(on), mut undo)
+        }
+        .RemovePreview { msg, attachment } => if s.find_message(msg) is .Some(i) {
+            let rest = [b.clone() for b in s.message(i).body if is_attached(b) && !is_attachment(b, attachment)]
+            s.msg_wish(msg.chat, msg.id, .Attachments(move rest), mut undo)
+        }
+        .Act { msg, control, pick, .. } => if s.find_message(msg) is .Some(i) { if !(pick is .None) { s.set_pick(i, control, pick.clone()) } }
+        .Retry { msg } => if s.find_message(msg) is .Some(i) {
+            s.set_delivery(i, .Pending)
+            undo.push(.Local { chat: s.cell(i).chat, id: msg.id.clone() })
+        }
+        .Discard { msg } => if s.find_message(msg) is .Some(i) { let x = s.cell(i).chat; for l in s.lines_of(i) { s.unplace(l, i) }; s.fix_last(x, msg.id) }
+        .CancelUpload { place, local } => if s.find_message(place.chat.msg(local)) is .Some(i) { let x = s.cell(i).chat; for l in s.lines_of(i) { s.unplace(l, i) }; s.fix_last(x, local) }
+        .ShelveChat { chat, on } => { if on { s.chat_wish(chat, .Pin(0), mut undo) }; s.chat_wish(chat, .Shelf(if on { .Archived } else { .Active }), mut undo) }
+        .PinChat { chat, on } => { let at = if on { s.now } else { 0 }; s.chat_wish(chat, .Pin(at), mut undo) }
+        .FavoriteChat { chat, on } => {
+            let top: u32 = 0
+            for x in s.chats { if x.account == a { top = std.num.max(top, x.chat.favorite) } }
+            s.chat_wish(chat, .Favorite(if on { top + 1 } else { 0 }), mut undo)
+        }
+        .MuteChat { chat, until } => s.chat_wish(chat, .Mute(until), mut undo)
+        .NotifyChat { chat, level } => s.chat_wish(chat, .Notify(level), mut undo)
+        .CloseChat(chat) => s.chat_wish(chat, .Open(false), mut undo)
+        .RetireChannel { chat, on } => { s.chat_wish(chat, .Shelf(if on { .Retired } else { .Active }), mut undo); s.chat_wish(chat, .Access(if on { .Read(.Retired) } else { .Write }), mut undo) }
+        .SetPresence { away } => { undo.push(.MyPresence { account: a, presence: s.accounts[a].presence }); s.accounts[a].presence = if away { .Away } else { .Active }; s.accounts[a].rev = s.bump() }
+        .PauseUntil { until } => { undo.push(.MyPause { account: a, pause: s.accounts[a].pause }); s.accounts[a].pause = model.Pause { until }; s.accounts[a].rev = s.bump() }
+        .SetStatus(status) => if s.person_slot(a, s.accounts[a].info.me) is .Some(p) {
+            undo.push(.MyStatus { person: p, status: s.people[p].person.status.clone() })
+            s.people[p].person.status = status.clone()
+            let v = s.bump()
+            s.people[p].rev = v
+            s.people_rev = v
+        }
+        .SetVip { person, on } => if s.person_slot(a, person) is .Some(p) { undo.push(.Vip { person: p, on: s.people[p].vip }); s.people[p].vip = on; s.people[p].rev = s.bump() }
+        .Feed { kind, .. } => {
+            let key = model.FeedKey { account, kind: kind.clone() }
+            let f = s.feeds.remove(key) ?? FeedState {}
+            f.loading = true
+            f.problem = .None
+            f.rev = s.bump()
+            s.feeds.insert(key.clone(), move f)
+            undo.push(.Feed(move key))
+        }
+        .Fetch { id, .. } => { s.fetches.insert(model.AssetKey { account, id: id.clone() }, .Loading { got: 0, total: 0 }); s.fetch_rev = s.bump() }
+        _ => {}
+    }
+}
+
+fn is_attachment(b: model.Block, id: str) -> bool {
+    match b { .Attachment(x) => x.id == id, .Work(w) => w.attachment == id, _ => false }
+}

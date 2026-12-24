@@ -1,0 +1,431 @@
+namespace store
+
+const T0: i64 = 1766000000000000
+
+/// Two accounts, one of each network. Chat "c1" exists in both, with the same native ids.
+struct World { s: Store, wa: model.AccountId, sl: model.AccountId }
+
+fn world() -> World {
+    let s = Store.new(T0 + 100000 * model.SECOND)
+    let wa = s.add_account(.WhatsApp, "phone", model.Caps.whatsapp())
+    let sl = s.add_account(.Slack, "T1", model.Caps.slack())
+    for a in [wa, sl] {
+        s.tell(a, .Conn(.Ready))
+        s.tell(a, .AccountInfo { name: "x", detail: "", pic: .None, me: "me", url: "", paid: false, admin: false, business: false })
+        s.tell(a, .Chats { chats: [group(a, "c1", "Time de Produto"), direct(a, "d1", "ana")], full: true })
+        s.tell(a, .People([model.Person { id: "ana", name: "Ana Conceição" }, model.Person { id: "bia", name: "Beatriz Souza" }]))
+    }
+    World { s: move s, wa, sl }
+}
+
+fn Store.tell(mut s: Store, a: model.AccountId, move e: model.Event) { let _ = s.apply(model.Envelope.of(a, move e)) }
+
+fn group(a: model.AccountId, id: str, name: str) -> model.Chat {
+    let kind: model.ChatKind = if a.n == 0 { .Group } else { .Channel }
+    model.Chat { key: model.ChatKey.new(a, id), kind, name: name.clone(), at: T0 }
+}
+fn direct(a: model.AccountId, id: str, person: str) -> model.Chat {
+    model.Chat { key: model.ChatKey.new(a, id), kind: .Direct, person: person.clone(), at: T0 }
+}
+fn msg(a: model.AccountId, chat: str, n: u64, who: str) -> model.Message {
+    model.Message { key: model.ChatKey.new(a, chat).msg("m${n + 10000}"), at: T0 + n.to_i64() * model.SECOND, author: model.Author { id: who.clone() }, mine: who == "me", body: [.Text(model.Rich.plain("text $n"))] }
+}
+fn page(a: model.AccountId, chat: str, range: model.PageRange, from: u64, to: u64, older: bool, newer: bool) -> model.Event {
+    .Page(model.Page { place: model.ChatKey.new(a, chat).place(), range: range.clone(), msgs: [msg(a, chat, i, "ana") for i in from..to], older, newer })
+}
+fn Store.main_line(s: Store, a: model.AccountId, chat: str) -> u64 { s.line(model.ChatKey.new(a, chat).place()) ?? NONE }
+fn Store.texts(s: Store, line: u64) -> str {
+    let out = ""
+    if line == NONE { return out }
+    for p in s.lines[line].spans {
+        out.push(if p.start { "[" } else { "(" })
+        let first = true
+        for x in p.ids { if !first { out.push(" ") }; first = false; out.push(s.message(x).key.id) }
+        out.push(if p.end { "]" } else { ")" })
+    }
+    out
+}
+fn Store.slot(s: Store, a: model.AccountId, chat: str) -> u64 { s.find_chat(model.ChatKey.new(a, chat)) ?? NONE }
+
+/// The incremental state must be what a rebuild from nothing gives. Says what is not.
+fn Store.unsound(mut s: Store) -> str {
+    let tally = [Tally {} for _ in s.accounts]
+    for c in 0..s.chats.len() { tally[s.chats[c].account].add(s.tally_of(c)) }
+    for a in 0..s.accounts.len() { if s.accounts[a].tally != tally[a] { return "counts" } }
+    for b in 0..s.inboxes.len() {
+        let have = s.inboxes[b].slots.clone()
+        let f = s.inboxes[b].filter
+        s.set_filter(b, f)
+        if have != s.inboxes[b].slots { return "inbox" }
+    }
+    let refs: Map<u64, u32> = Map.new()
+    for l in 0..s.lines.len() {
+        for k in 0..s.lines[l].spans.len() {
+            let ids = s.lines[l].spans[k].ids
+            for i in 0..ids.len() {
+                refs.insert(ids[i], (refs.lookup(ids[i]) ?? 0) + 1)
+                if i > 0 && !spot_before(s.spot(ids[i - 1]), s.spot(ids[i])) { return "order" }
+            }
+            if s.make_rows(l, k, 0, ids.len()) != s.lines[l].spans[k].rows { return "rows" }
+        }
+    }
+    let bad = if refs.len() == s.cell_ix.len() { "" } else { "cells ${refs.len()} ${s.cell_ix.len()}" }
+    refs.for_each { x, n => if s.cell(x).refs != n { bad = "refs ${s.message(x).key.id} $n ${s.cell(x).refs}" } }
+    bad
+}
+
+test "a page far from the loaded one leaves a hole, and the page between closes it" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 3, true, false))
+    let l = w.s.main_line(w.sl, "c1")
+    w.s.tell(w.sl, .Conn(.Offline))
+    w.s.tell(w.sl, .Conn(.Ready))
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 6, 8, true, false))
+    assert w.s.texts(l) == "(m10000 m10001 m10002)(m10006 m10007]"
+    w.s.tell(w.sl, page(w.sl, "c1", .After("m10002"), 3, 7, true, true))
+    assert w.s.texts(l) == "(m10000 m10001 m10002 m10003 m10004 m10005 m10006 m10007]"
+    w.s.tell(w.sl, page(w.sl, "c1", .Before("m10000"), 0, 0, false, false))
+    assert w.s.texts(l) == "[m10000 m10001 m10002 m10003 m10004 m10005 m10006 m10007]"
+    assert w.s.unsound() == ""
+}
+
+test "a message after a lost connection does not hide the hole" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 2, false, false))
+    w.s.tell(w.wa, page(w.wa, "c1", .Newest, 0, 2, false, false))
+    for a in [w.sl, w.wa] {
+        w.s.tell(a, .Conn(.Offline))
+        w.s.tell(a, .Conn(.Ready))
+        w.s.tell(a, .Message { msg: msg(a, "c1", 9, "bia"), fresh: true })
+    }
+    assert w.s.texts(w.s.main_line(w.sl, "c1")) == "[m10000 m10001)(m10009]"
+    assert w.s.texts(w.s.main_line(w.wa, "c1")) == "[m10000 m10001 m10009]"
+    assert w.s.unsound() == ""
+}
+
+test "a page drops what was deleted and keeps what came after it was asked" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 4, false, false))
+    let ask = w.s.issue(w.sl, .Load { place: model.ChatKey.new(w.sl, "c1").place(), range: .Newest })
+    w.s.tell(w.sl, .Message { msg: msg(w.sl, "c1", 5, "bia"), fresh: true })
+    w.s.tell(w.sl, .React { chat: "c1", id: "m10001", emoji: model.Emoji { name: "eyes" }, person: "bia", mine: false, on: true })
+    w.s.tell(w.sl, .Removed { chat: "c1", ids: ["m10003"], why: .Deleted })
+    let _ = w.s.apply(model.Envelope.answer(w.sl, ask.id, .Page(model.Page { place: model.ChatKey.new(w.sl, "c1").place(), msgs: [msg(w.sl, "c1", 3, "ana"), msg(w.sl, "c1", 1, "ana"), msg(w.sl, "c1", 0, "ana"), msg(w.sl, "c1", 1, "ana")] })))
+    let l = w.s.main_line(w.sl, "c1")
+    assert w.s.texts(l) == "[m10000 m10001 m10005]"
+    assert w.s.message(w.s.lines[l].spans[0].ids[1]).reactions.len() == 1u64
+    assert !w.s.timeline(l).loading
+    assert w.s.unsound() == ""
+}
+
+test "the cache is a placeholder for the first real page" {
+    let w = world()
+    let old = model.Page { place: model.ChatKey.new(w.sl, "c1").place(), msgs: [msg(w.sl, "c1", i, "ana") for i in 0..3], cached: true }
+    w.s.tell(w.sl, .Page(old.clone()))
+    let l = w.s.main_line(w.sl, "c1")
+    assert w.s.texts(l) == "[m10000 m10001 m10002)"
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 5, 7, true, false))
+    assert w.s.texts(l) == "(m10005 m10006]"
+    w.s.tell(w.sl, .Page(move old))
+    assert w.s.texts(l) == "(m10005 m10006]"
+    assert w.s.unsound() == ""
+}
+
+test "events for messages that are not loaded wait, and never make a hole" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 5, 7, true, false))
+    let l = w.s.main_line(w.sl, "c1")
+    let edited = msg(w.sl, "c1", 2, "ana")
+    edited.body = [.Text(model.Rich.plain("changed"))]
+    edited.edited = T0 + 50 * model.SECOND
+    let ask = w.s.issue(w.sl, .Load { place: model.ChatKey.new(w.sl, "c1").place(), range: .Before("m10005") })
+    w.s.tell(w.sl, .Message { msg: move edited, fresh: false })
+    w.s.tell(w.sl, .Removed { chat: "c1", ids: ["m10003"], why: .Deleted })
+    w.s.tell(w.sl, .Delivery { chat: "c1", ids: ["m10004"], state: .Read })
+    assert w.s.texts(l) == "(m10005 m10006]"
+    let _ = w.s.apply(model.Envelope.answer(w.sl, ask.id, page(w.sl, "c1", .Before("m10005"), 2, 5, false, false)))
+    assert w.s.texts(l) == "[m10002 m10004 m10005 m10006]"
+    let ids = w.s.lines[l].spans[0].ids.clone()
+    assert w.s.message(ids[0]).plain == "changed"
+    assert w.s.message(ids[1]).delivery == .Read
+    assert w.s.unsound() == ""
+}
+
+test "the same event two times, and out of order" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 1, false, false))
+    for n in [5u64, 3, 5, 4, 3] { w.s.tell(w.sl, .Message { msg: msg(w.sl, "c1", n, "bia"), fresh: true }) }
+    let l = w.s.main_line(w.sl, "c1")
+    assert w.s.texts(l) == "[m10000 m10003 m10004 m10005]"
+    for _ in 0..2 { w.s.tell(w.sl, .React { chat: "c1", id: "m10003", emoji: model.Emoji { name: "eyes" }, person: "ana", mine: false, on: true }) }
+    assert w.s.message(w.s.lines[l].spans[0].ids[1]).reactions[0].count == 1u32
+    w.s.tell(w.sl, .Removed { chat: "c1", ids: ["m10005"], why: .Deleted })
+    w.s.tell(w.sl, .Message { msg: msg(w.sl, "c1", 5, "bia"), fresh: true })
+    assert w.s.texts(l) == "[m10000 m10003 m10004]"
+    assert w.s.chats[w.s.slot(w.sl, "c1")].chat.last.id == "m10004"
+    assert w.s.unsound() == ""
+}
+
+fn say(a: model.AccountId, text: str) -> model.Command {
+    .Send { out: model.Outgoing { place: model.ChatKey.new(a, "c1").place(), text: model.Rich.plain(text) }, local: "" }
+}
+
+test "a send meets its echo in both orders" {
+    for order in 0..3 {
+        let w = world()
+        w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 2, false, false))
+        let l = w.s.main_line(w.sl, "c1")
+        let one = w.s.issue(w.sl, say(w.sl, "text 7"))
+        let two = w.s.issue(w.sl, say(w.sl, "text 7"))
+        let .Send { local, .. } = one.command else { assert false; return }
+        assert w.s.texts(l) == "[m10000 m10001 local:${one.id.n} local:${two.id.n}]"
+        let echo = msg(w.sl, "c1", 7, "me")
+        if order == 2 { echo.local = local.clone() }
+        let sent: model.Event = .Sent { chat: "c1", local: local.clone(), id: "m10007", at: T0 + 7 * model.SECOND }
+        if order == 0 { w.s.tell(w.sl, sent.clone()) }
+        w.s.tell(w.sl, .Message { msg: echo.clone(), fresh: true })
+        if order > 0 { w.s.tell(w.sl, sent.clone()) }
+        let _ = w.s.apply(model.Envelope.answer(w.sl, one.id, .Done))
+        assert w.s.texts(l) == "[m10000 m10001 m10007 local:${two.id.n}]"
+            assert w.s.message(w.s.lines[l].spans[0].ids[2]).delivery == .Sent
+        assert w.s.unsound() == ""
+    }
+}
+
+test "a send with a lost answer is unsure, and its echo settles it" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 1, false, false))
+    let l = w.s.main_line(w.sl, "c1")
+    let lost = w.s.issue(w.sl, say(w.sl, "text 7"))
+    let bad = w.s.issue(w.sl, say(w.sl, "other"))
+    let _ = w.s.apply(model.Envelope.answer(w.sl, lost.id, .Problem(model.Problem { kind: .Unknown, code: "timeout" })))
+    let _ = w.s.apply(model.Envelope.answer(w.sl, bad.id, .Problem(model.Problem { code: "no_permission" })))
+    let ids = w.s.lines[l].spans[0].ids.clone()
+    assert w.s.message(ids[1]).delivery == .Unsure
+    assert w.s.message(ids[2]).delivery == .Failed("no_permission")
+    assert w.s.message_actions(ids[2], false).retry
+    w.s.tell(w.sl, .Message { msg: msg(w.sl, "c1", 7, "me"), fresh: true })
+    assert w.s.texts(l) == "[m10000 m10007 local:${bad.id.n}]"
+    let _ = w.s.issue(w.sl, .Discard { msg: model.ChatKey.new(w.sl, "c1").msg("local:${bad.id.n}") })
+    assert w.s.texts(l) == "[m10000 m10007]"
+    assert w.s.unsound() == ""
+}
+
+test "ticks go up only, and may come before the id" {
+    let w = world()
+    w.s.tell(w.wa, page(w.wa, "c1", .Newest, 0, 1, false, false))
+    let r = w.s.issue(w.wa, say(w.wa, "hi"))
+    w.s.tell(w.wa, .Delivery { chat: "c1", ids: ["m10009"], state: .Delivered })
+    w.s.tell(w.wa, .Sent { chat: "c1", local: "local:${r.id.n}", id: "m10009", at: T0 + 9 * model.SECOND })
+    w.s.tell(w.wa, .Delivery { chat: "c1", ids: ["m10009"], state: .Sent })
+    let i = w.s.find_message(model.ChatKey.new(w.wa, "c1").msg("m10009")) ?? NONE
+    assert w.s.message(i).delivery == .Delivered
+    assert w.s.chats[w.s.slot(w.wa, "c1")].chat.last.delivery == .Delivered
+}
+
+test "a refused change goes back" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 3, false, false))
+    let l = w.s.main_line(w.sl, "c1")
+    let key = model.ChatKey.new(w.sl, "c1")
+    let del = w.s.issue(w.sl, .Delete { chat: key.clone(), ids: ["m10001"], for_all: true })
+    let mute = w.s.issue(w.sl, .MuteChat { chat: key.clone(), until: -1 })
+    let react = w.s.issue(w.sl, .React { msg: key.msg("m10000"), emoji: model.Emoji { name: "eyes" }, on: true })
+    assert w.s.texts(l) == "[m10000 m10002]"
+    for r in [del.id, mute.id, react.id] { let _ = w.s.apply(model.Envelope.answer(w.sl, r, .Problem(model.Problem { code: "x" }))) }
+    assert w.s.texts(l) == "[m10000 m10001 m10002]"
+    assert w.s.chats[w.s.slot(w.sl, "c1")].chat.mute == 0i64
+    assert w.s.message(w.s.lines[l].spans[0].ids[0]).reactions.is_empty()
+    assert w.s.unsound() == ""
+}
+
+test "equal native ids in two accounts never meet" {
+    let w = world()
+    let more = w.s.add_account(.Slack, "T2", model.Caps.slack())
+    w.s.tell(more, .Chats { chats: [group(more, "c1", "Outro")], full: true })
+    for a in [w.sl, more] { w.s.tell(a, page(a, "c1", .Newest, 0, 2, false, false)) }
+    w.s.tell(more, .Removed { chat: "c1", ids: ["m10000"], why: .Deleted })
+    w.s.tell(more, .Message { msg: msg(more, "c1", 4, "bia"), fresh: true })
+    assert w.s.texts(w.s.main_line(w.sl, "c1")) == "[m10000 m10001]"
+    assert w.s.texts(w.s.main_line(more, "c1")) == "[m10001 m10004]"
+    assert w.s.badge(w.sl) == Tally {}
+    assert w.s.badge(more).dots == 1u32
+    w.s.remove_account(more)
+    assert w.s.badge_all() == Tally {}
+    assert w.s.texts(w.s.main_line(w.sl, "c1")) == "[m10000 m10001]"
+    assert w.s.unsound() == ""
+}
+
+test "unread by the rule of each network" {
+    let w = world()
+    w.s.tell(w.wa, .Chat { id: "c1", field: .Unread(model.Unread { count: 4 }) })
+    w.s.tell(w.wa, .Chat { id: "d1", field: .Unread(model.Unread { marked: true }) })
+    assert w.s.badge(w.wa) == Tally { number: 2, chats: 2, direct: 1, group: 4 }
+    w.s.tell(w.wa, .Chat { id: "c1", field: .Mute(-1) })
+    assert w.s.badge(w.wa) == Tally { number: 1, chats: 1, direct: 1, muted: 1 }
+    w.s.tell(w.wa, .Chat { id: "d1", field: .Shelf(.Archived) })
+    assert w.s.badge(w.wa) == Tally { muted: 1, archived: 1 }
+
+    w.s.tell(w.sl, .Message { msg: msg(w.sl, "c1", 1, "ana"), fresh: true })
+    assert w.s.badge(w.sl) == Tally { dots: 1 }
+    let named = msg(w.sl, "c1", 2, "ana")
+    named.mention = .Direct
+    w.s.tell(w.sl, .Message { msg: named.clone(), fresh: true })
+    w.s.tell(w.sl, .Message { msg: move named, fresh: true })
+    for n in [3u64, 4] { w.s.tell(w.sl, .Message { msg: msg(w.sl, "d1", n, "ana"), fresh: true }) }
+    assert w.s.badge(w.sl) == Tally { number: 3, chats: 2, direct: 2, group: 1, mentions: 1, dots: 1 }
+    w.s.tell(w.sl, .Chat { id: "d1", field: .Unread(model.Unread { any: true, count: 1, mentions: .Some(1), latest: T0 + 3 * model.SECOND }) })
+    assert w.s.badge(w.sl).direct == 2u32
+    w.s.tell(w.sl, .ThreadTotals { unread: true, mentions: 5 })
+    assert w.s.badge_all().number == 8u32
+    w.s.go(w.s.slot(w.sl, "d1"))
+    assert w.s.badge(w.sl).direct == 0u32
+    let _ = w.s.issue(w.sl, .Read { place: model.ChatKey.new(w.sl, "c1").place(), to: 0, how: .Tell })
+    assert w.s.badge(w.sl) == Tally { number: 5, group: 5, mentions: 5 }
+    let _ = w.s.issue(w.sl, .PauseUntil { until: -1 })
+    assert w.s.badge_bar() == Tally { muted: 1, archived: 1 }
+    assert w.s.unsound() == ""
+}
+
+test "the inbox stays in order: pins, then the newest" {
+    let w = world()
+    let all = w.s.open_inbox(Filter {})
+    let unread = w.s.open_inbox(Filter { tab: .Unread })
+    let wa = w.s.open_inbox(Filter { network: .Some(.WhatsApp) })
+    let put = w.s.open_inbox(Filter { archived: true })
+    w.s.tell(w.sl, .Message { msg: msg(w.sl, "d1", 5, "ana"), fresh: true })
+    w.s.tell(w.wa, .Message { msg: msg(w.wa, "d1", 9, "ana"), fresh: true })
+    let sd = w.s.slot(w.sl, "d1")
+    let wd = w.s.slot(w.wa, "d1")
+    let wc = w.s.slot(w.wa, "c1")
+    assert w.s.inbox(all)[0] == wd && w.s.inbox(all)[1] == sd && w.s.inbox(all).len() == 4
+    assert w.s.inbox(unread).len() == 1 && w.s.inbox(unread)[0] == sd
+    let _ = w.s.issue(w.wa, .PinChat { chat: model.ChatKey.new(w.wa, "c1"), on: true })
+    assert w.s.inbox(all)[0] == wc && w.s.inbox(wa).len() == 2
+    w.s.go(sd)
+    let _ = w.s.issue(w.sl, .Read { place: model.ChatKey.new(w.sl, "d1").place(), to: 0, how: .Tell })
+    assert w.s.inbox(unread).len() == 1 && w.s.inbox(unread)[0] == sd
+    w.s.leave()
+    assert w.s.inbox(unread).is_empty()
+    let _ = w.s.issue(w.wa, .ShelveChat { chat: model.ChatKey.new(w.wa, "c1"), on: true })
+    assert w.s.inbox(put).len() == 1 && w.s.inbox(put)[0] == wc && w.s.inbox_at(all, wd) == .Some(0)
+    w.s.tell(w.sl, .People([model.Person { id: "ana", name: "Ana", deleted: true }]))
+    assert w.s.inbox_at(all, sd).is_none()
+    assert w.s.unsound() == ""
+}
+
+test "rows: days, runs, albums, joins and the New line" {
+    let w = world()
+    w.s.tell(w.wa, .Chat { id: "c1", field: .Unread(model.Unread { count: 2 }) })
+    w.s.go(w.s.slot(w.wa, "c1"))
+    let msgs = [msg(w.wa, "c1", n, if n < 90000 { "ana" } else { "bia" }) for n in [0u64, 1, 10, 11, 13, 90000, 90001]]
+    for i in 2..5 { msgs[i].kind = .Image; msgs[i].body = [.File(model.File { id: "f$i", kind: .Image })] }
+    w.s.tell(w.wa, .Page(model.Page { place: model.ChatKey.new(w.wa, "c1").place(), msgs: move msgs }))
+    let l = w.s.main_line(w.wa, "c1")
+    assert w.s.rows(l).len() == 7
+    let rev = w.s.timeline(l).rev
+    let photo = msg(w.wa, "c1", 12, "ana")
+    photo.kind = .Image
+    photo.body = [.File(model.File { id: "f9", kind: .Image })]
+    w.s.tell(w.wa, .Message { msg: move photo, fresh: false })
+    let r = w.s.rows(l).to_vec()
+    assert r.len() == 5
+    assert r[2].kind == .Album && r[2].count == 4u32 && !r[2].head && r[2].tail
+    assert r[0].day && r[0].head && !r[1].day && r[3].day && r[3].fresh && r[3].head && !r[4].head
+    assert (w.s.edits_since(l, rev) ?? []).len() == 1
+    assert w.s.unsound() == ""
+
+    for n in 1..5 {
+        let m = msg(w.sl, "c1", n, "p$n")
+        m.kind = if n == 3 { .Leave } else { .Join }
+        w.s.tell(w.sl, .Message { msg: move m, fresh: true })
+    }
+    let k = w.s.main_line(w.sl, "c1")
+    assert w.s.rows(k).len() == 1 && w.s.rows(k)[0].count == 4u32
+    w.s.tell(w.sl, .React { chat: "c1", id: "m10002", emoji: model.Emoji { name: "wave" }, person: "ana", mine: false, on: true })
+    assert w.s.rows(k).len() == 3
+    assert w.s.unsound() == ""
+}
+
+test "a reply is counted once, and stays out of the channel" {
+    let w = world()
+    w.s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 1, false, false))
+    let place = model.ChatKey.new(w.sl, "c1").thread("m10000")
+    let _ = w.s.issue(w.sl, .Open(place.clone()))
+    w.s.tell(w.sl, .Page(model.Page { place: place.clone(), msgs: [msg(w.sl, "c1", 0, "ana")] }))
+    let r = msg(w.sl, "c1", 4, "bia")
+    r.root = "m10000"
+    for _ in 0..2 { w.s.tell(w.sl, .Message { msg: r.clone(), fresh: true }) }
+    w.s.tell(w.sl, .Patch { chat: "c1", ids: ["m10000"], field: .Replies(.Some(model.Replies { count: 1, latest: T0 + 4 * model.SECOND, people: ["bia"], people_count: 1 })) })
+    assert w.s.texts(w.s.main_line(w.sl, "c1")) == "[m10000]"
+    assert w.s.texts(w.s.line(place) ?? NONE) == "[m10000 m10004]"
+    let root = w.s.message(w.s.find_message(model.ChatKey.new(w.sl, "c1").msg("m10000")) ?? NONE)
+    assert (root.replies.clone() ?? model.Replies {}).count == 1u32
+    assert w.s.badge(w.sl) == Tally {}
+    assert w.s.unsound() == ""
+}
+
+test "what notifies" {
+    let w = world()
+    let sc = w.s.slot(w.sl, "c1")
+    let m = msg(w.sl, "c1", 1, "ana")
+    let named = m.clone()
+    named.mention = .Direct
+    let all = m.clone()
+    all.mention = .Broadcast
+    assert w.s.should_notify(sc, m)
+    w.s.tell(w.sl, .Prefs(model.Prefs { notify: .Mentions }))
+    assert !w.s.should_notify(sc, m) && w.s.should_notify(sc, all)
+    w.s.tell(w.sl, .Chat { id: "c1", field: .Mute(-1) })
+    assert !w.s.should_notify(sc, all) && w.s.should_notify(sc, named)
+    w.s.tell(w.sl, .MyPause(model.Pause { until: -1 }))
+    assert !w.s.should_notify(sc, named)
+    w.s.tell(w.sl, .Vips(["ana"]))
+    assert w.s.should_notify(sc, named)
+    let wc = w.s.slot(w.wa, "c1")
+    for _ in 0..2 { w.s.tell(w.wa, .Message { msg: msg(w.wa, "c1", 1, "ana"), fresh: true }) }
+    assert w.s.notes.len() == 1
+    w.s.go(wc)
+    assert !w.s.should_notify(wc, msg(w.wa, "c1", 2, "ana"))
+}
+
+test "the native list: sections claim chats, silence takes the muted, a fold keeps what waits" {
+    let w = world()
+    let more: Vec<model.Chat> = [group(w.sl, "c2", "alfa"), group(w.sl, "c3", "beta"), group(w.sl, "c4", "gama"), group(w.sl, "c5", "zeta")]
+    more[1].mute = -1
+    more[2].favorite = 1
+    w.s.tell(w.sl, .Chats { chats: move more, full: false })
+    w.s.tell(w.sl, .Sections([
+        model.SectionDef { id: "S1", kind: .Own, name: "Projeto", chats: ["c5", "c2"] }
+        model.SectionDef { id: "S2", kind: .Starred }
+        model.SectionDef { id: "S3", kind: .Channels }
+        model.SectionDef { id: "S4", kind: .Directs }
+    ]))
+    w.s.tell(w.sl, .Message { msg: msg(w.sl, "c2", 1, "ana"), fresh: true })
+    let v = w.s.sidebar(w.sl, ["S1"])
+    let line = ""
+    for x in v { line.push("${x.id}:"); for c in x.chats { line.push(" ${w.s.chats[c].chat.key.id}") }; line.push("+${x.more} ") }
+    assert line == "S1: c2+1 S2: c4+0 S3: c1+0 S4: d1+0 silenced: c3+0 "
+}
+
+test "random events keep lists, counts and rows sound" (seed: u64) {
+    let w = world()
+    let box = w.s.open_inbox(Filter { tab: .Unread })
+    let x = (seed * 7919 + 12345) % 2147483648
+    for step in 0..400 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let n = (x >> 8) % 40
+        let a = if x % 3 == 0 { w.wa } else { w.sl }
+        let kind = (x >> 4) % 10
+        if kind < 4 { w.s.tell(a, .Message { msg: msg(a, "c1", n, if n % 3 == 0 { "me" } else { "ana" }), fresh: n % 4 != 0 }) }
+        else if kind == 4 { w.s.tell(a, .Removed { chat: "c1", ids: ["m${n + 10000}"], why: .Deleted }) }
+        else if kind == 5 { w.s.tell(a, page(a, "c1", .Newest, n, 40, n > 0, false)) }
+        else if kind == 6 { w.s.tell(a, page(a, "c1", .Around("m${n + 10000}"), n, n + 5, true, true)) }
+        else if kind == 7 { w.s.tell(a, .Conn(if n % 2 == 0 { .Offline } else { .Ready })) }
+        else if kind == 8 { let r = w.s.issue(a, say(a, "s$step")); if n % 2 == 0 { w.s.tell(a, .Sent { chat: "c1", local: "local:${r.id.n}", id: "m${n + 10000}", at: T0 + n.to_i64() * model.SECOND }) } }
+        else { let u = w.s.slot(a, if n % 2 == 0 { "c1" } else { "d1" }); w.s.go(u); if n % 5 == 0 { w.s.trim(1, 6) } }
+        if step % 4 == 0 { let bad = w.s.unsound(); std.test.assert_eq("step $step $bad ${w.s.texts(w.s.main_line(a, "c1"))}", bad, "") }
+    }
+    assert w.s.unsound() == ""
+    assert w.s.inbox(box).len() <= 4
+}

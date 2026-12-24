@@ -1,0 +1,316 @@
+/// Everything the app knows, in memory. `apply` takes what adapters send, `issue` what the user asks,
+/// `tick` the clock. All the rest reads. Slots (`u64`) of chats, people and messages stay valid until
+/// that thing is gone; ids are for the network and for disk.
+namespace store
+
+pub const NONE: u64 = 18446744073709551615
+/// Local messages sort after every real one.
+const LOCAL: i64 = 4611686018427387904
+
+@derive(Eq, Hash) struct CellKey { chat: u64, id: str }
+
+struct Cell {
+    msg: model.Message
+    chat: u64
+    order: i64
+    local: bool
+    /// `Store.seq` when it came by a live event; a page asked before that does not remove it.
+    born: u64
+    /// `Store.seq` of the last live change; a page asked before that does not overwrite it.
+    touched: u64
+    rev: u64
+    refs: u32
+}
+
+pub struct AccountState {
+    pub info: model.Account
+    pub conn: model.Conn = .Off
+    pub prefs: model.Prefs = model.Prefs {}
+    pub presence: model.Presence = .Unknown
+    pub pause: model.Pause = model.Pause {}
+    pub sections: Vec<model.SectionDef> = []
+    pub emoji: Vec<model.CustomEmoji> = []
+    pub slash: Vec<model.SlashCommand> = []
+    pub threads_unread: bool = false
+    pub threads_mentions: u32 = 0
+    pub activity_unread: u32 = 0
+    pub gone: bool = false
+    pub rev: u64 = 0
+    /// Moves when `sidebar` would give other rows.
+    pub sidebar_rev: u64 = 0
+    pub emoji_rev: u64 = 0
+    tally: Tally = Tally {}
+}
+
+/// Where a chat is in every inbox: pins first, then the newest.
+@derive(Copy, Eq) struct Rank { pin: i64, at: i64, slot: u64 }
+
+pub struct ChatState {
+    pub chat: model.Chat
+    pub account: u64
+    pub gone: bool = false
+    pub draft: bool = false
+    pub rev: u64 = 0
+    /// Mentions the store counted, when the network does not.
+    mentions: u32 = 0
+    line: u64
+    rank: Rank
+    tally: Tally = Tally {}
+    entry: u64
+    use_score: f64 = 0.0
+    use_at: i64 = 0
+}
+
+pub struct PersonState {
+    pub person: model.Person
+    pub account: u64
+    pub presence: model.Presence = .Unknown
+    pub last_seen: i64 = 0
+    pub pause: model.Pause = model.Pause {}
+    pub vip: bool = false
+    pub rev: u64 = 0
+    pub direct: u64
+    entry: u64
+}
+
+pub struct TypingState { pub chat: u64, pub root: str, pub person: str, pub name: str, pub state: model.Typing, until: i64, at: i64 }
+
+pub struct Draft { pub text: model.Rich, pub reply: str = "", pub at: i64 = 0 }
+
+pub struct FeedState {
+    pub items: Vec<model.FeedItem> = []
+    pub next: str = ""
+    pub loaded: bool = false
+    pub loading: bool = false
+    pub stale: bool = false
+    pub problem: Option<model.Problem> = .None
+    pub rev: u64 = 0
+}
+
+/// Local offsets from UTC, in seconds. `moves` are the changes (summer time), oldest first.
+pub struct ZoneMove { pub at: i64, pub offset: i64 }
+pub struct Zone { pub offset: i64 = 0, pub moves: Vec<ZoneMove> = [] }
+
+struct Orphan { seq: u64, gone: bool, delivery: model.Delivery, msg: Option<model.Message> }
+
+@derive(Eq, Hash) struct PickKey { chat: u64, id: str, block: str, action: str }
+
+pub struct Store {
+    pub now: i64
+    pub focused: bool = true
+    /// The open chat, and the open thread in it.
+    pub front: u64
+    pub front_root: str = ""
+    pub accounts: Vec<AccountState> = []
+    pub chats: Vec<ChatState> = []
+    pub people: Vec<PersonState> = []
+    /// The newest is first; the open chat is in it too.
+    pub recents: Vec<u64> = []
+    /// Notifications to show. The app takes them after each `apply`.
+    pub notes: Vec<Note> = []
+    /// Moves with every visible change.
+    pub rev: u64 = 1
+    /// Moves when a name, photo, status or presence changes.
+    pub people_rev: u64 = 1
+    pub fetch_rev: u64 = 1
+    pub typing_rev: u64 = 1
+    pub player: model.Player = model.Player {}
+    pub notifications_on: bool = true
+    chat_ix: Map<model.ChatKey, u64>
+    person_ix: Map<model.PersonKey, u64>
+    /// Direct chats that came before their people.
+    waiting: Map<model.PersonKey, u64>
+    inboxes: Vec<Inbox> = []
+    slab: Vec<Vec<Cell>> = []
+    cells: u64 = 0
+    free: Vec<u64> = []
+    cell_ix: Map<CellKey, u64>
+    lines: Vec<Timeline> = []
+    threads: Vec<ThreadState> = []
+    thread_ix: Map<CellKey, u64>
+    zone: Zone = Zone {}
+    seq: u64 = 1
+    next_request: u64 = 1
+    pending: Map<u64, Pending>
+    orphans: Map<CellKey, Orphan>
+    orphan_ring: Vec<CellKey> = []
+    orphan_at: u64 = 0
+    saved: Set<CellKey>
+    typing: Vec<TypingState> = []
+    drafts: Map<model.Place, Draft>
+    fetches: Map<model.AssetKey, model.Fetch>
+    uploads: Map<str, Vec<(u64, u64)>>
+    picks: Map<PickKey, model.Pick>
+    feeds: Map<model.FeedKey, FeedState>
+    profiles: Map<(model.AccountId, str, str), model.Profile>
+    notified: Vec<str> = []
+    notified_at: u64 = 0
+    finder: Finder = Finder {}
+    no_rows: Vec<Row> = []
+}
+
+pub fn Store.new(now: i64) -> Store {
+    Store {
+        now, front: NONE
+        chat_ix: Map.with_capacity(1024), person_ix: Map.with_capacity(4096), waiting: Map.new()
+        cell_ix: Map.with_capacity(65536), thread_ix: Map.new()
+        pending: Map.new(), orphans: Map.new(), saved: Set.new(), drafts: Map.new(), fetches: Map.new()
+        uploads: Map.new(), picks: Map.new(), feeds: Map.new(), profiles: Map.new()
+    }
+}
+
+fn Store.bump(mut s: Store) -> u64 { s.rev += 1; s.rev }
+
+/// `key` is the name on disk. The id is for this run.
+pub fn Store.add_account(mut s: Store, network: model.Network, key: str, caps: model.Caps) -> model.AccountId {
+    let id = model.AccountId { n: s.accounts.len().to_u32() }
+    let rev = s.bump()
+    s.accounts.push(AccountState { info: model.Account { id, key: key.clone(), network, caps }, rev, sidebar_rev: rev })
+    id
+}
+
+pub fn Store.remove_account(mut s: Store, id: model.AccountId) {
+    let a = id.n.to_u64()
+    for c in 0..s.chats.len() { if s.chats[c].account == a && !s.chats[c].gone { s.drop_chat(c) } }
+    for p in 0..s.people.len() {
+        if s.people[p].account == a {
+            s.finder.kill(s.people[p].entry)
+            let _ = s.person_ix.remove(model.PersonKey.new(id, s.people[p].person.id))
+        }
+    }
+    let k: u64 = 0
+    while k < s.typing.len() { if s.chats[s.typing[k].chat].account == a { let _ = s.typing.try_remove(k) } else { k += 1 } }
+    s.accounts[a].gone = true
+    s.accounts[a].sections = []
+    s.accounts[a].rev = s.bump()
+}
+
+pub fn Store.account(s: Store, id: model.AccountId) -> view AccountState { s.accounts[id.n.to_u64()] }
+pub fn Store.caps(s: Store, id: model.AccountId) -> model.Caps { s.accounts[id.n.to_u64()].info.caps }
+
+pub fn Store.find_chat(s: Store, key: model.ChatKey) -> Option<u64> { s.chat_ix.lookup(key) }
+pub fn Store.find_person(s: Store, key: model.PersonKey) -> Option<u64> { s.person_ix.lookup(key) }
+
+fn Store.chat_slot(s: Store, account: model.AccountId, id: str) -> Option<u64> { s.chat_ix.lookup(model.ChatKey.new(account, id)) }
+
+pub fn Store.find_message(s: Store, key: model.MsgKey) -> Option<u64> {
+    let .Some(c) = s.find_chat(key.chat) else { return .None }
+    s.cell_ix.lookup(CellKey { chat: c, id: key.id.clone() })
+}
+
+pub fn Store.message(s: Store, slot: u64) -> view model.Message {
+    let c = s.cell(slot)
+    c.msg
+}
+
+fn Store.cell(s: Store, slot: u64) -> view Cell { let b = s.slab[slot >> 6]; b[slot & 63] }
+
+/// The name to show for a chat. Empty only for a group without a name.
+pub fn Store.chat_name(s: Store, slot: u64) -> str {
+    let c = s.chats[slot].chat
+    if !c.name.is_empty() { return c.name.clone() }
+    if !c.person.is_empty() {
+        if s.find_person(model.PersonKey.new(c.key.account, c.person)) is .Some(p) { return s.people[p].person.shown() }
+    }
+    c.phone.clone()
+}
+
+/// The name to show for a person, with what the message says about the author as a fallback.
+pub fn Store.person_name(s: Store, account: model.AccountId, id: str, fallback: str) -> str {
+    if s.find_person(model.PersonKey.new(account, id)) is .Some(p) { return s.people[p].person.shown() }
+    if fallback.is_empty() { id.clone() } else { fallback.clone() }
+}
+
+pub fn Store.author_name(s: Store, m: model.Message) -> str {
+    if m.author.app && !m.author.name.is_empty() { return m.author.name.clone() }
+    s.person_name(m.key.chat.account, m.author.id, m.author.name)
+}
+
+pub fn Store.fetch(s: Store, account: model.AccountId, id: str) -> model.Fetch {
+    s.fetches.lookup(model.AssetKey { account, id: id.clone() }) ?? .Idle
+}
+
+/// Path of a picture when it is on disk.
+pub fn Store.pic_path(s: Store, account: model.AccountId, pic: model.Pic) -> Option<str> {
+    match pic {
+        .None => .None
+        .Path(p) => .Some(p.clone())
+        .Remote(url) => if s.fetch(account, url) is .Ready(p) { .Some(p.clone()) } else { .None }
+    }
+}
+
+/// Bytes sent and total, for each file of a local message.
+pub fn Store.upload(s: Store, local: str) -> Vec<(u64, u64)> { s.uploads.lookup(local) ?? [] }
+
+pub fn Store.feed(s: Store, account: model.AccountId, kind: model.FeedKind) -> Option<view FeedState> {
+    s.feeds.get_view(model.FeedKey { account, kind: kind.clone() })
+}
+
+/// `person` or `chat` can be empty, as in `model.Profile`.
+pub fn Store.profile(s: Store, account: model.AccountId, person: str, chat: str) -> Option<view model.Profile> {
+    s.profiles.get_view((account, person.clone(), chat.clone()))
+}
+
+/// The answer in a control: what the user picked, else what the app set.
+pub fn Store.pick(s: Store, slot: u64, c: model.Control) -> model.Pick {
+    let m = s.cell(slot)
+    s.picks.lookup(PickKey { chat: m.chat, id: m.msg.key.id.clone(), block: c.block.clone(), action: c.action.clone() }) ?? c.initial.clone()
+}
+
+pub fn Store.set_pick(mut s: Store, slot: u64, c: model.Control, move pick: model.Pick) {
+    let key = PickKey { chat: s.cell(slot).chat, id: s.cell(slot).msg.key.id.clone(), block: c.block.clone(), action: c.action.clone() }
+    s.picks.insert(move key, move pick)
+    s.touch(slot)
+}
+
+pub fn Store.draft(s: Store, place: model.Place) -> Option<view Draft> { s.drafts.get_view(place) }
+
+/// Newest first.
+pub fn Store.all_drafts(s: Store) -> Vec<model.Place> {
+    let v: Vec<(i64, model.Place)> = []
+    s.drafts.for_each { k, d => v.push((d.at, k.clone())) }
+    v.sort_by { a, b => b.0.cmp(a.0) }
+    [x.1.clone() for x in v]
+}
+
+/// A blank text without a reply removes the draft.
+pub fn Store.set_draft(mut s: Store, place: model.Place, move text: model.Rich, reply: str) {
+    let empty = text.is_blank() && reply.is_empty()
+    let had = s.drafts.contains(place)
+    if empty { let _ = s.drafts.remove(place) } else { s.drafts.insert(place.clone(), Draft { text: move text, reply: reply.clone(), at: s.now }) }
+    if had == !empty { return }
+    if s.find_chat(place.chat) is .Some(c) {
+        let any = false
+        s.drafts.for_each { k, _ => if k.chat == place.chat { any = true } }
+        s.chats[c].draft = any
+        s.chats[c].rev = s.bump()
+        let a = s.chats[c].account
+        s.accounts[a].sidebar_rev = s.rev
+    }
+}
+
+pub fn Store.set_zone(mut s: Store, move zone: Zone) {
+    s.zone = move zone
+    s.regroup_all()
+}
+
+/// Days since 1970 in local time.
+pub fn Store.day_of(s: Store, at: i64) -> i64 {
+    let secs = floor_div(at, model.SECOND)
+    let off = s.zone.offset
+    for m in s.zone.moves { if at >= m.at { off = m.offset } }
+    floor_div(secs + off, 86400)
+}
+
+fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b < 0 { q - 1 } else { q }
+}
+
+fn splice<T: std.Copy>(mut v: Vec<T>, at: u64, del: u64, ins: Vec<T>) {
+    if at + del == v.len() { v.truncate(at); v.append_copy(ins); return }
+    let tail: Vec<T> = v.slice(at + del, v.len())
+    v.truncate(at)
+    v.append_copy(ins)
+    v.append_copy(tail)
+}

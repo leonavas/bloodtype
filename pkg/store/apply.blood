@@ -1,0 +1,395 @@
+namespace store
+
+/// Takes one event. Gives the answer for the view that asked, when there is one.
+pub fn Store.apply(mut s: Store, move e: model.Envelope) -> Option<model.Settled> {
+    let a = e.account.n.to_u64()
+    if a >= s.accounts.len() || s.accounts[a].gone { return .None }
+    s.seq += 1
+    let id = e.account
+    let asked = s.seq
+    if s.pending.get_view(e.request.n) is .Some(p) { asked = p.seq }
+    match move e.event {
+        .Progress { got, total } => return .Some(model.Settled { account: id, request: e.request, outcome: .Progress { got, total } })
+        .Done => { s.finish(e.request); return .Some(model.Settled { account: id, request: e.request, outcome: .Done }) }
+        .Reply(r) => { s.finish(e.request); return .Some(model.Settled { account: id, request: e.request, outcome: .Reply(move r) }) }
+        .Problem(p) => { s.fail(e.request, p); return .Some(model.Settled { account: id, request: e.request, outcome: .Problem(move p) }) }
+        x => s.reduce(a, move x, asked)
+    }
+    .None
+}
+
+fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
+    let id = s.accounts[a].info.id
+    match move e {
+        .Conn(c) => s.on_conn(a, move c)
+        .AccountInfo { name, detail, pic, me, url, paid, admin, business } => {
+            let old = s.accounts[a].info.me.clone()
+            s.accounts[a].info = model.Account { id, key: s.accounts[a].info.key.clone(), network: s.accounts[a].info.network, caps: s.accounts[a].info.caps, name: move name, detail: move detail, pic: move pic, me: me.clone(), paid, admin, business, url: move url }
+            s.accounts[a].rev = s.bump()
+            if old != me { for c in 0..s.chats.len() { if s.chats[c].account == a { s.resettle(c); s.index_chat(c) } } }
+        }
+        .Caps(c) => { s.accounts[a].info.caps = c; s.accounts[a].rev = s.bump(); s.resettle_account(a) }
+        .Prefs(p) => { s.accounts[a].prefs = move p; s.accounts[a].rev = s.bump(); s.accounts[a].sidebar_rev = s.rev }
+        .MyPresence(p) => { s.accounts[a].presence = p; s.accounts[a].rev = s.bump() }
+        .MyPause(p) => { s.accounts[a].pause = p; s.accounts[a].rev = s.bump() }
+        .Chats { chats, full } => s.on_chats(a, move chats, full)
+        .ChatsGone(ids) => for x in ids { if s.chat_slot(id, x) is .Some(c) { s.drop_chat(c) } }
+        .Chat { id: chat, field } => if s.chat_slot(id, chat) is .Some(c) { let _ = s.put_chat(c, move field) }
+        .Cleared { chat, gone } => if s.chat_slot(id, chat) is .Some(c) { s.clear_chat(c); if gone { s.drop_chat(c) } }
+        .Sections(v) => { s.accounts[a].sections = move v; s.accounts[a].sidebar_rev = s.bump() }
+        .People(v) => for p in move v { s.on_person(a, move p) }
+        .Presence { person, presence, last_seen } => if s.person_slot(a, person) is .Some(p) {
+            if s.people[p].presence != presence || s.people[p].last_seen != last_seen {
+                s.people[p].presence = presence
+                s.people[p].last_seen = last_seen
+                s.people[p].rev = s.bump()
+            }
+        }
+        .Paused { person, pause } => if s.person_slot(a, person) is .Some(p) { s.people[p].pause = pause; s.people[p].rev = s.bump() }
+        .Vips(v) => for p in 0..s.people.len() {
+            if s.people[p].account == a {
+                let on = v.contains(s.people[p].person.id)
+                if on != s.people[p].vip { s.people[p].vip = on; s.people[p].rev = s.bump() }
+            }
+        }
+        .Typing { chat, root, person, name, state } => if s.chat_slot(id, chat) is .Some(c) { s.on_typing(c, move root, move person, move name, state) }
+        .Page(p) => s.on_page(a, move p, asked)
+        .Message { msg, fresh } => s.on_message(a, move msg, fresh)
+        .Patch { chat, ids, field } => if s.chat_slot(id, chat) is .Some(c) { for x in ids { let _ = s.patch(c, x, field.clone()) } }
+        .React { chat, id: msg, emoji, person, mine, on } => if s.chat_slot(id, chat) is .Some(c) { s.on_react(c, msg, emoji, person, mine, on) }
+        .ReactedToMe { chat, id: msg, root, emoji, person, text, at } => if s.chat_slot(id, chat) is .Some(c) { s.notify_reaction(c, move msg, move root, move emoji, move person, move text, at) }
+        .Removed { chat, ids, why: _ } => if s.chat_slot(id, chat) is .Some(c) { s.on_removed(c, ids) }
+        .Delivery { chat, ids, state } => if s.chat_slot(id, chat) is .Some(c) { s.on_delivery(c, ids, state) }
+        .Sent { chat, local, id: msg, at } => if s.chat_slot(id, chat) is .Some(c) { s.confirm(c, local, msg, at) }
+        .ThreadState { chat, root, followed, read_to, unread, mentions } => if s.chat_slot(id, chat) is .Some(c) {
+            let t = s.thread_for(c, root)
+            s.threads[t].followed = followed
+            s.threads[t].read_to = read_to
+            s.threads[t].unread = unread
+            s.threads[t].mentions = mentions
+            let _ = s.patch(c, root, .Followed(followed))
+            let _ = s.bump()
+        }
+        .ThreadTotals { unread, mentions } => {
+            s.accounts[a].threads_unread = unread
+            s.accounts[a].threads_mentions = mentions
+            s.accounts[a].sidebar_rev = s.bump()
+        }
+        .ActivityTotal { unread } => { s.accounts[a].activity_unread = unread; s.accounts[a].rev = s.bump() }
+        .Feed { kind, items, append, next } => s.on_feed(a, move kind, move items, append, move next)
+        .FeedItem { kind, item } => s.on_feed_item(a, move kind, move item)
+        .FeedGone { kind, ids } => {
+            let key = s.feed_key(a, move kind)
+            if s.feeds.remove(key) is .Some(f) { f.items.retain { x => !ids.contains(x.id) }; f.rev = s.bump(); s.feeds.insert(move key, move f) }
+        }
+        .FeedStale(kind) => {
+            let key = s.feed_key(a, move kind)
+            if s.feeds.remove(key) is .Some(f) { f.stale = true; f.rev = s.bump(); s.feeds.insert(move key, move f) }
+        }
+        .Fetch { id: asset, state } => { s.fetches.insert(model.AssetKey { account: id, id: move asset }, move state); s.fetch_rev = s.bump() }
+        .Upload { local, file, got, total } => s.on_upload(local, file.to_u64(), got, total)
+        .Profile(p) => { s.profiles.insert((id, p.person.clone(), p.chat.clone()), move p); s.people_rev = s.bump() }
+        .Emoji(v) => { s.accounts[a].emoji = move v; s.accounts[a].emoji_rev = s.bump() }
+        .Slash(v) => { s.accounts[a].slash = move v; s.accounts[a].rev = s.bump() }
+        .Player(p) => { s.player = move p; let _ = s.bump() }
+        .OpenOutside { chat, id: msg } => s.push_note(Note { kind: .Outside, account: id, chat: move chat, msg: move msg, at: s.now })
+        .Notice(p) => s.push_note(Note { kind: .Problem, account: id, text: move p.code, detail: move p.text, at: s.now })
+        .Progress { .. } | .Done | .Reply(_) | .Problem(_) => {}
+    }
+}
+
+fn Store.resettle_account(mut s: Store, a: u64) { for c in 0..s.chats.len() { if s.chats[c].account == a && !s.chats[c].gone { s.resettle(c) } } }
+
+fn Store.on_conn(mut s: Store, a: u64, move c: model.Conn) {
+    if s.accounts[a].conn == c { return }
+    let down = !(c is .Ready | .Syncing { .. })
+    if down && s.accounts[a].conn.is_live() {
+        if !s.accounts[a].info.caps.replays { s.unanchor(a) }
+        let k: u64 = 0
+        while k < s.typing.len() { if s.chats[s.typing[k].chat].account == a { let _ = s.typing.try_remove(k) } else { k += 1 } }
+        s.typing_rev = s.bump()
+        for p in mut s.people { if p.account == a { p.presence = .Unknown } }
+    }
+    s.accounts[a].conn = move c
+    s.accounts[a].rev = s.bump()
+}
+
+fn Store.on_chats(mut s: Store, a: u64, move chats: Vec<model.Chat>, full: bool) {
+    if full {
+        let here: Set<str> = Set.new()
+        for c in chats { let _ = here.insert(c.key.id.clone()) }
+        for c in 0..s.chats.len() {
+            if s.chats[c].account == a && !s.chats[c].gone && !here.contains(s.chats[c].chat.key.id) { s.drop_chat(c) }
+        }
+    }
+    for c in move chats { s.on_chat(a, move c) }
+}
+
+fn Store.on_chat(mut s: Store, a: u64, move c: model.Chat) {
+    let live = s.accounts[a].info.caps.counts_live
+    let .Some(i) = s.chat_ix.lookup(c.key) else {
+        let i = s.chats.len()
+        s.chat_ix.insert(c.key.clone(), i)
+        s.chats.push(ChatState { chat: move c, account: a, line: NONE, rank: Rank { pin: 0, at: 0, slot: i }, entry: NONE })
+        s.link_person(i)
+        s.settle(i)
+        s.index_chat(i)
+        return
+    }
+    let old = s.chats[i].chat
+    if live && old.unread.latest > c.unread.latest { c.unread = old.unread }
+    if c.last.id.is_empty() || (live && old.last.at > c.last.at) { c.last = old.last.clone(); c.at = std.num.max(c.at, old.at) }
+    if c.last.id == old.last.id { c.last.delivery = raise(old.last.delivery, c.last.delivery) }
+    if !s.chats[i].gone && c == old { return }
+    let named = s.chats[i].gone || c.name != old.name || c.kind != old.kind || c.person != old.person || c.phone != old.phone || c.shelf != old.shelf || c.membership != old.membership
+    if !c.unread.any && c.unread.count == 0 { s.chats[i].mentions = 0 }
+    s.lift(i)
+    s.chats[i].chat = move c
+    s.chats[i].gone = false
+    s.link_person(i)
+    s.settle(i)
+    if named { s.index_chat(i) }
+}
+
+/// Changes one field of a chat, and gives the old value.
+fn Store.put_chat(mut s: Store, c: u64, move f: model.ChatField) -> model.ChatField {
+    let named = f is .Name(_) | .Kind(_) | .Shelf(_) | .Membership(_)
+    if f is .Unread(u) {
+        if !u.any && u.count == 0 { s.chats[c].mentions = 0 }
+        if s.accounts[s.chats[c].account].info.caps.counts_live && s.chats[c].chat.unread.latest > u.latest && u.read_to < s.chats[c].chat.unread.latest && u.any { return move f }
+    }
+    s.lift(c)
+    let old = s.chats[c].chat.put(move f)
+    s.settle(c)
+    if named { s.index_chat(c) }
+    old
+}
+
+fn Store.link_person(mut s: Store, c: u64) {
+    let ch = s.chats[c].chat
+    if !(ch.kind is .Direct | .App | .Myself | .Official) || ch.person.is_empty() { return }
+    if s.person_slot(s.chats[c].account, ch.person) is .Some(p) {
+        s.people[p].direct = c
+        s.finder.kill(s.people[p].entry)
+        s.people[p].entry = NONE
+    } else { s.waiting.insert(model.PersonKey.new(ch.key.account, ch.person), c) }
+}
+
+fn Store.drop_chat(mut s: Store, c: u64) {
+    s.clear_chat(c)
+    s.lift(c)
+    s.chats[c].gone = true
+    s.settle(c)
+    s.finder.kill(s.chats[c].entry)
+    s.chats[c].entry = NONE
+    s.recents.retain { x => x != c }
+    if s.front == c { s.front = NONE; s.front_root = "" }
+    for p in 0..s.people.len() { if s.people[p].direct == c { s.people[p].direct = NONE; s.index_person(p) } }
+}
+
+fn Store.clear_chat(mut s: Store, c: u64) {
+    for l in 0..s.lines.len() {
+        if s.lines[l].chat != c { continue }
+        let ids: Vec<u64> = []
+        for p in s.lines[l].spans { ids.append_copy(p.ids) }
+        let rev = s.bump()
+        s.lines[l].spans = [Stretch { start: true, end: true, shown: true, serial: rev }]
+        s.lines[l].edits = []
+        s.lines[l].rev = rev
+        for x in ids { s.release(x) }
+    }
+    s.chats[c].mentions = 0
+    s.lift(c)
+    s.chats[c].chat.last = model.Last {}
+    s.chats[c].chat.unread = model.Unread { latest: s.chats[c].chat.unread.latest, read_to: s.chats[c].chat.unread.read_to }
+    s.settle(c)
+}
+
+fn Store.person_slot(s: Store, a: u64, id: str) -> Option<u64> { s.person_ix.lookup(model.PersonKey.new(s.accounts[a].info.id, id)) }
+
+fn Store.on_person(mut s: Store, a: u64, move p: model.Person) {
+    let key = model.PersonKey.new(s.accounts[a].info.id, p.id)
+    if s.person_ix.lookup(key) is .Some(i) {
+        if s.people[i].person == p { return }
+        let gone = s.people[i].person.deleted != p.deleted
+        let rev = s.bump()
+        s.people[i].person = move p
+        s.people[i].rev = rev
+        s.people_rev = rev
+        let c = s.people[i].direct
+        if c == NONE { s.index_person(i) } else { if gone { s.resettle(c) }; s.chats[c].rev = rev; s.index_chat(c) }
+        return
+    }
+    let direct = s.waiting.remove(key) ?? NONE
+    let i = s.people.len()
+    s.people.push(PersonState { person: move p, account: a, direct, entry: NONE, rev: s.rev + 1 })
+    s.person_ix.insert(move key, i)
+    s.people_rev = s.bump()
+    if direct == NONE { s.index_person(i) } else { s.resettle(direct); s.index_chat(direct) }
+}
+
+fn Store.on_typing(mut s: Store, c: u64, move root: str, move person: str, move name: str, state: model.Typing) {
+    s.stop_typing(c, person)
+    if state == .Stopped { return }
+    let secs = s.accounts[s.chats[c].account].info.caps.typing_secs
+    s.typing.push(TypingState { chat: c, root: move root, person: move person, name: move name, state, until: s.now + secs.to_i64() * model.SECOND, at: s.now })
+}
+
+fn Store.stop_typing(mut s: Store, c: u64, person: str) {
+    let n = s.typing.len()
+    s.typing.retain { t => t.chat != c || t.person != person }
+    let _ = n
+    s.typing_rev = s.bump()
+}
+
+/// Who writes there now, the last one first.
+pub fn Store.typing_in(s: Store, chat: u64, root: str) -> Vec<TypingState> {
+    let out: Vec<TypingState> = []
+    let i = s.typing.len()
+    while i > 0 {
+        i -= 1
+        let t = s.typing[i]
+        if t.chat == chat && t.root == root && t.until > s.now { out.push(t.clone()) }
+    }
+    out
+}
+
+fn Store.on_upload(mut s: Store, local: str, file: u64, got: u64, total: u64) {
+    let v = s.uploads.lookup(local) ?? []
+    while v.len() <= file { v.push((0, 0)) }
+    v[file] = (got, total)
+    s.uploads.insert(local.clone(), move v)
+    let _ = s.bump()
+    for x in 0..s.chats.len() {
+        if s.cell_ix.lookup(CellKey { chat: x, id: local.clone() }) is .Some(i) { s.touch(i); return }
+    }
+}
+
+fn Store.feed_key(s: Store, a: u64, move kind: model.FeedKind) -> model.FeedKey { model.FeedKey { account: s.accounts[a].info.id, kind: move kind } }
+
+fn Store.on_feed(mut s: Store, a: u64, move kind: model.FeedKind, move items: Vec<model.FeedItem>, append: bool, move next: str) {
+    let id = s.accounts[a].info.id
+    if kind is .Later {
+        for x in items {
+            if x.entry is .Later { chat, msg, .. } {
+                if msg is .Some(m) { if s.chat_slot(id, chat) is .Some(c) { let _ = s.patch(c, m.key.id, .Saved(true)) } }
+            }
+        }
+    }
+    let key = model.FeedKey { account: id, kind: move kind }
+    let f = s.feeds.remove(key) ?? FeedState {}
+    if append {
+        for x in move items { if !(f.items.any { y => y.id == x.id }) { f.items.push(move x) } }
+    } else { f.items = move items }
+    f.next = move next
+    f.loaded = true
+    f.loading = false
+    f.stale = false
+    f.problem = .None
+    f.rev = s.bump()
+    s.feeds.insert(move key, move f)
+}
+
+fn Store.on_feed_item(mut s: Store, a: u64, move kind: model.FeedKind, move item: model.FeedItem) {
+    let key = s.feed_key(a, move kind)
+    let .Some(f) = s.feeds.remove(key) else { return }
+    let known = f.items.find_index { x => x.id == item.id } ?? NONE
+    if known != NONE { f.items[known] = move item } else {
+        let at = f.items.find_index { x => x.at <= item.at } ?? f.items.len()
+        let _ = f.items.insert(at, move item) ?? ()
+    }
+    f.rev = s.bump()
+    s.feeds.insert(move key, move f)
+}
+
+/// Moves the clock: typing, mutes, pauses and statuses end here. Call at `next_deadline`, and after waking up.
+pub fn Store.tick(mut s: Store, now: i64) {
+    let was = s.now
+    s.now = now
+    let n = s.typing.len()
+    s.typing.retain { t => t.until > now }
+    if s.typing.len() != n { s.typing_rev = s.bump() }
+    for c in 0..s.chats.len() { let m = s.chats[c].chat.mute; if m > was && m <= now { s.resettle(c) } }
+    for a in 0..s.accounts.len() { let u = s.accounts[a].pause.until; if u > was && u <= now { s.accounts[a].rev = s.bump() } }
+    for p in 0..s.people.len() {
+        let u = s.people[p].person.status.until
+        let v = s.people[p].pause.until
+        if (u > was && u <= now) || (v > was && v <= now) { let r = s.bump(); s.people[p].rev = r; s.people_rev = r }
+    }
+}
+
+/// When `tick` has something to do next, or 0. Declare one timer for it, and no other.
+pub fn Store.next_deadline(s: Store) -> i64 {
+    let best = std.i64.MAX
+    for t in s.typing { if t.until > s.now { best = std.num.min(best, t.until) } }
+    for c in s.chats { if c.chat.mute > s.now && !c.gone { best = std.num.min(best, c.chat.mute) } }
+    for a in s.accounts { if a.pause.until > s.now { best = std.num.min(best, a.pause.until) } }
+    for p in s.people {
+        if p.person.status.until > s.now { best = std.num.min(best, p.person.status.until) }
+        if p.pause.until > s.now { best = std.num.min(best, p.pause.until) }
+    }
+    if best == std.i64.MAX { 0 } else { best }
+}
+
+/// Opens a chat: it goes to the front, the "New" line is set, and it counts as used. Then issue `Command.Open`.
+pub fn Store.go(mut s: Store, chat: u64) {
+    let was = s.front
+    if was != chat {
+        s.front = chat
+        s.front_root = ""
+        s.recents.retain { x => x != chat }
+        let _ = s.recents.insert(0, chat) ?? ()
+        s.recents.truncate(30)
+        s.resettle(was)
+        s.note_use(chat)
+    }
+    let u = s.chats[chat].chat.unread
+    let l = s.line_for(chat, "")
+    let old = s.lines[l].new_from
+    let waits = u.any || u.count > 0
+    s.lines[l].new_count = u.count
+    s.lines[l].new_wait = waits
+    s.lines[l].new_from = if waits && u.read_to > 0 { u.read_to + 1 } else { 0 }
+    if old > 0 {
+        for k in 0..s.lines[l].spans.len() {
+            let ids = s.lines[l].spans[k].ids
+            let i = s.seat(ids, old, "")
+            if i < ids.len() { let x = ids[i]; s.edit(l, k, i, 1, [x]) }
+        }
+    }
+    s.mark_new(l)
+    s.resettle(chat)
+}
+
+pub fn Store.leave(mut s: Store) { let c = s.front; s.front = NONE; s.front_root = ""; s.resettle(c) }
+
+pub fn Store.open_thread(mut s: Store, root: str) { s.front_root = root.clone(); if s.front != NONE { let _ = s.line_for(s.front, root) }; let _ = s.bump() }
+
+pub fn Store.set_focused(mut s: Store, on: bool) { if s.focused != on { s.focused = on; s.resettle(s.front) } }
+
+pub fn Store.thread(s: Store, chat: u64, root: str) -> Option<view ThreadState> {
+    s.threads.get_view(s.thread_ix.lookup(CellKey { chat, id: root.clone() }) ?? NONE)
+}
+
+/// Frees history of chats that were not open lately. The newest `keep` messages of each stay.
+pub fn Store.trim(mut s: Store, chats: u64, keep: u64) {
+    for l in 0..s.lines.len() {
+        let c = s.lines[l].chat
+        if c == s.front || (s.recents.find_index { x => x == c } ?? NONE) < chats { continue }
+        let n = s.lines[l].spans.len()
+        if n == 0 || !s.lines[l].spans[n - 1].end { continue }
+        while s.lines[l].spans.len() > 1 {
+            let ids = s.lines[l].spans[0].ids.clone()
+            let _ = s.lines[l].spans.try_remove(0)
+            for x in ids { s.release(x) }
+        }
+        s.show_stretch(l, 0)
+        let m = s.lines[l].spans[0].ids.len()
+        if m > keep {
+            let old = s.lines[l].spans[0].ids.slice(0, m - keep)
+            s.edit(l, 0, 0, m - keep, [])
+            s.lines[l].spans[0].start = false
+            for x in old { s.release(x) }
+        }
+    }
+}

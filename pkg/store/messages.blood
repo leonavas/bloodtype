@@ -1,0 +1,410 @@
+namespace store
+
+fn Store.alloc(mut s: Store, move c: Cell) -> u64 {
+    if s.free.try_pop() is .Some(i) { s.slab[i >> 6][i & 63] = move c; return i }
+    let i = s.cells
+    if i & 63 == 0 { s.slab.push(Vec.with_capacity<Cell>(64)) }
+    s.slab[i >> 6].push(move c)
+    s.cells += 1
+    i
+}
+
+fn Store.remember(mut s: Store, chat: u64, id: str, gone: bool, delivery: model.Delivery, move msg: Option<model.Message>) {
+    let key = CellKey { chat, id: id.clone() }
+    let o = Orphan { seq: s.seq, gone, delivery: delivery.clone(), msg: .None }
+    if s.orphans.remove(key) is .Some(old) {
+        o.gone = gone || old.gone
+        o.delivery = raise(old.delivery, delivery)
+        if msg.is_none() { o.msg = old.msg.clone() }
+    } else {
+        if s.orphan_ring.len() < 512 { s.orphan_ring.push(key.clone()) } else {
+            let old = std.mem.replace(mut s.orphan_ring[s.orphan_at & 511], key.clone())
+            let _ = s.orphans.remove(old)
+        }
+        s.orphan_at += 1
+    }
+    if msg.is_some() { o.msg = move msg }
+    s.orphans.insert(move key, move o)
+}
+
+/// Ticks go up only. A failure replaces only a send that is not confirmed.
+fn raise(old: model.Delivery, new: model.Delivery) -> model.Delivery {
+    if new is .Failed(_) | .Unsure { return if old.rank() < 3 { new.clone() } else { old.clone() } }
+    if new.rank() > old.rank() { new.clone() } else { old.clone() }
+}
+
+/// Adds or replaces a message in memory. `asked`: when the data was asked for; what changed after that stays.
+/// `.None` when it was deleted.
+fn Store.put(mut s: Store, chat: u64, move m: model.Message, asked: u64, live: bool) -> Option<u64> {
+    let key = CellKey { chat, id: m.key.id.clone() }
+    if s.orphans.lookup(key) is .Some(o) {
+        if o.gone { return .None }
+        if o.msg is .Some(late) { if o.seq > asked || late.edited > m.edited { let root = m.root.clone(); m = late.clone(); if m.root.is_empty() { m.root = move root } } }
+        m.delivery = raise(m.delivery, o.delivery)
+        let _ = s.orphans.remove(key)
+    }
+    if m.plain.is_empty() { m.fill_plain() }
+    if s.saved.contains(key) { m.saved = true }
+    let seq = if live { s.seq } else { 0 }
+    if s.cell_ix.lookup(key) is .Some(i) {
+        if s.cell(i).touched > asked { return .Some(i) }
+        let old = s.message(i)
+        m.saved = m.saved || old.saved
+        m.ephemeral = m.ephemeral || old.ephemeral
+        m.delivery = raise(old.delivery, m.delivery)
+        if m.local.is_empty() { m.local = old.local.clone() }
+        if m.edited < old.edited && m.kind != .Deleted { m.edited = old.edited; m.body = old.body.clone(); m.plain = old.plain.clone() }
+        if m == old { return .Some(i) }
+        if m.at != old.at {
+            if !s.move_cell(i, m.at) { return .None }
+        }
+        if m.body != s.message(i).body { s.forget_picks(chat, m.key.id) }
+        s.slab[i >> 6][i & 63].msg = move m
+        if live { s.slab[i >> 6][i & 63].touched = seq }
+        s.touch(i)
+        return .Some(i)
+    }
+    let rev = s.bump()
+    let i = s.alloc(Cell { order: m.at, local: false, born: seq, touched: 0, rev, refs: 0, chat, msg: move m })
+    s.cell_ix.insert(move key, i)
+    .Some(i)
+}
+
+fn Store.forget_picks(mut s: Store, chat: u64, id: str) {
+    if !s.picks.is_empty() { s.picks.retain { k, _ => k.chat != chat || k.id != id } }
+}
+
+/// Changes the place of a cell in its lines. False when the new place is in a hole, and the cell is gone.
+fn Store.move_cell(mut s: Store, i: u64, order: i64) -> bool {
+    let at: Vec<u64> = []
+    s.slab[i >> 6][i & 63].refs += 1
+    for l in s.lines_of(i) { if s.locate(l, i).is_some() { at.push(l); s.unplace(l, i) } }
+    s.slab[i >> 6][i & 63].order = order
+    s.slab[i >> 6][i & 63].msg.at = order
+    for l in at { let _ = s.place(l, i, true) }
+    let stays = s.cell(i).refs > 1
+    s.release(i)
+    stays
+}
+
+/// A cell nobody took is not kept.
+fn Store.sweep(mut s: Store, i: u64) {
+    if s.cell(i).refs == 0 { s.slab[i >> 6][i & 63].refs = 1; s.release(i) }
+}
+
+fn Store.on_message(mut s: Store, a: u64, move m: model.Message, fresh: bool) {
+    let account = s.accounts[a].info.id
+    let .Some(c) = s.chat_slot(account, m.key.chat.id) else { return }
+    if fresh { s.stop_typing(c, m.author.id) }
+    s.adopt_echo(c, m)
+    let known = s.cell_ix.lookup(CellKey { chat: c, id: m.key.id.clone() }).is_some()
+    let keep = if known { Option<model.Message>.None } else { Option<model.Message>.Some(m.clone()) }
+    let .Some(i) = s.put(c, move m, s.seq, true) else { return }
+    if known {
+        s.follow_last(c, i, false)
+        if fresh && s.accounts[a].info.caps.counts_live { s.count_unread(c, i) }
+        if fresh { s.notify_message(c, i) }
+        return
+    }
+    let main = s.message(i).root.is_empty() || s.message(i).broadcast
+    let newest = fresh || s.message(i).at >= s.chats[c].chat.at
+    let placed = false
+    if main { let l = s.line_for(c, ""); placed = s.place(l, i, newest) }
+    if !s.message(i).root.is_empty() {
+        let root = s.message(i).root.clone()
+        if s.thread_ix.lookup(CellKey { chat: c, id: root.clone() }) is .Some(t) {
+            if s.threads[t].line != NONE { placed = s.place(s.threads[t].line, i, fresh) || placed }
+        }
+        if fresh { s.count_reply(c, root, i) }
+    }
+    if fresh { s.count_unread(c, i) }
+    if fresh || newest { s.follow_last(c, i, fresh) }
+    if fresh { s.notify_message(c, i) }
+    if !placed {
+        s.sweep(i)
+        if !fresh { if move keep is .Some(x) { let id = x.key.id.clone(); s.remember(c, id, false, .None, .Some(move x)) } }
+    }
+    if main && s.chats[c].line != NONE { s.mark_new(s.chats[c].line) }
+}
+
+/// The network's copy of a local message, when it comes before the answer to the send.
+fn Store.adopt_echo(mut s: Store, c: u64, m: model.Message) {
+    if !m.mine || s.cell_ix.contains(CellKey { chat: c, id: m.key.id.clone() }) { return }
+    if !m.local.is_empty() { s.confirm(c, m.local, m.key.id, m.at); return }
+    let line = if m.root.is_empty() { s.chats[c].line } else {
+        if s.thread_ix.lookup(CellKey { chat: c, id: m.root.clone() }) is .Some(t) { s.threads[t].line } else { NONE }
+    }
+    if line == NONE { return }
+    let plain = m.plain.clone()
+    if plain.is_empty() { let x = m.clone(); x.fill_plain(); plain = x.plain.clone() }
+    let found = ""
+    for p in s.lines[line].spans {
+        for x in p.ids {
+            let y = s.cell(x)
+            if y.local && y.msg.delivery is .Unsure && y.msg.plain == plain && found.is_empty() { found = y.msg.key.id.clone() }
+        }
+    }
+    if !found.is_empty() { s.confirm(c, found, m.key.id, m.at) }
+}
+
+/// A local message is now a real one. When the real one is already here, the local one goes.
+fn Store.confirm(mut s: Store, c: u64, local: str, id: str, at: i64) {
+    let from = CellKey { chat: c, id: local.clone() }
+    let .Some(i) = s.cell_ix.lookup(from) else { return }
+    let to = CellKey { chat: c, id: id.clone() }
+    let _ = s.uploads.remove(local)
+    if s.cell_ix.contains(to) || (s.orphans.lookup(to) is .Some(o) && o.gone) {
+        for l in s.lines_of(i) { s.unplace(l, i) }
+        s.fix_last(c, local)
+        s.on_delivery(c, [id.clone()], .Sent)
+        return
+    }
+    let late: model.Delivery = .Sent
+    if s.orphans.lookup(to) is .Some(o) { late = raise(late, o.delivery) }
+    let lines: Vec<u64> = []
+    s.slab[i >> 6][i & 63].refs += 1
+    for l in s.lines_of(i) { if s.locate(l, i).is_some() { lines.push(l); s.unplace(l, i) } }
+    let _ = s.cell_ix.remove(from)
+    s.cell_ix.insert(move to, i)
+    let rev = s.bump()
+    let when = if at > 0 { at } else { s.message(i).at }
+    s.slab[i >> 6][i & 63].local = false
+    s.slab[i >> 6][i & 63].order = when
+    s.slab[i >> 6][i & 63].born = s.seq
+    s.slab[i >> 6][i & 63].rev = rev
+    s.slab[i >> 6][i & 63].msg.at = when
+    s.slab[i >> 6][i & 63].msg.local = local.clone()
+    s.slab[i >> 6][i & 63].msg.key.id = id.clone()
+    s.slab[i >> 6][i & 63].msg.delivery = raise(s.message(i).delivery, late)
+    for l in lines { let _ = s.place(l, i, true) }
+    if s.cell(i).refs == 1 { s.release(i); return }
+    s.slab[i >> 6][i & 63].refs -= 1
+    if s.message(i).root.is_empty() || s.message(i).broadcast { s.follow_last(c, i, true) }
+    if !s.message(i).root.is_empty() { let root = s.message(i).root.clone(); s.count_reply(c, root, i) }
+}
+
+/// One reply is told in many ways: count it only when it is newer than the last one.
+fn Store.count_reply(mut s: Store, c: u64, root: str, i: u64) {
+    let .Some(r) = s.cell_ix.lookup(CellKey { chat: c, id: root.clone() }) else { return }
+    let at = s.message(i).at
+    let who = s.message(i).author.id.clone()
+    if s.message(i).ephemeral || s.cell(i).local { return }
+    let x = s.message(r).replies.clone() ?? model.Replies {}
+    if at <= x.latest { return }
+    x.count += 1
+    x.latest = at
+    if !who.is_empty() && !x.people.contains(who) { x.people.push(move who); x.people_count = std.num.max(x.people_count, x.people.len().to_u32()) }
+    s.slab[r >> 6][r & 63].msg.replies = .Some(move x)
+    s.slab[r >> 6][r & 63].touched = s.seq
+    s.touch(r)
+}
+
+fn Store.count_unread(mut s: Store, c: u64, i: u64) {
+    let m = s.message(i)
+    if m.mine || m.silent || m.ephemeral || m.kind.is_notice() || (!m.root.is_empty() && !m.broadcast) { return }
+    let at = m.at
+    let caps = s.accounts[s.chats[c].account].info.caps
+    let u = s.chats[c].chat.unread
+    let said = m.mention != .None
+    let seen = c == s.front && s.focused
+    s.lift(c)
+    if caps.counts_live && at > u.latest {
+        u.latest = at
+        if !seen {
+            u.any = true
+            if s.chats[c].chat.kind.is_direct() { u.count += 1; u.mentions = .Some((u.mentions ?? 0) + 1) }
+            else if said { u.mentions = .Some((u.mentions ?? 0) + 1) }
+        }
+        s.chats[c].chat.unread = u
+    } else if u.mentions.is_none() && said && !seen { s.chats[c].mentions += 1 }
+    s.settle(c)
+}
+
+/// Keeps the last line of the chat, and its place in the list, with this message.
+fn Store.follow_last(mut s: Store, c: u64, i: u64, fresh: bool) {
+    let m = s.message(i)
+    if m.ephemeral || (!m.root.is_empty() && !m.broadcast) { return }
+    let l = s.chats[c].chat.last
+    let newer = m.at > l.at || (m.at == l.at && m.key.id >= l.id) || l.id.is_empty()
+    if !newer && l.id != m.key.id && l.id != m.local { return }
+    let next = m.last()
+    if next == l && s.chats[c].chat.at >= m.at { return }
+    let at = if m.silent || !fresh { s.chats[c].chat.at } else { std.num.max(s.chats[c].chat.at, m.at) }
+    s.lift(c)
+    s.chats[c].chat.last = move next
+    s.chats[c].chat.at = at
+    if fresh { s.chats[c].chat.open = true }
+    s.settle(c)
+}
+
+/// The last message went: the one before it takes its place, when it is loaded.
+fn Store.fix_last(mut s: Store, c: u64, id: str) {
+    if s.chats[c].chat.last.id != id { return }
+    let next = model.Last {}
+    let l = s.chats[c].line
+    if l != NONE && !s.lines[l].spans.is_empty() {
+        let k = s.lines[l].spans.len() - 1
+        let n = s.lines[l].spans[k].ids.len()
+        if s.lines[l].spans[k].end && n > 0 { next = s.message(s.lines[l].spans[k].ids[n - 1]).last() }
+    }
+    s.lift(c)
+    s.chats[c].chat.last = move next
+    s.settle(c)
+}
+
+fn Store.on_page(mut s: Store, a: u64, move p: model.Page, asked: u64) {
+    let .Some(c) = s.chat_slot(s.accounts[a].info.id, p.place.chat.id) else { return }
+    let line = s.line_for(c, p.place.root)
+    if p.cached && (s.lines[line].spans.any { x => !x.cached }) { return }
+    let thread = !p.place.root.is_empty()
+    let ids: Vec<u64> = []
+    let range = p.range.clone()
+    let anchor = match range {
+        .Before(id) | .After(id) => s.cell_ix.lookup(CellKey { chat: c, id: id.clone() }) ?? NONE
+        .Newest | .Around(_) => NONE
+    }
+    let older = p.older
+    let newer = p.newer
+    let cached = p.cached
+    for m in move p.msgs {
+        if !thread && !m.root.is_empty() && !m.broadcast { continue }
+        if s.put(c, move m, asked, false) is .Some(i) { ids.push(i) }
+    }
+    ids.sort_unstable_by { x, y =>
+        let p = s.cell(x)
+        let q = s.cell(y)
+        if p.order != q.order { p.order.cmp(q.order) } else { p.msg.key.id.cmp(q.msg.key.id) }
+    }
+    ids.dedup()
+    let floor = Spot { order: std.i64.MIN, id: "" }
+    let roof = Spot { order: std.i64.MAX, id: "" }
+    let first = !older && !(range is .After(_))
+    let last = !cached && (range is .Newest || (!newer && !(range is .Before(_))))
+    if ids.is_empty() && !first && !last { s.loaded(line, range); return }
+    let lo = if first { floor } else if range is .After(_) && anchor != NONE { s.spot(anchor) } else if ids.is_empty() { roof.clone() } else { s.spot(ids[0]) }
+    let hi = if last { roof } else if range is .Before(_) && anchor != NONE { s.spot(anchor) } else if ids.is_empty() { lo.clone() } else { s.spot(ids[ids.len() - 1]) }
+    let live = !s.accounts[a].conn.needs_user() && s.accounts[a].conn != .Offline
+    let k = s.merge(line, ids, lo, hi, first, last && live, cached, asked, anchor)
+    if s.lines[line].want is .Some(w) { if w == range { s.show_stretch(line, k); if !cached { s.lines[line].want = .None } } }
+    if !cached { s.loaded(line, range) }
+    s.mark_new(line)
+    if !thread && range is .Newest {
+        let ids = s.lines[line].spans[k].ids
+        if !ids.is_empty() { let x = ids[ids.len() - 1]; s.follow_last(c, x, false) }
+    }
+}
+
+fn Store.loaded(mut s: Store, line: u64, range: model.PageRange) {
+    match range {
+        .Newest | .Around(_) => s.lines[line].loading = false
+        .Before(_) => s.lines[line].loading_older = false
+        .After(_) => s.lines[line].loading_newer = false
+    }
+    s.lines[line].rev = s.bump()
+}
+
+fn Store.on_removed(mut s: Store, c: u64, ids: Vec<str>) {
+    for id in ids {
+        s.remember(c, id, true, .None, .None)
+        if s.cell_ix.lookup(CellKey { chat: c, id: id.clone() }) is .Some(i) { for l in s.lines_of(i) { s.unplace(l, i) } }
+        s.fix_last(c, id)
+        s.forget_picks(c, id)
+    }
+}
+
+fn Store.on_delivery(mut s: Store, c: u64, ids: Vec<str>, state: model.Delivery) {
+    for id in ids {
+        if s.cell_ix.lookup(CellKey { chat: c, id: id.clone() }) is .Some(i) {
+            let next = raise(s.message(i).delivery, state)
+            if next != s.message(i).delivery {
+                s.slab[i >> 6][i & 63].msg.delivery = move next
+                s.slab[i >> 6][i & 63].touched = s.seq
+                s.touch(i)
+            }
+        } else { s.remember(c, id, false, state, .None) }
+        if s.chats[c].chat.last.id == id {
+            let next = raise(s.chats[c].chat.last.delivery, state)
+            if next != s.chats[c].chat.last.delivery { s.chats[c].chat.last.delivery = move next; s.chats[c].rev = s.bump() }
+        }
+    }
+}
+
+/// Applies a field and gives the old value. `.None` when the message is not loaded.
+fn Store.patch(mut s: Store, c: u64, id: str, move f: model.MsgField) -> Option<model.MsgField> {
+    let key = CellKey { chat: c, id: id.clone() }
+    if f is .Saved(on) { if on { let _ = s.saved.insert(key.clone()) } else { let _ = s.saved.remove(key) } }
+    let .Some(i) = s.cell_ix.lookup(key) else { return .None }
+    let old = swap_field(mut s.slab[i >> 6][i & 63].msg, move f)
+    s.slab[i >> 6][i & 63].touched = s.seq
+    if old is .Body { .. } { s.forget_picks(c, id); s.follow_last(c, i, false) }
+    s.touch(i)
+    .Some(move old)
+}
+
+fn swap_field(mut m: model.Message, move f: model.MsgField) -> model.MsgField {
+    match move f {
+        .Starred(x) => .Starred(std.mem.replace(mut m.starred, x))
+        .Saved(x) => .Saved(std.mem.replace(mut m.saved, x))
+        .Pinned { on, by } => .Pinned { on: std.mem.replace(mut m.pinned, on), by: std.mem.replace(mut m.pinned_by, move by) }
+        .Followed(x) => {
+            let r = m.replies.clone() ?? model.Replies {}
+            let was = r.followed
+            r.followed = x
+            m.replies = .Some(move r)
+            .Followed(was)
+        }
+        .Replies(x) => .Replies(std.mem.replace(mut m.replies, move x))
+        .Reactions(x) => .Reactions(std.mem.replace(mut m.reactions, move x))
+        .Body { body, plain, edited } => {
+            let old = model.MsgField.Body { body: std.mem.replace(mut m.body, move body), plain: std.mem.replace(mut m.plain, move plain), edited: std.mem.replace(mut m.edited, edited) }
+            if m.plain.is_empty() { m.fill_plain() }
+            old
+        }
+        .Attachments(x) => {
+            let keep = [b.clone() for b in m.body if !is_attached(b)]
+            let old = [b.clone() for b in m.body if is_attached(b)]
+            keep.append_move(move x)
+            m.body = move keep
+            .Attachments(move old)
+        }
+    }
+}
+
+fn is_attached(b: model.Block) -> bool { b is .Attachment(_) | .Shared(_) | .Work(_) | .Link(_) }
+
+fn Store.on_react(mut s: Store, c: u64, id: str, emoji: model.Emoji, person: str, mine: bool, on: bool) {
+    let .Some(i) = s.cell_ix.lookup(CellKey { chat: c, id: id.clone() }) else { return }
+    let single = !s.accounts[s.chats[c].account].info.caps.react_many
+    let list = s.message(i).reactions.clone()
+    if !toggle(mut list, emoji, person, mine, on, single) { return }
+    s.slab[i >> 6][i & 63].msg.reactions = move list
+    s.slab[i >> 6][i & 63].touched = s.seq
+    s.touch(i)
+}
+
+/// True when something changed. Saying the same thing twice changes nothing.
+fn toggle(mut list: Vec<model.Reaction>, emoji: model.Emoji, person: str, mine: bool, on: bool, single: bool) -> bool {
+    let at = list.find_index { r => r.emoji.same(emoji) } ?? NONE
+    let has = at != NONE && (if mine { list[at].mine } else { list[at].who.contains(person) })
+    if has == on { return false }
+    if single && on {
+        let k = list.len()
+        while k > 0 {
+            k -= 1
+            if k != at && (if mine { list[k].mine } else { list[k].who.contains(person) }) { take_from(mut list, k, person, mine) }
+        }
+        at = list.find_index { r => r.emoji.same(emoji) } ?? NONE
+    }
+    if !on { take_from(mut list, at, person, mine); return true }
+    if at == NONE { list.push(model.Reaction { emoji: emoji.clone(), count: 0 }); at = list.len() - 1 }
+    list[at].count += 1
+    if mine { list[at].mine = true }
+    if !list[at].who.contains(person) { list[at].who.push(person.clone()) }
+    true
+}
+
+fn take_from(mut list: Vec<model.Reaction>, k: u64, person: str, mine: bool) {
+    if mine { list[k].mine = false }
+    list[k].who.retain { p => p != person }
+    if list[k].count <= 1 { let _ = list.try_remove(k) } else { list[k].count -= 1 }
+}

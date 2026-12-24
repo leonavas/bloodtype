@@ -1,0 +1,146 @@
+namespace model
+
+/// A command on its way to the adapter. `store.issue` makes it: it gives the id and shows the change at once.
+pub struct Request { pub id: RequestId, pub account: AccountId, pub command: Command }
+
+@derive(Eq, Show) pub enum SendAs { Auto, Image, Video, Audio, Voice, Document, Sticker }
+
+/// `temp` is deleted after the upload.
+@derive(Eq, Show) pub struct Upload { pub path: str, pub name: str = "", pub kind: SendAs = .Auto, pub caption: str = "", pub temp: bool = false, pub size: u64 = 0, pub w: u32 = 0, pub h: u32 = 0, pub millis: u64 = 0, pub wave: Vec<u8> = [] }
+
+/// What leaves the composer. `reply` is a quoted message, `place.root` a thread.
+@derive(Eq, Show) pub struct Outgoing {
+    pub place: Place
+    pub text: Rich = Rich {}
+    pub reply: str = ""
+    pub broadcast: bool = false
+    pub files: Vec<Upload> = []
+    pub preview: Option<LinkCard> = .None
+    /// `/me` text.
+    pub emote: bool = false
+}
+
+@derive(Eq, Show) pub enum StickerRef { Favorite { hash: str }, Recent { chat: str, msg: str } }
+
+@derive(Eq, Show) pub enum MyField { Name(str), DisplayName(str), RealName(str), About(str), Title(str), Phone(str), Photo(str), NoPhoto }
+
+@derive(Copy, Eq, Show) pub enum PlayerDo { Pause, Resume, Stop, Seek { millis: u64 }, Speed { percent: u32 } }
+
+@derive(Copy, Eq, Show) pub enum ReadHow { Tell, Quiet }
+
+@derive(Eq, Show) pub enum Command {
+    Connect
+    Reload
+    PairByPhone(str)
+    SignOut
+
+    /// Newest page of a chat or thread.
+    Open(Place)
+    Load { place: Place, range: PageRange }
+    /// Asks the phone for messages older than all the ones here.
+    AskOlder(ChatKey)
+    /// Presence of the person of a chat.
+    Watch(ChatKey)
+    /// Reads `chat`, or marks as read up to `to` when it is not 0.
+    Read { place: Place, to: i64, how: ReadHow }
+    ReadAll
+    MarkUnread(ChatKey)
+    MarkUnreadFrom(MsgKey)
+    Typing { place: Place, state: Typing }
+
+    /// `local` is empty; the store fills it.
+    Send { out: Outgoing, local: str }
+    SendSticker { place: Place, reply: str, sticker: StickerRef, local: str }
+    SendSnippet { place: Place, title: str, lang: str, text: str, note: Rich, local: str }
+    Schedule { out: Outgoing, when: i64 }
+    Unschedule { chat: str, id: str }
+    CancelUpload { place: Place, local: str }
+    /// Sends again a message that failed or is unsure.
+    Retry { msg: MsgKey }
+    /// Drops a local message that failed.
+    Discard { msg: MsgKey }
+    Slash { place: Place, name: str, text: str }
+    PreviewLink(str)
+
+    React { msg: MsgKey, emoji: Emoji, on: bool }
+    Vote { msg: MsgKey, options: Vec<u32> }
+    Edit { msg: MsgKey, text: Rich }
+    Delete { chat: ChatKey, ids: Vec<str>, for_all: bool }
+    Star { chat: ChatKey, ids: Vec<str>, on: bool }
+    SaveLater { msg: MsgKey, on: bool }
+    Remind { msg: MsgKey, at: i64 }
+    Pin { msg: MsgKey, on: bool }
+    Follow { place: Place, on: bool }
+    Forward { chat: ChatKey, ids: Vec<str>, to: Vec<ChatKey>, note: Rich }
+    RemovePreview { msg: MsgKey, attachment: str }
+    LinkTo(MsgKey)
+    MessageInfo(MsgKey)
+    FindMessage(MsgKey)
+    /// `pick` is the new answer, `state` every answer of the message.
+    Act { msg: MsgKey, control: Control, pick: Pick, state: Vec<PickState> }
+    RefreshWork { msg: MsgKey, id: str }
+
+    ShelveChat { chat: ChatKey, on: bool }
+    PinChat { chat: ChatKey, on: bool }
+    FavoriteChat { chat: ChatKey, on: bool }
+    /// `until` 0 turns the sound on again, -1 is always.
+    MuteChat { chat: ChatKey, until: i64 }
+    NotifyChat { chat: ChatKey, level: NotifyLevel }
+    ClearChat(ChatKey)
+    DeleteChat(ChatKey)
+    CloseChat(ChatKey)
+    /// A direct chat with these people, made if there is none.
+    OpenWith { people: Vec<str> }
+    ChatInfo(ChatKey)
+
+    CreateChannel { name: str, private: bool, purpose: str, section: str }
+    Join(ChatKey)
+    Leave(ChatKey)
+    Rename { chat: ChatKey, name: str }
+    SetTopic { chat: ChatKey, text: str }
+    SetPurpose { chat: ChatKey, text: str }
+    RetireChannel { chat: ChatKey, on: bool }
+    DeleteChannel(ChatKey)
+    MakePrivate(ChatKey)
+    AddPeople { chat: ChatKey, people: Vec<str> }
+    RemovePerson { chat: ChatKey, person: str }
+    SetManager { chat: ChatKey, person: str, on: bool }
+    InvitePeople { emails: Vec<str>, channels: Vec<str>, note: str }
+
+    CreateSection { name: str, emoji: str }
+    RenameSection { id: str, name: str, emoji: str }
+    DeleteSection { id: str }
+    /// `before` empty puts it last.
+    MoveSection { id: str, before: str }
+    ShowInSection { id: str, show: SectionShow }
+    MoveToSection { chat: ChatKey, section: str }
+
+    Profile { person: str, chat: str }
+    SetMe(MyField)
+    SetStatus(Status)
+    SetPresence { away: bool }
+    /// `until` 0 ends the pause.
+    PauseUntil { until: i64 }
+    SetVip { person: str, on: bool }
+    AddEmoji { name: str, path: str }
+
+    /// Asks for the first page, or the next one with `more`.
+    Feed { kind: FeedKind, more: bool }
+    ReadActivity { id: str, raw: str, on: bool }
+    StarFile { id: str, on: bool }
+    FavoriteSticker { msg: MsgKey, on: bool }
+    /// `chat` empty for everywhere. `next` comes from the page before.
+    Search { text: str, chat: str, files: bool, sort: Sort, next: str }
+    ChatLines
+
+    /// `by_hand` false obeys the automatic download limits.
+    Fetch { id: str, msg: str, chat: str, by_hand: bool }
+    SaveFile { id: str, to: str }
+    Play { msg: MsgKey, millis: u64, percent: u32 }
+    Player(PlayerDo)
+
+    AppRequest { id: str }
+    AnswerApp { id: str, approve: bool }
+}
+
+@derive(Eq, Show) pub struct PickState { pub block: str, pub action: str, pub pick: Pick }

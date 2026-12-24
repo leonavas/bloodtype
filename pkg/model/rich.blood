@@ -1,0 +1,106 @@
+namespace model
+
+/// Bold, italic and the rest, as bits.
+@derive(Copy, Eq, Show) pub struct Marks { pub bits: u8 = 0 }
+
+pub const BOLD: u8 = 1
+pub const ITALIC: u8 = 2
+pub const UNDERLINE: u8 = 4
+pub const STRIKE: u8 = 8
+pub const CODE: u8 = 16
+/// A search hit.
+pub const FOUND: u8 = 32
+
+pub fn Marks.has(m: Marks, bit: u8) -> bool { m.bits & bit != 0 }
+pub fn Marks.with(m: Marks, bit: u8) -> Marks { Marks { bits: m.bits | bit } }
+pub fn Marks.without(m: Marks, bit: u8) -> Marks { Marks { bits: m.bits & (bit ^ 255u8) } }
+
+@derive(Copy, Eq, Hash, Show) pub enum Broadcast { Here, Channel, Everyone }
+
+/// `glyph` is the character, with skin tone; empty for a custom one, which has `pic`.
+@derive(Eq, Hash, Show) pub struct Emoji { pub name: str, pub glyph: str = "", pub pic: Pic = .None, pub animated: bool = false }
+
+pub fn Emoji.same(a: Emoji, b: Emoji) -> bool {
+    if !a.glyph.is_empty() && !b.glyph.is_empty() { a.glyph == b.glyph } else { a.name == b.name }
+}
+
+@derive(Eq, Show) pub enum Atom {
+    None
+    Person(str)
+    Chat(str)
+    Group(str)
+    Broadcast(Broadcast)
+    Emoji(Emoji)
+    /// `format` in Slack date tokens. The span's text is the fallback.
+    Date { at: i64, format: str }
+    Color(str)
+    App { pic: Pic }
+}
+
+/// The tree of text, flattened: neighbours with the same `link` are one link. `text` is what is shown,
+/// and the fallback label of an atom. Links are only http, https, mailto and tel; adapters drop the rest.
+@derive(Eq, Show) pub struct Span { pub text: str, pub marks: Marks = Marks {}, pub link: str = "", pub atom: Atom = .None }
+
+@derive(Eq, Show) pub enum ParaKind {
+    Plain
+    Heading { level: u32 }
+    Bullet
+    /// `n` is the number to draw.
+    Numbered { n: u32 }
+    Task { done: bool }
+    Code { lang: str }
+}
+
+@derive(Eq, Show) pub struct Para {
+    pub kind: ParaKind = .Plain
+    pub indent: u32 = 0
+    pub quote: bool = false
+    pub spans: Vec<Span> = []
+}
+
+/// Text of messages, topics, and what the composer edits.
+@derive(Eq, Show) pub struct Rich {
+    pub paras: Vec<Para> = []
+    /// Only emoji: drawn larger.
+    pub jumbo: bool = false
+    pub muted: bool = false
+}
+
+pub fn Span.plain(text: str) -> Span { Span { text: text.clone() } }
+
+pub fn Rich.plain(text: str) -> Rich {
+    Rich { paras: [Para { spans: [Span.plain(line)] } for line in text.split("\n")] }
+}
+
+pub fn Rich.is_blank(r: Rich) -> bool {
+    for p in r.paras {
+        for s in p.spans { if !(s.atom is .None) || !s.text.trim().is_empty() { return false } }
+    }
+    true
+}
+
+pub fn Rich.push_plain(r: Rich, mut out: str, sep: str) {
+    let first = true
+    for p in r.paras {
+        if !first { out.push(sep) }
+        first = false
+        for s in p.spans {
+            if s.text.is_empty() { if s.atom is .Emoji(e) { out.push(e.glyph) } } else { out.push(s.text) }
+        }
+    }
+}
+
+pub fn Rich.to_plain(r: Rich) -> str {
+    let out = ""
+    r.push_plain(mut out, "\n")
+    out
+}
+
+/// Every http(s) address in the text, once, in order.
+pub fn Rich.links(r: Rich) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in r.paras {
+        for s in p.spans { if s.link.starts_with("http") && !out.contains(s.link) { out.push(s.link.clone()) } }
+    }
+    out
+}

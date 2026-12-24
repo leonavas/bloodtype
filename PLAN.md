@@ -17,8 +17,9 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 `docs/features/status.tsv` liga cada linha dos inventários a uma fatia. `tools/matrix.py report|list|set`. Uma fatia fecha quando não sobra `todo` nem `done`, só `ok` (validado no demo) ou `na` com nota.
 
 ## Onda 1: base (em andamento)
-- [ ] pkg/model e pkg/store, depois pkg/wa (agente dados)
-- [ ] pkg/slack (depois que pkg/model existir)
+- [x] pkg/model e pkg/store (23 testes; busca em 10 mil itens 0,18 ms; 1 evento em 10 mil passa de 0,2 ms)
+- [ ] pkg/wa (agente dados)
+- [ ] pkg/slacktext (agente texto) e pkg/slack (agente slack)
 - [ ] pkg/kit, app/shell, i18n, lista colapsável, rodapé (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 

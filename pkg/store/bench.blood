@@ -1,0 +1,93 @@
+/// Budgets: one event under 200,000 ns; one key of a search under 5,000,000 ns.
+namespace store
+
+const FIRST: [str; 20] = ["Ana", "Beatriz", "Caio", "Daniela", "Eduardo", "Fernanda", "Gustavo", "Helena", "Igor", "Júlia", "Karina", "Leonardo", "Mariana", "Nícolas", "Olívia", "Paulo", "Rafael", "Sofia", "Tiago", "Vitória"]
+const LAST: [str; 20] = ["Almeida", "Barbosa", "Conceição", "Duarte", "Esteves", "Ferreira", "Gonçalves", "Henriques", "Ibrahim", "Junqueira", "Lacerda", "Magalhães", "Nogueira", "Oliveira", "Pacheco", "Queiroz", "Ribeiro", "Salgado", "Teixeira", "Vasconcelos"]
+
+fn big(chats: u64, msgs: u64, people: u64) -> Store {
+    let t: i64 = 1766000000000000
+    let s = Store.new(t)
+    let a = s.add_account(.Slack, "T1", model.Caps.slack())
+    let _ = s.apply(model.Envelope.of(a, .Conn(.Ready)))
+    let _ = s.apply(model.Envelope.of(a, .People([model.Person { id: "U$i", name: "${FIRST[i % 20]} ${LAST[i / 20 % 20]} $i", handle: "user$i" } for i in 0..people])))
+    let _ = s.apply(model.Envelope.of(a, .Chats { chats: [model.Chat { key: model.ChatKey.new(a, "C$i"), kind: .Channel, name: "time-${LAST[i % 20]}-$i", at: t - i.to_i64() * 1000000 } for i in 0..chats], full: true }))
+    for c in 0..chats {
+        let key = model.ChatKey.new(a, "C$c")
+        let n = if c == 0 { msgs / 2 } else { msgs / 2 / chats }
+        let _ = s.apply(model.Envelope.of(a, .Page(model.Page { place: key.place(), older: true, msgs: [bench_msg(key, i, t - 90000000000 + i.to_i64() * 1000000) for i in 0..n] })))
+    }
+    let _ = s.open_inbox(Filter {})
+    let _ = s.open_inbox(Filter { tab: .Unread })
+    s
+}
+
+fn bench_msg(key: model.ChatKey, i: u64, at: i64) -> model.Message {
+    model.Message { key: key.msg("1766.${i + 100000}"), at, author: model.Author { id: "U${i % 7}" }, body: [.Text(model.Rich.plain("A message of a usual size, with some words in it, number $i"))] }
+}
+
+pub fn bench_event_new_message(mut b: std.perf.Bencher) -> u64 {
+    let s = big(200, 10000, 200)
+    let a = model.AccountId { n: 0 }
+    let n: u64 = 0
+    while b.step() {
+        n += 1
+        let key = model.ChatKey.new(a, "C${n * 7 % 200}")
+        let _ = s.apply(model.Envelope.of(a, .Message { msg: bench_msg(key, 1000000 + n, 1766000000000000 + n.to_i64() * 1000), fresh: true }))
+    }
+    s.rev
+}
+
+pub fn bench_event_reaction(mut b: std.perf.Bencher) -> u64 {
+    let s = big(200, 10000, 200)
+    let a = model.AccountId { n: 0 }
+    let n: u64 = 0
+    while b.step() {
+        n += 1
+        let _ = s.apply(model.Envelope.of(a, .React { chat: "C0", id: "1766.${n % 5000 + 100000}", emoji: model.Emoji { name: "eyes" }, person: "U1", mine: false, on: n / 5000 % 2 == 0 }))
+    }
+    s.rev
+}
+
+pub fn bench_event_counts(mut b: std.perf.Bencher) -> u64 {
+    let s = big(200, 10000, 200)
+    let a = model.AccountId { n: 0 }
+    let n: u64 = 0
+    while b.step() {
+        n += 1
+        let _ = s.apply(model.Envelope.of(a, .Chat { id: "C${n % 200}", field: .Unread(model.Unread { any: n % 2 == 0, latest: 1766000000000000 + n.to_i64() }) }))
+    }
+    s.rev
+}
+
+pub fn bench_page_of_60_above_5000(mut b: std.perf.Bencher) -> u64 {
+    let s = big(200, 10000, 200)
+    let a = model.AccountId { n: 0 }
+    let key = model.ChatKey.new(a, "C0")
+    let n: u64 = 0
+    while b.step() {
+        let msgs = [bench_msg(key, 50000 - n * 60 - i, 1765000000000000 - (n * 60 + i).to_i64() * 1000000) for i in 0..60]
+        let first = if n == 0 { "1766.100000" } else { "1766.${150000 - n * 60 + 1}" }
+        let _ = s.apply(model.Envelope.of(a, .Page(model.Page { place: key.place(), range: .Before(move first), older: true, msgs: move msgs })))
+        n += 1
+        if n == 500 { n = 0; s = big(200, 10000, 200) }
+    }
+    s.rev
+}
+
+fn typed(mut b: std.perf.Bencher, words: Vec<str>) -> u64 {
+    let s = big(1000, 1000, 9000)
+    let n: u64 = 0
+    let sum: u64 = 0
+    while b.step() {
+        sum = sum.wrapping_add(s.find(Query { text: words[n % words.len()].clone() }, 50).len())
+        n += 1
+    }
+    sum
+}
+
+pub fn bench_find_1_letter(mut b: std.perf.Bencher) -> u64 { typed(mut b, ["a", "m", "s"]) }
+pub fn bench_find_3_letters(mut b: std.perf.Bencher) -> u64 { typed(mut b, ["mar", "con", "tim"]) }
+pub fn bench_find_word(mut b: std.perf.Bencher) -> u64 { typed(mut b, ["mariana", "conceicao", "vasconcelos"]) }
+pub fn bench_find_two_words(mut b: std.perf.Bencher) -> u64 { typed(mut b, ["mariana conceicao", "tiago silva", "ana 12"]) }
+pub fn bench_find_typo(mut b: std.perf.Bencher) -> u64 { typed(mut b, ["mairana", "concaicao", "vascncelos"]) }
+pub fn bench_find_empty(mut b: std.perf.Bencher) -> u64 { typed(mut b, [""]) }

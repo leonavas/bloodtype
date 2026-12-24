@@ -1,0 +1,124 @@
+namespace model
+
+@derive(Copy, Eq, Hash, Show) pub enum ChatKind { Direct, GroupDirect, Group, Channel, PrivateChannel, Myself, Official, App }
+
+pub fn ChatKind.is_direct(k: ChatKind) -> bool { k is .Direct | .GroupDirect | .Myself | .Official | .App }
+pub fn ChatKind.is_channel(k: ChatKind) -> bool { k is .Channel | .PrivateChannel }
+
+/// `Archived` is put away by you and still gets messages. `Retired` is closed for everybody.
+@derive(Copy, Eq, Show) pub enum Shelf { Active, Archived, Retired }
+
+/// `Preview` is a public channel open to look at. `Known` is only in the directory.
+@derive(Copy, Eq, Show) pub enum Membership { Member, Preview, Known }
+
+@derive(Copy, Eq, Show) pub enum ReadOnly { Official, AdminsOnly, Left, Refused, Retired, Preview, Deactivated }
+@derive(Copy, Eq, Show) pub enum Access { Write, Read(ReadOnly) }
+
+/// `any` can be true with `count` 0, when the network does not say how many. `mentions` `.None`: the store counts them.
+@derive(Copy, Eq, Show) pub struct Unread {
+    pub any: bool = false
+    pub count: u32 = 0
+    pub mentions: Option<u32> = .None
+    /// Marked by hand.
+    pub marked: bool = false
+    pub read_to: i64 = 0
+    /// Newest message these numbers include.
+    pub latest: i64 = 0
+}
+
+@derive(Eq, Show) pub struct Chat {
+    pub key: ChatKey
+    pub kind: ChatKind
+    /// Without "#". Empty for an unsaved number: `store.chat_name` finds one.
+    pub name: str = ""
+    /// The other side of a direct chat.
+    pub person: str = ""
+    /// Some of the people of a group, for its picture.
+    pub faces: Vec<str> = []
+    pub pic: Pic = .None
+    pub phone: str = ""
+    pub topic: Rich = Rich {}
+    pub purpose: Rich = Rich {}
+    pub creator: str = ""
+    pub created: i64 = 0
+    pub members: u32 = 0
+    pub shelf: Shelf = .Active
+    pub membership: Membership = .Member
+    pub access: Access = .Write
+    /// A direct chat closed by hand is not in the lists until something arrives.
+    pub open: bool = true
+    /// Never in a list.
+    pub hidden: bool = false
+    pub general: bool = false
+    pub external: bool = false
+    pub dormant: bool = false
+    pub verified: bool = false
+    /// 0 for no pin. The largest is on top.
+    pub pin: i64 = 0
+    /// 0 for no favorite or star, else its place from 1.
+    pub favorite: u32 = 0
+    /// 0 no, -1 always, else until then.
+    pub mute: i64 = 0
+    pub notify: NotifyLevel = .Inherit
+    pub unread: Unread = Unread {}
+    pub last: Last = Last {}
+    /// Time for the order in the list; the store moves it with each message.
+    pub at: i64 = 0
+}
+
+pub fn Chat.is_muted(c: Chat, now: i64) -> bool { c.mute < 0 || c.mute > now }
+
+/// One change to a chat. Events, optimistic changes and their undo all use it.
+@derive(Eq, Show) pub enum ChatField {
+    Name(str)
+    Pic(Pic)
+    Topic(Rich)
+    Purpose(Rich)
+    Kind(ChatKind)
+    Members(u32)
+    Shelf(Shelf)
+    Membership(Membership)
+    Access(Access)
+    Open(bool)
+    Pin(i64)
+    Favorite(u32)
+    Mute(i64)
+    Notify(NotifyLevel)
+    Unread(Unread)
+}
+
+/// Applies the change and gives the old value.
+pub fn Chat.put(mut c: Chat, move f: ChatField) -> ChatField {
+    match move f {
+        .Name(x) => .Name(std.mem.replace(mut c.name, move x))
+        .Pic(x) => .Pic(std.mem.replace(mut c.pic, move x))
+        .Topic(x) => .Topic(std.mem.replace(mut c.topic, move x))
+        .Purpose(x) => .Purpose(std.mem.replace(mut c.purpose, move x))
+        .Kind(x) => .Kind(std.mem.replace(mut c.kind, x))
+        .Members(x) => .Members(std.mem.replace(mut c.members, x))
+        .Shelf(x) => .Shelf(std.mem.replace(mut c.shelf, x))
+        .Membership(x) => .Membership(std.mem.replace(mut c.membership, x))
+        .Access(x) => .Access(std.mem.replace(mut c.access, x))
+        .Open(x) => .Open(std.mem.replace(mut c.open, x))
+        .Pin(x) => .Pin(std.mem.replace(mut c.pin, x))
+        .Favorite(x) => .Favorite(std.mem.replace(mut c.favorite, x))
+        .Mute(x) => .Mute(std.mem.replace(mut c.mute, x))
+        .Notify(x) => .Notify(std.mem.replace(mut c.notify, x))
+        .Unread(x) => .Unread(std.mem.replace(mut c.unread, x))
+    }
+}
+
+@derive(Copy, Eq, Show) pub enum SectionKind { Starred, Own, UserGroup, Channels, Directs, Apps, External, Silenced }
+@derive(Copy, Eq, Show) pub enum SectionShow { All, Active, Unread, Mentions }
+
+/// A group of chats in the native list of the network: Slack sections, WhatsApp labels.
+@derive(Eq, Show) pub struct SectionDef {
+    pub id: str
+    pub kind: SectionKind
+    pub name: str = ""
+    pub emoji: Option<Emoji> = .None
+    pub chats: Vec<str> = []
+    pub hidden: bool = false
+    /// `.None` follows `Prefs.section_show`.
+    pub show: Option<SectionShow> = .None
+}

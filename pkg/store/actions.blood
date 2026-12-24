@@ -1,0 +1,116 @@
+namespace store
+
+/// What the controls of a chat may offer now: the account's `Caps` and the state of the chat, together.
+@derive(Copy, Eq, Show) pub struct ChatActions {
+    pub write: bool = false
+    pub attach: bool = false
+    pub pin: bool = false
+    pub archive: bool = false
+    pub mute: bool = false
+    pub levels: bool = false
+    pub favorite: bool = false
+    pub mark_read: bool = false
+    pub mark_unread: bool = false
+    pub clear: bool = false
+    pub delete: bool = false
+    pub close: bool = false
+    pub leave: bool = false
+    pub join: bool = false
+    pub edit: bool = false
+    pub add_people: bool = false
+    pub retire: bool = false
+    pub restore: bool = false
+    pub make_private: bool = false
+    pub link: bool = false
+    pub sections: bool = false
+}
+
+pub fn Store.chat_actions(s: Store, slot: u64) -> ChatActions {
+    let c = s.chats[slot].chat
+    let caps = s.accounts[s.chats[slot].account].info.caps
+    let channel = c.kind.is_channel()
+    let member = c.membership == .Member
+    let open = c.shelf != .Retired
+    let waits = c.unread.any || c.unread.count > 0 || c.unread.marked || s.mentions(slot) > 0
+    ChatActions {
+        write: c.access == .Write && member
+        attach: c.access == .Write && member && caps.attach
+        pin: caps.pin_chat && c.shelf == .Active
+        archive: caps.archive_chat
+        mute: caps.mute_chat && member && (!caps.notify_levels || !c.kind.is_direct())
+        levels: caps.notify_levels && member && !c.kind.is_direct()
+        favorite: caps.favorite_chat && member
+        mark_read: waits
+        mark_unread: caps.mark_chat_unread && !waits
+        clear: caps.clear_chat
+        delete: caps.delete_chat
+        close: caps.close_chat && c.kind.is_direct()
+        leave: caps.leave_chat && channel && member && open && !c.general
+        join: caps.browse_channels && channel && !member && open
+        edit: caps.edit_channel && channel && member && open
+        add_people: caps.add_members && channel && member && open
+        retire: caps.channel_admin && channel && open && member && !c.general
+        restore: caps.channel_admin && channel && !open
+        make_private: caps.channel_admin && c.kind == .Channel && open && member && !c.general
+        link: caps.chat_link
+        sections: caps.sections && member
+    }
+}
+
+/// What the toolbar and the menu of a message may offer. `in_thread`: it is seen in the thread panel.
+@derive(Copy, Eq, Show) pub struct MessageActions {
+    pub react: bool = false
+    pub quote: bool = false
+    pub thread: bool = false
+    pub follow: bool = false
+    pub forward: bool = false
+    pub copy: bool = false
+    pub star: bool = false
+    pub save: bool = false
+    pub remind: bool = false
+    pub pin: bool = false
+    pub link: bool = false
+    pub info: bool = false
+    pub edit: bool = false
+    pub delete_for_all: bool = false
+    pub delete_for_me: bool = false
+    pub mark_unread: bool = false
+    pub select: bool = false
+    pub retry: bool = false
+    pub discard: bool = false
+}
+
+pub fn Store.message_actions(s: Store, slot: u64, in_thread: bool) -> MessageActions {
+    let cell = s.cell(slot)
+    let m = cell.msg
+    let st = s.chats[cell.chat]
+    let caps = s.accounts[st.account].info.caps
+    let sent = !cell.local
+    if !sent { let bad = m.delivery is .Failed(_) | .Unsure; return MessageActions { retry: bad, discard: bad, copy: !m.plain.is_empty() } }
+    let gone = m.kind == .Deleted
+    let notice = m.kind.is_notice()
+    let whole = !gone && !notice && !m.ephemeral
+    let write = st.chat.access == .Write
+    let text = m.text_at().is_some()
+    let carried = m.kind is .Text | .Image | .Video | .Gif | .VideoNote | .Audio | .Voice | .Document | .Sticker | .Me | .Card
+    let roots = m.replies.is_some() || !m.root.is_empty()
+    MessageActions {
+        react: caps.react && !m.ephemeral && write && (caps.threads || whole)
+        quote: caps.quote_reply && whole && write && !(m.kind is .Call | .Waiting)
+        thread: caps.threads && whole && !in_thread
+        follow: caps.follow_threads && (roots || gone)
+        forward: caps.forward && whole && (caps.message_link || carried)
+        copy: whole && !m.plain.is_empty()
+        star: caps.star_message && whole
+        save: caps.save_later && whole
+        remind: caps.remind && whole
+        pin: caps.pin_message && whole && st.chat.membership == .Member
+        link: caps.message_link && !m.ephemeral
+        info: caps.message_info && whole && m.mine
+        edit: caps.edit && whole && m.mine && write && (text || (m.kind is .Image | .Video | .Document)) && !(m.kind is .Voice | .Audio | .Sticker | .Poll)
+        delete_for_all: caps.delete_for_all && m.mine && whole
+        delete_for_me: caps.delete_for_me
+        mark_unread: caps.mark_unread_from && !gone && !m.ephemeral && (m.root.is_empty() || m.broadcast)
+        select: caps.select_many && !notice
+    }
+}

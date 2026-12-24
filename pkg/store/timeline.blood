@@ -1,0 +1,568 @@
+namespace store
+
+/// `Album`: `count` photos in one bubble. `Moves`: `count` joins and leaves in one line.
+@derive(Copy, Eq, Show) pub enum RowKind { Message, Album, Moves }
+
+/// One row of the list on the screen. `msg` is the first message; the others follow it in `Stretch.ids`.
+@derive(Copy, Eq, Show) pub struct Row {
+    pub msg: u64
+    pub count: u32 = 1
+    pub kind: RowKind = .Message
+    /// Draw the day above it.
+    pub day: bool = false
+    /// Draw the "New" line above it.
+    pub fresh: bool = false
+    /// First and last of a run of the same author.
+    pub head: bool = true
+    pub tail: bool = true
+}
+
+/// A change of rows: at `at`, `del` rows went and `ins` came.
+@derive(Copy, Eq, Show) pub struct RowEdit { pub rev: u64, pub at: u64, pub del: u64, pub ins: u64 }
+
+/// Messages without a hole between them.
+pub struct Stretch {
+    pub ids: Vec<u64> = []
+    pub rows: Vec<Row> = []
+    /// Has the first message of the chat.
+    pub start: bool = false
+    /// Reaches now: a new message goes at its end.
+    pub end: bool = false
+    shown: bool = false
+    cached: bool = false
+    serial: u64 = 0
+}
+
+pub struct Timeline {
+    pub chat: u64
+    pub root: str = ""
+    pub loading_older: bool = false
+    pub loading_newer: bool = false
+    pub loading: bool = false
+    /// Unread messages from others when it was opened.
+    pub new_count: u32 = 0
+    new_from: i64 = 0
+    new_wait: bool = false
+    pub rev: u64 = 0
+    spans: Vec<Stretch> = []
+    edits: Vec<RowEdit> = []
+    want: Option<model.PageRange> = .None
+}
+
+pub struct ThreadState {
+    pub chat: u64
+    pub root: str
+    pub followed: bool = false
+    pub read_to: i64 = 0
+    pub unread: u32 = 0
+    pub mentions: u32 = 0
+    line: u64
+}
+
+@derive(Eq) struct Spot { order: i64, id: str }
+
+fn spot_before(a: Spot, b: Spot) -> bool { if a.order != b.order { a.order < b.order } else { a.id < b.id } }
+
+fn Store.spot(s: Store, cell: u64) -> Spot { Spot { order: s.cell(cell).order, id: s.cell(cell).msg.key.id.clone() } }
+
+/// First place in `ids` that is not before the spot.
+fn Store.seat(s: Store, ids: Vec<u64>, order: i64, id: str) -> u64 {
+    let lo: u64 = 0
+    let hi = ids.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let c = s.cell(ids[mid])
+        if c.order < order || (c.order == order && c.msg.key.id < id) { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+fn Store.row_seat(s: Store, rows: Vec<Row>, order: i64, id: str) -> u64 {
+    let lo: u64 = 0
+    let hi = rows.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let c = s.cell(rows[mid].msg)
+        if c.order < order || (c.order == order && c.msg.key.id < id) { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+fn is_move(m: model.Message) -> bool { m.kind is .Join | .Leave }
+
+fn albumable(m: model.Message) -> bool {
+    m.kind.is_visual() && m.plain.is_empty() && m.quote.is_none() && m.forwarded == 0 && !m.body.is_empty()
+}
+
+fn same_author(a: model.Message, b: model.Message) -> bool {
+    a.mine == b.mine && (a.mine || (a.author.id == b.author.id && a.author.name == b.author.name))
+}
+
+fn Store.is_new_from(s: Store, line: u64, prev: u64, cur: u64) -> bool {
+    let from = s.lines[line].new_from
+    from > 0 && s.cell(cur).order >= from && (prev == NONE || s.cell(prev).order < from)
+}
+
+/// Two neighbours are in the same run: the second one needs no author.
+fn Store.joined(s: Store, line: u64, bubbles: bool, prev: u64, cur: u64) -> bool {
+    let a = s.message(prev)
+    let b = s.message(cur)
+    if !same_author(a, b) || s.is_new_from(line, prev, cur) || s.day_of(a.at) != s.day_of(b.at) { return false }
+    if bubbles { return !a.kind.is_notice() && !b.kind.is_notice() }
+    !b.pinned && a.kind != .Deleted && b.kind != .Deleted && !a.broadcast && !b.broadcast && !is_move(a) && !is_move(b) && b.at - a.at < 300 * model.SECOND
+}
+
+/// Two neighbours can be in the same row.
+fn Store.folds(s: Store, line: u64, bubbles: bool, prev: u64, cur: u64) -> bool {
+    let a = s.message(prev)
+    let b = s.message(cur)
+    if bubbles { return albumable(a) && albumable(b) && b.at - a.at <= 60 * model.SECOND && s.joined(line, true, prev, cur) }
+    is_move(a) && is_move(b) && a.reactions.is_empty() && b.reactions.is_empty() && s.day_of(a.at) == s.day_of(b.at)
+}
+
+fn Store.is_bubbles(s: Store, line: u64) -> bool {
+    s.accounts[s.chats[s.lines[line].chat].account].info.caps.layout == .Bubbles
+}
+
+const ALBUM_MIN: u64 = 4
+
+/// Rows of the messages `from..to`, which begin and end at a fold border.
+fn Store.make_rows(s: Store, line: u64, k: u64, from: u64, to: u64) -> Vec<Row> {
+    let bubbles = s.is_bubbles(line)
+    let days = s.lines[line].root.is_empty()
+    let ids = s.lines[line].spans[k].ids
+    let out: Vec<Row> = []
+    let i = from
+    while i < to {
+        let end = i + 1
+        while end < to && s.folds(line, bubbles, ids[end - 1], ids[end]) { end += 1 }
+        let n = end - i
+        let fold = n > 1 && (!bubbles || n >= ALBUM_MIN)
+        let step = if fold { n } else { 1 }
+        for j in 0..(if fold { 1 } else { n }) {
+            let at = i + j
+            let prev = if at == 0 { NONE } else { ids[at - 1] }
+            let after = at + step
+            out.push(Row {
+                msg: ids[at], count: step.to_u32()
+                kind: if fold { if bubbles { .Album } else { .Moves } } else if !bubbles && is_move(s.message(ids[at])) { .Moves } else { .Message }
+                day: days && (prev == NONE || s.day_of(s.message(prev).at) != s.day_of(s.message(ids[at]).at))
+                fresh: s.is_new_from(line, prev, ids[at]) || (fold && !bubbles && s.new_inside(line, k, at, end))
+                head: prev == NONE || !s.joined(line, bubbles, prev, ids[at])
+                tail: after >= ids.len() || !s.joined(line, bubbles, ids[after - 1], ids[after])
+            })
+        }
+        i = end
+    }
+    out
+}
+
+fn Store.new_inside(s: Store, line: u64, k: u64, from: u64, to: u64) -> bool {
+    let ids = s.lines[line].spans[k].ids
+    for i in from + 1..to { if s.is_new_from(line, ids[i - 1], ids[i]) { return true } }
+    false
+}
+
+/// Changes `ids[at..at + del]` to `ins`, and the rows around it. `ins` can repeat what is there, to group again.
+fn Store.edit(mut s: Store, line: u64, k: u64, at: u64, del: u64, ins: Vec<u64>) {
+    let bubbles = s.is_bubbles(line)
+    let n = s.lines[line].spans[k].ids.len()
+    let lo = at
+    let hi = at + del
+    if lo > 0 {
+        lo -= 1
+        while lo > 0 && s.folds(line, bubbles, s.lines[line].spans[k].ids[lo - 1], s.lines[line].spans[k].ids[lo]) { lo -= 1 }
+    }
+    if hi < n {
+        hi += 1
+        while hi < n && s.folds(line, bubbles, s.lines[line].spans[k].ids[hi - 1], s.lines[line].spans[k].ids[hi]) { hi += 1 }
+    }
+    let total = s.lines[line].spans[k].rows.len()
+    let row_lo = if lo == n { total } else { s.row_of(line, k, s.lines[line].spans[k].ids[lo]) }
+    let row_hi = if hi == n { total } else { s.row_of(line, k, s.lines[line].spans[k].ids[hi]) }
+    splice(mut s.lines[line].spans[k].ids, at, del, ins)
+    let rows = s.make_rows(line, k, lo, hi - del + ins.len())
+    let old: Vec<Row> = s.lines[line].spans[k].rows.slice(row_lo, row_hi)
+    if old == rows { return }
+    let rev = s.bump()
+    let a: u64 = 0
+    while a < old.len() && a < rows.len() && old[a].msg == rows[a].msg && old[a].kind == rows[a].kind { a += 1 }
+    let b: u64 = 0
+    while a + b < old.len() && a + b < rows.len() && old[old.len() - 1 - b].msg == rows[rows.len() - 1 - b].msg && old[old.len() - 1 - b].kind == rows[rows.len() - 1 - b].kind { b += 1 }
+    if s.lines[line].spans[k].shown && old.len() + rows.len() > 2 * (a + b) {
+        if s.lines[line].edits.len() >= 128 { s.lines[line].edits.drop_front(64) }
+        s.lines[line].edits.push(RowEdit { rev, at: row_lo + a, del: old.len() - a - b, ins: rows.len() - a - b })
+    }
+    splice(mut s.lines[line].spans[k].rows, row_lo, row_hi - row_lo, rows)
+    s.lines[line].rev = rev
+}
+
+/// Row that starts at or holds the cell.
+fn Store.row_of(s: Store, line: u64, k: u64, cell: u64) -> u64 {
+    let c = s.cell(cell)
+    let i = s.row_seat(s.lines[line].spans[k].rows, c.order, c.msg.key.id)
+    if i < s.lines[line].spans[k].rows.len() && s.lines[line].spans[k].rows[i].msg == cell { i } else if i > 0 { i - 1 } else { 0 }
+}
+
+/// Stretch and place of a cell in a line.
+fn Store.locate(s: Store, line: u64, cell: u64) -> Option<(u64, u64)> {
+    let c = s.cell(cell)
+    for k in 0..s.lines[line].spans.len() {
+        let i = s.seat(s.lines[line].spans[k].ids, c.order, c.msg.key.id)
+        if i < s.lines[line].spans[k].ids.len() && s.lines[line].spans[k].ids[i] == cell { return .Some((k, i)) }
+    }
+    .None
+}
+
+/// The lines a cell can be in: the chat's, and its thread's.
+fn Store.lines_of(s: Store, cell: u64) -> Vec<u64> {
+    let c = s.cell(cell)
+    let out: Vec<u64> = []
+    let main = s.chats[c.chat].line
+    if main != NONE { out.push(main) }
+    let root = if c.msg.root.is_empty() { c.msg.key.id.clone() } else { c.msg.root.clone() }
+    if s.thread_ix.lookup(CellKey { chat: c.chat, id: move root }) is .Some(t) { if s.threads[t].line != NONE { out.push(s.threads[t].line) } }
+    out
+}
+
+/// A message changed: new `rev`, and its neighbours are grouped again.
+fn Store.touch(mut s: Store, cell: u64) {
+    let rev = s.bump()
+    s.slab[cell >> 6][cell & 63].rev = rev
+    for l in s.lines_of(cell) {
+        if s.locate(l, cell) is .Some(at) { s.edit(l, at.0, at.1, 1, [cell]) }
+        s.lines[l].rev = rev
+    }
+}
+
+fn Store.regroup_all(mut s: Store) {
+    for l in 0..s.lines.len() {
+        for k in 0..s.lines[l].spans.len() {
+            let ids = s.lines[l].spans[k].ids.clone()
+            s.edit(l, k, 0, ids.len(), ids)
+        }
+    }
+}
+
+fn Store.line_for(mut s: Store, chat: u64, root: str) -> u64 {
+    if root.is_empty() {
+        if s.chats[chat].line == NONE { s.chats[chat].line = s.lines.len(); s.lines.push(Timeline { chat }) }
+        return s.chats[chat].line
+    }
+    let t = s.thread_for(chat, root)
+    if s.threads[t].line == NONE { s.threads[t].line = s.lines.len(); s.lines.push(Timeline { chat, root: root.clone() }) }
+    s.threads[t].line
+}
+
+fn Store.thread_for(mut s: Store, chat: u64, root: str) -> u64 {
+    let key = CellKey { chat, id: root.clone() }
+    if s.thread_ix.lookup(key) is .Some(t) { return t }
+    s.threads.push(ThreadState { chat, root: root.clone(), line: NONE })
+    s.thread_ix.insert(move key, s.threads.len() - 1)
+    s.threads.len() - 1
+}
+
+/// Messages of a stretch that the network knows. Local ones are always after them.
+fn Store.reals(s: Store, line: u64, k: u64) -> u64 {
+    let n = s.lines[line].spans[k].ids.len()
+    while n > 0 && s.cell(s.lines[line].spans[k].ids[n - 1]).local { n -= 1 }
+    n
+}
+
+/// Last message the network knows before stretch `k`.
+fn Store.last_before(s: Store, line: u64, k: u64) -> u64 {
+    let i = k
+    while i > 0 {
+        i -= 1
+        let n = s.reals(line, i)
+        if n > 0 { return s.lines[line].spans[i].ids[n - 1] }
+    }
+    NONE
+}
+
+fn Store.is_after(s: Store, order: i64, id: str, cell: u64) -> bool {
+    if cell == NONE { return true }
+    let c = s.cell(cell)
+    c.order < order || (c.order == order && c.msg.key.id <= id)
+}
+
+/// Whether the stretch has everything around this spot.
+fn Store.covers(s: Store, line: u64, k: u64, order: i64, id: str) -> bool {
+    let p = s.lines[line].spans[k]
+    let n = s.reals(line, k)
+    if n == 0 { return p.end && (p.start || s.is_after(order, id, s.last_before(line, k))) }
+    let last = s.cell(p.ids[n - 1])
+    let upto = p.end || last.order > order || (last.order == order && last.msg.key.id >= id)
+    upto && (p.start || s.is_after(order, id, p.ids[0]))
+}
+
+fn Store.add_stretch(mut s: Store, line: u64, at: u64, start: bool, end: bool, cached: bool) {
+    let rev = s.bump()
+    let shown = s.lines[line].spans.is_empty()
+    let _ = s.lines[line].spans.insert(at, Stretch { start, end, cached, shown, serial: rev }) ?? ()
+    s.lines[line].rev = rev
+}
+
+/// Local messages belong after everything else, so they go to the last stretch.
+fn Store.carry_locals(mut s: Store, line: u64) {
+    let n = s.lines[line].spans.len()
+    if n < 2 { return }
+    for k in 0..n - 1 {
+        let real = s.reals(line, k)
+        let all = s.lines[line].spans[k].ids.len()
+        if real == all { continue }
+        let moved = s.lines[line].spans[k].ids.slice(real, all)
+        s.edit(line, k, real, all - real, [])
+        for x in moved {
+            let c = s.cell(x)
+            let at = s.seat(s.lines[line].spans[n - 1].ids, c.order, c.msg.key.id)
+            s.edit(line, n - 1, at, 0, [x])
+        }
+    }
+}
+
+/// Puts a cell in its place. False when it would leave a hole, so the message is not kept.
+fn Store.place(mut s: Store, line: u64, cell: u64, newest: bool) -> bool {
+    let order = s.cell(cell).order
+    let id = s.cell(cell).msg.key.id.clone()
+    let local = s.cell(cell).local
+    let n = s.lines[line].spans.len()
+    let k = NONE
+    if local { if n > 0 { k = n - 1 } } else { for i in 0..n { if s.covers(line, i, order, id) { k = i } } }
+    if k == NONE {
+        if !local && (!newest || !s.is_after(order, id, s.last_before(line, n))) { return false }
+        s.add_stretch(line, n, false, !local, false)
+        s.carry_locals(line)
+        k = n
+    }
+    let i = s.seat(s.lines[line].spans[k].ids, order, id)
+    if i < s.lines[line].spans[k].ids.len() && s.lines[line].spans[k].ids[i] == cell { return true }
+    s.slab[cell >> 6][cell & 63].refs += 1
+    s.edit(line, k, i, 0, [cell])
+    true
+}
+
+fn Store.unplace(mut s: Store, line: u64, cell: u64) {
+    if s.locate(line, cell) is .Some(at) {
+        s.edit(line, at.0, at.1, 1, [])
+        s.release(cell)
+    }
+}
+
+/// Merges one page, sorted and without repeats. `anchor` is the message it touches, which is not in it.
+fn Store.merge(mut s: Store, line: u64, page: Vec<u64>, lo: Spot, hi: Spot, first: bool, last: bool, cached: bool, asked: u64, anchor: u64) -> u64 {
+    let n = s.lines[line].spans.len()
+    let hit: Vec<u64> = []
+    for k in 0..n {
+        let p = s.lines[line].spans[k]
+        if p.cached { hit.push(k); continue }
+        let m = s.reals(line, k)
+        if m == 0 { if last || (p.start && p.end) { hit.push(k) }; continue }
+        let below = p.start || !spot_before(hi, s.spot(p.ids[0]))
+        let above = p.end || !spot_before(s.spot(p.ids[m - 1]), lo)
+        if below && above { hit.push(k) }
+    }
+    for x in page { s.slab[x >> 6][x & 63].refs += 1 }
+    let base = NONE
+    for k in hit { if base == NONE || s.lines[line].spans[k].shown || !s.lines[line].spans[base].shown { base = k } }
+    let start = first
+    let end = last
+    let ids: Vec<u64> = []
+    let kept: Vec<u64> = []
+    let tail: Vec<u64> = []
+    let gone: Vec<u64> = []
+    for k in hit {
+        let p = s.lines[line].spans[k]
+        let real = s.reals(line, k)
+        if !p.cached && (p.end || real > 0) { start = start || p.start; end = end || p.end }
+        let from = if p.cached { 0 } else { s.seat(p.ids, lo.order, lo.id) }
+        let to = if p.cached { real } else { std.num.min(s.seat(p.ids, hi.order, hi.id), real) }
+        if !p.cached {
+            if from < real && p.ids[from] == anchor && s.spot(anchor) == lo { from += 1 }
+            if to < real && p.ids[to] != anchor && s.spot(p.ids[to]) == hi { to += 1 }
+        }
+        for i in 0..from { ids.push(p.ids[i]) }
+        for i in from..std.num.max(to, from) {
+            let x = p.ids[i]
+            let c = s.cell(x)
+            if (c.msg.ephemeral || c.born > asked) && !page.contains(x) { kept.push(x) } else { gone.push(x) }
+        }
+        for i in std.num.max(to, from)..p.ids.len() { tail.push(p.ids[i]) }
+    }
+    for x in page {
+        while !kept.is_empty() && spot_before(s.spot(kept[0]), s.spot(x)) { ids.push(kept[0]); kept.drop_front(1) }
+        ids.push(x)
+    }
+    ids.append_copy(kept)
+    ids.append_copy(tail)
+    if base == NONE {
+        let at: u64 = 0
+        while at < n && s.reals(line, at) > 0 && spot_before(s.spot(s.lines[line].spans[at].ids[0]), lo) { at += 1 }
+        s.add_stretch(line, at, start, end, cached)
+        s.edit(line, at, 0, 0, ids)
+        s.carry_locals(line)
+        return at
+    }
+    let old: Vec<u64> = s.lines[line].spans[base].ids.clone()
+    let a: u64 = 0
+    while a < old.len() && a < ids.len() && old[a] == ids[a] { a += 1 }
+    let b: u64 = 0
+    while a + b < old.len() && a + b < ids.len() && old[old.len() - 1 - b] == ids[ids.len() - 1 - b] { b += 1 }
+    let shown = hit.any { k => s.lines[line].spans[k].shown }
+    if old.len() + ids.len() > 2 * (a + b) { s.edit(line, base, a, old.len() - a - b, ids.slice(a, ids.len() - b)) }
+    s.lines[line].spans[base].start = start
+    s.lines[line].spans[base].end = end
+    s.lines[line].spans[base].cached = cached
+    s.lines[line].spans[base].shown = shown
+    s.lines[line].rev = s.bump()
+    let at = base
+    let i = hit.len()
+    while i > 0 {
+        i -= 1
+        if hit[i] == base { continue }
+        let _ = s.lines[line].spans.try_remove(hit[i])
+        if hit[i] < base { at -= 1 }
+    }
+    for x in gone { s.release(x) }
+    s.carry_locals(line)
+    at
+}
+
+fn Store.release(mut s: Store, cell: u64) {
+    let c = s.cell(cell)
+    if c.refs > 1 { s.slab[cell >> 6][cell & 63].refs -= 1; return }
+    let key = CellKey { chat: c.chat, id: c.msg.key.id.clone() }
+    let _ = s.cell_ix.remove(key)
+    s.slab[cell >> 6][cell & 63].refs = 0
+    s.slab[cell >> 6][cell & 63].msg.body = []
+    s.free.push(cell)
+}
+
+/// Line of a chat or thread, if anything of it is loaded or asked.
+pub fn Store.line(s: Store, place: model.Place) -> Option<u64> {
+    let .Some(c) = s.find_chat(place.chat) else { return .None }
+    let l = if place.root.is_empty() { s.chats[c].line } else {
+        if s.thread_ix.lookup(CellKey { chat: c, id: place.root.clone() }) is .Some(t) { s.threads[t].line } else { NONE }
+    }
+    if l == NONE { .None } else { .Some(l) }
+}
+
+pub fn Store.timeline(s: Store, line: u64) -> view Timeline { s.lines[line] }
+
+/// The stretch on the screen. When `end` is false there is newer history to load below, and when `start`
+/// is false, older above.
+pub fn Store.stretch(s: Store, line: u64) -> Option<view Stretch> {
+    let l = s.lines[line]
+    let k = l.spans.find_index { p => p.shown } ?? NONE
+    l.spans.get_view(k)
+}
+
+fn Store.shown_at(s: Store, line: u64) -> u64 { s.lines[line].spans.find_index { p => p.shown } ?? NONE }
+
+/// Rows of the stretch on the screen.
+pub fn Store.rows(s: Store, line: u64) -> [Row] {
+    let k = s.shown_at(line)
+    if k == NONE { return s.no_rows }
+    let p = s.lines[line].spans[k]
+    p.rows
+}
+
+/// Goes up when the row must be drawn again. Theme, hover and selection are the view's own.
+pub fn Store.row_rev(s: Store, line: u64, row: Row) -> u64 {
+    let top = std.num.max(s.cell(row.msg).rev, std.num.max(s.people_rev, s.fetch_rev))
+    if row.count > 1 { for x in s.row_messages(line, row) { top = std.num.max(top, s.cell(x).rev) } }
+    let flags: u64 = 0
+    if row.day { flags += 1 }
+    if row.fresh { flags += 2 }
+    if row.head { flags += 4 }
+    if row.tail { flags += 8 }
+    top * 16 + flags
+}
+
+/// Every message of a row, oldest first.
+pub fn Store.row_messages(s: Store, line: u64, row: Row) -> Vec<u64> {
+    if row.count == 1 { return [row.msg] }
+    if s.locate(line, row.msg) is .Some(at) { s.lines[line].spans[at.0].ids.slice(at.1, at.1 + row.count.to_u64()) } else { [row.msg] }
+}
+
+/// Row changes since `rev` (a value of `Timeline.rev`), for `feed.push`, `prepend` and the like.
+/// `.None` means make the list again.
+pub fn Store.edits_since(s: Store, line: u64, rev: u64) -> Option<Vec<RowEdit>> {
+    let l = s.lines[line]
+    if rev == 0 { return .None }
+    for p in l.spans { if p.shown && p.serial > rev { return .None } }
+    if l.edits.len() >= 64 && l.edits[0].rev > rev { return .None }
+    .Some([e for e in l.edits if e.rev > rev])
+}
+
+/// Row with this message, when it is in the stretch on the screen.
+pub fn Store.row_with(s: Store, line: u64, id: str) -> Option<u64> {
+    let l = s.lines[line]
+    let .Some(cell) = s.cell_ix.lookup(CellKey { chat: l.chat, id: id.clone() }) else { return .None }
+    let .Some(at) = s.locate(line, cell) else { return .None }
+    if !l.spans[at.0].shown { return .None }
+    .Some(s.row_of(line, at.0, cell))
+}
+
+fn Store.show_stretch(mut s: Store, line: u64, k: u64) {
+    if s.lines[line].spans[k].shown { return }
+    for i in 0..s.lines[line].spans.len() { s.lines[line].spans[i].shown = i == k }
+    let rev = s.bump()
+    s.lines[line].spans[k].serial = rev
+    s.lines[line].edits = []
+    s.lines[line].rev = rev
+}
+
+/// Puts the newest messages on the screen. False: they are not loaded, so issue `Command.Open`.
+pub fn Store.show_newest(mut s: Store, line: u64) -> bool {
+    let n = s.lines[line].spans.len()
+    if n == 0 || !s.lines[line].spans[n - 1].end { return false }
+    s.show_stretch(line, n - 1)
+    true
+}
+
+/// Puts the stretch with this message on the screen. False: issue `Command.Load` with `.Around(id)`.
+pub fn Store.show_message(mut s: Store, line: u64, id: str) -> bool {
+    let .Some(cell) = s.cell_ix.lookup(CellKey { chat: s.lines[line].chat, id: id.clone() }) else { return false }
+    let .Some(at) = s.locate(line, cell) else { return false }
+    s.show_stretch(line, at.0)
+    true
+}
+
+/// Ends of all the stretches of an account stop to be sure: news can be lost from now on.
+fn Store.unanchor(mut s: Store, account: u64) {
+    for l in 0..s.lines.len() {
+        if s.chats[s.lines[l].chat].account != account { continue }
+        for p in mut s.lines[l].spans { p.end = false }
+        s.lines[l].rev = s.rev + 1
+    }
+    let _ = s.bump()
+}
+
+/// Finds where the "New" line goes, once the unread messages are here.
+fn Store.mark_new(mut s: Store, line: u64) {
+    if !s.lines[line].new_wait { return }
+    let want = s.lines[line].new_count
+    let from = s.lines[line].new_from
+    let n = s.lines[line].spans.len()
+    if n == 0 { return }
+    let k = n - 1
+    let seen: u32 = 0
+    let first = NONE
+    let i = s.lines[line].spans[k].ids.len()
+    while i > 0 {
+        i -= 1
+        let x = s.lines[line].spans[k].ids[i]
+        let m = s.message(x)
+        if from > 0 && m.at < from { break }
+        if m.mine || m.silent || m.kind.is_notice() { continue }
+        first = i
+        seen += 1
+        if from == 0 && seen >= want { break }
+    }
+    if first == NONE { return }
+    s.lines[line].new_wait = false
+    let x = s.lines[line].spans[k].ids[first]
+    s.lines[line].new_from = s.cell(x).order
+    s.edit(line, k, first, 1, [x])
+}

@@ -1,0 +1,70 @@
+namespace store
+
+@derive(Copy, Eq, Show) pub enum NoteKind { Message, Reaction, Problem, Outside }
+
+/// Something to tell the user. `Message` and `Reaction` are desktop notifications; the others are toasts.
+@derive(Eq, Show) pub struct Note {
+    pub kind: NoteKind
+    pub account: model.AccountId
+    pub chat: str = ""
+    pub msg: str = ""
+    pub root: str = ""
+    pub person: str = ""
+    pub text: str = ""
+    pub detail: str = ""
+    pub emoji: Option<model.Emoji> = .None
+    pub at: i64 = 0
+}
+
+fn Store.push_note(mut s: Store, move n: Note) { s.notes.push(move n) }
+
+fn Store.once(mut s: Store, move key: str) -> bool {
+    if s.notified.contains(key) { return false }
+    if s.notified.len() < 200 { s.notified.push(move key) } else { s.notified[s.notified_at % 200] = move key }
+    s.notified_at += 1
+    true
+}
+
+/// The rules of both apps in one list. A chat that has no levels of its own notifies for everything.
+pub fn Store.should_notify(s: Store, chat: u64, m: model.Message) -> bool {
+    let st = s.chats[chat]
+    let c = st.chat
+    let a = s.accounts[st.account]
+    if !s.notifications_on || m.mine || m.silent || m.ephemeral || m.kind.is_notice() || c.hidden { return false }
+    let vip = if s.find_person(model.PersonKey.new(c.key.account, m.author.id)) is .Some(p) { s.people[p].vip } else { false }
+    if a.pause.is_on(s.now) && !vip { return false }
+    if chat == s.front && s.focused && (m.root.is_empty() || m.broadcast || m.root == s.front_root) { return false }
+    let muted = c.is_muted(s.now)
+    if !a.info.caps.notify_levels { return !muted }
+    if c.kind.is_direct() { return !muted }
+    let named = m.mention != .None
+    if !m.root.is_empty() && !m.broadcast {
+        let follows = if s.thread_ix.lookup(CellKey { chat, id: m.root.clone() }) is .Some(t) { s.threads[t].followed } else { false }
+        if follows { return !muted || named }
+    }
+    if muted { return m.mention == .Direct }
+    if c.notify == .Nothing { return false }
+    if vip { return true }
+    let level = if c.notify == .Inherit { a.prefs.notify } else { c.notify }
+    if level != .All && !named { return false }
+    m.root.is_empty() || m.broadcast || named
+}
+
+fn Store.notify_message(mut s: Store, chat: u64, i: u64) {
+    if !s.should_notify(chat, s.message(i)) { return }
+    let m = s.message(i)
+    let n = Note { kind: .Message, account: m.key.chat.account, chat: m.key.chat.id.clone(), msg: m.key.id.clone(), root: m.root.clone(), person: m.author.id.clone(), text: m.plain.clone(), detail: m.author.name.clone(), at: m.at }
+    if s.once("${n.account.n}|${n.chat}|${n.msg}") { s.push_note(move n) }
+}
+
+fn Store.notify_reaction(mut s: Store, chat: u64, move msg: str, move root: str, move emoji: model.Emoji, move person: str, move text: str, at: i64) {
+    let c = s.chats[chat].chat
+    let a = s.accounts[s.chats[chat].account]
+    if !s.notifications_on || a.pause.is_on(s.now) || c.is_muted(s.now) || c.notify == .Nothing { return }
+    if chat == s.front && s.focused { return }
+    let account = c.key.account
+    let id = c.key.id.clone()
+    if s.once("${account.n}|$id|$msg|${emoji.name}|$person") {
+        s.push_note(Note { kind: .Reaction, account, chat: move id, msg: move msg, root: move root, person: move person, text: move text, emoji: .Some(move emoji), at })
+    }
+}

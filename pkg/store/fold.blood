@@ -1,0 +1,79 @@
+namespace store
+
+const LATIN1: str = "aaaaaaaceeeeiiiidnooooo ouuuuyts"
+const LATIN1_LOW: str = "aaaaaaaceeeeiiiidnooooo ouuuuyty"
+const LATINA: str = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+
+/// Text for comparing: small letters, no accents, and one space for each run of anything that is not a letter or digit.
+pub fn fold(text: str) -> str { fold_map(text).0 }
+
+/// The same, with the byte of `text` each byte came from.
+fn fold_map(text: str) -> (str, Vec<u32>) {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    let from: Vec<u32> = Vec.with_capacity(text.len())
+    let at: u64 = 0
+    while at < text.len() {
+        let d = std.text.decode_char(text, at)
+        let c: u32 = d.c
+        let next = at + d.len
+        let b: u8 = 0
+        let skip = false
+        if c < 128 {
+            let x = c.to_u8()
+            b = if x >= 65 && x <= 90 { x + 32 } else if (x >= 97 && x <= 122) || (x >= 48 && x <= 57) { x } else { 32 }
+        } else if c >= 0xC0 && c < 0xE0 { b = LATIN1.byte((c - 0xC0).to_u64()) }
+        else if c >= 0xE0 && c < 0x100 { b = LATIN1_LOW.byte((c - 0xE0).to_u64()) }
+        else if c >= 0x100 && c < 0x180 { b = LATINA.byte((c - 0x100).to_u64()) }
+        else if c >= 0x300 && c < 0x370 { skip = true }
+        else if c < 0xC0 || (c >= 0x2000 && c < 0x2070) { b = 32 }
+        if skip { at = next; continue }
+        if b == 32 {
+            if !out.is_empty() && out[out.len() - 1] != 32 { out.push(32); from.push(at.to_u32()) }
+        } else if b != 0 { out.push(b); from.push(at.to_u32()) }
+        else {
+            let low = std.text.lower(text[at..next])
+            for i in 0..low.len() { out.push(low.byte(i)); from.push(at.to_u32()) }
+        }
+        at = next
+    }
+    if !out.is_empty() && out[out.len() - 1] == 32 { out.truncate(out.len() - 1); from.truncate(out.len()) }
+    (std.text.from_utf8(out) ?? "", move from)
+}
+
+/// Byte ranges of `text` that match the words of a query, for drawing the hit. Falls back to initials.
+pub fn highlight(text: str, query: str) -> Vec<(u32, u32)> {
+    let f = fold_map(text)
+    let q = fold(query)
+    let out: Vec<(u32, u32)> = []
+    if q.is_empty() || f.0.is_empty() { return out }
+    let words: Vec<str> = if f.0.contains(q) { [q.clone()] } else { [w.clone() for w in q.split(" ") if !w.is_empty()] }
+    for w in words {
+        let at = word_find(f.0, w)
+        if at != NONE { out.push((f.1[at], end_of(text, f.1[at + w.len() - 1]))) }
+    }
+    if out.is_empty() {
+        let k: u64 = 0
+        for i in 0..f.0.len() {
+            if (i == 0 || f.0.byte(i - 1) == 32) && k < q.len() && f.0.byte(i) == q.byte(k) { out.push((f.1[i], end_of(text, f.1[i]))); k += 1 }
+        }
+        if k < q.len() { out = [] }
+    }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    out
+}
+
+fn end_of(text: str, at: u32) -> u32 { at + std.text.decode_char(text, at.to_u64()).len.to_u32() }
+
+/// First place where a word starts with `w`, else any place, else `NONE`.
+fn word_find(text: str, w: str) -> u64 {
+    let any = NONE
+    let i: u64 = 0
+    loop {
+        let at = text.find_from(w, i) ?? NONE
+        if at == NONE { return any }
+        if at == 0 || text.byte(at - 1) == 32 { return at }
+        if any == NONE { any = at }
+        i = at + 1
+        if i >= text.len() || !text.is_char_boundary(i) { return any }
+    }
+}

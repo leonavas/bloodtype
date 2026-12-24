@@ -1,0 +1,77 @@
+namespace model
+
+@derive(Copy, Eq, Hash, Show) pub enum MediaTab { Media, Docs, Links }
+@derive(Copy, Eq, Hash, Show) pub enum ActivityTab { All, Directs, Mentions, Threads }
+@derive(Copy, Eq, Hash, Show) pub enum FileScope { All, Mine, Shared }
+@derive(Copy, Eq, Hash, Show) pub enum Sort { Newest, Relevant, Viewed, Updated, Created, Name }
+
+/// A paged list the store keeps, one for each account and value of this.
+@derive(Eq, Hash, Show) pub enum FeedKind {
+    Pins { chat: str }
+    Media { chat: str, tab: MediaTab }
+    Starred
+    Later
+    LaterDone
+    Activity { tab: ActivityTab, unread: bool }
+    Threads
+    Files { scope: FileScope, sort: Sort }
+    Sent
+    Scheduled
+    Reactions
+    Directory
+    Contacts
+    Stickers
+}
+
+@derive(Eq, Hash, Show) pub struct FeedKey { pub account: AccountId, pub kind: FeedKind }
+
+@derive(Copy, Eq, Show) pub enum ActivityKind { Mention, GroupMention, Broadcast, Keyword, OutsideMention, Thread, Reaction, App, Direct, Invite, ExternalInvite }
+
+/// `gone` when the message of an entry no longer exists.
+@derive(Eq, Show) pub enum Entry {
+    Message { msg: Message, by: str, gone: bool }
+    /// `raw` goes back to the network when it is marked as read.
+    Activity { kind: ActivityKind, chat: str, root: str, person: str, emoji: Option<Emoji>, msg: Option<Message>, unread: bool, fresh: u32, raw: str }
+    Thread { chat: str, root: str, replies: Vec<Message>, parent: Option<Message>, unread: u32, mentions: u32, total: u32, read_to: i64 }
+    Later { chat: str, root: str, msg: Option<Message>, due: i64, gone: bool }
+    File(File)
+    Scheduled { chat: str, root: str, text: Rich, when: i64 }
+    Reaction { chat: str, msg_id: str, person: str, emoji: Emoji, text: str }
+    Channel(Chat)
+    Person(Person)
+    Sticker(Sticker)
+}
+
+@derive(Eq, Show) pub struct FeedItem { pub id: str, pub at: i64, pub entry: Entry }
+
+/// `hash` for a favorite, `chat` and `msg` for a recent one.
+@derive(Eq, Show) pub struct Sticker { pub hash: str = "", pub chat: str = "", pub msg: str = "", pub pic: Pic, pub favorite: bool = false }
+
+/// `place` is where the search was; `query` as typed. Cards use the message, and `Marks` with `FOUND` show the hit.
+@derive(Eq, Show) pub struct SearchPage {
+    pub query: str
+    pub chat: str = ""
+    pub messages: Vec<Message> = []
+    pub files: Vec<File> = []
+    pub people: Vec<Person> = []
+    pub number: Option<NumberCheck> = .None
+    pub total: u32 = 0
+    pub next: str = ""
+}
+
+@derive(Eq, Show) pub struct NumberCheck { pub person: str, pub phone: str, pub exists: bool }
+
+@derive(Eq, Show) pub struct Receipt { pub person: str, pub name: str = "", pub delivered: i64 = 0, pub read: i64 = 0, pub played: i64 = 0 }
+
+/// `threads` false: not allowed in a thread. `local` ones the app does itself.
+@derive(Eq, Show) pub struct SlashCommand { pub name: str, pub usage: str = "", pub about: str = "", pub threads: bool = true, pub local: bool = false }
+
+@derive(Eq, Show) pub struct CustomEmoji { pub name: str, pub pic: Pic = .None, pub alias: str = "", pub animated: bool = false }
+
+@derive(Eq, Show) pub struct AppScope { pub name: str, pub about: str = "" }
+@derive(Eq, Show) pub struct AppRequest { pub id: str, pub app: Person, pub bot: Vec<AppScope> = [], pub user: Vec<AppScope> = [], pub handled: bool = false }
+
+@derive(Eq, Show) pub struct InviteResult { pub email: str, pub problem: str = "" }
+
+/// Sound of a voice note or audio file, played by a helper. Milliseconds.
+@derive(Eq, Show) pub struct Player { pub chat: str = "", pub msg: str = "", pub at: u64 = 0, pub total: u64 = 0, pub playing: bool = false, pub ended: bool = false, pub problem: str = "" }

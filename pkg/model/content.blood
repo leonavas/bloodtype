@@ -1,0 +1,266 @@
+namespace model
+
+/// What a message is, for icons, previews and rules. The body has the details.
+@derive(Copy, Eq, Hash, Show) pub enum Kind {
+    Text, Image, Video, Gif, VideoNote, Audio, Voice, Document, Sticker
+    Location, LiveLocation, Contact, Poll, Event, Invite, Call, Card
+    ViewOnce, Waiting, Unsupported, Deleted
+    System, Join, Leave, Huddle, Me
+}
+
+pub fn Kind.is_notice(k: Kind) -> bool { k is .System | .Join | .Leave }
+pub fn Kind.is_visual(k: Kind) -> bool { k is .Image | .Video }
+
+@derive(Eq, Show) pub enum Block {
+    Text(Rich)
+    File(File)
+    Snippet(Snippet)
+    Link(LinkCard)
+    Location(Location)
+    Contacts(Vec<ContactCard>)
+    Poll(Poll)
+    Event(EventCard)
+    Invite(InviteCard)
+    Call(Call)
+    System(System)
+    /// Title, footer and buttons a WhatsApp business adds around the text.
+    Card(CardFrame)
+    /// Can be opened only on the phone.
+    ViewOnce(Kind)
+    /// Still without its content: the phone has to send it again.
+    Waiting
+    Unsupported(str)
+    Deleted
+    Huddle
+    Heading { level: u32, text: Rich }
+    Section(Section)
+    Context(Vec<ContextBit>)
+    Actions(Vec<Control>)
+    Input(InputBlock)
+    Divider
+    Image(ImageBlock)
+    Video(VideoBlock)
+    Table(Table)
+    Attachment(Attachment)
+    Shared(Shared)
+    Work(WorkObject)
+}
+
+@derive(Copy, Eq, Hash, Show) pub enum FileKind { Image, Video, Gif, VideoNote, Audio, Voice, Sticker, Document, Canvas, List, Sheet, Slides, Pdf, Archive, Code }
+
+/// Photo, video, voice note, sticker or document. How far its download is comes from `store.fetch`, by `id`.
+@derive(Eq, Show) pub struct File {
+    pub id: str
+    pub kind: FileKind
+    pub name: str = ""
+    pub title: str = ""
+    pub mime: str = ""
+    pub type_label: str = ""
+    pub size: u64 = 0
+    pub w: u32 = 0
+    pub h: u32 = 0
+    pub millis: u64 = 0
+    /// Volume of a voice note, 64 steps of 0 to 100.
+    pub wave: Vec<u8> = []
+    pub pages: u32 = 0
+    pub animated: bool = false
+    pub thumb: Pic = .None
+    pub poster: Pic = .None
+    pub link: str = ""
+    pub external: bool = false
+    pub can_download: bool = true
+    /// Came without its data; the adapter is completing it.
+    pub partial: bool = false
+    pub owner: str = ""
+    pub created: i64 = 0
+    pub updated: i64 = 0
+    pub viewed: i64 = 0
+    pub read_minutes: u32 = 0
+    pub starred: bool = false
+}
+
+@derive(Eq, Show) pub struct Snippet { pub file: File, pub lang: str = "", pub preview: str = "", pub lines: u32 = 0, pub more_lines: u32 = 0 }
+
+@derive(Eq, Show) pub struct LinkCard { pub url: str, pub title: str = "", pub text: str = "", pub site: str = "", pub pic: Pic = .None, pub large: Pic = .None, pub w: u32 = 0, pub h: u32 = 0 }
+
+/// Degrees times 10,000,000.
+@derive(Copy, Eq, Show) pub struct Point { pub lat_e7: i64, pub lon_e7: i64 }
+
+@derive(Eq, Show) pub struct Location { pub at: Option<Point> = .None, pub live: bool = false, pub name: str = "", pub address: str = "", pub url: str = "", pub thumb: Pic = .None }
+
+/// `person` is filled when the number is on the network.
+@derive(Eq, Show) pub struct ContactPhone { pub number: str, pub person: str = "" }
+@derive(Eq, Show) pub struct ContactCard { pub name: str, pub phones: Vec<ContactPhone> = [] }
+
+@derive(Eq, Show) pub struct PollOption { pub text: str, pub count: u32 = 0, pub mine: bool = false, pub who: Vec<str> = [] }
+@derive(Eq, Show) pub struct Poll { pub question: str, pub options: Vec<PollOption>, pub many: bool = false }
+
+@derive(Eq, Show) pub struct EventCard { pub name: str, pub text: str = "", pub start: i64 = 0, pub end: i64 = 0, pub canceled: bool = false, pub place: str = "" }
+
+@derive(Eq, Show) pub struct InviteCard { pub group: str, pub chat: str = "", pub code: str = "", pub thumb: Pic = .None }
+
+@derive(Copy, Eq, Show) pub enum CallOutcome { Answered, Elsewhere, Missed, Rejected, Unanswered, Ongoing }
+@derive(Copy, Eq, Show) pub struct Call { pub video: bool = false, pub group: bool = false, pub outcome: CallOutcome, pub secs: u32 = 0 }
+
+@derive(Copy, Eq, Show) pub enum SystemKind {
+    Created, Renamed, Pictured, Described, Topic, Purpose
+    OnlyAdminsEdit, OnlyAdminsSend
+    Added, Removed, Joined, Left, Promoted, Demoted
+    NumberChanged, Disappearing, SecurityCode
+    Pinned, Unpinned, Archived, Unarchived, MadePrivate, MadePublic
+}
+
+/// A line the app writes, in its own language, from these parts.
+@derive(Eq, Show) pub struct System {
+    pub kind: SystemKind
+    pub who: str = ""
+    pub people: Vec<str> = []
+    pub text: str = ""
+    pub on: bool = false
+    pub secs: u64 = 0
+}
+
+@derive(Copy, Eq, Show) pub enum CardButtonKind { Reply, Url, Call, Copy, List }
+@derive(Eq, Show) pub struct CardButton { pub text: str, pub kind: CardButtonKind, pub url: str = "" }
+@derive(Eq, Show) pub struct CardFrame { pub title: str = "", pub footer: str = "", pub buttons: Vec<CardButton> = [] }
+
+@derive(Eq, Show) pub struct Section { pub text: Rich = Rich {}, pub fields: Vec<Rich> = [], pub control: Vec<Control> = [], pub pic: Pic = .None, pub alt: str = "" }
+
+@derive(Eq, Show) pub enum ContextBit { Text(Rich), Pic { pic: Pic, alt: str } }
+
+@derive(Eq, Show) pub struct InputBlock { pub label: str, pub hint: str = "", pub optional: bool = false, pub control: Control }
+
+@derive(Eq, Show) pub struct ImageBlock { pub pic: Pic, pub title: str = "", pub alt: str = "", pub w: u32 = 0, pub h: u32 = 0, pub size: u64 = 0 }
+@derive(Eq, Show) pub struct VideoBlock { pub title: str, pub text: str = "", pub url: str = "", pub thumb: Pic = .None }
+
+@derive(Copy, Eq, Show) pub enum Align { Left, Center, Right }
+@derive(Eq, Show) pub struct Table { pub rows: Vec<Vec<Rich>>, pub align: Vec<Align> = [], pub header: bool = true }
+
+@derive(Copy, Eq, Show) pub enum PickFrom { Choices, People, Chats, Channels, Outside }
+@derive(Copy, Eq, Show) pub enum FieldKind { Text, Email, Url, Number, Rich, File }
+
+@derive(Copy, Eq, Show) pub enum ControlKind {
+    Button, Workflow, Overflow, Checks, Radios, Date, Time, DateTime
+    Select(PickFrom)
+    MultiSelect(PickFrom)
+    Field(FieldKind)
+    /// A button of an old attachment, with its own call.
+    Legacy
+}
+
+@derive(Copy, Eq, Show) pub enum Tone { Normal, Primary, Danger }
+
+/// `raw` is the app's own object as JSON. The adapter sends it back; nobody else reads it.
+@derive(Eq, Show) pub struct Choice { pub value: str, pub text: str, pub about: str = "", pub url: str = "", pub raw: str = "" }
+
+@derive(Eq, Show) pub struct Confirm { pub title: str, pub text: str = "", pub yes: str = "", pub no: str = "", pub danger: bool = false }
+
+/// The answer in a control. `Date` is YYYY-MM-DD, `Time` is HH:MM, choices go by `value`, people and chats by id.
+@derive(Eq, Show) pub enum Pick { None, One(str), Many(Vec<str>), Text(str), Date(str), Time(str), At(i64) }
+
+@derive(Eq, Show) pub struct Control {
+    pub kind: ControlKind
+    pub block: str
+    pub action: str
+    pub text: str = ""
+    pub emoji: Option<Emoji> = .None
+    pub tone: Tone = .Normal
+    pub url: str = ""
+    pub value: str = ""
+    pub hint: str = ""
+    pub choices: Vec<Choice> = []
+    /// What the app set at first. What the user chose is in `store.pick`.
+    pub initial: Pick = .None
+    pub confirm: Option<Confirm> = .None
+    pub multiline: bool = false
+    pub max_len: u32 = 0
+    /// Enter, or the choice itself, sends the action.
+    pub sends: bool = true
+    /// Can only be answered in the browser.
+    pub outside: bool = false
+    pub raw: str = ""
+}
+
+@derive(Eq, Show) pub struct Field { pub title: str, pub text: Rich, pub short: bool = false }
+
+/// `color` is empty or 6 hex digits.
+@derive(Eq, Show) pub struct Attachment {
+    pub id: str
+    pub color: str = ""
+    pub pretext: Rich = Rich {}
+    pub site: str = ""
+    pub site_pic: Pic = .None
+    pub author: str = ""
+    pub author_pic: Pic = .None
+    pub author_url: str = ""
+    pub title: str = ""
+    pub url: str = ""
+    pub body: Vec<Block> = []
+    pub fields: Vec<Field> = []
+    pub image: Option<ImageBlock> = .None
+    pub thumb: Pic = .None
+    pub footer: str = ""
+    pub footer_pic: Pic = .None
+    pub at: i64 = 0
+    pub controls: Vec<Control> = []
+    /// A link preview, which its author can remove.
+    pub removable: bool = false
+}
+
+/// Another message shown inside this one. `id` empty when it cannot be opened here.
+@derive(Eq, Show) pub struct Shared {
+    pub chat: str = ""
+    pub id: str = ""
+    pub root: str = ""
+    pub place: str = ""
+    pub author: Author = Author {}
+    pub at: i64 = 0
+    pub body: Vec<Block> = []
+    pub url: str = ""
+    pub footer: str = ""
+}
+
+@derive(Eq, Show) pub struct WorkField { pub label: str, pub text: Rich, pub tag: str = "", pub pic: Pic = .None }
+
+@derive(Eq, Show) pub struct WorkObject {
+    pub id: str
+    pub attachment: str = ""
+    pub app: str = ""
+    pub app_id: str = ""
+    pub app_pic: Pic = .None
+    pub title: str = ""
+    pub subtitle: str = ""
+    pub url: str = ""
+    pub pic: Pic = .None
+    pub fields: Vec<WorkField> = []
+    pub updated: i64 = 0
+    pub as_of: i64 = 0
+    pub primary: Vec<Control> = []
+    pub more: Vec<Control> = []
+    pub can_refresh: bool = false
+}
+
+pub fn Block.push_plain(b: Block, mut out: str) {
+    match b {
+        .Text(r) => r.push_plain(mut out, " ")
+        .Heading { text, .. } => text.push_plain(mut out, " ")
+        .Section(s) => s.text.push_plain(mut out, " ")
+        .File(f) => out.push(if f.title.is_empty() { f.name } else { f.title })
+        .Snippet(s) => out.push(if s.file.title.is_empty() { s.file.name } else { s.file.title })
+        .Link(l) => out.push(l.title)
+        .Location(l) => out.push(if l.name.is_empty() { l.address } else { l.name })
+        .Contacts(cs) => { let first = true; for c in cs { if !first { out.push(", ") }; first = false; out.push(c.name) } }
+        .Poll(p) => out.push(p.question)
+        .Event(e) => out.push(e.name)
+        .Invite(i) => out.push(i.group)
+        .Card(c) => out.push(c.title)
+        .Context(bits) => { for x in bits { if x is .Text(r) { r.push_plain(mut out, " ") } } }
+        .Image(i) => out.push(if i.title.is_empty() { i.alt } else { i.title })
+        .Video(x) => out.push(x.title)
+        .Attachment(a) => if a.title.is_empty() { for x in a.body { x.push_plain(mut out) } } else { out.push(a.title) }
+        .Shared(s) => { for x in s.body { x.push_plain(mut out) } }
+        .Work(w) => out.push(w.title)
+        .Table(_) | .Call(_) | .System(_) | .ViewOnce(_) | .Waiting | .Unsupported(_) | .Deleted | .Huddle => {}
+        .Actions(_) | .Input(_) | .Divider => {}
+    }
+}

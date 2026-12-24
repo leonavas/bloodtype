@@ -1,0 +1,9 @@
+Package {
+    name: "store"
+    caps: []
+    deps: [Dep { name: "model" }]
+    batches: [
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/store/*_tests.blood"] }
+        Batch { name: "source", include: ["pkg/store/*.blood"] }
+    ]
+}

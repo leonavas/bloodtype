@@ -1,0 +1,82 @@
+namespace model
+
+@derive(Copy, Eq, Show) pub enum PersonKind { Human, App, Official }
+
+/// An adapter sends the whole person: a field the network left out keeps the last known value there.
+/// Presence, pause and VIP come by their own events.
+@derive(Eq, Show) pub struct Person {
+    pub id: str
+    pub kind: PersonKind = .Human
+    pub name: str = ""
+    /// Name the person gave, shown as "~ name" beside the number when there is no saved name.
+    pub push_name: str = ""
+    pub real_name: str = ""
+    pub handle: str = ""
+    pub phone: str = ""
+    pub email: str = ""
+    pub title: str = ""
+    pub pic: Pic = .None
+    pub photo: Pic = .None
+    pub status: Status = Status {}
+    pub app_id: str = ""
+    pub saved: bool = false
+    pub business: bool = false
+    pub verified: bool = false
+    pub admin: bool = false
+    pub guest: bool = false
+    pub deleted: bool = false
+    /// Seconds from UTC; `tz_name` empty when not known.
+    pub tz_offset: i32 = 0
+    pub tz_name: str = ""
+}
+
+pub fn Person.shown(p: Person) -> str {
+    if !p.name.is_empty() { return p.name.clone() }
+    if !p.real_name.is_empty() { return p.real_name.clone() }
+    if !p.phone.is_empty() { return p.phone.clone() }
+    if !p.push_name.is_empty() { return p.push_name.clone() }
+    if !p.handle.is_empty() { return p.handle.clone() }
+    p.id.clone()
+}
+
+@derive(Copy, Eq, Show) pub enum HoursMode { Range, AllDay, Appointment }
+
+/// `day` 0 is Monday; `open` and `close` are minutes of the day.
+@derive(Copy, Eq, Show) pub struct Hours { pub day: u32, pub mode: HoursMode, pub open: u32 = 0, pub close: u32 = 0 }
+
+@derive(Eq, Show) pub struct Business {
+    pub description: str = ""
+    pub category: str = ""
+    pub address: str = ""
+    pub email: str = ""
+    pub map_url: str = ""
+    pub websites: Vec<str> = []
+    pub hours: Vec<Hours> = []
+    pub tz_offset: Option<i32> = .None
+}
+
+@derive(Eq, Show) pub struct Member { pub person: str, pub admin: bool = false, pub manager: bool = false }
+
+@derive(Copy, Eq, Show) pub struct MediaCounts { pub media: u32 = 0, pub docs: u32 = 0, pub links: u32 = 0, pub starred: u32 = 0 }
+
+/// The profile panel, for a person, an app, a group or a channel. Names and photos stay in `Person` and `Chat`.
+@derive(Eq, Show) pub struct Profile {
+    /// Person or chat it is about; one of them can be empty.
+    pub person: str = ""
+    pub chat: str = ""
+    pub about: str = ""
+    pub business: Option<Business> = .None
+    pub counts: MediaCounts = MediaCounts {}
+    /// Chats both are in, by id. For WhatsApp only the ones the bridge knows.
+    pub common: Vec<str> = []
+    pub common_known: bool = false
+    pub members: Vec<Member> = []
+    pub members_known: bool = false
+    pub i_am_admin: bool = false
+    pub locked: bool = false
+    pub announce: bool = false
+    pub owner: str = ""
+    pub created: i64 = 0
+    pub app_about: str = ""
+    pub problem: str = ""
+}

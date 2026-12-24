@@ -1,0 +1,356 @@
+/// The local index of Ctrl+K: chats, people and actions, in one flat array.
+namespace store
+
+@derive(Copy, Eq, Show) pub enum HitKind { Chat, Person, Action }
+@derive(Copy, Eq, Show) pub enum MatchKind { Typo, Inside, Initials, Word, Start, Whole, None }
+
+/// `slot` is of `Store.chats`, `Store.people` or the list given to `set_actions`, by `kind`.
+@derive(Copy, Eq, Show) pub struct Hit { pub kind: HitKind, pub slot: u64, pub by: MatchKind, pub score: i64 }
+
+pub struct Action { pub id: str, pub title: str, pub words: str = "" }
+
+@derive(Copy) struct Entry {
+    kind: HitKind
+    live: bool
+    group: bool
+    slot: u64
+    account: u32
+    off: u32
+    /// Lengths of the name, and of the name with the other words it is found by.
+    name: u32
+    len: u32
+    mask: u64
+    initials: u64
+}
+
+pub struct Finder {
+    entries: Vec<Entry> = []
+    text: Vec<u8> = []
+    waste: u64 = 0
+    free: Vec<u64> = []
+    pub actions: Vec<Action> = []
+}
+
+/// Letters and digits as bits. Everything else shares bit 36.
+fn bit_of(b: u8) -> u64 {
+    if b >= 97 && b <= 122 { return 1u64 << (b - 97).to_u64() }
+    if b >= 48 && b <= 57 { return 1u64 << (b - 22).to_u64() }
+    if b == 32 { 0 } else { 1u64 << 36 }
+}
+
+fn mask_of(b: [u8]) -> u64 {
+    let m: u64 = 0
+    for x in b { m = m | bit_of(x) }
+    m
+}
+
+/// Up to 8 first letters, the first word in the low byte.
+fn initials_of(b: [u8]) -> u64 {
+    let out: u64 = 0
+    let n: u64 = 0
+    for i in 0..b.len() {
+        if n < 8 && b[i] != 32 && (i == 0 || b[i - 1] == 32) { out = out | (b[i].to_u64() << (n * 8)); n += 1 }
+    }
+    out
+}
+
+fn Finder.kill(mut f: Finder, entry: u64) {
+    if entry == NONE || !f.entries[entry].live { return }
+    f.entries[entry].live = false
+    f.waste += f.entries[entry].len.to_u64()
+    f.free.push(entry)
+}
+
+fn Finder.write(mut f: Finder, entry: u64, kind: HitKind, slot: u64, account: u32, group: bool, name: str, more: str) -> u64 {
+    let first = fold(name)
+    let rest = fold(more)
+    let e = Entry { kind, live: true, group, slot, account, off: 0, name: first.len().to_u32(), len: 0, mask: 0, initials: initials_of(first) }
+    if !rest.is_empty() { first.push("\n"); first.push(rest) }
+    e.len = first.len().to_u32()
+    e.mask = mask_of(first)
+    let at = entry
+    if at == NONE {
+        if f.free.try_pop() is .Some(i) { at = i } else { at = f.entries.len(); f.entries.push(e) }
+    } else if f.entries[at].len >= e.len {
+        e.off = f.entries[at].off
+        f.waste += (f.entries[at].len - e.len).to_u64()
+        for i in 0..first.len() { f.text[e.off.to_u64() + i] = first.byte(i) }
+        f.entries[at] = e
+        return at
+    } else { f.waste += f.entries[at].len.to_u64() }
+    e.off = f.text.len().to_u32()
+    f.text.push_str(first)
+    f.entries[at] = e
+    if f.waste > 65536 && f.waste * 2 > f.text.len() { f.pack() }
+    at
+}
+
+fn Finder.pack(mut f: Finder) {
+    let next: Vec<u8> = Vec.with_capacity(f.text.len() - f.waste)
+    for i in 0..f.entries.len() {
+        if !f.entries[i].live { continue }
+        let a = f.entries[i].off.to_u64()
+        f.entries[i].off = next.len().to_u32()
+        next.push_bytes(f.text[a..a + f.entries[i].len.to_u64()])
+    }
+    f.text = move next
+    f.waste = 0
+}
+
+fn digits(text: str) -> str { std.text.from_utf8([b for b in std.bytes.of_str(text) if b >= 48 && b <= 57]) ?? "" }
+
+fn Store.index_chat(mut s: Store, c: u64) {
+    let st = s.chats[c]
+    if st.gone || st.chat.hidden { return }
+    let name = s.chat_name(c)
+    let more = digits(st.chat.phone)
+    if !st.chat.person.is_empty() {
+        if s.person_slot(st.account, st.chat.person) is .Some(p) { more = "$more ${other_words(s.people[p].person)}" }
+    }
+    let group = !st.chat.kind.is_direct()
+    s.chats[c].entry = s.finder.write(st.entry, .Chat, c, st.account.to_u32(), group, name, more)
+}
+
+fn other_words(p: model.Person) -> str { "${p.real_name} ${p.handle} ${p.push_name} ${digits(p.phone)}" }
+
+fn Store.index_person(mut s: Store, p: u64) {
+    let st = s.people[p]
+    if st.direct != NONE { return }
+    let name = st.person.shown()
+    let more = other_words(st.person)
+    s.people[p].entry = s.finder.write(st.entry, .Person, p, st.account.to_u32(), false, name, more)
+}
+
+/// Commands of the app, in the language of the screen. Call again when the language changes.
+pub fn Store.set_actions(mut s: Store, move actions: Vec<Action>) {
+    for i in 0..s.finder.entries.len() { if s.finder.entries[i].kind == .Action { s.finder.kill(i) } }
+    for i in 0..actions.len() { let _ = s.finder.write(NONE, .Action, i, 0, false, actions[i].title, actions[i].words) }
+    s.finder.actions = move actions
+}
+
+const HALF_LIFE: f64 = 604800000000.0
+
+fn decayed(score: f64, at: i64, now: i64) -> f64 {
+    if score <= 0.0 { return 0.0 }
+    score * std.f64.exp(0.0 - 0.6931 * (now - at).to_f64() / HALF_LIFE)
+}
+
+fn Store.note_use(mut s: Store, c: u64) {
+    s.chats[c].use_score = decayed(s.chats[c].use_score, s.chats[c].use_at, s.now) + 1.0
+    s.chats[c].use_at = s.now
+}
+
+/// How much each chat is used, to keep on disk. A use loses half its weight in a week.
+pub struct Usage { pub chat: model.ChatKey, pub score: f64, pub at: i64 }
+pub fn Store.usage(s: Store) -> Vec<Usage> {
+    [Usage { chat: c.chat.key.clone(), score: c.use_score, at: c.use_at } for c in s.chats if c.use_score > 0.05 && !c.gone]
+}
+pub fn Store.set_usage(mut s: Store, list: Vec<Usage>) {
+    for u in list { if s.find_chat(u.chat) is .Some(c) { s.chats[c].use_score = u.score; s.chats[c].use_at = u.at } }
+}
+
+@derive(Copy, Eq, Show) pub enum Scope { All, People, Channels, Actions }
+@derive(Copy, Eq, Show) pub enum ModKind { In, From, Has, Before, After }
+
+/// A modifier typed whole, shown as a pill. `from..to` are its bytes in the raw text.
+@derive(Eq, Show) pub struct Modifier { pub kind: ModKind, pub value: str, pub from: u32, pub to: u32 }
+
+@derive(Eq, Show) pub struct Query { pub scope: Scope = .All, pub text: str = "", pub mods: Vec<Modifier> = [] }
+
+/// `@ana`, `#time`, `>pausar`, and `in: from: has: before: after:` followed by a space or by the end of a quote.
+pub fn parse_query(raw: str) -> Query {
+    let q = Query {}
+    let i: u64 = 0
+    while i < raw.len() && raw.byte(i) == 32 { i += 1 }
+    if i < raw.len() {
+        let b = raw.byte(i)
+        if b == 64 { q.scope = .People; i += 1 } else if b == 35 { q.scope = .Channels; i += 1 } else if b == 62 { q.scope = .Actions; i += 1 }
+    }
+    while i < raw.len() {
+        let end = i
+        let quoted = false
+        while end < raw.len() && (quoted || raw.byte(end) != 32) { if raw.byte(end) == 34 { quoted = !quoted }; end += 1 }
+        let word = raw[i..end].clone()
+        let kind: Option<ModKind> = .None
+        let skip: u64 = 0
+        if word.starts_with("in:") { kind = .Some(.In); skip = 3 }
+        else if word.starts_with("from:") { kind = .Some(.From); skip = 5 }
+        else if word.starts_with("has:") { kind = .Some(.Has); skip = 4 }
+        else if word.starts_with("before:") { kind = .Some(.Before); skip = 7 }
+        else if word.starts_with("after:") { kind = .Some(.After); skip = 6 }
+        if kind is .Some(k) && word.len() > skip && end < raw.len() {
+            let rest = word[skip..word.len()].clone()
+            q.mods.push(Modifier { kind: k, value: rest.replace("\"", ""), from: i.to_u32(), to: end.to_u32() })
+        } else if !word.is_empty() {
+            if !q.text.is_empty() { q.text.push(" ") }
+            q.text.push(word)
+        }
+        i = end + 1
+    }
+    q
+}
+
+/// Whether `q` begins at `at`.
+fn begins(t: [u8], at: u64, q: [u8]) -> bool {
+    if at + q.len() > t.len() { return false }
+    for i in 0..q.len() { if t[at + i] != q[i] { return false } }
+    true
+}
+
+/// Best way in which one word, or the whole query, is in the text.
+fn match_word(t: [u8], q: [u8]) -> MatchKind {
+    if q.len() > t.len() { return .None }
+    let best: MatchKind = .None
+    let first = q[0]
+    let last = t.len() - q.len()
+    let i: u64 = 0
+    while i <= last {
+        if t[i] == first && begins(t, i, q) {
+            if i == 0 { return if q.len() == t.len() || t[q.len()] == 10 { .Whole } else { .Start } }
+            if t[i - 1] == 32 || t[i - 1] == 10 { return .Word }
+            best = .Inside
+        }
+        i += 1
+    }
+    best
+}
+
+/// One letter wrong, missing, extra, or two swapped, against the start of a word.
+fn near(t: [u8], at: u64, q: [u8]) -> bool {
+    let n = q.len()
+    let room = t.len() - at
+    let i: u64 = 0
+    while i < n && i < room && t[at + i] == q[i] { i += 1 }
+    if i == n { return true }
+    let wrong = i + 1 <= room && begins(t, at + i + 1, q[i + 1..n])
+    let extra = begins(t, at + i, q[i + 1..n])
+    let missing = i + 1 <= room && begins(t, at + i + 1, q[i..n])
+    let swapped = i + 1 < n && i + 1 < room && t[at + i] == q[i + 1] && t[at + i + 1] == q[i] && begins(t, at + i + 2, q[i + 2..n])
+    wrong || extra || missing || swapped
+}
+
+fn near_word(t: [u8], q: [u8]) -> bool {
+    for i in 0..t.len() { if (i == 0 || t[i - 1] == 32 || t[i - 1] == 10) && near(t, i, q) { return true } }
+    false
+}
+
+fn points(k: MatchKind) -> i64 {
+    match k { .Whole => 1000, .Start => 860, .Word => 760, .Initials => 680, .Inside => 520, .Typo => 340, .None => 0 }
+}
+
+fn stronger(a: Hit, b: Hit) -> bool { if a.score != b.score { a.score > b.score } else if a.kind != b.kind { a.kind == .Chat } else { a.slot < b.slot } }
+
+/// Chats, people and actions for a query, best first. The match weighs most; use, unread and recent
+/// activity decide among near equals. Typing errors are tried only when little else is found.
+pub fn Store.find(s: Store, q: Query, limit: u64) -> Vec<Hit> {
+    let out: Vec<Hit> = Vec.with_capacity(limit + 1)
+    let text = fold(q.text)
+    if text.is_empty() { return s.quick(q.scope, limit).hits }
+    let whole: Vec<u8> = std.bytes.of_str(text)
+    let parts: Vec<Vec<u8>> = [std.bytes.of_str(w) for w in text.split(" ")]
+    let mask = mask_of(whole)
+    let init: u64 = 0
+    let init_mask: u64 = 0
+    if parts.len() == 1 && whole.len() >= 2 && whole.len() <= 8 {
+        for i in 0..whole.len() { init = init | (whole[i].to_u64() << (i * 8)); init_mask = init_mask | (255u64 << (i * 8)) }
+    }
+    let found: u64 = 0
+    for k in 0..s.finder.entries.len() {
+        let e = s.finder.entries[k]
+        if !e.live || e.mask & mask != mask || !in_scope(e, q.scope) { continue }
+        let at = e.off.to_u64()
+        let t = s.finder.text[at..at + e.len.to_u64()]
+        let by = match_word(t, whole)
+        if parts.len() > 1 && by is .None | .Inside {
+            let worst: MatchKind = .Word
+            for p in parts {
+                match match_word(t, p) { .None => { worst = .None; break }, .Inside => worst = .Inside, _ => {} }
+            }
+            if worst != .None { by = worst }
+        }
+        if init_mask != 0 && e.initials & init_mask == init && by is .None | .Inside { by = .Initials }
+        if by == .None { continue }
+        found += 1
+        out.insert_top_k(Hit { kind: e.kind, slot: e.slot, by, score: s.score(e, by, t, whole) }, limit) { a, b => stronger(a, b) }
+    }
+    if found < 40 && whole.len() >= 4 && parts.len() == 1 {
+        for k in 0..s.finder.entries.len() {
+            let e = s.finder.entries[k]
+            if !e.live || (mask & (e.mask ^ std.u64.MAX)).popcount() > 1 || !in_scope(e, q.scope) { continue }
+            let at = e.off.to_u64()
+            let t = s.finder.text[at..at + e.len.to_u64()]
+            if !near_word(t, whole) || match_word(t, whole) != .None { continue }
+            if e.initials & init_mask == init && init_mask != 0 { continue }
+            out.insert_top_k(Hit { kind: e.kind, slot: e.slot, by: .Typo, score: s.score(e, .Typo, t, whole) }, limit) { a, b => stronger(a, b) }
+        }
+    }
+    out
+}
+
+fn in_scope(e: Entry, scope: Scope) -> bool {
+    match scope {
+        .All => true
+        .People => e.kind == .Person || (e.kind == .Chat && !e.group)
+        .Channels => e.kind == .Chat && e.group
+        .Actions => e.kind == .Action
+    }
+}
+
+fn Store.score(s: Store, e: Entry, by: MatchKind, t: [u8], q: [u8]) -> i64 {
+    let n = points(by) - std.num.min(e.name, 40).to_i64() / 2
+    if by is .Whole | .Start | .Word && match_word(t[0..e.name.to_u64()], q) == .None { n -= 40 }
+    match e.kind {
+        .Action => n - 30
+        .Person => {
+            let p = s.people[e.slot]
+            if p.person.deleted { n -= 400 }
+            if p.vip { n += 40 }
+            if p.person.kind != .Human { n -= 60 }
+            n - 20
+        }
+        .Chat => {
+            let c = s.chats[e.slot]
+            let use_score = decayed(c.use_score, c.use_at, s.now)
+            n += std.num.min((use_score * 25.0).to_i64(), 150)
+            if c.tally.chats > 0 || c.tally.dots > 0 { n += 60 }
+            let age = s.now - c.chat.at
+            n += if age < 3600 * model.SECOND { 50 } else if age < 86400 * model.SECOND { 40 } else if age < 604800 * model.SECOND { 25 } else if age < 2592000 * model.SECOND { 10 } else { 0 }
+            if c.chat.is_muted(s.now) { n -= 20 }
+            if c.chat.shelf == .Archived { n -= 150 }
+            if c.chat.shelf == .Retired { n -= 350 }
+            if c.chat.membership != .Member { n -= 120 }
+            if c.chat.access is .Read(.Deactivated) { n -= 400 }
+            n
+        }
+    }
+}
+
+/// The empty Ctrl+K: unread first, then recent. `pick` is the row to select: the chat before this one,
+/// so Ctrl+K and Enter goes back and forth.
+pub struct Quick { pub hits: Vec<Hit>, pub pick: u64 = 0 }
+
+pub fn Store.quick(s: Store, scope: Scope, limit: u64) -> Quick {
+    let back = NONE
+    for c in s.recents { if c != s.front { back = c; break } }
+    if scope == .Actions {
+        return Quick { hits: [Hit { kind: .Action, slot: i, by: .None, score: 0 } for i in 0..s.finder.actions.len() if i < limit] }
+    }
+    let top: Vec<Hit> = Vec.with_capacity(limit + 1)
+    for c in 0..s.chats.len() {
+        let st = s.chats[c]
+        if c == s.front || st.gone || st.chat.hidden || st.chat.membership != .Member || st.chat.shelf == .Retired { continue }
+        let direct = st.chat.kind.is_direct()
+        if (scope == .People && !direct) || (scope == .Channels && direct) { continue }
+        let recent = s.recents.find_index { x => x == c } ?? NONE
+        let group: i64 = if st.tally.chats > 0 { 3 } else if st.tally.dots > 0 { 2 } else if recent != NONE { 1 } else { 0 }
+        let inner = if group == 1 { 100 - recent.to_i64() } else { st.chat.at / 1000 }
+        top.insert_top_k(Hit { kind: .Chat, slot: c, by: .None, score: group * 1000000000000000 + inner }, limit) { a, b => stronger(a, b) }
+    }
+    let pick = top.find_index { h => h.slot == back }
+    if pick.is_none() && back != NONE && !top.is_empty() && (scope == .All || s.chats[back].chat.kind.is_direct() == (scope == .People)) {
+        if top.len() >= limit { let _ = top.try_pop() }
+        top.push(Hit { kind: .Chat, slot: back, by: .None, score: 0 })
+        return Quick { pick: top.len() - 1, hits: move top }
+    }
+    Quick { hits: move top, pick: pick ?? 0 }
+}
