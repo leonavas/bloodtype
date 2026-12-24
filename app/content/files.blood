@@ -179,7 +179,7 @@ fn document(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: bloo
                 type_icon(mut v, t, "t", f, 36.0)
                 v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                     kit.text(mut v, t, "n", elide(mut v, title, w - 100.0, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi, w: .Fill })
-                    let note = match state { .Loading { got, total } => progress_words(got, total, l), .Failed(_) => l.t("Didn't download. Click to try again", "Não baixou. Clique para tentar de novo"), _ => if f.partial { l.t("Loading…", "Carregando…") } else { about(f, l) } }
+                    let note = match state { .Loading { got, total } => progress_words(got, total, l), .Failed(_) => l.t("Didn't download. Click to try again", "Não baixou. Clique para tentar de novo"), _ => about(f, l) }
                     kit.text(mut v, t, "a", note, kit.Txt { size: .Small, color: .Some(if state is .Failed(_) { t.red_ink } else { t.soft }), w: .Fill })
                 }
                 match state { .Loading { .. } => kit.spinner(mut v, "s", 18.0, t.soft), .Failed(_) => kit.icon(mut v, "s", .ArrowClockwise, 18.0, t.red_ink), .Ready(_) => {}, _ => if !e.lines && !f.external { kit.icon(mut v, "s", .DownloadSimple, 18.0, t.soft) } }
