@@ -133,5 +133,5 @@ fn env(x: Row, m: model.Message, i: u64, w: f32, ground: ui.Color, lines: bool) 
     let z = x.k.reach
     if x.k.reach_in != std.u32.MAX && x.k.reach_in != i.to_u32() { z = bloody.content.Reach { hot: z.hot, held: z.held } }
     let last = m.body.len() == i + 1
-    bloody.content.Env { msg: x.r.msg, account: m.key.chat.account, mine: m.mine, lines, w, ground, hand, block: i.to_u32(), reach: z, whole: x.k.whole || lines, edited: lines && last && m.edited > 0 && hand }
+    bloody.content.Env { msg: x.r.msg, account: m.key.chat.account, mine: m.mine, lines, w, ground, hand, block: i.to_u32(), reach: z, whole: x.k.whole || lines, edited: lines && last && m.edited > 0 && hand, slant: m.kind == .Me }
 }

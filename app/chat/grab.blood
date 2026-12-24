@@ -34,7 +34,7 @@ fn reach_of(z: Option<(Spot, Spot, u64, u64)>, row: u64, slot: u64) -> (bloody.c
 fn text_env(st: store.Store, c: bloody.base.Ctx, slot: u64, block: u32, open: Vec<u64>) -> bloody.content.Env {
     let m = st.message(slot)
     let lines = st.caps(m.key.chat.account).layout == .Lines
-    bloody.content.Env { msg: slot, account: m.key.chat.account, mine: m.mine, lines, w: 1000.0, ground: c.t.bg, block, whole: lines || open.contains(slot), edited: lines && m.edited > 0 && block.to_u64() + 1 == m.body.len() }
+    bloody.content.Env { msg: slot, account: m.key.chat.account, mine: m.mine, lines, w: 1000.0, ground: c.t.bg, block, whole: lines || open.contains(slot), edited: lines && m.edited > 0 && block.to_u64() + 1 == m.body.len(), slant: m.kind == .Me }
 }
 
 fn State.hand(mut s: State, slot: u64, move h: bloody.content.Hand, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
