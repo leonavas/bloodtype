@@ -18,6 +18,8 @@ pub struct Palette {
     pub cyan: ui.Color
     pub blue: ui.Color
     pub magenta: ui.Color
+    /// Corner of the windows of the desktop, in points. Below zero: not known.
+    pub corner: f32 = -1.0
 }
 
 /// `BLOODY_THEME_DIR` points tests at a copy; otherwise the folder Omarchy keeps the theme in.
@@ -61,23 +63,44 @@ pub fn parse(text: str, name: str) -> Palette {
         raised: pick(text, ["selection", "lighter_background"], 0x2f344d)
         ink: pick(text, ["foreground"], 0xc0caf5)
         muted: pick(text, ["muted", "dark_foreground"], 0x565f89)
-        accent: pick(text, ["accent", "blue"], 0x7aa2f7)
+        accent: pick(text, ["accent", "blue", "color4"], 0x7aa2f7)
         selection: pick(text, ["selection", "accent"], 0x33467c)
-        red: pick(text, ["red"], 0xf7768e)
-        yellow: pick(text, ["yellow"], 0xe0af68)
-        green: pick(text, ["green"], 0x9ece6a)
-        cyan: pick(text, ["cyan"], 0x7dcfff)
-        blue: pick(text, ["blue"], 0x7aa2f7)
-        magenta: pick(text, ["magenta"], 0xbb9af7)
+        red: pick(text, ["red", "color1"], 0xf7768e)
+        yellow: pick(text, ["yellow", "color3"], 0xe0af68)
+        green: pick(text, ["green", "color2"], 0x9ece6a)
+        cyan: pick(text, ["cyan", "color6"], 0x7dcfff)
+        blue: pick(text, ["blue", "color4"], 0x7aa2f7)
+        magenta: pick(text, ["magenta", "color5"], 0xbb9af7)
     }
 }
 
+/// Hyprland's `decoration:rounding`, as the Omarchy shell reads it. A test folder can have a file `rounding`.
+fn corner(dir: str) -> f32 needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("BLOODY_THEME_DIR").is_some() {
+        return try { number(std.sys.Fs.read_text("$dir/rounding")?) } catch { _ => -1.0 }
+    }
+    if std.sys.Env.var("HYPRLAND_INSTANCE_SIGNATURE").is_none() { return -1.0 }
+    try {
+        let c = std.sys.command("hyprctl")
+        for a in ["getoption", "decoration:rounding", "-j"] { std.sys.arg(mut c, a) }
+        let out = std.sys.Process.run(c)?.stdout
+        let at = out.find("\"int\":") ?? return -1.0
+        number(out[at + 6..out.len()].trim().clone())
+    } catch { _ => -1.0 }
+}
+
+fn number(s: str) -> f32 {
+    let n: u32 = 0
+    for i in 0..s.len() { let c = s.byte(i); if c < 48 || c > 57 || n > 1000 { return if i == 0 { -1.0 } else { n.to_f32() } }; n = n * 10 + (c - 48).to_u32() }
+    if s.is_empty() { -1.0 } else { n.to_f32() }
+}
+
 /// `.None` in the short moment between two themes: keep the old palette and wait for the next event.
-pub fn load(dir: str) -> Option<Palette> needs { std.sys.Fs } {
+pub fn load(dir: str) -> Option<Palette> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     try {
         let text = std.sys.Fs.read_text("$dir/theme/colors.toml")?
         let name = try { std.sys.Fs.read_text("$dir/theme.name")?.trim().clone() } catch { _ => "" }
-        .Some(parse(text, name))
+        .Some(Palette { corner: corner(dir), ..parse(text, name) })
     } catch { _ => .None }
 }
 

@@ -82,12 +82,12 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad * 2.0, p.line)
         v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 2.0 + (if p.code { 8.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
             for k in p.smiles { k.mark(mut v) }
-            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: 8.0 }) }) }
+            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: t.rad(8.0) }) }) }
             if p.quote { v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.line_strong), corners: .Capsule }) }) }
             if !p.bullet.is_empty() { kit.place(mut v, "b", p.x - 18.0, 0.0) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) } }
             kit.place(mut v, "at", p.x + pad, pad) { mut v =>
                 v.stack("x", ui.Box { w: .Fixed(std.num.max(e.w - p.x - pad * 2.0, 1.0)), h: .Fixed(l.h) }) { mut v =>
-                    for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: 5.0 }) } }
+                    for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(5.0) }) } }
                     rich.paint(mut v, p.spans, l, (0u32, 0u32), t.sel)
                     rich.pictures(mut v, p.spans, l)
                     for k in 0..l.frags.len() {
@@ -95,7 +95,7 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
                         let link = p.spans[f.span.to_u64()].link
                         if link == 0 || f.w <= 0.0 { continue }
                         v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * p.line } }) { mut v =>
-                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: 4.0, hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
+                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: t.rad(4.0), hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
                             v.describe(0, p.spans[f.span.to_u64()].text)
                             match p.to[link.to_u64() - 1] {
                                 .Link(url) => { v.on_click(.Link(url.clone())); if url != p.spans[f.span.to_u64()].text { kit.tip(mut v, url, .Above) } }

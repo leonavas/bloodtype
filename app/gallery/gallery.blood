@@ -81,7 +81,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
 }
 
 fn swatch(mut v: ui.View<Msg>, t: kit.Theme, name: str, c: ui.Color, words: ui.Color) {
-    v.col(name, ui.Box { w: .Fixed(112.0), h: .Fixed(54.0), pad: ui.Insets.all(8.0), justify: .End, style: v.style(ui.Style { bg: .Some(c), radius: 8.0, border_w: 1.0, border: .Some(t.line) }) }) { mut v =>
+    v.col(name, ui.Box { w: .Fixed(112.0), h: .Fixed(54.0), pad: ui.Insets.all(8.0), justify: .End, style: v.style(ui.Style { bg: .Some(c), radius: t.rad(8.0), border_w: 1.0, border: .Some(t.line) }) }) { mut v =>
         kit.text(mut v, t, "n", name, kit.Txt { size: .Small, color: .Some(words) })
     }
 }
@@ -225,7 +225,7 @@ fn form(s: State, mut v: ui.View<Msg>) {
 fn rows(s: State, mut v: ui.View<Msg>) {
     let t: view kit.Theme = s.t
     let r = kit.Rows.same(60, 56.0)
-    v.row("split", ui.Box { h: .Fixed(500.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(t.line), radius: 12.0, clip_children: true }) }) { mut v =>
+    v.row("split", ui.Box { h: .Fixed(500.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(t.line), radius: t.rad(12.0), clip_children: true }) }) { mut v =>
         v.col("l", ui.Box { w: .Fixed(s.split), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
             let l = kit.open_list(mut v, "list", r, s.scroll, 500.0)
             for i in l.first..l.end {

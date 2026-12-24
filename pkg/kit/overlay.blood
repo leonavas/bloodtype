@@ -13,7 +13,7 @@ pub fn modal<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, d: Dialog,
         v.decorative()
         v.col("mid", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(S4) }) { mut v =>
             let vh = v.height() - 32.0
-            let st = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: 16.0, shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: if t.dark { 0.5 } else { 0.26 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 14.0 }, transition: .Curve(ROUTINE.enter), pad: if d.plain { ui.Insets.zero() } else { ui.Insets.all(20.0) } })
+            let st = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(16.0), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: if t.dark { 0.5 } else { 0.26 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 14.0 }, transition: .Curve(ROUTINE.enter), pad: if d.plain { ui.Insets.zero() } else { ui.Insets.all(20.0) } })
             let h: ui.Sizing = if d.h > 0.0 { .Fixed(std.num.min(d.h, vh)) } else { .Hug }
             v.col("card", ui.Box { w: .Fixed(std.num.min(d.w, v.width() - 32.0)), h, gap: S4, style: st }) { mut v =>
                 v.describe_dialog()

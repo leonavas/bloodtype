@@ -7,6 +7,7 @@ pub struct Theme {
     /// Goes up with each palette, font or language change. Part of the stamp of every memoized row.
     pub rev: u64 = 0
     pub reduced: bool = false
+    corner: f32 = -1.0
 
     /// Rail, then list and side pane, then conversation: three depths of one neutral.
     pub frame: ui.Color
@@ -100,7 +101,7 @@ pub fn Theme.from_palette(p: omarchy.Palette, rev: u64, reduced: bool) -> Theme 
     let inks: Vec<ui.Color> = []
     for i in 0..base.len() { inks.push(plate_ink(plates[i], base[i])) }
     Theme {
-        dark, rev, reduced, frame, side, bg: p.bg, raise, well, sel, ink, soft, faint, accent
+        dark, rev, reduced, corner: p.corner, frame, side, bg: p.bg, raise, well, sel, ink, soft, faint, accent
         hover: ink.with_alpha(if dark { 0.06 } else { 0.055 })
         press: ink.with_alpha(if dark { 0.11 } else { 0.10 })
         line: ink.with_alpha(if dark { 0.09 } else { 0.11 })
@@ -131,6 +132,13 @@ pub fn pick(id: view str, n: u64) -> u64 {
     (h ^ (h >> 29)) % n
 }
 pub fn Theme.hue(t: Theme, id: view str) -> ui.Color { t.hues[pick(id, t.hues.len())] }
+
+/// The corner `n` as the desktop likes it: square windows make square controls. Floating cards keep
+/// a small one.
+pub fn Theme.rad(t: Theme, n: f32) -> f32 {
+    if t.corner < 0.0 || n <= 1.0 { return n }
+    if n >= 10.0 { std.f32.min(n, std.f32.max(4.0, t.corner)) } else { std.f32.min(n, t.corner) }
+}
 
 /// Spacing. Inside a group 4 or 8, between groups 12 or 16, around a page 24.
 pub const S1: f32 = 4.0
