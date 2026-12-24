@@ -41,8 +41,9 @@ fn Space.fetch(mut w: Space, req: model.RequestId, id: str, by_hand: bool) {
         let host = host_of(id, "https://")
         let own = is_slack_host(host) || host.ends_with(".slack-edge.com") || host == "slack-files.com" || host.ends_with(".slack-files.com")
         if host.is_empty() || (!own && !w.previews && !by_hand) { w.tell(.Fetch { id: id.clone(), state: .Refused }); return }
-        w.start_fetch(id)
-        let _ = w.op("download", Args.new().put("url", id).put("dest", w.dest(id, url_name(id))).yes("reuse", true).yes("slack_images_only", own && !w.previews), .Got { id: id.clone() }, 90)
+        let dest = w.dest(id, url_name(id))
+        if w.on_disk.remove(dest[(std.text.rfind(dest, "/") ?? 0) + 1..dest.len()]) { w.fetching.insert(id.clone(), w.mono); w.shown.insert(id.clone()); w.tell(.Fetch { id: id.clone(), state: .Ready(dest.clone()) }) } else { w.start_fetch(id) }
+        let _ = w.op("download", Args.new().put("url", id).put("dest", dest).yes("reuse", true).yes("slack_images_only", own && !w.previews), .Got { id: id.clone() }, 90)
         return
     }
     let .Some(f) = w.files.lookup(id) else { w.tell(.Fetch { id: id.clone(), state: .Failed("file_not_found") }); return }
@@ -55,6 +56,7 @@ fn Space.start_fetch(mut w: Space, id: str) { w.fetching.insert(id.clone(), w.mo
 fn Space.on_got(mut w: Space, id: str, fault: Option<Fault>, b: std.json.DocNode) {
     let _ = w.fetching.remove(id)
     let path = txt(b, "path")
+    if w.shown.remove(id) && fault.is_none() && flag(b, "cached") { return }
     if fault is .Some(f) { w.tell(.Fetch { id: id.clone(), state: .Failed(if f.text == "html" { "login_page" } else { f.code.clone() }) }) }
     else if path.is_empty() { w.tell(.Fetch { id: id.clone(), state: .Failed("no_file") }) }
     else { w.tell(.Fetch { id: id.clone(), state: .Ready(path) }) }
