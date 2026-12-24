@@ -8,7 +8,7 @@ fn subtitle(st: store.Store, i: u64, c: bloody.base.Ctx) -> (str, bool) {
     let a = x.key.account
     if st.caps(a).layout == .Lines {
         let who = bloody.base.label(st, a)
-        let state = if x.kind.is_channel() { "" } else if x.kind == .GroupDirect { l.t("Group", "Grupo") } else { match bloody.base.chat_presence(st, i) { .Online => l.t("Active", "Disponível"), .Away => l.t("Away", "Ausente"), .Busy => l.t("Notifications paused", "Notificações pausadas"), .None => "" } }
+        let state = if x.kind.is_channel() { "" } else if x.kind == .GroupDirect { l.t("Group", "Grupo") } else if x.access is .Read(.Deactivated) { l.t("Deactivated account", "Conta desativada") } else { match bloody.base.chat_presence(st, i) { .Online => l.t("Active", "Disponível"), .Away => l.t("Away", "Ausente"), .Busy => l.t("Notifications paused", "Notificações pausadas"), .None => "" } }
         return (if state.is_empty() { who } else { "$state · $who" }, false)
     }
     let writing = bloody.base.typing(st, i, "", l)

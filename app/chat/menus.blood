@@ -34,6 +34,17 @@ fn nine(c: bloody.base.Ctx, days: i64) -> i64 {
     ((d.number + days) * 86400 + 9 * 3600 - c.now.zone) * 1000000
 }
 
+fn remind_items(c: bloody.base.Ctx) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let now = c.now.s * 1000000
+    let week = bloody.base.civil(c.now.s, c.now.zone).weekday.to_i64()
+    [
+        kit.item(l.t("In 20 minutes", "Em 20 minutos"), Act.Remind(now + 1200000000)), kit.item(l.t("In 1 hour", "Em 1 hora"), Act.Remind(now + 3600000000)), kit.item(l.t("In 3 hours", "Em 3 horas"), Act.Remind(now + 10800000000))
+        kit.item(l.t("Tomorrow", "Amanhã"), Act.Remind(nine(c, 1))).with_keys("9:00"), kit.item(l.t("Next week", "Semana que vem"), Act.Remind(nine(c, if week == 0 { 1 } else { 8 - week }))).with_keys(l.t("Mon 9:00", "seg 9:00"))
+        kit.item(l.t("Choose a time…", "Escolher horário…"), Act.Remind(0))
+    ]
+}
+
 fn message_items(s: State, st: store.Store, c: bloody.base.Ctx, slot: u64) -> Vec<kit.Item<Act>> {
     let l = c.l
     let m = st.message(slot)
@@ -59,13 +70,7 @@ fn message_items(s: State, st: store.Store, c: bloody.base.Ctx, slot: u64) -> Ve
     if a.edit && (!round || c.now.s * 1000000 - m.at < EDIT_FOR) { out.push(kit.item(if round { l.t("Edit", "Editar") } else { l.t("Edit message", "Editar mensagem") }, Act.Edit).with_icon(.PencilSimple).with_keys((if round { "" } else { "E" }))) }
     if a.mark_unread { out.push(kit.item(l.t("Mark unread", "Marcar como não lida"), Act.Unread).with_icon(.EnvelopeSimple).with_keys("U")) }
     if a.remind {
-        let now = c.now.s * 1000000
-        let week = bloody.base.civil(c.now.s, c.now.zone).weekday.to_i64()
-        let subs: Vec<kit.Item<Act>> = [
-            kit.item(l.t("In 20 minutes", "Em 20 minutos"), Act.Remind(now + 1200000000)), kit.item(l.t("In 1 hour", "Em 1 hora"), Act.Remind(now + 3600000000)), kit.item(l.t("In 3 hours", "Em 3 horas"), Act.Remind(now + 10800000000))
-            kit.item(l.t("Tomorrow", "Amanhã"), Act.Remind(nine(c, 1))).with_keys("9:00"), kit.item(l.t("Next week", "Semana que vem"), Act.Remind(nine(c, if week == 0 { 1 } else { 8 - week }))).with_keys(l.t("Mon 9:00", "seg 9:00"))
-            kit.item(l.t("Choose a time…", "Escolher horário…"), Act.Remind(0))
-        ]
+        let subs = remind_items(c)
         out.push(kit.item_sub(l.t("Remind me about this", "Lembrar disto"), move subs).with_icon(.Clock))
     }
     if a.follow { out.push(kit.item(if followed(st, m) { l.t("Turn off notifications for replies", "Desativar notificações de respostas") } else { l.t("Get notified about new replies", "Receber notificações de novas respostas") }, Act.Follow).with_icon(if followed(st, m) { .BellSlash } else { .Bell })) }
@@ -140,7 +145,7 @@ fn State.act(mut s: State, move a: Act, slot: u64, st: store.Store, c: bloody.ba
     let place = if m.root.is_empty() || s.me != .Thread { k.chat.place() } else { k.chat.thread(m.root) }
     match move a {
         .React(e) => { let mine = m.reactions.any { r => r.mine && r.emoji.same(e) }; out.push(.Do { account: id, command: .React { msg: k, emoji: e, on: !mine } }) }
-        .MoreEmoji => s.pick_open(slot, s.menu_at, now, mut out)
+        .MoreEmoji => s.pick_open(slot, s.menu_at)
         .Info => out.push(.Pane(.MessageInfo(k)))
         .Reply => out.push(.Write { place, show: .Reply(k.id) })
         .Thread => out.push(.Thread(k.chat.thread(if m.root.is_empty() { k.id.clone() } else { m.root.clone() })))

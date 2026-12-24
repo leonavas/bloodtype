@@ -62,6 +62,16 @@ pub fn editing(s: State) -> str { s.s.edit.clone() }
 /// How much more than a small box it takes from the bottom of the window: toasts go up by this.
 pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
 
+/// The emoji card for another view, with the names, the pictures and the skin tone of this place.
+pub fn emoji_open(s: State, mut p: composer.Picker, at: ui.Rect, st: store.Store, c: bloody.base.Ctx) -> bool { let .Some(k) = s.ctx(st, c, s.w) else { return false }; p.open_at(at, k, s.b); true }
+pub fn emoji_use(mut s: State, mut p: composer.Picker, move m: composer.PickMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> Option<model.Emoji> {
+    let .Some(k) = s.ctx(st, c, s.w) else { p.open = false; return .None }
+    let got = composer.use_picker(mut p, move m, k, s.b, mut s.out)
+    s.answer(st, c, mut out)
+    got
+}
+pub fn emoji_draw(s: State, p: composer.Picker, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<composer.PickMsg>) { if s.ctx(st, c, s.w) is .Some(k) { composer.draw_picker(p, k, s.b, s.art, mut v) } }
+
 /// Something of the composer is open over the window and takes the keyboard.
 pub fn busy(s: State) -> bool { s.s.busy_with() }
 

@@ -9,7 +9,7 @@ pub enum Msg {
     Thread(str), Quote(str), Page(u64), React(u64, u64), Pick(u64), Block(u64, bloody.content.Msg)
     Menu(u64, ui.Rect), ChatMenu(ui.Rect), AddMenu(ui.Rect), InMenu(kit.MenuMsg), Shut
     People(u64, ui.Rect), Emoji(u64, ui.Rect), Peer(u64, u64, ui.Rect), PeerOff
-    PickFind(ui.FieldChange), PickMove(i64), PickHot, PickTake(model.Emoji)
+    Picking(composer.PickMsg)
     ChooseDo(Act), ChooseEnd
     WalkIn, WalkOut, Blank, WalkKey(ui.KeyIn, ui.Mods), WalkText(str)
 }
@@ -76,6 +76,8 @@ pub struct State {
     peer: Option<(u64, u64, ui.Rect)> = .None
     peer_at: u64 = 0
     peer_on: bool = false
+    /// The emoji of the text under the pointer; then the first of `peer` is `NONE`.
+    near: str = ""
 }
 
 const DAY_NS: u64 = 1300000000
@@ -308,12 +310,9 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
             s.peer = .None
             s.menu_at = at
             s.menu_for = slot
-            if st.caps(a).react_many { s.pick_open(slot, at, now, mut out) } else { s.menu.show(at, [], .Above); s.quick_menu(st, slot, 6) }
+            if st.caps(a).react_many { s.pick_open(slot, at) } else { s.menu.show(at, [], .Above); s.quick_menu(st, slot, 6) }
         }
-        .PickFind(x) => if s.picker is .Some(q) { let f = q.f.clone(); let _ = f.apply_change(x); s.picker = .Some(Picker { slot: q.slot, at: q.at, f: move f }) }
-        .PickMove(n) => if s.picker is .Some(q) { let most = found(st, c, q).len().to_i64(); if most > 0 { s.picker = .Some(Picker { slot: q.slot, at: q.at, f: q.f.clone(), hot: std.num.clamp(q.hot.to_i64() + n, 0, most - 1).to_u64() }) } }
-        .PickHot => if s.picker is .Some(q) { let all = found(st, c, q); if q.hot < all.len() { s.take(all[q.hot], st, mut out) } }
-        .PickTake(e) => s.take(e, st, mut out)
+        .Picking(_) => {}
         .React(slot, k) => {
             let x = st.message(slot)
             s.people = .None
@@ -346,16 +345,6 @@ fn scope_of(st: store.Store, i: u64) -> str {
     "in:${st.chat_name(i)} "
 }
 
-fn State.take(mut s: State, e: model.Emoji, st: store.Store, mut out: Vec<bloody.base.Ask>) {
-    let .Some(q) = s.picker else { return }
-    let m = st.message(q.slot)
-    let has = m.reactions.any { r => r.mine && r.emoji.same(e) }
-    out.push(.Do { account: m.key.chat.account, command: .React { msg: m.key.clone(), emoji: e.clone(), on: !has } })
-    s.picker = .None
-    s.menu_for = store.NONE
-    if s.place is .Some(p) { out.push(.Focus(if s.walk.is_some() { list_tag(p) } else { bloody.write.tag(p) })) }
-}
-
 const LETTERS: str = "eErRtTaApPsSfFuUmMlL"
 
 fn State.step_walk(mut s: State, n: i64, st: store.Store, mut out: Vec<bloody.base.Ask>) {
@@ -385,23 +374,20 @@ fn State.walk_key(mut s: State, k: ui.KeyIn, mods: ui.Mods, st: store.Store, c: 
     let y = if s.line is .Some(l) { if st.row_with(l, st.message(w).key.id) is .Some(i) { s.feed.y_of(i) + 30.0 } else { 60.0 } } else { 60.0 }
     s.menu_at = ui.Rect { x: s.frame.right() - 60.0, y: s.frame.y + std.num.clamp(y, 0.0, s.feed.view), w: 1.0, h: 1.0 }
     let can = st.message_actions(w, s.me == .Thread)
-    let want: Option<Act> = match k {
-        .Delete | .Backspace => if can.delete_for_all || can.delete_for_me { .Some(.Delete) } else { .None }
-        .Enter => if can.thread { .Some(.Thread) } else if can.quote { .Some(.Reply) } else { .None }
-        .Char { ch } => if mods.cmd { if ch == 'c' && can.copy { .Some(.Copy) } else { .None } } else { match ch {
-            'e' => if can.edit { .Some(.Edit) } else { .None }
-            'r' => if can.react { .Some(.MoreEmoji) } else { .None }
-            't' => if can.thread { .Some(.Thread) } else { .None }
-            'a' => if can.save { .Some(.Save) } else { .None }
-            'p' => if can.pin { .Some(.Pin) } else { .None }
-            's' | 'f' => if can.forward { .Some(.Forward) } else { .None }
-            'u' => if can.mark_unread { .Some(.Unread) } else { .None }
-            'm' => if can.remind { .Some(.Remind(0)) } else { .None }
-            'l' => if can.link { .Some(.Link) } else { .None }
-            _ => .None
-        } }
-        _ => .None
-    }
+    let want: Option<Act> = .None
+    if k is .Char { ch } { if mods.cmd && ch == 'c' && can.copy { want = .Some(.Copy) } }
+    if bloody.prefs.message_key(k, mods) is .Some(x) { match x {
+        .Delete => if can.delete_for_all || can.delete_for_me { want = .Some(.Delete) }
+        .Thread => if can.thread || (can.follow && s.me != .Thread) { want = .Some(.Thread) } else if can.quote { want = .Some(.Reply) } else if s.me == .Thread { s.walk = .None; s.lead = false; out.push(.Focus(bloody.write.tag(p))); return }
+        .Edit => if can.edit { want = .Some(.Edit) }
+        .React => if can.react { want = .Some(.MoreEmoji) }
+        .Save => if can.save { want = .Some(.Save) }
+        .Pin => if can.pin { want = .Some(.Pin) }
+        .Forward => if can.forward { want = .Some(.Forward) }
+        .Unread => if can.mark_unread { want = .Some(.Unread) }
+        .Remind => if can.remind { s.menu_for = w; s.menu.show(s.menu_at, remind_items(c)); return }
+        .Link => if can.link { want = .Some(.Link) }
+    } }
     if want is .Some(x) {
         s.away = x is .Delete | .Forward | .Remind(_)
         s.menu_for = if x is .MoreEmoji { w } else { store.NONE }; s.act(x.clone(), w, st, c, now, mut out) }
@@ -475,7 +461,8 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     }
     let home = v.scope_id()
     let inside = v.hover_within(home)
-    let base = bloody.base.mix(bloody.base.mix(c.rev() + (if c.set.spacing == "compact" { 1 } else { 0 }), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
+    let looks: u64 = (if c.set.spacing == "compact" { 1 } else { 0 }) + (if c.set.auto_photos { 2 } else { 0 }) + (if c.set.link_images { 4 } else { 0 })
+    let base = bloody.base.mix(bloody.base.mix(bloody.base.mix(c.rev(), looks), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
     let at = s.feed.at()
     let z = s.ends(st)
     let held = s.grab is .Some(g) && g.held
@@ -625,7 +612,6 @@ pub fn none<M: std.Clone>(c: bloody.base.Ctx, mut v: ui.View<M>, find: M) {
 /// Menus of a message and of the header, over the whole window.
 pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     kit.menu(mut v, c.t, s.menu) { m => .InMenu(m) }
-    if s.picker is .Some(p) { picker_card(p, st, c, mut v) }
     if s.people is .Some(p) { people_card(st, c, p.0, p.1, mut v) }
-    if s.peer_on && s.peer is .Some(p) { peer_card(st, c, p.0, p.1, p.2, mut v) }
+    if s.peer_on && s.peer is .Some(p) { if p.0 == store.NONE { if s.place is .Some(k) { near_card(st, c, k.chat.account, s.near, p.2, mut v) } } else { peer_card(st, c, p.0, p.1, p.2, mut v) } }
 }

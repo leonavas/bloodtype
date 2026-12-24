@@ -40,6 +40,8 @@ fn text_env(st: store.Store, c: bloody.base.Ctx, slot: u64, block: u32, open: Ve
 fn State.hand(mut s: State, slot: u64, move h: bloody.content.Hand, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     match move h {
         .Over => s.hover(slot)
+        .Near(x, r) => { s.over = slot; s.lead = false; if s.peer.is_some() && s.near == x { return }; s.near = x; s.peer = .Some((store.NONE, 0, r)); s.peer_on = false; s.peer_at = now + PEER_NS }
+        .Far => { s.peer = .None; s.peer_on = false }
         .Menu(r) => s.menu_at_message(slot, r, st, c)
         .Wheel(dy, precise) => s.scrolled(dy, precise, now)
         .Take(x) => { out.push(.Copy(x.clone())); out.push(say(if x.len() > 40 || x.contains("\n") { c.l.t("Code copied", "Código copiado") } else { c.l.t("Copied $x", "$x copiado") })) }
