@@ -88,7 +88,7 @@ fn fact_list(st: store.Store, x: Subject, c: bloody.base.Ctx) -> Vec<Fact> {
     out
 }
 
-fn State.part(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, k: u64, w: f32, mut v: ui.View<Msg>) {
+fn State.part(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: u64, w: f32, mut v: ui.View<Msg>) {
     let sub = subject(x, st)
     let t = c.t
     let l = c.l
@@ -134,7 +134,7 @@ fn State.part(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, k: u64, w:
         .Url(i) => s.url(i, st, c, w, mut v)
         .Hit(i) => s.hit(i, k, sub, st, c, w, mut v)
         .Star(i) | .Pin(i) => s.kept(x, i, st, c, w, mut v)
-        .Copy => if x is .MessageInfo(m) { s.bubble(m, st, c, w, mut v) }
+        .Copy => if x is .MessageInfo(m) { s.bubble(m, st, c, blocks, w, mut v) }
         .Readers(i) => s.readers(i, x, st, c, mut v)
         .Reader { kind, person } => s.reader(kind, person, sub, st, c, mut v)
         .More => v.row("more", ui.Box { h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 16.0, t.soft) }
@@ -148,7 +148,7 @@ fn section(mut v: ui.View<Msg>, t: kit.Theme, s: str, body: |mut ui.View<Msg>| -
     v.col("body", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: 6.0 } }) { mut v => body(mut v) }
 }
 fn prose(mut v: ui.View<Msg>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, r: model.Rich, w: f32) {
-    v.scope("prose", { move m => .Link(move m) }) { mut v => bloody.content.draw(mut v, .Text(r.clone()), bloody.content.Env { msg: store.NONE, account: a, mine: false, lines: true, w, ground: c.t.side }, bloody.content.State {}, st, c) }
+    v.scope("prose", { move m => .Link(move m) }) { mut v => bloody.content.draw(mut v, .Text(r.clone()), bloody.content.Env { msg: store.NONE, account: a, mine: false, lines: true, w, ground: c.t.side }, bloody.content.State.new(), st, c) }
 }
 
 /// Plain text with its addresses made into links.

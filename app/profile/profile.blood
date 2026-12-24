@@ -85,7 +85,6 @@ pub struct State {
     others: u32 = 0
     delivery: u32 = 0
     fly: Option<Fly> = .None
-    blocks: bloody.content.State = bloody.content.State {}
 }
 
 const INFO: u64 = 1
@@ -357,7 +356,7 @@ fn State.title(s: State, x: Show, st: store.Store, l: bloody.base.Lang) -> str {
     }
 }
 
-pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
     let .Some(x) = s.shown() else { return }
@@ -381,7 +380,7 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vie
                 if s.parts.is_empty() { s.nothing(x, st, c, mut v) }
                 else {
                     let g = s.roll.open(mut v)
-                    for k in g.first..g.end { if k < s.parts.len() { s.roll.row(mut v, k, { m => .Roll(m) }) { mut v => s.part(x, st, c, k, w - 1.0, mut v) } } }
+                    for k in g.first..g.end { if k < s.parts.len() { s.roll.row(mut v, k, { m => .Roll(m) }) { mut v => s.part(x, st, c, blocks, k, w - 1.0, mut v) } } }
                     s.roll.close(t, mut v, move g, { m => .Roll(m) })
                 }
             }

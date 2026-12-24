@@ -97,7 +97,7 @@ fn pre_head(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, w: f32, mut v
     let l = c.l
     let can = st.chat_actions(i)
     let x = st.chats[i].chat
-    let line = bloody.chat.subtitle(st, i, l)
+    let line = bloody.chat.subtitle(st, i, c).0
     let more = if x.kind == .Direct { if st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) { person_facts(st, c, p) } else { "" } } else { x.topic.to_plain() }
     if more.is_empty() { more = x.purpose.to_plain() }
     v.row("h", ui.Box { h: .Fixed(PRE_HEAD), gap: 12.0, align: .Center, pad: ui.Insets { left: 16.0, right: 12.0 } }) { mut v =>

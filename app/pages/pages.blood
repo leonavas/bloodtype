@@ -54,7 +54,6 @@ pub struct State {
     whole: Vec<str> = []
     /// The composer of one card.
     reply: bloody.write.State
-    blocks: bloody.content.State = bloody.content.State {}
     fresh: bool = true
 }
 
@@ -257,7 +256,7 @@ fn State.person_pane(account: model.AccountId, id: str, chat: str) -> bloody.bas
 
 fn to_message(k: model.MsgKey, root: str) -> bloody.base.Ask { if root.is_empty() || root == k.id { .Jump(k.clone()) } else { .JumpIn { place: k.chat.thread(root), id: k.id.clone() } } }
 
-pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     match move m {
         .Roll(x) => { s.roll.on(x); return }
         .Tab(i) => {
@@ -308,7 +307,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         .Answer(k) => if s.card_at(k) is .Some(p) { bloody.write.turn(mut s.reply, .Some(p.clone()), st); out.push(.Focus(bloody.write.tag(p))) }
         .Beside(k) => if s.card_at(k) is .Some(p) { out.push(.Thread(p)) }
         .Up(k) => if s.card_at(k) is .Some(p) { out.push(.Jump(p.chat.msg(p.root))) }
-        .Block(k, b) => block(k, move b, mut out)
+        .Block(k, b) => if st.find_message(k) is .Some(slot) { bloody.content.on(mut blocks, slot, move b, st, c, mut out) } else { block(k, move b, mut out) }
         .Write(x) => { bloody.write.on(mut s.reply, move x, st, c, mut out); return }
         .HeadOpen(p) => out.push(.Jump(p.chat.msg(p.root)))
         .HeadShut => out.push(.ClosePane)
@@ -328,6 +327,7 @@ fn block(k: model.MsgKey, move m: bloody.content.Msg, mut out: Vec<bloody.base.A
         .Look(file) => out.push(.Look(.Media { msg: k.clone(), file }))
         .Do(cmd) => out.push(.Do { account: a, command: move cmd })
         .Get(file) => out.push(.Do { account: a, command: .Fetch { id: file, msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } })
+        _ => {}
     }
 }
 
@@ -335,7 +335,7 @@ fn block(k: model.MsgKey, move m: bloody.content.Msg, mut out: Vec<bloody.base.A
 const LANE: f32 = 780.0
 
 /// `w` is the width of the area, which can be the thin list.
-pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _account: Option<model.AccountId>, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, _account: Option<model.AccountId>, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let thin = w < 190.0
     if thin && p != .Dms { return }
@@ -343,7 +343,7 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _account: Option<mode
     v.row("page-${p}", ui.Box { h: .Fill, justify: .Center }) { mut v =>
         v.col("lane", ui.Box { w: .Fixed(lane), h: .Fill }) { mut v =>
             if !thin { head(s, st, c, p, lane, mut v) }
-            v.stack("body", ui.Box { h: .Fill }) { mut v => body(s, st, c, p, lane, mut v) }
+            v.stack("body", ui.Box { h: .Fill }) { mut v => body(s, st, c, blocks, p, lane, mut v) }
         }
     }
     if st.front == store.NONE || p is .Later | .Starred { if !s.rows.is_empty() && p != .Threads && s.reply.s.place.is_none() {
@@ -377,14 +377,14 @@ fn State.busy(s: State, st: store.Store, c: bloody.base.Ctx) -> bool {
     false
 }
 
-fn body(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
+fn body(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
     if s.rows.is_empty() { nothing(s, st, c, p, w, mut v); return }
     let g = s.roll.open(mut v)
-    for k in g.first..g.end { s.roll.row(mut v, k, { m => .Roll(m) }) { mut v => row(s, st, c, p, k, w, mut v) } }
+    for k in g.first..g.end { s.roll.row(mut v, k, { m => .Roll(m) }) { mut v => row(s, st, c, blocks, p, k, w, mut v) } }
     s.roll.close(c.t, mut v, move g, { m => .Roll(m) })
 }
 
-fn row(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, k: u64, w: f32, mut v: ui.View<Msg>) {
+fn row(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, p: bloody.base.Place, k: u64, w: f32, mut v: ui.View<Msg>) {
     let r = s.rows[k]
     if k == 0 { v.spacer("lead", .Fill, .Fixed(if p == .Threads { 14.0 } else { 6.0 })) }
     match r {
@@ -397,7 +397,7 @@ fn row(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, k: u
             match x.entry {
                 .Activity { .. } => activity_row(s, st, c, k, account, x, w, mut v)
                 .Later { .. } => later_row(s, st, c, k, account, x, w, mut v)
-                .Thread { .. } => card(s, st, c, k, account, x, w, mut v)
+                .Thread { .. } => card(s, st, c, blocks, k, account, x, w, mut v)
                 .Message { msg, .. } => if p == .Starred { starred_row(s, st, c, k, msg, w, mut v) } else { sent_row(s, st, c, k, msg, w, mut v) }
                 .Scheduled { chat, root, text, when } => scheduled_row(s, st, c, k, account, chat.clone(), root.clone(), text, when, w, mut v)
                 _ => {}

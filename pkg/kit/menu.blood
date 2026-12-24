@@ -43,6 +43,8 @@ pub struct Menu<A> {
     items: Vec<Item<A>> = []
     /// Emoji in a row on top, as in the message menu.
     quick: Vec<(str, A)> = []
+    /// Which of them are yours already.
+    quick_on: Vec<bool> = []
     hot: Option<u64> = .None
     sub_open: bool = false
     sub_hot: Option<u64> = .None
@@ -58,6 +60,7 @@ pub fn Menu.show<A>(mut m: Menu<A>, at: ui.Rect, move items: Vec<Item<A>>, side:
     m.side = side
     m.items = move items
     m.quick = []
+    m.quick_on = []
     m.hot = .None
     m.sub_open = false
     m.sub_hot = .None
@@ -66,6 +69,7 @@ pub fn Menu.show<A>(mut m: Menu<A>, at: ui.Rect, move items: Vec<Item<A>>, side:
     m.n += 1
 }
 pub fn Menu.with_quick<A>(mut m: Menu<A>, move quick: Vec<(str, A)>) { m.quick = move quick }
+pub fn Menu.mark_quick<A>(mut m: Menu<A>, on: Vec<bool>) { m.quick_on = on.clone() }
 pub fn Menu.close<A>(mut m: Menu<A>) { m.open = false; m.sub_open = false }
 
 /// The place of a pointer event in the window.
@@ -192,7 +196,7 @@ pub fn menu<A, Msg>(mut v: ui.View<Msg>, t: Theme, m: Menu<A>, send: |MenuMsg| -
                     if m.quick.len() > 0 {
                         v.row("quick", ui.Box { h: .Fixed(42.0), justify: .Center }) { mut v =>
                             for i in 0..m.quick.len() {
-                                v.row_ix(i, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, hover_bg: .Some(t.press) }) }) { mut v =>
+                                v.row_ix(i, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: if i < m.quick_on.len() && m.quick_on[i] { .Some(ui.Color.mix_srgb(t.raise, t.accent, 0.32)) } else { .None }, hover_bg: .Some(t.press) }) }) { mut v =>
                                     v.text("e", m.quick[i].0, v.style(ui.Style { font: ui.Font.sized(20.0, FACE_TEXT) }))
                                 }
                                 v.on_click(send(.Quick(i)))

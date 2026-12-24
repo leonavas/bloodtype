@@ -10,7 +10,7 @@ fn State.want(mut s: State, a: model.AccountId, move d: Do, move cmd: model.Comm
 
 fn say(text: str, said: str, mut out: Vec<bloody.base.Ask>) { out.push(.Copy(text.clone())); out.push(bloody.base.toast(said)) }
 
-pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     let l = c.l
     let .Some(at) = s.at else { return }
     let sub = subject(at, st)
@@ -102,7 +102,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
             for h in s.hits { if h.key == k { root = h.root.clone() } }
             out.push(if root.is_empty() || root == k.id { .Jump(k) } else { .JumpIn { place: k.chat.thread(root), id: k.id.clone() } })
         }
-        .Block(k, b) => block(k, move b, mut out)
+        .Block(k, b) => if st.find_message(k) is .Some(slot) { bloody.content.on(mut blocks, slot, move b, st, c, mut out) }
         .Link(b) => block(key.msg(""), move b, mut out)
         .Again => { let x = at.clone(); s.set(move x, st, c, mut out) }
     }
@@ -144,6 +144,7 @@ fn block(k: model.MsgKey, move m: bloody.content.Msg, mut out: Vec<bloody.base.A
         .Look(file) => out.push(.Look(.Media { msg: k.clone(), file }))
         .Do(cmd) => out.push(.Do { account: a, command: move cmd })
         .Get(file) => out.push(.Do { account: a, command: .Fetch { id: file, msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } })
+        _ => {}
     }
 }
 

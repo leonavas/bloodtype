@@ -238,7 +238,7 @@ fn State.info_parts(s: State, m: model.MsgKey, st: store.Store) -> Vec<Part> {
 fn is_voice(st: store.Store, m: model.MsgKey) -> bool { if st.find_message(m) is .Some(i) { for b in st.message(i).body { if b is .File(f) { if f.kind == .Voice { return true } } } }; false }
 fn seen_at(r: model.Receipt, kind: u64) -> i64 { match kind { 0 => r.played, 1 => r.read, _ => r.delivered } }
 
-fn State.bubble(s: State, k: model.MsgKey, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+fn State.bubble(s: State, k: model.MsgKey, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let .Some(i) = st.find_message(k) else { return }
     let m = st.message(i)
@@ -247,11 +247,11 @@ fn State.bubble(s: State, k: model.MsgKey, st: store.Store, c: bloody.base.Ctx, 
     let most = std.num.min(w - 64.0, 360.0)
     let env = bloody.content.Env { msg: i, account: k.chat.account, mine: m.mine, lines: false, w: most - 24.0, ground }
     let wide: f32 = 90.0
-    for b in m.body { let e = bloody.content.measure(mut v, b, env, s.blocks, st, c); wide = std.num.max(wide, e.w) }
+    for b in m.body { let e = bloody.content.measure(mut v, b, env, blocks, st, c); wide = std.num.max(wide, e.w) }
     wide = std.num.min(wide + 25.0, most)
     v.row("copy", ui.Box { justify: .End, pad: ui.Insets.all(20.0), style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
         v.col("b", ui.Box { w: .Fixed(wide), gap: 4.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 }, style: v.style(ui.Style { bg: .Some(ground), radius: t.rad(14.0), pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 } }) }) { mut v =>
-            for j in 0..m.body.len() { let key = k.clone(); v.col_at("k", j, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[j], env, s.blocks, st, c) } } }
+            for j in 0..m.body.len() { let key = k.clone(); v.col_at("k", j, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[j], env, blocks, st, c) } } }
             v.row("t", ui.Box { justify: .End, gap: 4.0, align: .Center }) { mut v =>
                 kit.text(mut v, t, "c", c.now.clock(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
                 let r = m.delivery.rank()

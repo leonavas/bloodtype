@@ -1,5 +1,348 @@
-/// What Slack apps send: sections, controls, tables, attachments, shared messages, work objects.
+/// What Slack apps send: sections, tables, attachments, shared messages, work objects.
 namespace bloody.content
 
-fn blockkit_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) -> Extent { plain_measure(mut v, b, e, c) }
-fn blockkit_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) { plain_draw(mut v, b, e, c) }
+const BLOCK_W: f32 = 640.0
+
+fn blockkit_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, st: store.Store, c: bloody.base.Ctx) -> Extent {
+    match b {
+        .Heading { level, text } => text_measure(mut v, headed(text, level), e, st, c)
+        .Table(x) => { let ws = columns(mut v, x, std.num.min(e.w, 900.0), e, st, c); let w: f32 = 0.0; for z in ws { w += z }; Extent { w } }
+        .Work(_) => Extent { w: std.num.min(e.w, 480.0) }
+        .Image(x) => Extent { w: image_size(x, e.w).w }
+        _ => Extent { w: std.num.min(e.w, BLOCK_W) }
+    }
+}
+
+fn blockkit_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let w = std.num.min(e.w, BLOCK_W)
+    match b {
+        .Heading { level, text } => v.col("h", ui.Box { pad: ui.Insets { top: 4.0, bottom: 2.0 } }) { mut v => words_in(mut v, "t", headed(text, level), e, w, e.ground, st, c) }
+        .Section(x) => section(mut v, x, w, e, s, st, c)
+        .Context(xs) => context(mut v, xs, w, e, st, c)
+        .Actions(cs) => v.col("a", ui.Box { pad: ui.Insets.xy(0.0, 4.0) }) { mut v => controls(mut v, "c", cs, w, e, s, st, c) }
+        .Input(x) => v.col("input", ui.Box { w: .Fixed(std.num.min(w, 480.0)), gap: 5.0, pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+            v.row("l", ui.Box { gap: 6.0, align: .Baseline }) { mut v =>
+                kit.text(mut v, t, "s", x.label, kit.Txt { weight: .Semi })
+                if x.optional { kit.text(mut v, t, "o", c.l.t("(optional)", "(opcional)"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            }
+            controls(mut v, "c", [x.control.clone()], std.num.min(w, 480.0), e, s, st, c)
+            if !x.hint.is_empty() { kit.para(mut v, t, "h", x.hint, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        }
+        .Divider => v.col("d", ui.Box { w: .Fixed(w), h: .Fixed(13.0), justify: .Center }) { mut v => kit.rule(mut v, t, "r") }
+        .Image(x) => image_block(mut v, x, std.num.min(e.w, 480.0), e, st, c)
+        .Video(x) => video_block(mut v, x, std.num.min(e.w, 480.0), e, st, c)
+        .Table(x) => table(mut v, x, e, st, c)
+        .Attachment(x) => attachment(mut v, x, w, e, s, st, c)
+        .Shared(x) => shared(mut v, x, w, e, s, st, c)
+        .Work(x) => work(mut v, x, std.num.min(e.w, 480.0), e, s, st, c)
+        _ => plain_draw(mut v, b, e, c)
+    }
+}
+
+fn headed(r: model.Rich, level: u32) -> model.Rich { model.Rich { paras: [model.Para { kind: .Heading { level }, ..p.clone() } for p in r.paras] } }
+fn is_blank(r: model.Rich) -> bool { for p in r.paras { if !p.spans.is_empty() { return false } }; true }
+
+/// A picture of another site or app, cut to a square.
+fn square(mut v: ui.View<Msg>, key: str, pic: model.Pic, side: f32, round: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: round, clip_children: true, bg: .Some(c.t.well) }) }) { mut v => let _ = picture_in(mut v, st, c, e.account, pic, .None, ui.Size { w: side, h: side }, false) }
+}
+fn address(p: model.Pic) -> str { match p { .Remote(x) | .Path(x) => x.clone(), .None => "" } }
+
+fn section(mut v: ui.View<Msg>, x: model.Section, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let side = if x.pic.is_some() { 88.0 } else if x.control.is_empty() || is_wide(x.control[0].kind) { 0.0 } else { control_w(mut v, x.control[0], w * 0.45, e, st, c) }
+    let below = side == 0.0 || w < 340.0
+    let tw = if below { w } else { w - side - 14.0 }
+    v.row("sec", ui.Box { w: .Fixed(w), gap: 14.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        v.col("w", ui.Box { w: .Fixed(tw), gap: 8.0 }) { mut v =>
+            if !is_blank(x.text) { words_in(mut v, "t", x.text, e, tw, e.ground, st, c) }
+            if !x.fields.is_empty() {
+                let two = tw >= 320.0
+                let fw = if two { (tw - 16.0) * 0.5 } else { tw }
+                let per: u64 = if two { 2 } else { 1 }
+                for r in 0..(x.fields.len() + per - 1) / per { v.row_at("f", r, ui.Box { gap: 16.0 }) { mut v => for i in 0..per { let k = r * per + i; if k < x.fields.len() { v.col_ix(i, ui.Box { w: .Fixed(fw) }) { mut v => words_in(mut v, "t", x.fields[k], e, fw, e.ground, st, c) } } } } }
+            }
+            if below && !x.control.is_empty() { controls(mut v, "c", x.control, tw, e, s, st, c) }
+            if below && x.pic.is_some() { square(mut v, "p", x.pic, 88.0, c.t.rad(8.0), e, st, c); v.on_click(.Look(address(x.pic))); kit.hand(mut v) }
+        }
+        if !below { if x.pic.is_some() { square(mut v, "p", x.pic, 88.0, c.t.rad(8.0), e, st, c); v.on_click(.Look(address(x.pic))); kit.tip(mut v, x.alt); kit.hand(mut v) } else { v.col("c", ui.Box { w: .Fixed(side) }) { mut v => control(mut v, x.control[0], side, e, s, st, c) } } }
+    }
+}
+
+fn context(mut v: ui.View<Msg>, xs: Vec<model.ContextBit>, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let rows: Vec<Vec<(u64, f32)>> = [[]]
+    let x: f32 = 0.0
+    for i in 0..xs.len() {
+        let z = match xs[i] { .Pic { .. } => 20.0, .Text(r) => std.num.min(text_measure(mut v, small(r), Env { w, ..e }, st, c).w + 2.0, w) }
+        if x > 0.0 && x + z > w { rows.push([]); x = 0.0 }
+        let k = rows.len() - 1
+        rows[k].push((i, z))
+        x += z + 8.0
+    }
+    v.col("ctx", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v => for r in 0..rows.len() { v.row_ix(r, ui.Box { gap: 8.0, align: .Center }) { mut v => for q in rows[r] {
+        match xs[q.0] {
+            .Pic { pic, alt } => { v.col_at("p", q.0, ui.Box { w: .Fixed(20.0) }) { mut v => square(mut v, "s", pic, 20.0, c.t.rad(4.0), e, st, c) }; kit.tip(mut v, alt) }
+            .Text(r) => v.col_at("t", q.0, ui.Box { w: .Fixed(q.1) }) { mut v => words_in(mut v, "t", small(r), e, q.1, e.ground, st, c) }
+        }
+    } } } }
+}
+fn small(r: model.Rich) -> model.Rich { model.Rich { muted: true, ..r.clone() } }
+
+fn image_size(x: model.ImageBlock, w: f32) -> ui.Size { fit(x.w, x.h, std.num.min(w, 480.0), 360.0, 60.0, 40.0) }
+fn image_block(mut v: ui.View<Msg>, x: model.ImageBlock, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let z = image_size(x, w)
+    let id = address(x.pic)
+    let lost = x.pic is .Remote(u) && st.fetch(e.account, u) is .Failed(_)
+    v.col("img", ui.Box { gap: 5.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        if !x.title.is_empty() { v.row("t", ui.Box { w: .Fixed(z.w), gap: 8.0, align: .Baseline }) { mut v =>
+            kit.text(mut v, t, "s", elide(mut v, x.title, z.w - 80.0, kit.font(.Body, .Medium)), kit.Txt { weight: .Medium })
+            if x.size > 0 { kit.text(mut v, t, "z", bloody.base.size(x.size, c.l), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        } }
+        v.stack("p", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(10.0), clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
+            let shown = picture_in(mut v, st, c, e.account, x.pic, .None, z, false)
+            if !shown { v.col("no", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+                kit.icon(mut v, "i", if lost { .ImageBroken } else { .Image }, 26.0, t.faint)
+                if lost { kit.text(mut v, t, "s", c.l.t("The picture didn't load", "A imagem não carregou"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            } }
+        }
+        v.on_click(.Look(id))
+        v.describe(0, x.alt)
+        kit.hand(mut v)
+    }
+}
+fn video_block(mut v: ui.View<Msg>, x: model.VideoBlock, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    v.col("vid", ui.Box { w: .Fixed(w), gap: 5.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        kit.para(mut v, t, "t", x.title, kit.Txt { weight: .Semi, color: .Some(t.accent_ink) })
+        if !x.text.is_empty() { kit.para(mut v, t, "x", x.text, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        if x.thumb.is_some() { v.stack("p", ui.Box { w: .Fixed(w), h: .Fixed(std.f32.round(w * 0.5625)), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(10.0), clip_children: true }) }) { mut v =>
+            let _ = picture_in(mut v, st, c, e.account, x.thumb, .None, ui.Size { w, h: std.f32.round(w * 0.5625) }, false)
+            v.col("mid", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => plate(mut v, 52.0, .Play, false) }
+        } }
+    }
+    if !x.url.is_empty() { v.on_click(.Link(x.url.clone())); kit.tip(mut v, c.l.t("Watch on the site", "Assistir no site"), .Above); kit.hand(mut v) }
+}
+
+fn cell_text(r: model.Rich, head: bool) -> model.Rich {
+    if !head { return r.clone() }
+    model.Rich { paras: [model.Para { spans: [model.Span { marks: s.marks.with(model.BOLD), ..s.clone() } for s in p.spans], ..p.clone() } for p in r.paras] }
+}
+/// Widths by content up to 320 points, made smaller together when they do not fit.
+fn columns<M>(mut v: ui.View<M>, x: model.Table, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<f32> {
+    let ws: Vec<f32> = []
+    for r in 0..x.rows.len() { for i in 0..x.rows[r].len() {
+        let z = std.num.max(text_measure(mut v, cell_text(x.rows[r][i], x.header && r == 0), Env { w: 296.0, ..e }, st, c).w + 25.0, 56.0)
+        if i < ws.len() { ws[i] = std.num.max(ws[i], z) } else { ws.push(z) }
+    } }
+    let all: f32 = 0.0
+    for z in ws { all += z }
+    if all > w { for i in 0..ws.len() { ws[i] = std.num.max(std.f32.floor(ws[i] * w / all), 48.0) } }
+    ws
+}
+fn table(mut v: ui.View<Msg>, x: model.Table, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let ws = columns(mut v, x, std.num.min(e.w, 900.0), e, st, c)
+    let w: f32 = 0.0
+    for z in ws { w += z }
+    let bg = ui.Color.mix_srgb(e.ground, t.ink, 0.05)
+    v.col("tab", ui.Box { w: .Fixed(w), pad: ui.Insets.xy(0.0, 3.0) }) { mut v => v.col("in", ui.Box { style: v.style(ui.Style { border: .Some(t.line), border_w: 1.0, radius: t.rad(8.0), clip_children: true }) }) { mut v =>
+        for r in 0..x.rows.len() {
+            let head = x.header && r == 0
+            v.row_ix(r, ui.Box { style: v.style(ui.Style { bg: if head { .Some(bg) } else { .None }, hover_bg: if head { .None } else { .Some(t.ink.with_alpha(0.03)) } }) }) { mut v => for i in 0..x.rows[r].len() {
+                let cell = cell_text(x.rows[r][i], head)
+                let room = ws[i] - 24.0
+                let side: model.Align = if i < x.align.len() { x.align[i] } else { .Left }
+                let z = std.num.min(text_measure(mut v, cell, Env { w: room, ..e }, st, c).w + 1.0, room)
+                let left = match side { .Left => 0.0, .Center => (room - z) * 0.5, .Right => room - z }
+                v.col_ix(i, ui.Box { w: .Fixed(ws[i]), pad: ui.Insets { left: 12.0 + left, top: 7.0, bottom: 7.0 } }) { mut v => words_in(mut v, "t", cell, e, if side == .Left { room } else { z }, if head { bg } else { e.ground }, st, c) }
+            } }
+            if r + 1 < x.rows.len() { v.rect("l$r", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) }) }
+        }
+    } }
+}
+
+fn hex_color(s: str) -> Option<ui.Color> {
+    if s.len() != 6 { return .None }
+    let n: u32 = 0
+    for b in std.bytes.of_str(s) { let d: u32 = if b >= 48 && b <= 57 { b.to_u32() - 48 } else if b >= 97 && b <= 102 { b.to_u32() - 87 } else if b >= 65 && b <= 70 { b.to_u32() - 55 } else { return .None }; n = n * 16 + d }
+    .Some(ui.Color.from_rgb(n, 1.0))
+}
+
+const TALL: f32 = 260.0
+const CUT: f32 = 220.0
+
+fn attachment(mut v: ui.View<Msg>, x: model.Attachment, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let side = x.thumb.is_some() && x.image.is_none()
+    let iw = w - 16.0
+    let tw = if side && iw > 300.0 { iw - 86.0 } else { iw }
+    v.col("att", ui.Box { w: .Fixed(w), gap: 5.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        if !is_blank(x.pretext) { words_in(mut v, "pre", x.pretext, e, w, e.ground, st, c) }
+        v.stack("card", ui.Box {}) { mut v =>
+            v.row("r", ui.Box { gap: 12.0 }) { mut v =>
+                v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(hex_color(x.color) ?? t.line_strong) }) })
+                v.row("in", ui.Box { w: .Fixed(iw), gap: 14.0, pad: ui.Insets.xy(0.0, 1.0) }) { mut v =>
+                    v.col("w", ui.Box { w: .Fixed(tw), gap: 5.0 }) { mut v =>
+                        if !x.site.is_empty() { by_line(mut v, "site", x.site_pic, x.site, "", tw, e, st, c) }
+                        if !x.author.is_empty() { by_line(mut v, "who", x.author_pic, x.author, x.author_url, tw, e, st, c) }
+                        if !x.title.is_empty() {
+                            v.col("t", ui.Box { style: v.style(ui.Style { radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.para(mut v, t, "s", x.title, kit.Txt { weight: .Semi, color: .Some(if x.url.is_empty() { t.ink } else { t.accent_ink }) }) }
+                            if !x.url.is_empty() { v.on_click(.Link(x.url.clone())); kit.hand(mut v) }
+                        }
+                        body_of(mut v, x, tw, e, s, st, c)
+                        fields(mut v, x.fields, tw, e, st, c)
+                        if x.image is .Some(i) { image_block(mut v, i, std.num.min(tw, 400.0), e, st, c) }
+                        if !x.controls.is_empty() { controls(mut v, "btn", x.controls, tw, e, s, st, c) }
+                        if !x.footer.is_empty() || x.at > 0 { v.row("foot", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
+                            if x.footer_pic.is_some() { square(mut v, "p", x.footer_pic, 16.0, t.rad(3.0), e, st, c) }
+                            let when = if x.at > 0 { c.now.at(x.at / model.SECOND) } else { "" }
+                            kit.text(mut v, t, "s", if x.footer.is_empty() { when } else if when.is_empty() { x.footer.clone() } else { "${x.footer} · $when" }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                        } }
+                    }
+                    if side && tw < iw { square(mut v, "th", x.thumb, 72.0, t.rad(8.0), e, st, c); v.on_click(.Look(address(x.thumb))); kit.hand(mut v) }
+                }
+            }
+            if x.removable && e.mine { v.row("drop", ui.Box { justify: .End, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v => kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 24.0, icon: 13.0, tip: l.t("Remove preview", "Remover prévia"), side: .Above }, .DropPreview(x.id.clone())) } }
+        }
+    }
+}
+
+fn by_line(mut v: ui.View<Msg>, key: str, pic: model.Pic, name: str, url: str, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), gap: 6.0, align: .Center, style: v.style(ui.Style { radius: c.t.rad(4.0), caret_ink: .Some(c.t.accent) }) }) { mut v =>
+        if pic.is_some() { square(mut v, "p", pic, 16.0, c.t.rad(3.0), e, st, c) }
+        kit.text(mut v, c.t, "s", elide(mut v, name, w - 24.0, kit.font(.Small, .Semi)), kit.Txt { size: .Small, weight: .Semi, color: .Some(if url.is_empty() { c.t.soft } else { c.t.ink }), lit: if url.is_empty() { .None } else { .Some(c.t.accent_ink) } })
+    }
+    if !url.is_empty() { v.on_click(.Link(url.clone())); kit.hand(mut v) }
+}
+
+/// The blocks of an attachment. A long text is cut, with a button for the rest.
+fn body_of(mut v: ui.View<Msg>, x: model.Attachment, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let ie = Env { w, hand: false, edited: false, whole: true, ..e }
+    let tall: f32 = 0.0
+    for b in x.body { if b is .Text(_) { tall += measure(mut v, b, ie, s, st, c).h } else { tall = -100000.0 } }
+    let name = "att/${x.id}"
+    let more = s.has(e.msg, name)
+    let long = tall > TALL
+    v.stack("cut", ui.Box { h: if long && !more { .Fixed(CUT) } else { .Hug }, style: v.style(ui.Style { clip_children: long && !more }) }) { mut v =>
+        v.col("body", ui.Box { gap: 2.0 }) { mut v => for i in 0..x.body.len() { v.col_ix(i, ui.Box {}) { mut v => draw(mut v, x.body[i], ie, s, st, c) } } }
+        if long && !more { v.col("fade", ui.Box { h: .Fill, justify: .End }) { mut v => v.rect("g", ui.Box { h: .Fixed(48.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: e.ground.with_alpha(0.0), to: e.ground, vertical: true }) }) }) } }
+    }
+    if long { v.row("more", ui.Box {}) { mut v => kit.button(mut v, c.t, "b", if more { c.l.t("Show less", "Mostrar menos") } else { c.l.t("Show more", "Mostrar mais") }, kit.Btn { small: true, icon: .Some(if more { .CaretUp } else { .CaretDown }) }, .Fold(name)) } }
+}
+
+fn fields(mut v: ui.View<Msg>, xs: Vec<model.Field>, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let i: u64 = 0
+    while i < xs.len() {
+        let two = xs[i].short && i + 1 < xs.len() && xs[i + 1].short && w >= 280.0
+        let fw = if two { (w - 16.0) * 0.5 } else { w }
+        v.row_at("fd", i, ui.Box { gap: 16.0 }) { mut v => for k in i..(if two { i + 2 } else { i + 1 }) { v.col_at("f", k, ui.Box { w: .Fixed(fw), gap: 1.0 }) { mut v =>
+            kit.text(mut v, c.t, "n", xs[k].title, kit.Txt { size: .Small, weight: .Semi, w: .Fill })
+            words_in(mut v, "t", xs[k].text, e, fw, e.ground, st, c)
+        } } }
+        i += if two { 2 } else { 1 }
+    }
+}
+
+fn shared(mut v: ui.View<Msg>, x: model.Shared, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let place = if x.chat.is_empty() { x.place.clone() } else if st.find_chat(model.ChatKey.new(e.account, x.chat)) is .Some(i) { bloody.base.title(st, i) } else { x.place.clone() }
+    let known = !x.id.is_empty() && !x.chat.is_empty()
+    let bg = ui.Color.mix_srgb(e.ground, t.ink, 0.025)
+    let iw = w - 26.0
+    v.col("sh", ui.Box { pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(w), gap: 6.0, style: v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.03)), border: .Some(t.line), hover_border: .Some(t.line_strong), border_w: 1.0, radius: t.rad(10.0), pad: ui.Insets.xy(12.0, 10.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.row("by", ui.Box { h: .Fixed(24.0), gap: 8.0, align: .Center }) { mut v =>
+                kit.portrait(mut v, t, "p", if x.author.pic.is_some() { bloody.base.with_pic(st, c, e.account, x.author.pic, kit.Who { id: x.author.id.clone(), name: x.author.name.clone(), net: .Slack }, 22.0) } else { bloody.base.person(st, c, e.account, x.author.id, x.author.name, 22.0) }, kit.Portrait { size: 22.0, ground: .Some(bg) })
+                kit.text(mut v, t, "n", elide(mut v, if x.author.app { x.author.name.clone() } else { st.person_name(e.account, x.author.id, x.author.name) }, iw * 0.6, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi })
+                if x.at > 0 { kit.text(mut v, t, "t", c.now.shared(x.at / model.SECOND), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+            }
+            let ie = Env { w: iw, ground: bg, hand: false, edited: false, whole: true, ..e }
+            for i in 0..x.body.len() { v.col_at("b", i, ui.Box {}) { mut v => draw(mut v, x.body[i], ie, s, st, c) } }
+            let foot = if place.is_empty() { x.footer.clone() } else if x.root.is_empty() { l.t("Posted in $place", "Publicado em $place") } else { l.t("Thread in $place", "Conversa em $place") }
+            if !foot.is_empty() { kit.text(mut v, t, "f", foot, kit.Txt { size: .Small, color: .Some(t.soft), lit: .Some(t.accent_ink), w: .Fill }) }
+        }
+        if known { v.on_click(.Original(model.ChatKey.new(e.account, x.chat).msg(x.id))); kit.hand(mut v) } else if !x.url.is_empty() { v.on_click(.Link(x.url.clone())); kit.hand(mut v) }
+    }
+}
+
+fn tag_color(name: str, t: kit.Theme) -> ui.Color {
+    match name {
+        "green" => t.green, "blue" => t.accent, "red" => t.red, "yellow" => t.yellow
+        "orange" => ui.Color.mix_srgb(t.red, t.yellow, 0.5), "purple" => ui.Color.mix_srgb(t.accent, t.red, 0.45), "" | "gray" | "grey" => t.soft
+        _ => hex_color(name) ?? t.soft
+    }
+}
+
+fn work(mut v: ui.View<Msg>, x: model.WorkObject, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let busy = s.fresh.any({ q => q.1 == e.msg && q.2 == x.id })
+    let bg = ui.Color.mix_srgb(e.ground, t.ink, 0.025)
+    let iw = w - 30.0
+    let icon = if x.pic.is_some() { x.pic.clone() } else { x.app_pic.clone() }
+    let badge = x.pic.is_some() && x.app_pic.is_some() && x.pic != x.app_pic
+    v.col("work", ui.Box { w: .Fixed(w), gap: 5.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        if !x.app.is_empty() { by_line(mut v, "app", x.app_pic, x.app, "", w, e, st, c) }
+        v.stack("card", ui.Box { style: v.style(ui.Style { bg: .Some(bg), border: .Some(t.line), hover_border: .Some(t.line_strong), border_w: 1.0, radius: t.rad(12.0) }) }) { mut v =>
+            v.col("in", ui.Box { gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                v.row("head", ui.Box { gap: 11.0, align: .Center }) { mut v =>
+                    if icon.is_some() { v.stack("pic", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0) }) { mut v =>
+                        square(mut v, "p", icon, 32.0, t.rad(7.0), e, st, c)
+                        if badge { kit.place(mut v, "b", 20.0, 20.0) { mut v => square(mut v, "a", x.app_pic, 14.0, t.rad(3.0), e, st, c) } }
+                    } }
+                    v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                        v.row("t", ui.Box { w: .Hug, style: v.style(ui.Style { radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", elide(mut v, x.title, iw - 130.0, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi, lit: .Some(t.accent_ink) }) }
+                        if !x.url.is_empty() { v.on_click(.Link(x.url.clone())); kit.hand(mut v) }
+                        if !x.subtitle.is_empty() { kit.text(mut v, t, "u", x.subtitle, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+                    }
+                }
+                if !x.fields.is_empty() {
+                    let per: u64 = if iw > 380.0 { 3 } else { 2 }
+                    let fw = (iw - 14.0 * (per - 1).to_f32()) / per.to_f32()
+                    for r in 0..(x.fields.len() + per - 1) / per { v.row_at("f", r, ui.Box { gap: 14.0 }) { mut v => for i in 0..per { let k = r * per + i; if k < x.fields.len() { v.col_ix(i, ui.Box { w: .Fixed(fw), gap: 3.0 }) { mut v => work_field(mut v, x.fields[k], fw, Env { ground: bg, ..e }, st, c) } } } } }
+                }
+                v.row("foot", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    let exact = if x.updated > 0 { c.now.at(x.updated / model.SECOND) } else if x.as_of > 0 { c.now.at(x.as_of / model.SECOND) } else { "" }
+                    let when = if busy { l.t("Refreshing…", "Atualizando…") } else if x.updated > 0 { c.now.updated(x.updated / model.SECOND) } else if x.as_of > 0 { c.now.as_of(x.as_of / model.SECOND) } else { "" }
+                    if busy { kit.spinner(mut v, "sp", 14.0, t.soft) }
+                    kit.text(mut v, t, "s", when, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                    kit.tip(mut v, exact, .Above)
+                    let at: f32 = 0.0
+                    for i in 0..x.primary.len() {
+                        let z = control_w(mut v, x.primary[i], iw * 0.5, e, st, c)
+                        if at + z > iw * 0.62 { break }
+                        at += z
+                        v.col_at("b", i, ui.Box { w: .Fixed(z), style: v.style(ui.Style { opacity: if busy { 0.5 } else { 1.0 } }) }) { mut v => control(mut v, x.primary[i], z, e, s, st, c) }
+                    }
+                }
+            }
+            v.row("bar", ui.Box { justify: .End, pad: ui.Insets { top: 8.0, right: 8.0 }, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
+                v.row("t", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(9.0), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.18 }) }) { mut v =>
+                    if !x.url.is_empty() { kit.icon_button(mut v, t, "o", .ArrowSquareOut, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Open in browser", "Abrir no navegador"), side: .Above }, .Link(x.url.clone())) }
+                    if x.can_refresh { kit.icon_button(mut v, t, "r", .ArrowsClockwise, kit.IconBtn { size: 28.0, icon: 16.0, disabled: busy, tip: l.t("Refresh", "Atualizar"), side: .Above }, .Refresh(x.id.clone())) }
+                    kit.icon_button(mut v, t, "l", .Link, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Copy link", "Copiar link"), side: .Above }, .CopyLink("work/${x.id}"))
+                    kit.icon_button_at(mut v, t, "m", .DotsThree, kit.IconBtn { size: 28.0, icon: 17.0, tip: l.t("More actions", "Mais ações"), side: .Above }) { at => .Work(x.id.clone(), at) }
+                }
+            }
+        }
+    }
+}
+
+fn work_field(mut v: ui.View<Msg>, x: model.WorkField, w: f32, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    kit.text(mut v, t, "l", x.label, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+    if !x.tags.is_empty() { v.col("tags", ui.Box { gap: 4.0 }) { mut v => for i in 0..x.tags.len() {
+        let g = x.tags[i]
+        let hue = tag_color(g.color, t)
+        v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(22.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(if g.pic.is_some() { 0.0 } else { 8.0 }, 0.0), style: v.style(if g.pic.is_some() { ui.Style {} } else { ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, hue, 0.2)), radius: t.rad(6.0) } }) }) { mut v =>
+            if g.pic.is_some() { square(mut v, "p", g.pic, 20.0, 10.0, e, st, c) }
+            kit.text(mut v, t, "s", elide(mut v, g.text, w - 20.0, kit.font(.Small, .Medium)), kit.Txt { size: .Small, weight: .Medium, color: .Some(if g.pic.is_some() { t.ink } else { kit.readable(hue, [ui.Color.mix_srgb(e.ground, hue, 0.2)], 4.5) }) })
+        }
+    } } } else { v.row("v", ui.Box { gap: 6.0 }) { mut v =>
+        if x.pic.is_some() { square(mut v, "p", x.pic, 20.0, 10.0, e, st, c) }
+        words_in(mut v, "t", x.text, e, if x.pic.is_some() { w - 26.0 } else { w }, e.ground, st, c)
+    } }
+}

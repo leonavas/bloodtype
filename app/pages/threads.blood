@@ -118,7 +118,7 @@ fn caught(c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     }
 }
 
-fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountId, x: model.FeedItem, w: f32, mut v: ui.View<Msg>) {
+fn card(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: u64, a: model.AccountId, x: model.FeedItem, w: f32, mut v: ui.View<Msg>) {
     let .Thread { chat, root, parent, unread, total, replies, .. } = x.entry else { return }
     let t = c.t
     let l = c.l
@@ -157,7 +157,7 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
                 }
                 kit.icon_button(mut v, t, "side", .SidebarSimple, kit.IconBtn { tip: l.t("Open in thread", "Abrir na lateral") }, .Beside(k))
             }
-            if parent is .Some(m) { post(s, st, c, now_of(st, m), true, inner, ground, mut v) }
+            if parent is .Some(m) { post(st, c, blocks, now_of(st, m), true, inner, ground, mut v) }
             if hidden > 0 {
                 v.row("more", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 54.0 } }) { mut v =>
                     kit.button(mut v, t, "b", l.t("Show ${l.n(hidden, "more reply", "more replies", "", "")}", "Mostrar mais ${l.n(hidden, "", "", "resposta", "respostas")}"), kit.Btn { kind: .Ghost, small: true, loading: whole && st.line(p) is .Some(q) && st.timeline(q).loading }, .Whole(k))
@@ -175,7 +175,7 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
                     }
                 }
                 let head = i == from || msgs[i - 1].author.id != m.author.id || m.at - msgs[i - 1].at > 300 * model.SECOND
-                post(s, st, c, m, head, inner, ground, mut v)
+                post(st, c, blocks, m, head, inner, ground, mut v)
             }
             if room != store.NONE { if st.chat_actions(room).write {
                 if s.answers(p) { v.scope("reply", { move m => .Write(move m) }) { mut v => v.col("r", ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => bloody.write.draw(s.reply, st, c, inner, mut v) } } }
@@ -189,7 +189,7 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
 }
 
 /// One message of a card, as in the conversation but without its toolbar.
-fn post(s: State, st: store.Store, c: bloody.base.Ctx, m: model.Message, head: bool, w: f32, ground: ui.Color, mut v: ui.View<Msg>) {
+fn post(st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, m: model.Message, head: bool, w: f32, ground: ui.Color, mut v: ui.View<Msg>) {
     let t = c.t
     let a = m.key.chat.account
     let clock = if st.day_of(m.at) == st.day_of(st.now) { c.now.clock(m.at / 1000000) } else { c.now.shared(m.at / 1000000) }
@@ -205,7 +205,7 @@ fn post(s: State, st: store.Store, c: bloody.base.Ctx, m: model.Message, head: b
             let slot = st.find_message(m.key) ?? store.NONE
             for i in 0..m.body.len() {
                 let key = m.key.clone()
-                v.col_at("k", i, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[i], bloody.content.Env { msg: slot, account: a, mine: m.mine, lines: true, w: inner, ground }, s.blocks, st, c) } }
+                v.col_at("k", i, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[i], bloody.content.Env { msg: slot, account: a, mine: m.mine, lines: true, w: inner, ground }, blocks, st, c) } }
             }
             if m.body.is_empty() && !m.plain.is_empty() { words(mut v, "x", m.plain, inner, .Body, t.ink, 20) }
         }

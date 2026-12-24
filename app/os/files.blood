@@ -1,0 +1,63 @@
+/// Files on this computer: where downloads go, a free name there, and how a file is opened.
+namespace bloody.os
+
+pub fn downloads() -> str needs { std.sys.Process, std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    let d = try {
+        let c = std.sys.command("xdg-user-dir")
+        std.sys.arg(mut c, "DOWNLOAD")
+        std.sys.Process.run(c)?.stdout.trim().clone()
+    } catch { _ => "" }
+    if d.starts_with("/") && d != home { d } else { "$home/Downloads" }
+}
+
+/// Only the last part of a name that somebody else chose, without what hides it or moves it to another folder.
+pub fn safe_name(name: str) -> str {
+    let s = if last(name, "/") is .Some(i) { name[i + 1..name.len()].clone() } else { name.clone() }
+    let out = ""
+    for ch in s.chars() { if ch >= 32 && ch != 127 && ch != 92 { out.push_char(std.text.Char(ch)) } }
+    let from: u64 = 0
+    while from < out.len() && (out.byte(from) == '.' || out.byte(from) == '-' || out.byte(from) == ' ') { from += 1 }
+    out = out[from..out.len()].trim().clone()
+    if out.len() > 180 { let k = out.floor_char_boundary(150); let e = last(out, ".") ?? out.len(); out = "${out[0..k]}${if out.len() - e < 12 { out[e..out.len()].clone() } else { "" }}" }
+    if out.is_empty() { "file" } else { out }
+}
+
+/// `dir/name`, or `dir/name (2)` when it exists or is in `taken`. Makes the folder.
+pub fn free_path(dir: str, name: str, taken: Vec<str>) -> str needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.create_dir(dir)? } catch { _ => {} }
+    let n = safe_name(name)
+    let dot = last(n, ".") ?? n.len()
+    if dot == 0 { dot = n.len() }
+    for i in 1..1000u64 {
+        let p = if i == 1 { "$dir/$n" } else { "$dir/${n[0..dot]} ($i)${n[dot..n.len()]}" }
+        if !taken.contains(p) && !there(p) { return p }
+    }
+    "$dir/$n"
+}
+
+const SAFE: str = " pdf txt md csv tsv rtf odt ods odp doc docx xls xlsx ppt pptx epub json yaml yml toml log diff patch ts js py rs go c h cpp java kt swift rb php sql css xml jpg jpeg png gif webp bmp tif tiff heic heif avif mp3 m4a aac ogg oga opus wav flac amr mp4 m4v mov mkv webm avi 3gp zip rar 7z tar gz xz bz2 zst ics vcf "
+
+const OPEN: str = "if [ -x \"$$1\" ]; then exec nautilus --select \"$$1\"; fi\ncase \"$$(printf %s \"$${1##*.}\" | tr A-Z a-z)\" in\n md|ts|js|py|rs|go|c|h|cpp|java|kt|swift|rb|php|sql|css|json|yaml|yml|toml|log|diff|patch|txt) command -v omarchy-launch-editor >/dev/null && exec omarchy-launch-editor \"$$1\" ;;\nesac\nexec xdg-open \"$$1\""
+
+fn away(move argv: Vec<str>) needs { native.Sys } {
+    let a: Vec<str> = ["setsid", "-f"]
+    a.append_move(move argv)
+    let c = native.Child.spawn(a)
+    c.close()
+}
+
+/// False when the type is not on the safe list: then the folder opens, with the file selected.
+pub fn open_path(path: str) -> bool needs { native.Sys } {
+    let dot = last(path, ".") ?? path.len()
+    let ext = if dot + 1 < path.len() { std.text.lower(path[dot + 1..path.len()].clone()) } else { "" }
+    if ext.is_empty() || ext.contains(" ") || !SAFE.contains(" $ext ") { reveal(path); return false }
+    away(["sh", "-c", OPEN, "open", path.clone()])
+    true
+}
+pub fn reveal(path: str) needs { native.Sys } { away(["sh", "-c", "nautilus --select \"$$1\" 2>/dev/null || xdg-open \"$$(dirname \"$$1\")\"", "show", path.clone()]) }
+fn there(p: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.lstat(p)?; true } catch { _ => false } }
+pub fn name_of(path: str) -> str { let i = last(path, "/") ?? return path.clone(); path[i + 1..path.len()].clone() }
+/// Deletes a file directly inside `dir`, never anything else.
+pub fn discard(dir: str, path: str) needs { std.sys.Fs } { if path == "$dir/${name_of(path)}" { std.sys.Fs.remove(path) ?? {} } }
+fn last(s: str, x: str) -> Option<u64> { try { .Some(std.text.rfind(s, x)?) } catch { _ => .None } }
