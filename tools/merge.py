@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drivers de merge do git: merge.py matrix|workspace BASE NOSSO DELES (grava em NOSSO)."""
+"""Drivers de merge do git: merge.py matrix|workspace|review BASE NOSSO DELES (grava em NOSSO)."""
 import re, sys
 
 RANK = {"todo": 0, "done": 1, "na": 2, "ok": 3}
@@ -36,6 +36,27 @@ def workspace(base, ours, theirs):
     return "Workspace { members: [" + ", ".join(f'"{m}"' for m in keep) + "] }\n"
 
 
+def review(base, ours, theirs):
+    def rows(p):
+        lines = open(p).read().splitlines()
+        return lines, {m[1]: l for l in lines if (m := re.match(r"\| ([NC]\d+) \|", l))}
+    (_, b), (lines, o), (theirs_all, t) = rows(base), rows(ours), rows(theirs)
+    out = []
+    for l in lines:
+        m = re.match(r"\| ([NC]\d+) \|", l)
+        x = t.get(m[1]) if m else None
+        if x and x != l and x != b.get(m[1]):
+            if l == b.get(m[1]):
+                l = x
+            else:
+                last = lambda r: r.rstrip(" |").rsplit(" | ", 1)
+                l = f"{last(l)[0]} | {last(l)[1]} / {last(x)[1]} |"
+        out.append(l)
+    known = set(lines) | set(open(base).read().splitlines())
+    out += [l for l in theirs_all if l and l not in known and not re.match(r"\| [NC]\d+ \|", l)]
+    return "\n".join(out) + "\n"
+
+
 kind, base, ours, theirs = sys.argv[1:5]
-text = {"matrix": matrix, "workspace": workspace}[kind](base, ours, theirs)
+text = {"matrix": matrix, "workspace": workspace, "review": review}[kind](base, ours, theirs)
 open(ours, "w").write(text)

@@ -25,6 +25,8 @@ pub struct State {
     /// The user asked for the list in a window too narrow to show it by itself.
     peek: bool = false
     toast: kit.Toast<Undo> = kit.Toast.new<Undo>()
+    /// Shown as read, while the toast can still undo it. The networks do not know yet.
+    reading: Option<store.Unreads> = .None
     probe: kit.Probe = kit.Probe {}
     picker: bloody.os.Picker
     waker: native.Waker
@@ -358,6 +360,21 @@ fn State.go(mut s: State, account: Option<model.AccountId>, place: bloody.base.P
     if bloody.pages.space(place, false) != .Column { s.leave() }
 }
 
+/// The time to undo is over: tells the networks that all was read, except what came after.
+fn State.read_out(mut s: State, mut out: Vec<bloody.base.Ask>) {
+    let was = std.mem.take(mut s.reading) ?? return
+    for a in was.accounts {
+        if s.st.account(a).gone { continue }
+        let late = s.st.chats.any { x => x.chat.key.account == a && !x.gone && x.chat.last.at > was.at && x.chat.unread.any }
+        if !late { out.push(.Do { account: a, command: .ReadAll }); continue }
+        for (i, u, _) in was.chats {
+            let x = s.st.chats[i]
+            if x.chat.key.account != a || x.gone || x.chat.last.at > was.at { continue }
+            out.push(.Do { account: a, command: .Read { place: x.chat.key.place(), to: std.num.max(u.latest, x.chat.last.at), how: .Tell } })
+        }
+    }
+}
+
 /// Carries out what the views asked for, in order. Some asks bring more.
 fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, ui.WindowHost } {
     let todo = move asks
@@ -382,10 +399,10 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Thread(p) => { if s.st.find_chat(p.chat) is .Some(i) { if s.st.front != i { s.visit(i) } }; s.open_thread(p) }
                 .Pane(x) => if s.x.profile.at == .Some(x.clone()) { s.close_pane() } else {
                     s.probe.hush()
-                    let was = s.frame().pane
+                    let from = if x is .Chat(k) && s.st.front != store.NONE && s.st.chats[s.st.front].chat.key == k && s.probe.home.is_some() { s.probe.home } else { s.probe.face }
                     bloody.profile.show(mut s.x.profile, move x, s.st, s.c, mut more)
                     let f = s.frame()
-                    bloody.profile.lift(mut s.x.profile, s.probe.face, s.c.w, f.pane, was, s.c)
+                    bloody.profile.lift(mut s.x.profile, from, f.pane, s.c)
                 }
                 .JumpIn { place, id } => if s.st.find_chat(place.chat) is .Some(i) {
                     if s.st.front != i { s.visit(i) }
@@ -416,9 +433,19 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Pause { account, until } => for a in bloody.rail.accounts(s.st) { if account == .None || account == .Some(a) { s.pause(a, until) } }
                 .Voice(a) => s.net.silence(a)
                 .SignOut(a) => bloody.login.show(mut s.x.login, .Leave(a), s.st, s.c, mut more)
+                .ReadAll(who) => {
+                    s.read_out(mut more)
+                    let was = s.st.read_ahead([a for a in bloody.rail.accounts(s.st) if who.is_none() || who == .Some(a)])
+                    let n = was.chats.len()
+                    let l = s.c.l
+                    let said = if n == 0 { l.t("Everything marked as read", "Tudo marcado como lido") } else { l.t("${l.n(n, "conversation", "conversations", "conversa", "conversas")} marked as read", "${l.n(n, "conversation", "conversations", "conversa", "conversas")} ${if n == 1 { "marcada como lida" } else { "marcadas como lidas" }}") }
+                    s.toast.say(s.ns, said, .Quiet, .Some((l.t("Undo", "Desfazer"), Undo { asks: [.UnreadAgain] })))
+                    s.reading = .Some(was)
+                }
+                .UnreadAgain => if std.mem.take(mut s.reading) is .Some(was) { s.st.unread_again(was) }
                 .Accounts(a) => bloody.login.show(mut s.x.login, .Manage(a), s.st, s.c, mut more)
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x, s.st, mut more)
-                .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
+                .Toast { text, tone, undo } => { s.read_out(mut more); s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None }) }
                 .Copy(x) => s.copy = .Some(x)
                 .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
                 .Block { slot, msg } => bloody.content.on(mut s.x.blocks, slot, move msg, s.st, s.c, mut more)
@@ -695,7 +722,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         .Shut => if s.c.demo && !s.desk.has_clients() { s.desk.quit = true } else { asks.push(.Desk(.Window(.Hide))) }
         .Minute => s.minute()
         .Save => s.write()
-        .ToastOff => s.toast.hide()
+        .ToastOff => { s.read_out(mut asks); s.toast.hide() }
         .Due => s.x.tick(s.ns, s.st, s.c, mut asks)
         .Net => {}
         .NetFd(fd) => { let us = s.wall_us(); s.net.ready(fd, us, s.ns) }
@@ -776,7 +803,7 @@ pub fn main() -> u8 {
         let waker = native.Waker.new()
         let jobs: std.sync.Channel<bloody.pics.Job> = std.sync.Channel.new(0)
         let done: std.sync.Channel<bloody.pics.Done> = std.sync.Channel.new(0)
-        let shown = script.headless || (!set.open_in_special && !call.hidden && (set.launch_foreground || !call.auto))
+        let shown = script.headless || std.sys.Env.var("BLOODY_OPEN") == .Some("1") || (!set.open_in_special && !call.hidden && (set.launch_foreground || !call.auto))
         ui.WaylandHost.set_app_id("bloody-chat")
         scope {
             let w1 = fork { bloody.pics.worker(jobs, done, waker) }
@@ -788,11 +815,12 @@ pub fn main() -> u8 {
             let x = Views.new(mut st)
             let s = State {
                 mem: bloody.config.recall(if keep_it { dirs.data } else { "" }), mem_dir: if keep_it { dirs.data.clone() } else { "" }, cache: dirs.cache.clone(), mended: Set.new()
-                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
+                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless, bloody.film.able()), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
                 st: move st, net: move net, x: move x, cfg, helpers, binds: bloody.prefs.binds(), picker: bloody.os.Picker.new(), waker, headless: script.headless
                 theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir("${dir_of("XDG_CONFIG_HOME", ".config")}/fontconfig"), reel_fd: film.Reel.news(), downloads: if is_demo { "${dirs.runtime}/Downloads" } else { bloody.os.downloads() }
                 desk: bloody.os.Desk.new(door, shown, bloody.os.again(is_demo), dirs.runtime)
             }
+            if is_demo { for a in args { if a.starts_with("--update=") { s.c.update = match a[9..a.len()] { "running" => .Running("0.2.0"), "restart" => .Restart("0.2.0"), "manual" => .Manual("0.2.0"), _ => .Ready("0.2.0") } } } }
             let mark = "${dirs.runtime}/app.open"
             if !script.headless { s.desk.start(s.helpers, bloody.os.icon(s.helpers)); let _ = try { std.sys.Fs.write(mark, [])? } catch { _ => {} } }
             s.minute()
@@ -875,6 +903,17 @@ pub fn main() -> u8 {
             s.c.films.close()
             r.close()
             if !script.headless { let _ = try { std.sys.Fs.remove(mark)? } catch { _ => {} } }
+            if s.reading.is_some() {
+                let asks: Vec<bloody.base.Ask> = []
+                s.read_out(mut asks)
+                s.run(move asks)
+                for _ in 0..60u8 {
+                    s.ns = ui.WindowHost.now_ns()
+                    s.pump()
+                    for fd in s.net.fds() { s.net.ready(fd, s.wall_us(), s.ns) }
+                    std.sys.Clock.sleep(std.time.Duration { ns: 25000000 })
+                }
+            }
             s.net.close()
             s.desk.close()
             if keep && times.len() > 1 {

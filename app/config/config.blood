@@ -57,6 +57,8 @@ pub struct Settings {
     pub browse_sort: str = "az"
     /// Order of the files: "viewed", "updated", "created" or "name".
     pub files_sort: str = "viewed"
+    /// The card of Files in the rail shows only those with a star.
+    pub files_starred: bool = false
 
     // The conversation
     pub doodle: bool = true

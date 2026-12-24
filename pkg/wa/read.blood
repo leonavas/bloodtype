@@ -379,6 +379,7 @@ fn Link.read_chat(mut l: Link, n: std.json.DocNode) -> Option<model.Chat> {
         last = model.Last {
             id: text(x, "id", NAME_MAX), at: micros(int(n, "ts")), kind, mine, author: if mine { l.me.clone() } else if kind_is_person(jid) { jid.clone() } else { "" }
             author_name: tidy(text(x, "who", NAME_MAX)), delivery: if mine && !(kind is .System | .Call | .Deleted) { delivery_of(int(x, "status")) } else { .None }
+            rich: if kind == .Text { rich_line(text(x, "text", 2000)) } else { model.Rich {} }
             text: if words.is_empty() { file } else { words.clone() }, millis: seconds_to_millis(x, "secs"), expires: micros(int(x, "expires_at")), detail: if kind is .Deleted | .Waiting { [] } else { l.read_x(kind, x, "", words) }
         }
     }
