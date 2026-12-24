@@ -432,7 +432,8 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, near: b
                 }
                 v.row("b", ui.Box { h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
                     if one && bloody.base.twins(st, x.key.account) { kit.text(mut v, t, "acc", bloody.base.label(st, x.key.account), kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft) }); v.rect("dot", ui.Box { w: .Fixed(2.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.soft), corners: .Circle }) }) }
-                    preview(st, i, c, hot, mut v)
+                    let room = w - 74.0 - (if one && bloody.base.twins(st, x.key.account) { v.measure_text(bloody.base.label(st, x.key.account), kit.font(.Tiny, .Medium)) + 14.0 } else { 0.0 }) - (if n > 0 { 26.0 } else if dot { 15.0 } else { 0.0 }) - (if near { 20.0 } else { 0.0 }) - (if hits > 0 && !mentions { 21.0 } else { 0.0 }) - (if ticks(st, i, t).is_some() { 21.0 } else { 0.0 })
+                    preview(st, i, c, hot, room, mut v)
                     if hits > 0 && !mentions { kit.icon(mut v, "at", .At, 15.0, t.accent_ink, .Bold) }
                     if n > 0 { kit.badge(mut v, t, "u", n, if quiet { .Quiet } else { .Accent }) }
                     else if dot { v.rect("wait", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(if quiet { t.soft } else { t.accent }), corners: .Circle }) }) }

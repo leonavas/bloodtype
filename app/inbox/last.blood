@@ -89,13 +89,15 @@ fn last_line(st: store.Store, i: u64, c: bloody.base.Ctx) -> str {
     "${author(st, i, c.l)}${short(st, i, c.l).text}"
 }
 
-fn preview(st: store.Store, i: u64, c: bloody.base.Ctx, hot: bool, mut v: ui.View<Msg>) {
+fn preview(st: store.Store, i: u64, c: bloody.base.Ctx, hot: bool, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let writing = bloody.base.typing(st, i, "", c.l)
     if !writing.is_empty() { kit.text(mut v, t, "s", writing, kit.Txt { size: .Small, color: .Some(t.accent_ink), w: .Fill }); return }
     if st.chats[i].draft && st.front != i { if st.draft(st.chats[i].chat.key.place()) is .Some(d) {
         kit.text(mut v, t, "dr", c.l.t("Draft:", "Rascunho:"), kit.Txt { size: .Small, weight: .Medium, color: .Some(t.accent_ink) })
-        kit.text(mut v, t, "s", d.text.to_plain().replace("\n", " "), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+        let r = d.text.line()
+        if r.paras.is_empty() { kit.text(mut v, t, "s", d.text.to_plain().replace("\n", " "), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+        else { styled(r, "", st.chats[i].chat.key.account, st, c, t.soft, w - 60.0, mut v) }
         return
     } }
     if st.chats[i].chat.last.id.is_empty() { v.spacer("s", .Fill, .Fixed(1.0)); return }
@@ -108,5 +110,39 @@ fn preview(st: store.Store, i: u64, c: bloody.base.Ctx, hot: bool, mut v: ui.Vie
         let heard = st.chats[i].chat.last.kind == .Voice && st.chats[i].chat.last.delivery == .Played
         kit.icon(mut v, "k", ic, 15.0, if x.red { t.red_ink } else if heard { t.accent_ink } else { ink })
         kit.text(mut v, t, "s", x.text, kit.Txt { size: .Small, color: .Some(ink), w: .Fill })
-    } else { kit.text(mut v, t, "s", "${author(st, i, c.l)}${x.text}", kit.Txt { size: .Small, color: .Some(ink), w: .Fill }) }
+    } else if !st.chats[i].chat.last.rich.paras.is_empty() { styled(st.chats[i].chat.last.rich, author(st, i, c.l), st.chats[i].chat.key.account, st, c, ink, w, mut v) }
+    else { kit.text(mut v, t, "s", "${author(st, i, c.l)}${x.text}", kit.Txt { size: .Small, color: .Some(ink), w: .Fill }) }
+}
+
+/// One line of words with their marks. The first part that does not fit in `w` takes what is left, and ends it.
+fn styled(r: model.Rich, who: str, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, ink: ui.Color, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let parts: Vec<(str, ui.Font, ui.Color, bool)> = []
+    if !who.is_empty() { parts.push((who.clone(), kit.font(.Small), ink, false)) }
+    for p in r.paras { for s in p.spans {
+        let bold = s.marks.has(model.BOLD)
+        let slant = s.marks.has(model.ITALIC)
+        let (words, font) = match s.atom {
+            .Person(id) => ("@${st.person_name(a, id, if s.text.starts_with("@") { s.text[1..s.text.len()].clone() } else { s.text.clone() })}", kit.font(.Small, .Medium))
+            .Chat(_) | .Group(_) | .Broadcast(_) => (s.text.clone(), kit.font(.Small, .Medium))
+            _ => (s.text.clone(), if s.marks.has(model.CODE) { ui.Font.sized(11.0, kit.FACE_MONO) } else { kit.font(.Small, if bold && slant { .BoldItalic } else if bold { .Bold } else if slant { .Italic } else { .Regular }) })
+        }
+        if !words.is_empty() { parts.push((move words, font, if s.atom is .Person(_) | .Broadcast(_) { t.accent_ink } else { ink }, s.marks.has(model.STRIKE))) }
+    } }
+    v.row("s", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let left = w
+        for i in 0..parts.len() {
+            let (words, font, color, strike) = parts[i]
+            let wide = v.measure_text(words, font)
+            let more = i + 1 < parts.len()
+            // The next part would have no room for its own ellipsis.
+            let last = !more || wide + 22.0 >= left
+            v.stack_at("p", i, ui.Box { w: if last { .Fill } else { .Fixed(wide) }, h: .Fixed(18.0) }) { mut v =>
+                v.text_box("t", if last && more { "$words…" } else { words }, .Fill, .Fixed(18.0), v.style(ui.Style { font, color: .Some(color) }))
+                if strike { v.row("cut", ui.Box { h: .Fill, align: .Center }) { mut v => v.rect("l", ui.Box { w: .Fixed(std.num.min(wide, left)), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(color) }) }) } }
+            }
+            if last { break }
+            left -= wide
+        }
+    }
 }
