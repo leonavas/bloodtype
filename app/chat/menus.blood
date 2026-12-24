@@ -1,0 +1,239 @@
+/// What can be done with a message and with the chat: the menus, and what each choice asks for.
+namespace bloody.chat
+
+enum Act {
+    React(model.Emoji), MoreEmoji, Info, Reply, Thread, Copy, Forward, Star, Save, Edit, Select, Delete, Unread, Remind(i64), Follow, Pin, Link, Retry, Discard, Download, Sticker
+    Profile, Choose, Mute(i64), Level(model.NotifyLevel), Favorite, CloseChat, Clear, DeleteChat, Read, ChatLink, Browser, Leave, Join, Restore, Topic, People
+}
+
+const EDIT_FOR: i64 = 900000000
+/// Answers of `Want`: a link to copy, and a link to open.
+const TO_COPY: u64 = 1
+const TO_OPEN: u64 = 2
+
+/// The emoji of one click: the ones chosen in the account, then the usual ones.
+fn quick(st: store.Store, a: model.AccountId, most: u64) -> Vec<model.Emoji> {
+    if st.caps(a).layout == .Bubbles { return [model.Emoji { name: x.clone(), glyph: x.clone() } for x in ["👍", "❤️", "😂", "😮", "😢", "🙏"]] }
+    let out: Vec<model.Emoji> = [e.clone() for e in st.account(a).prefs.quick_reactions]
+    let used = st.account(a).prefs.emoji_use.clone()
+    used.sort_by { x, y => y.count.cmp(x.count) }
+    let names: Vec<str> = [u.name.clone() for u in used]
+    for n in ["white_check_mark", "eyes", "raised_hands", "+1", "heart", "joy"] { names.push(n.clone()) }
+    for n in names {
+        if out.len() >= most { break }
+        if out.any({ e => e.name == n }) { continue }
+        if slacktext.emoji_named(n) is .Some(g) { out.push(g.emoji(0)) }
+    }
+    out.truncate(most)
+    out
+}
+
+/// Monday or tomorrow at nine, in the time of here.
+fn nine(c: bloody.base.Ctx, days: i64) -> i64 {
+    let d = bloody.base.civil(c.now.s, c.now.zone)
+    ((d.number + days) * 86400 + 9 * 3600 - c.now.zone) * 1000000
+}
+
+fn message_items(s: State, st: store.Store, c: bloody.base.Ctx, slot: u64) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let m = st.message(slot)
+    let caps = st.caps(m.key.chat.account)
+    let a = st.message_actions(slot, s.me == .Thread)
+    let round = caps.layout == .Bubbles
+    let out: Vec<kit.Item<Act>> = []
+    if a.retry { out.push(kit.item(l.t("Try again", "Tentar de novo"), Act.Retry).with_icon(.ArrowClockwise)) }
+    if a.info { out.push(kit.item(l.t("Message info", "Dados da mensagem"), Act.Info).with_icon(.Info)) }
+    if a.react && !round { out.push(kit.item(l.t("Add reaction…", "Adicionar reação…"), Act.MoreEmoji).with_icon(.Smiley).with_keys("R")) }
+    if a.quote { out.push(kit.item(l.t("Reply", "Responder"), Act.Reply).with_icon(.ArrowBendUpLeft)) }
+    if a.thread { out.push(kit.item(l.t("Reply in thread", "Responder na thread"), Act.Thread).with_icon(.ChatCircleText).with_keys("T")) }
+    if a.copy && round { out.push(kit.item(l.t("Copy", "Copiar"), Act.Copy).with_icon(.Copy)) }
+    if a.forward { out.push(kit.item(if round { l.t("Forward", "Encaminhar") } else { l.t("Forward message…", "Encaminhar mensagem…") }, Act.Forward).with_icon(.ArrowBendUpRight).with_keys((if round { "" } else { "F" }))) }
+    if a.star { out.push(kit.item(if m.starred { l.t("Unstar", "Desfavoritar") } else { l.t("Star", "Favoritar") }, Act.Star).with_icon(if m.starred { .StarHalf } else { .Star })) }
+    if a.save { out.push(kit.item(if m.saved { l.t("Remove from Later", "Remover de Depois") } else { l.t("Save for later", "Salvar para depois") }, Act.Save).with_icon(.BookmarkSimple).with_keys("A")) }
+    if round && a.forward {
+        if file_of(m) is .Some(f) {
+            if f.can_download && m.kind != .Sticker { out.push(kit.item(l.t("Download", "Baixar"), Act.Download).with_icon(.DownloadSimple)) }
+            if m.kind == .Sticker { out.push(kit.item(l.t("Add to favorites", "Adicionar às favoritas"), Act.Sticker).with_icon(.Heart)) }
+        }
+    }
+    if a.edit && (!round || c.now.s * 1000000 - m.at < EDIT_FOR) { out.push(kit.item(if round { l.t("Edit", "Editar") } else { l.t("Edit message", "Editar mensagem") }, Act.Edit).with_icon(.PencilSimple).with_keys((if round { "" } else { "E" }))) }
+    if a.mark_unread { out.push(kit.item(l.t("Mark unread", "Marcar como não lida"), Act.Unread).with_icon(.EnvelopeSimple).with_keys("U")) }
+    if a.remind {
+        let now = c.now.s * 1000000
+        let week = bloody.base.civil(c.now.s, c.now.zone).weekday.to_i64()
+        let subs: Vec<kit.Item<Act>> = [
+            kit.item(l.t("In 20 minutes", "Em 20 minutos"), Act.Remind(now + 1200000000)), kit.item(l.t("In 1 hour", "Em 1 hora"), Act.Remind(now + 3600000000)), kit.item(l.t("In 3 hours", "Em 3 horas"), Act.Remind(now + 10800000000))
+            kit.item(l.t("Tomorrow", "Amanhã"), Act.Remind(nine(c, 1))).with_keys("9:00"), kit.item(l.t("Next week", "Semana que vem"), Act.Remind(nine(c, if week == 0 { 1 } else { 8 - week }))).with_keys(l.t("Mon 9:00", "seg 9:00"))
+            kit.item(l.t("Choose a time…", "Escolher horário…"), Act.Remind(0))
+        ]
+        out.push(kit.item_sub(l.t("Remind me about this", "Lembrar disto"), move subs).with_icon(.Clock))
+    }
+    if a.follow { out.push(kit.item(if followed(st, m) { l.t("Turn off notifications for replies", "Desativar notificações de respostas") } else { l.t("Get notified about new replies", "Receber notificações de novas respostas") }, Act.Follow).with_icon(if followed(st, m) { .BellSlash } else { .Bell })) }
+    if a.pin { out.push(kit.item(if m.pinned { l.t("Unpin from conversation", "Desafixar da conversa") } else { l.t("Pin to conversation", "Fixar na conversa") }, Act.Pin).with_icon(.PushPin).with_keys("P")) }
+    if a.link { out.push(kit.item(l.t("Copy link", "Copiar link"), Act.Link).with_icon(.Link).with_keys("L")) }
+    if a.copy && !round { out.push(kit.item(l.t("Copy message", "Copiar mensagem"), Act.Copy).with_icon(.Copy).with_keys("Ctrl+C")) }
+    if a.select { out.push(kit.item(l.t("Select", "Selecionar"), Act.Select).with_icon(.CheckSquare)) }
+    if a.discard { out.push(kit.item(l.t("Discard", "Descartar"), Act.Discard).with_icon(.Trash).red()) }
+    if a.delete_for_all || a.delete_for_me {
+        if !out.is_empty() { out.push(kit.item_line()) }
+        out.push(kit.item(if round { l.t("Delete", "Apagar") } else { l.t("Delete message…", "Apagar mensagem…") }, Act.Delete).with_icon(.Trash).with_keys((if round { "" } else { "Del" })).red())
+    }
+    out
+}
+
+fn followed(st: store.Store, m: model.Message) -> bool {
+    if m.replies is .Some(r) { return r.followed }
+    if m.root.is_empty() { return false }
+    if st.find_message(m.key.chat.msg(m.root)) is .Some(i) { if st.message(i).replies is .Some(r) { return r.followed } }
+    false
+}
+
+fn chat_items(st: store.Store, c: bloody.base.Ctx, i: u64) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let x = st.chats[i].chat
+    let a = st.chat_actions(i)
+    let caps = st.caps(x.key.account)
+    let round = caps.layout == .Bubbles
+    let group = !x.kind.is_direct()
+    let out: Vec<kit.Item<Act>> = []
+    out.push(kit.item(if round { if group { l.t("Group info", "Dados do grupo") } else { l.t("Contact info", "Dados do contato") } } else if group { l.t("Open channel details", "Abrir detalhes do canal") } else { l.t("View full profile", "Ver perfil completo") }, Act.Profile).with_icon(.Info).with_keys("Ctrl+I"))
+    if caps.select_many { out.push(kit.item(l.t("Select messages", "Selecionar mensagens"), Act.Choose).with_icon(.CheckSquare)) }
+    if a.levels {
+        let lv = x.notify
+        let quiet = x.is_muted(st.now)
+        let subs: Vec<kit.Item<Act>> = [
+            kit.item(l.t("All new messages", "Todas as mensagens novas"), Act.Level(.All)).check(!quiet && lv == .All)
+            kit.item(l.t("Mentions", "Menções"), Act.Level(.Mentions)).check(!quiet && lv is .Mentions | .Inherit)
+            kit.item(l.t("Mute", "Silenciar"), Act.Mute(if quiet { 0 } else { -1 })).check(quiet)
+        ]
+        out.push(kit.item_sub(l.t("Notifications", "Notificações"), move subs).with_icon(.Bell))
+    } else if a.mute {
+        if x.is_muted(st.now) { out.push(kit.item(l.t("Unmute notifications", "Reativar notificações"), Act.Mute(0)).with_icon(.Bell)) }
+        else if caps.mute_timed {
+            let now = c.now.s * 1000000
+            let subs: Vec<kit.Item<Act>> = [kit.item(l.t("8 hours", "8 horas"), Act.Mute(now + 28800000000)), kit.item(l.t("1 week", "1 semana"), Act.Mute(now + 604800000000)), kit.item(l.t("Always", "Sempre"), Act.Mute(-1))]
+            out.push(kit.item_sub(l.t("Mute notifications", "Silenciar notificações"), move subs).with_icon(.BellSlash))
+        } else { out.push(kit.item(l.t("Mute notifications", "Silenciar notificações"), Act.Mute(-1)).with_icon(.BellSlash)) }
+    }
+    if a.favorite && round { out.push(kit.item(if x.favorite > 0 { l.t("Remove from Favorites", "Remover das Favoritas") } else { l.t("Add to Favorites", "Adicionar às Favoritas") }, Act.Favorite).with_icon(.Heart)) }
+    if !round { out.push(kit.item(l.t("Mark as read", "Marcar como lida"), Act.Read).with_icon(.Checks).off(!a.mark_read)) }
+    if a.link {
+        out.push(kit.item(l.t("Copy link", "Copiar link"), Act.ChatLink).with_icon(.Link))
+        out.push(kit.item(l.t("Open in browser", "Abrir no navegador"), Act.Browser).with_icon(.ArrowSquareOut))
+    }
+    if round || a.close { out.push(kit.item(if round { l.t("Close chat", "Fechar conversa") } else { l.t("Close conversation", "Fechar conversa") }, Act.CloseChat).with_icon(.XCircle)) }
+    if a.clear || a.delete || a.leave { out.push(kit.item_line()) }
+    if a.clear { out.push(kit.item(l.t("Clear chat", "Limpar conversa"), Act.Clear).with_icon(.Broom)) }
+    if a.delete { out.push(kit.item(l.t("Delete chat", "Apagar conversa"), Act.DeleteChat).with_icon(.Trash).red()) }
+    if a.leave { out.push(kit.item(l.t("Leave channel", "Sair do canal"), Act.Leave).with_icon(.SignOut).red()) }
+    out
+}
+
+fn say(s: str) -> bloody.base.Ask { bloody.base.toast(s) }
+
+/// A choice about one message.
+fn State.act(mut s: State, move a: Act, slot: u64, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) needs { std.sys.Env, std.sys.Fs } {
+    let m = st.message(slot)
+    let k = m.key.clone()
+    let id = k.chat.account
+    let l = c.l
+    let place = if m.root.is_empty() || s.me != .Thread { k.chat.place() } else { k.chat.thread(m.root) }
+    match move a {
+        .React(e) => { let mine = m.reactions.any { r => r.mine && r.emoji.same(e) }; out.push(.Do { account: id, command: .React { msg: k, emoji: e, on: !mine } }) }
+        .MoreEmoji => s.pick_open(slot, s.menu_at, now, mut out)
+        .Info => out.push(.Pane(.MessageInfo(k)))
+        .Reply => out.push(.Write { place, show: .Reply(k.id) })
+        .Thread => out.push(.Thread(k.chat.thread(if m.root.is_empty() { k.id.clone() } else { m.root.clone() })))
+        .Copy => { let x = message_words(st, c, slot); if !x.is_empty() { out.push(.Copy(x)); out.push(say(l.t("Message copied", "Mensagem copiada"))) } }
+        .Forward => out.push(.Dialog(.Forward { chat: k.chat.clone(), ids: s.ids_of(st, slot) }))
+        .Star => out.push(.Do { account: id, command: .Star { chat: k.chat.clone(), ids: s.ids_of(st, slot), on: !m.starred } })
+        .Save => { out.push(.Do { account: id, command: .SaveLater { msg: k, on: !m.saved } }); out.push(say(if m.saved { l.t("Removed from Later", "Removida de Depois") } else { l.t("Saved for later", "Salva para depois") })) }
+        .Edit => out.push(.Write { place, show: .Edit(k.id) })
+        .Select => { s.choose(slot, st) }
+        .Delete => if st.caps(id).select_many { s.choose(slot, st) } else { out.push(.Dialog(.Delete { chat: k.chat.clone(), ids: [k.id.clone()] })) }
+        .Unread => { out.push(.Do { account: id, command: .MarkUnreadFrom(k) }); s.held = true; out.push(say(l.t("Marked unread", "Marcada como não lida"))) }
+        .Remind(at) => if at == 0 { out.push(.Dialog(.Remind(k))) } else { out.push(.Do { account: id, command: .Remind { msg: k, at } }); out.push(say(l.t("Reminder created", "Lembrete criado"))) }
+        .Follow => { let on = !followed(st, m); out.push(.Do { account: id, command: .Follow { place: k.chat.thread(if m.root.is_empty() { k.id.clone() } else { m.root.clone() }), on } }); out.push(say(if on { l.t("You'll be notified about replies", "Você será notificado sobre respostas") } else { l.t("Reply notifications off", "Notificações de respostas desativadas") })) }
+        .Pin => out.push(.Do { account: id, command: .Pin { msg: k, on: !m.pinned } })
+        .Link => out.push(.Want { from: s.me, tag: TO_COPY, account: id, command: .LinkTo(k) })
+        .Download => if file_of(m) is .Some(f) {
+            out.push(.Do { account: id, command: .SaveFile { id: f.id.clone(), to: "${downloads(c.demo)}/" } })
+            out.push(say(l.t("Saving to Downloads", "Salvando em Downloads")))
+        }
+        .Sticker => { out.push(.Do { account: id, command: .FavoriteSticker { msg: k, on: true } }); out.push(say(l.t("Added to favorites", "Adicionada às favoritas"))) }
+        .Retry => out.push(.Do { account: id, command: .Retry { msg: k } })
+        .Discard => out.push(.Do { account: id, command: .Discard { msg: k } })
+        x => s.act_chat(move x, st, c, mut out)
+    }
+}
+
+/// A choice about the chat.
+fn State.act_chat(mut s: State, move a: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(p) = s.place else { return }
+    let .Some(i) = st.find_chat(p.chat) else { return }
+    let k = p.chat.clone()
+    let id = k.account
+    let l = c.l
+    let name = bloody.base.title(st, i)
+    let url = st.account(id).info.url.clone()
+    let page = "${if url.ends_with("/") { url.clone() } else { "$url/" }}archives/${k.id}"
+    match move a {
+        .Profile => out.push(.Pane(.Chat(k)))
+        .Choose => { s.choosing = true; s.picked = [] }
+        .Mute(until) => out.push(.Do { account: id, command: .MuteChat { chat: k, until } })
+        .Level(level) => { if st.chats[i].chat.is_muted(st.now) { out.push(.Do { account: id, command: .MuteChat { chat: k.clone(), until: 0 } }) }; out.push(.Do { account: id, command: .NotifyChat { chat: k, level } }) }
+        .Favorite => out.push(.Do { account: id, command: .FavoriteChat { chat: k, on: st.chats[i].chat.favorite == 0 } })
+        .CloseChat => { if st.chat_actions(i).close { out.push(.Do { account: id, command: .CloseChat(k) }) }; out.push(.Leave) }
+        .Clear => out.push(.Dialog(.Confirm { title: l.t("Clear this chat?", "Limpar esta conversa?"), text: l.t("The messages are removed from this chat on all your devices. The chat stays in the list.", "As mensagens saem desta conversa em todos os seus aparelhos. A conversa continua na lista."), yes: l.t("Clear chat", "Limpar conversa"), danger: true, msg: .None, asks: [.Do { account: id, command: .ClearChat(k) }] }))
+        .DeleteChat => out.push(.Dialog(.Confirm { title: l.t("Delete this chat?", "Apagar esta conversa?"), text: l.t("The chat with $name and its messages are removed from all your devices.", "A conversa com $name e as mensagens saem de todos os seus aparelhos."), yes: l.t("Delete chat", "Apagar conversa"), danger: true, msg: .None, asks: [.Do { account: id, command: .DeleteChat(k) }, .Leave] }))
+        .Read => out.push(.Do { account: id, command: .Read { place: k.place(), to: 0, how: .Tell } })
+        .ChatLink => { out.push(.Copy(page)); out.push(say(l.t("Link copied", "Link copiado"))) }
+        .Browser => out.push(.Link(page))
+        .Leave => out.push(.Dialog(.Confirm { title: l.t("Leave $name?", "Sair de $name?"), text: if st.chats[i].chat.kind == .PrivateChannel { l.t("To come back, someone in the channel has to add you.", "Para voltar, alguém do canal precisa adicionar você.") } else { l.t("You can join again at any time.", "Você pode entrar de novo quando quiser.") }, yes: l.t("Leave channel", "Sair do canal"), danger: true, msg: .None, asks: [.Do { account: id, command: .Leave(k) }, .Leave] }))
+        .Join => { out.push(.Do { account: id, command: .Join(k) }); out.push(say(l.t("You joined $name", "Você entrou em $name"))) }
+        .Restore => { out.push(.Do { account: id, command: .RetireChannel { chat: k, on: false } }); out.push(say(l.t("$name unarchived", "$name desarquivado"))) }
+        .Topic => out.push(.Dialog(.EditChat(k)))
+        .People => out.push(.Dialog(.AddPeople(k)))
+        _ => {}
+    }
+}
+
+/// The ids of a row: an album goes as one.
+fn State.ids_of(s: State, st: store.Store, slot: u64) -> Vec<str> { [st.message(i).key.id.clone() for i in s.row_of(st, slot)] }
+fn State.row_of(s: State, st: store.Store, slot: u64) -> Vec<u64> {
+    let .Some(l) = s.line else { return [slot] }
+    if st.row_with(l, st.message(slot).key.id) is .Some(k) { return st.row_messages(l, st.rows(l)[k]) }
+    [slot]
+}
+
+/// The text of a message as people see it.
+fn message_words(st: store.Store, c: bloody.base.Ctx, slot: u64) -> str {
+    let m = st.message(slot)
+    let out = ""
+    let e = bloody.content.Env { msg: slot, account: m.key.chat.account, mine: m.mine, lines: true, w: 1000.0, ground: c.t.bg }
+    for b in m.body {
+        let one = if b is .Text(r) { bloody.content.text_slice(r, e, st, c, bloody.content.Reach { on: true, q: std.u32.MAX, b: std.u32.MAX }) } else { "" }
+        if one.is_empty() { continue }
+        if !out.is_empty() { out.push("\n") }
+        out.push(one)
+    }
+    if out.is_empty() && !(m.kind is .Deleted) { out = m.plain.clone() }
+    out
+}
+
+fn copy_line(st: store.Store, c: bloody.base.Ctx, slot: u64, words: str) -> str {
+    let m = st.message(slot)
+    let d = bloody.base.civil(m.at / 1000000, c.now.zone)
+    "[${c.now.clock(m.at / 1000000)}, ${c.l.t("${bloody.base.two(d.month)}/${bloody.base.two(d.day)}", "${bloody.base.two(d.day)}/${bloody.base.two(d.month)}")}/${d.year}] ${if m.mine { c.l.t("You", "Você") } else { st.author_name(m) }}: $words"
+}
+
+fn file_of(m: model.Message) -> Option<model.File> { for b in m.body { if b is .File(f) { return .Some(f.clone()) } }; .None }
+
+fn downloads(demo: bool) -> str needs { std.sys.Env, std.sys.Fs } {
+    if demo { return "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/bloody-chat-demo/downloads" }
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    let at = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"}/user-dirs.dirs"
+    let text = try { std.sys.Fs.read_text(at)? } catch { _ => "" }
+    for x in text.split("\n") { if x.starts_with("XDG_DOWNLOAD_DIR=") { let d = x[17..x.len()].clone().replace("\"", "").replace("\u{24}HOME", home); if d.starts_with("/") { return d } } }
+    "$home/Downloads"
+}
