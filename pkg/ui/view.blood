@@ -2527,6 +2527,11 @@ pub fn View.last_id<Msg>(v: ui.View<Msg>) -> ui.Id {
     if v.decl.len() == 0 { ui.Id.none() } else { v.decl.id[v.decl.len() - 1] }
 }
 
+/// The control just declared takes keyboard focus when it appears, before the next key is routed.
+/// It does so once: not again while the same node stays, so focus can move away.
+@budget(max_heap_allocs: 0)
+pub fn View.autofocus<Msg>(mut v: ui.View<Msg>) { v.decl.autofocus = v.last_id() }
+
 /// Tags the target node in the current scope (open container, just-closed container, or leaf)
 /// as a shared element: when another node takes `tag` in a later frame, it grows out of this one's
 /// rect instead of fading in, and this one leaves no ghost.
