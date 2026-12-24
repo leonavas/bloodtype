@@ -22,6 +22,14 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
             .Task { done } => { one.bullet = if done { "☑" } else { "☐" }; one.x += 22.0 }
             _ => {}
         }
+        if code && !out.is_empty() {
+            let k = out.len() - 1
+            if out[k].code && out[k].quote == p.quote {
+                one = out.pop() ?? move one
+                one.spans.push(rich.Span { text: "\n", font: ui.Font.sized(size.pt() - 0.5, kit.FACE_MONO), color: t.ink })
+                one.back.push(.None)
+            }
+        }
         for s in p.spans {
             let color = if r.muted { t.soft } else { t.ink }
             let x = rich.Span { text: s.text.clone(), font: if code || s.marks.has(model.CODE) { ui.Font.sized(size.pt() - 0.5, kit.FACE_MONO) } else { kit.font(size, if p.kind is .Heading { .. } { .Bold } else { face(s.marks) }) }, color, strike: s.marks.has(model.STRIKE), underline: s.marks.has(model.UNDERLINE) }

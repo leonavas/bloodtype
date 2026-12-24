@@ -14,6 +14,10 @@ pub struct Probe {
     since: u64 = 0
     pub open: bool = false
     left: u64 = 0
+    /// Hint that a click closed: it stays closed when the row under the pointer is drawn again.
+    hushed: str = ""
+    raw: str = ""
+    off: u64 = 0
     quiet: bool = false
     /// A pointer button is down. Move focus only when it is not: the release takes focus back.
     pub held: bool = false
@@ -90,9 +94,12 @@ pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<
                             if id != p.id {
                                 p.id = id
                                 p.since = now
-                                p.quiet = false
+                                p.quiet = p.hushed == s
+                                if !p.quiet { p.hushed = "" }
                                 p.open = p.open || (p.left > 0 && now - p.left < WARM_NS)
                             }
+                            p.raw = s.clone()
+                            if held { p.hushed = s.clone() }
                             p.read(s)
                             if n.to_u64() < sc.slab.shown.presented.len() { p.at = sc.slab.shown.presented[n.to_u64()] }
                             break
@@ -124,7 +131,8 @@ pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<
                 }
                 if !held { p.cursor = if node is .Some(n0) { cursor_at(d, n0) } else { .Default } }
                 if held { p.quiet = true; p.open = false; p.left = 0 }
-                if !found {
+                if found { p.off = 0 } else {
+                    if p.off == 0 { p.off = now } else if now - p.off > WARM_NS { p.hushed = "" }
                     if p.open { p.left = now }
                     p.id = ui.Id.none()
                     p.kind = .None
@@ -157,7 +165,7 @@ pub fn Probe.due(p: Probe) -> Option<u64> {
     if p.kind == .None || p.open || p.quiet { .None } else { .Some(p.deadline() + 1000000) }
 }
 
-pub fn Probe.hush(mut p: Probe) { p.quiet = true; p.open = false }
+pub fn Probe.hush(mut p: Probe) { p.quiet = true; p.open = false; p.hushed = p.raw.clone() }
 
 /// The hover card that is open: the id given to `hover_card`, the control's place and side.
 pub fn Probe.card(p: Probe) -> Option<(str, ui.Rect, Side)> {
