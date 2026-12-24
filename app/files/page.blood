@@ -312,8 +312,6 @@ fn row(mut v: ui.View<Msg>, p: Page, f: model.File, mark: bool, q: str, w: f32, 
                 kit.text(mut v, t, "s", about(f, p.sort, a, st, c), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
             }
         }
-        v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.Page(.More(id.clone(), kit.pointer(e)))), .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } => .Send(.Page(.Do(.Open(id.clone())))), _ => .Pass } }
-        v.describe(0, title_of(f))
         v.row("tools", ui.Box { h: .Fill, gap: 2.0, align: .Center, justify: .End, pad: ui.Insets { right: 8.0 } }) { mut v =>
             v.row("hot", ui.Box { w: .Hug, gap: 2.0, style: v.style(ui.Style { opacity: if mark { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
                 if f.can_download && !f.external { kit.icon_button(mut v, t, "d", .DownloadSimple, kit.IconBtn { size: 32.0, icon: 17.0, tip: l.t("Download", "Baixar"), side: .Above }, .Page(.Do(.Save(id.clone())))) }
@@ -325,6 +323,8 @@ fn row(mut v: ui.View<Msg>, p: Page, f: model.File, mark: bool, q: str, w: f32, 
             }
         }
     }
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.Page(.More(id.clone(), kit.pointer(e)))), .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } => .Send(.Page(.Do(.Open(id.clone())))), _ => .Pass } }
+    v.describe(0, title_of(f))
 }
 
 fn ghosts(mut v: ui.View<Msg>, t: kit.Theme, side: f32, room: f32, w: f32) {
