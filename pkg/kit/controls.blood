@@ -166,13 +166,14 @@ pub fn tabs<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, names: Vec<
     }
 }
 
-pub struct Chip { pub label: str, pub on: bool = false, pub count: u32 = 0, pub icon: Option<Icon> = .None, pub disabled: bool = false, pub closes: bool = false }
+pub struct Chip { pub label: str, pub on: bool = false, pub count: u32 = 0, pub icon: Option<Icon> = .None, pub disabled: bool = false, pub closes: bool = false, pub emoji: str = "" }
 
 pub fn chip<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Chip, move msg: Msg) {
     let ink = if c.on { t.accent_ink } else { t.soft }
     let st = v.style(ui.Style { corners: .Capsule, bg: .Some(if c.on { t.accent.with_alpha(0.16) } else { t.ink.with_alpha(0.05) }), hover_bg: .Some(if c.on { t.accent.with_alpha(0.24) } else { t.ink.with_alpha(0.10) }), pressed_bg: .Some(if c.on { t.accent.with_alpha(0.30) } else { t.ink.with_alpha(0.15) }), opacity: if c.disabled { OFF } else { 1.0 }, pad: ui.Insets.xy(11.0, 0.0), caret_ink: .Some(t.accent) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.describe(if c.on { ui.SELECTED } else { ui.SELECTABLE }, c.label)
+        if !c.emoji.is_empty() { text(mut v, t, "em", c.emoji, Txt {}) }
         if c.icon is .Some(i) { icon_live(mut v, "i", i, 15.0, ink, if c.on { ink } else { t.ink }, if c.on { .Fill } else { .Line }) }
         if !c.label.is_empty() { text(mut v, t, "s", c.label, Txt { size: .Small, weight: .Medium, color: .Some(ink), lit: .Some(if c.on { ink } else { t.ink }) }) }
         if c.count > 0 { text(mut v, t, "n", count_label(c.count), Txt { size: .Tiny, weight: .Semi, color: .Some(ink) }) }

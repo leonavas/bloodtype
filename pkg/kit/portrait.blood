@@ -11,6 +11,15 @@ pub struct Who {
     pub net: Net
     pub image: ui.ImageId = ui.ImageId.none()
     pub icon: Option<Icon> = .None
+    /// Photo on disk. While `image` is none the frame says that it wants it: see `Probe.wishes`.
+    pub path: str = ""
+    /// Address that only the adapter of `account` can open.
+    pub remote: str = ""
+    pub account: u32 = 0
+    /// Someone who left: gray photo and a hollow presence.
+    pub gone: bool = false
+    /// Only the icon, without a plate behind it.
+    pub bare: bool = false
 }
 
 @derive(Copy) pub struct Portrait {
@@ -20,6 +29,8 @@ pub struct Who {
     pub seal: bool = false
     pub badge: u32 = 0
     pub quiet_badge: bool = false
+    /// Something waits, and it has no number.
+    pub dot: bool = false
     pub loading: bool = false
     /// Overrides the shape while it changes: 0 circle, 1 rounded square.
     pub shape: Option<f32> = .None
@@ -59,11 +70,13 @@ pub fn portrait<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portr
     let ground = p.ground ?? t.side
     let hue = pick(who.id, t.plates.len())
     v.stack(key, ui.Box { w: .Fixed(z), h: .Fixed(z) }) { mut v =>
-        let plate = v.style(ui.Style { bg: .Some(if p.loading { t.well } else { t.plates[hue] }), radius: rad, clip_children: true, opacity: if p.off { 0.5 } else { 1.0 } })
+        let plate = v.style(ui.Style { bg: if who.bare { .None } else { .Some(if p.loading { t.well } else { t.plates[hue] }) }, radius: rad, clip_children: true, opacity: if p.off { 0.5 } else { 1.0 } })
         v.row("plate", ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center, style: plate }) { mut v =>
             if p.loading { shimmer(mut v, t, "load", z, z) }
-            else if !who.image.is_none() { v.image("img", ui.Size { w: z, h: z }, who.image) }
-            else if who.icon is .Some(ic) { icon(mut v, "ic", ic, std.f32.round(z * 0.5), t.plate_inks[hue]) }
+            else if !who.image.is_none() {
+                v.stack("ph", ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { fade_enter: true, transition: .Curve(QUICK.enter) }) }) { mut v => v.image("img", ui.Size { w: z, h: z }, who.image) }
+            }
+            else if who.icon is .Some(ic) { icon(mut v, "ic", ic, std.f32.round(z * (if who.bare { 0.8 } else { 0.5 })), if who.bare { t.ink } else { t.plate_inks[hue] }, if who.bare { .Fill } else { .Line }) }
             else {
                 let s = initials(who.name)
                 if s.is_empty() { icon(mut v, "ic", .User, std.f32.round(z * 0.52), t.plate_inks[hue], .Fill) }
@@ -86,21 +99,28 @@ pub fn portrait<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portr
             if p.badge > 0 {
                 let w = badge_width(mut v, p.badge)
                 place(mut v, "badge", z - w * 0.5 - 5.0, 0.0) { mut v => badge(mut v, t, "b", p.badge, if p.quiet_badge { .Quiet } else { .Accent }, .Some(ground)) }
-            }
+            } else if p.dot { place(mut v, "badge", z - 7.0, 0.0) { mut v => v.rect("b", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: v.style(ui.Style { bg: .Some(t.accent), border: .Some(ground), border_w: 2.0, corners: .Circle }) }) } }
         }
     }
+    if !p.loading { if !who.path.is_empty() { wish(mut v, who.path, z, z, who.gone) } else if !who.remote.is_empty() { wish_remote(mut v, who.account, who.remote) } }
 }
+
+/// Says that the node just closed wants a picture: `w` by `h` points, cut to fill.
+pub fn wish<Msg>(mut v: ui.View<Msg>, path: str, w: f32, h: f32, gray: bool = false) { v.describe(0, "\u{1}P${wish_key(path, w, h, gray)}") }
+pub fn wish_remote<Msg>(mut v: ui.View<Msg>, account: u32, address: str) { v.describe(0, "\u{1}R$account\u{1}$address") }
+/// Name of a picture at a size.
+pub fn wish_key(path: str, w: f32, h: f32, gray: bool) -> str { "${std.f32.ceil(w).to_u64()}\u{1}${std.f32.ceil(h).to_u64()}\u{1}${if gray { 1u8 } else { 0u8 }}\u{1}$path" }
 
 /// How far in from the corner a mark sits so that it touches the edge of a large circle.
 fn rim(z: f32, m: f32, shape: f32) -> f32 { std.num.max(z * 0.146 - m * 0.5, 0.0) * std.num.clamp(1.0 - shape, 0.0, 1.0) }
 
-fn seal_size(z: f32) -> f32 { std.num.clamp(std.f32.round(z * 0.4), 13.0, 20.0) }
+fn seal_size(z: f32) -> f32 { std.num.clamp(std.f32.round(z * 0.44), 15.0, 22.0) }
 
 /// The network's logo on a chip cut out of the ground.
 pub fn seal<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, net: Net, size: f32, ground: ui.Color, shape: f32) {
     let st = v.style(ui.Style { bg: .Some(ground), radius: portrait_radius(size, shape) })
     v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: st }) { mut v =>
-        icon(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, size - 3.0, t.soft, .Fill)
+        icon(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, size - 3.0, ui.Color.mix_srgb(t.soft, t.ink, 0.6), .Fill)
     }
 }
 

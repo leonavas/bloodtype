@@ -19,6 +19,11 @@ pub struct Probe {
     pub held: bool = false
     /// What the pointer should look like: give it to `Window.set_cursor`.
     pub cursor: ui.PointerCursor = .Default
+    /// Pictures of the last frame, by `wish_key`, and the ones to ask from an account (`account`, address).
+    pub wishes: Vec<str> = []
+    pub remotes: Vec<str> = []
+    /// Who has the keyboard.
+    pub focus: ui.Id = ui.Id.none()
 }
 
 pub struct Found { pub id: ui.Id, pub rect: ui.Rect }
@@ -85,6 +90,17 @@ pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<
                     }
                 }
                 p.held = held
+                p.focus = sc.eph.focus
+                p.wishes = []
+                p.remotes = []
+                for m in d.marks {
+                    if m.value_len < 3 { continue }
+                    let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
+                    if b[0] != 1 || (b[1] != 'P' && b[1] != 'R') { continue }
+                    let s = std.text.from_utf8_lossy(b[2..b.len()])
+                    if b[1] == 'P' { if !p.wishes.contains(s) { p.wishes.push(move s) } }
+                    else if !p.remotes.contains(s) { p.remotes.push(move s) }
+                }
                 if !held { p.cursor = if node is .Some(n0) { cursor_at(d, n0) } else { .Default } }
                 if held { p.quiet = true; p.open = false; p.left = 0 }
                 if !found {
