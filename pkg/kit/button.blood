@@ -121,5 +121,6 @@ pub fn portrait_button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p
     let st = v.style(ui.Style { radius: portrait_radius(p.size, shape), hover_opacity: .Some(0.86), pressed_opacity: .Some(0.7), caret_ink: .Some(t.accent) })
     v.stack(key, ui.Box { w: .Fixed(p.size), h: .Fixed(p.size), style: st }) { mut v => portrait(mut v, t, "p", who, p) }
     v.on_click(move msg)
+    v.describe(0, "\u{1}o")
     tip(mut v, name)
 }

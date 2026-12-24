@@ -25,6 +25,13 @@ pub struct Settings {
     pub accounts: Vec<AccountPref> = []
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "newest"
+
+    /// Draws the pictures of Slack's emoji; off uses those of the system font.
+    pub slack_emoji: bool = true
+    pub enter_sends: bool = true
+    pub format_bar: bool = true
+    /// Of emoji, as Slack counts: 0 or 2 to 6.
+    pub skin_tone: u32 = 0
 }
 
 pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }

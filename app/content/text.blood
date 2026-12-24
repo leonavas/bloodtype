@@ -138,7 +138,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
             if code { words = words.replace("\t", "    ") }
             let mono = code || s.marks.has(model.CODE)
             let color = if r.muted { t.soft } else { t.ink }
-            let f = if mono { ui.Font.sized(if code { 12.5 } else { pt - 0.5 }, kit.FACE_MONO) } else { ui.Font.sized(pt, kit.font(size, if p.kind is .Heading { .. } { .Bold } else { face(s.marks) }).face) }
+            let f = if mono { ui.Font.sized(if code { 12.5 } else { pt - 0.5 }, kit.FACE_MONO) } else { ui.Font.sized(pt, kit.font(size, if p.kind is .Heading { .. } { .Bold } else if e.slant { if s.marks.has(model.BOLD) { .BoldItalic } else { .Italic } } else { face(s.marks) }).face) }
             let x = rich.Span { text: move words, font: f, color, strike: s.marks.has(model.STRIKE), underline: s.marks.has(model.UNDERLINE) }
             if s.marks.has(model.CODE) && !code { x.bg = .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.10)); x.color = kit.readable(ui.Color.mix_srgb(t.red, t.ink, 0.35), [e.ground], 4.5) }
             if s.marks.has(model.FOUND) { x.bg = .Some(ui.Color.mix_srgb(e.ground, t.yellow, 0.42)) }

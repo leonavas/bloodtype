@@ -82,6 +82,8 @@ pub enum Ask {
     /// To the composer of a place: quote, edit, attach.
     Write { place: model.Place, show: bloody.write.Show }
     Draft { place: model.Place, text: model.Rich, reply: str }
+    /// The user chose this emoji, by name: it counts for the frequent ones.
+    UsedEmoji(str)
     Filter(store.Filter)
     /// Changed settings: save them and draw again.
     Settle(bloody.config.Settings)

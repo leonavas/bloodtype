@@ -33,14 +33,16 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let most = std.num.max(std.num.min(x.w * 0.72, 620.0) - PAD * 2.0 - (if faced { FACE } else { 0.0 }), 160.0)
     let clock = c.now.clock(m.at / 1000000)
     let sw = stamp_width(m, clock, c, mut v)
-    let n = m.body.len()
+    let slots: Vec<u64> = if x.r.kind == .Album { st.row_messages(x.line, x.r) } else { [] }
+    let album = !slots.is_empty()
+    let n = if album { 1 } else { m.body.len() }
     let (name, given) = if named { sender(x, m) } else { ("", "") }
     let inner: f32 = if named { std.num.min(v.measure_text(name, kit.font(.Small, .Semi)) + (if given.is_empty() { 0.0 } else { v.measure_text(given, kit.font(.Small)) + 8.0 }) + 2.0, most) } else { 0.0 }
     let last = bloody.content.Extent { w: 0.0 }
-    for i in 0..n { last = bloody.content.measure(mut v, m.body[i], env(x, m, i, most, fill, false), x.blocks, st, c); inner = std.num.max(inner, last.w) }
+    for i in 0..n { last = if album { bloody.content.album_measure(env(x, m, i, most, fill, false), slots.len()) } else { bloody.content.measure(mut v, m.body[i], env(x, m, i, most, fill, false), x.blocks, st, c) }; inner = std.num.max(inner, last.w) }
     let beside = false
     if last.end is .Some(e) { if e + 12.0 + sw <= most && last.h > 0.0 { beside = true; inner = std.num.max(inner, e + 12.0 + sw) } }
-    let over = !beside && n > 0 && m.body[n - 1] is .File(f) && (f.kind is .Image | .Video | .Gif)
+    let over = !beside && n > 0 && !bare && (album || last.over)
     if m.quote is .Some(q) { inner = std.num.max(inner, std.num.min(std.num.max(v.measure_text(q.text, kit.font(.Small)) + 26.0, 160.0), std.num.min(most, 360.0))) }
     if m.forwarded > 0 { inner = std.num.max(inner, 170.0) }
     inner = std.num.min(std.num.max(inner + 1.0, sw), most)
@@ -49,7 +51,7 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let acts = st.message_actions(x.r.msg, x.thread)
     v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 14.0, right: 14.0, top: if x.r.head { 10.0 } else { 2.0 } } }) { mut v =>
         v.row("line", ui.Box { w: .Hug, align: .Start }) { mut v =>
-            if m.mine { if acts.react && !x.k.choosing { quick_react(x, mut v) } }
+            if m.mine { if acts.react && !x.k.still() { quick_react(x, mut v) } }
             else if faced { v.row("face", ui.Box { w: .Fixed(FACE) }) { mut v => if x.r.head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 28.0), kit.Portrait { size: 28.0 }, "", .Person(m.author.id.clone())) } } }
             if !m.mine { tail(x, fill, false, bare, mut v) }
             v.stack("bub", ui.Box { w: .Fixed(inner + PAD * 2.0) }) { mut v =>
@@ -69,7 +71,8 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                     if m.quote is .Some(q) { quote(x, q, fill, inner, mut v) }
                     for i in 0..n {
                         v.stack_at("k", i, ui.Box {}) { mut v =>
-                            v.col("c", ui.Box {}) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, i, inner, fill, false), x.blocks, st, c) } }
+                            if album { v.scope("a", { move b => one_of(move b) }) { mut v => bloody.content.album(mut v, slots, env(x, m, i, inner, fill, false), x.blocks, st, c) } }
+                            else { v.col("c", ui.Box {}) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, i, inner, fill, false), x.blocks, st, c) } } }
                             if beside && i + 1 == n { kit.place(mut v, "st", inner - sw, last.h - 16.0) { mut v => stamp(m, clock, c, false, mut v) } }
                             if over && i + 1 == n { v.col("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
                                 v.row("g", ui.Box { h: .Fixed(28.0), justify: .End, align: .Center, pad: ui.Insets { right: 8.0 }, style: v.style(ui.Style { radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 6.0, bl: 6.0 }), gradient: .Some(ui.Gradient { from: ui.Color.clear(), to: ui.Color.srgb(0, 0, 0, 0.55) }) }) }) { mut v => stamp(m, clock, c, true, mut v) }
@@ -81,10 +84,10 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                         else { stamp(m, clock, c, false, mut v) }
                     } }
                 }
-                if !x.k.choosing { chevron(x, fill, bare, mut v) }
+                if !x.k.still() { chevron(x, fill, bare, mut v) }
             }
             if m.mine { tail(x, fill, true, bare, mut v) }
-            else if acts.react && !x.k.choosing { quick_react(x, mut v) }
+            else if acts.react && !x.k.still() { quick_react(x, mut v) }
         }
         if !m.reactions.is_empty() || m.delivery is .Failed(_) | .Unsure {
             v.col("under", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: if m.mine { 0.0 } else { side - 8.0 }, right: if m.mine { TAIL + 6.0 } else { 0.0 }, top: 2.0, bottom: 2.0 } }) { mut v =>
@@ -181,6 +184,8 @@ fn stamp_width(m: model.Message, clock: str, c: bloody.base.Ctx, mut v: ui.View<
     if ticks(m) { w += 20.0 }
     w
 }
+
+fn one_of(move b: (u64, bloody.content.Msg)) -> Msg { let (slot, x) = move b; .Block(slot, move x) }
 
 fn stamp(m: model.Message, clock: str, c: bloody.base.Ctx, over: bool, mut v: ui.View<Msg>) {
     let t = c.t

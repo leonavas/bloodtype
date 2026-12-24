@@ -26,6 +26,8 @@ pub struct Probe {
     /// Pictures of the last frame, by `wish_key`, and the ones to ask from an account (`account`, address).
     pub wishes: Vec<str> = []
     pub remotes: Vec<str> = []
+    /// The portrait under the pointer that opens a profile.
+    pub face: Option<ui.Rect> = .None
     /// Who has the keyboard.
     pub focus: ui.Id = ui.Id.none()
 }
@@ -45,6 +47,15 @@ fn note(d: view ui.engine.Decl, node: u32) -> Option<str> {
         return .Some(std.text.from_utf8_lossy(b))
     }
     .None
+}
+
+fn is_face(d: view ui.engine.Decl, node: u32) -> bool {
+    for m in d.marks {
+        if m.node != node || m.value_len != 2 { continue }
+        let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + 2]
+        if b[0] == 1 && b[1] == 'o' { return true }
+    }
+    false
 }
 
 fn cursor_at(d: view ui.engine.Decl, node: u32) -> ui.PointerCursor {
@@ -99,6 +110,15 @@ pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<
                     }
                 }
                 p.held = held
+                p.face = .None
+                if node is .Some(n0) {
+                    let n = n0
+                    for _ in 0..12u8 {
+                        if is_face(d, n) { if n.to_u64() < sc.slab.shown.presented.len() { p.face = .Some(sc.slab.shown.presented[n.to_u64()]) }; break }
+                        n = d.parent[n.to_u64()]
+                        if n == ui.NO_NODE { break }
+                    }
+                }
                 p.focus = sc.eph.focus
                 p.wishes = []
                 p.remotes = []

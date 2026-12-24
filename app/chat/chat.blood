@@ -19,6 +19,8 @@ pub struct State {
     me: bloody.base.View
     place: Option<model.Place> = .None
     line: Option<u64> = .None
+    /// The message in the composer, being changed.
+    pub editing: str = ""
     pub feed: feed.Feed
     seen: u64 = 0
     /// The first page was placed: at the unread band, or at the end.
@@ -425,6 +427,11 @@ pub fn tick(mut s: State, now: u64) {
     if s.peer.is_some() && now >= s.peer_at { s.peer_on = true }
 }
 
+/// The day in the list is already at the top.
+fn chip_near(f: feed.Feed, k: u64, here: bool, next: bool) -> bool {
+    (here && f.top() - f.y_of(k) < DAY) || (next && f.y_of(k + 1) - f.top() < 46.0)
+}
+
 /// `pane`: the right pane is open with this chat, so its portrait is there.
 pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
@@ -438,7 +445,7 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
         if s.pins { pins_list(st, c, blocks, p.chat, w, mut v, { move m => wrap(move m) }) }
         else { v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             if !lines { paper(t, w, s.feed.view, mut v) }
-            timeline(s, st, c, blocks, now, i, w, mut v, { move m => wrap(move m) })
+            timeline(s, st, c, blocks, now, w, mut v, { move m => wrap(move m) })
             if lines && !s.choosing { bar_of(s, st, c, mut v, { move m => wrap(move m) }) }
         } }
         if s.choosing { choose_bar(s, st, c, mut v, { move m => wrap(move m) }) }
@@ -448,9 +455,10 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     }
 }
 
-fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, i: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let .Some(p) = s.place else { return }
+    let .Some(i) = st.find_chat(p.chat) else { return }
     let .Some(l) = s.line else { return }
     let rows = st.rows(l)
     let tl = st.timeline(l)
@@ -479,7 +487,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
             let look = Look {
                 lit: s.flash != store.NONE && (r.msg == s.flash || (r.count > 1 && st.row_messages(l, r).contains(s.flash)))
                 picked: s.picked.contains(r.msg), fresh: now < s.fresh_until && s.fresh.contains(r.msg), first: k == 0, start: k == 0 && start && s.me == .Chat
-                hot: (here && inside && !s.lead && !held) || open == r.msg, over: here && !s.lead, ring: s.walk == .Some(r.msg), choosing: s.choosing, whole: s.opened.contains(r.msg), reach, reach_in
+                hot: (here && inside && !s.lead && !held) || open == r.msg, over: here && !s.lead, ring: s.walk == .Some(r.msg), choosing: s.choosing, plain: s.me == .Palette, editing: !s.editing.is_empty() && st.message(r.msg).key.id == s.editing, whole: s.opened.contains(r.msg), reach, reach_in
             }
             let rev = bloody.base.mix(bloody.base.mix(bloody.base.mix(base, st.row_rev(l, r)), bloody.content.rev(blocks, r.msg)), look.rev())
             if r.fresh { rev = bloody.base.mix(rev, tl.new_count.to_u64()) }
@@ -503,7 +511,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     if tl.loading_older { v.col("older", ui.Box { h: .Fixed(46.0), align: .Center, justify: .Center }) { mut v =>
         v.row("p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), corners: .Capsule, shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: 0.18, fade_enter: true, fade_exit: true }) }) { mut v => kit.spinner(mut v, "s", 14.0, t.soft); kit.text(mut v, t, "t", c.l.t("Loading messages…", "Carregando mensagens…"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
     } }
-    else if s.day_until > 0 && s.feed.top() > DAY { let k = s.feed.row_at(1.0); if k < rows.len() {
+    else if s.day_until > 0 && s.feed.top() > DAY { let k = s.feed.row_at(1.0); if k < rows.len() && !chip_near(s.feed, k, rows[k].day, k + 1 < rows.len() && rows[k + 1].day) {
         v.col("float", ui.Box { h: .Fixed(46.0), align: .Center, justify: .Center }) { mut v => v.row("f", ui.Box { w: .Hug, style: v.style(ui.Style { fade_enter: true, fade_exit: true, blocks_input: false }) }) { mut v => day_chip(t, c.now.day(st.message(rows[k].msg).at / 1000000), lines, mut v) } }
     } }
     let far = s.feed.below() > (if lines { 120.0 } else { std.num.min(s.feed.view * 0.5, 240.0) }) || s.below > 0 || !(st.stretch(l) is .Some(x) && x.end)
@@ -527,7 +535,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
 /// All of the look in one number, for the `rev` of the row.
 fn Look.rev(k: Look) -> u64 {
     let n: u64 = 0
-    for b in [k.lit, k.picked, k.fresh, k.first, k.start, k.hot, k.over, k.ring, k.choosing, k.whole, k.editing, k.reach.on, k.reach.held, k.reach.hot] { n = n * 2 + (if b { 1 } else { 0 }) }
+    for b in [k.lit, k.picked, k.fresh, k.first, k.start, k.hot, k.over, k.ring, k.choosing, k.plain, k.whole, k.editing, k.reach.on, k.reach.held, k.reach.hot] { n = n * 2 + (if b { 1 } else { 0 }) }
     if !k.reach.on { return n }
     let z = k.reach
     for x in [z.p, z.a, z.q, z.b, k.reach_in] { n = bloody.base.mix(n, x.to_u64() + 1) }
@@ -550,7 +558,7 @@ fn bar_of<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui
     let a = st.message_actions(slot, s.me == .Thread)
     let rows = st.rows(l)
     let start = k == 0 && (if st.stretch(l) is .Some(x) { x.start } else { false }) && s.me == .Chat
-    let y = s.feed.y_of(k) + above(rows[k], k == 0, start, true) - 14.0
+    let y = s.feed.y_of(k) + above(rows[k], k == 0, start, s.me == .Thread, true) - 14.0
     if y + 34.0 < 0.0 || y > s.feed.view { return }
     v.row("bar-at", ui.Box { justify: .End, pad: ui.Insets { top: std.num.max(y, 4.0), right: 16.0 } }) { mut v =>
         v.row("tools", ui.Box { w: .Hug, h: .Fixed(34.0), gap: 1.0, align: .Center, pad: ui.Insets.xy(3.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line_strong), border_w: 1.0, radius: t.rad(9.0), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.22 }) }) { mut v =>

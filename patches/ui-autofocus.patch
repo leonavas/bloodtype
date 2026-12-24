@@ -1,0 +1,78 @@
+diff --git i/pkg/ui/slab/slab.blood w/pkg/ui/slab/slab.blood
+index dc7d10a..8e754ef 100644
+--- i/pkg/ui/slab/slab.blood
++++ w/pkg/ui/slab/slab.blood
+@@ -898,6 +898,8 @@ pub struct Decl {
+     /// Conservative latch: `true` once any `Style` with `overlay == true` is interned since `clear`.
+     /// Private-tail truncation never clears it; `Decl.clear` resets it to `false`.
+     has_overlay: bool = false
++    /// Field that takes the keyboard when it appears; see `View.autofocus`.
++    autofocus: ui.Id = ui.Id.none()
+     /// Nodes whose fixed axes participate in placement springs, in declaration order.
+     sprung: Vec<u32>
+     /// Owner generation paired with this declaration; zero for unowned decoration.
+@@ -1071,6 +1073,7 @@ pub fn Decl.clear(mut d: ui.engine.Decl) {
+     d.keys.clear()
+     d.has_routes = false
+     d.has_overlay = false
++    d.autofocus = ui.Id.none()
+     d.sprung.clear()
+     d.owner_gen.clear()
+     d.styles.push(ui.Style.plain())
+diff --git i/pkg/ui/step.blood w/pkg/ui/step.blood
+index 01980e5..85d5083 100644
+--- i/pkg/ui/step.blood
++++ w/pkg/ui/step.blood
+@@ -174,6 +174,8 @@ pub struct Scene<Msg> {
+     scroll_moved: bool = false
+     /// At most one deferred `Effect.Focus` request waiting for a newly mounted route in this update.
+     pending_focus: Option<ui.authority.Target> = .None
++    /// The `View.autofocus` node that already had its focus.
++    autofocused: ui.Id = ui.Id.none()
+     /// Fingerprint of `members` after the latest live `Membership.sync`.
+     live_routes_hash: u64 = 0
+     /// Tracked reserved capacities for lazily-allocated `Decl` and rotating `Shown` sidecars.
+@@ -529,6 +531,19 @@ fn activate_confirmed_focus<Msg>(mut w: Scene<Msg>, target: ui.authority.Target)
+     moved || field_moved
+ }
+ 
++@budget(max_heap_allocs: 0)
++priv fn take_autofocus<Msg>(mut w: Scene<Msg>) {
++    let id = w.slab.v.decl.autofocus
++    if id == w.autofocused { return }
++    if id.is_none() { w.autofocused = id; return }
++    let .Some(r) = w.authority.right(id.bits) else { return }
++    if !r.enabled { return }
++    w.autofocused = id
++    if w.eph.focus == id { return }
++    let _ = focus_button(mut w.eph, ui.Id.none())
++    w.pending_focus = .Some(r.target)
++}
++
+ @budget(max_heap_allocs: 0)
+ priv fn resolve_pending_focus<Msg>(mut w: Scene<Msg>) -> Option<ui.authority.Target> {
+     let candidate: Option<ui.authority.Target> = match w.pending_focus {
+@@ -1376,6 +1391,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
+             if released_occluded {
+                 ui.engine.sync_focus_shown(w.slab.v.decl, w.eph, mut w.slab.shown)
+             }
++            take_autofocus(mut w)
+             let staged_focus = resolve_pending_focus(mut w)
+             let focus_changed = released_occluded || w.eph.focus != focus_before || w.slab.shown.focus_visible != vis_before
+             if w.slab.shown.has_hover_effects && focus_changed {
+diff --git i/pkg/ui/view.blood w/pkg/ui/view.blood
+index 7132fbf..2860f31 100644
+--- i/pkg/ui/view.blood
++++ w/pkg/ui/view.blood
+@@ -2527,6 +2527,11 @@ pub fn View.last_id<Msg>(v: ui.View<Msg>) -> ui.Id {
+     if v.decl.len() == 0 { ui.Id.none() } else { v.decl.id[v.decl.len() - 1] }
+ }
+ 
++/// The control just declared takes keyboard focus when it appears, before the next key is routed.
++/// It does so once: not again while the same node stays, so focus can move away.
++@budget(max_heap_allocs: 0)
++pub fn View.autofocus<Msg>(mut v: ui.View<Msg>) { v.decl.autofocus = v.last_id() }
++
+ /// Tags the target node in the current scope (open container, just-closed container, or leaf)
+ /// as a shared element: when another node takes `tag` in a later frame, it grows out of this one's
+ /// rect instead of fading in, and this one leaves no ghost.
