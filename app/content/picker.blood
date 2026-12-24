@@ -88,7 +88,7 @@ fn rank_of(p: Picker, x: Opt, q: str) -> u8 {
     if n.starts_with(q) || n.starts_with("@$q") || n.starts_with("#$q") { 0 } else if n.contains(" $q") { 1 } else { 2 }
 }
 
-enum Pin { Shut, Type(ui.FieldChange), Scroll(kit.ScrollMsg), Step(i64), Take(u64), Mine, Month(i64), Day(i64), Done }
+enum Pin { Shut, Type(ui.FieldChange), Scroll(kit.ScrollMsg), Step(i64), Take(u64), Mine, Month(i64), Day(i64), Walk(i64), Done }
 
 fn State.pin(mut s: State, move m: Pin, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Some(p0) = std.mem.replace(mut s.picker, .None) else { return }
@@ -105,6 +105,10 @@ fn State.pin(mut s: State, move m: Pin, st: store.Store, c: bloody.base.Ctx, mut
         .Take(i) => took = .Some(i)
         .Month(by) => { let d = bloody.base.civil(p.month * 86400, 0); let k = d.year * 12 + d.month.to_i64() - 1 + by; p.month = number_of(k / 12, k % 12 + 1, 1) }
         .Day(d) => if p.control.kind is .Date { done = .Some(.Date(day_text(d))) } else { p.day = d }
+        .Walk(by) => {
+            p.day = (if p.day < 0 { bloody.base.civil(c.now.s, c.now.zone).number } else { p.day }) + by
+            p.month = p.day - bloody.base.civil(p.day * 86400, 0).day.to_i64() + 1
+        }
         .Done => done = .Some(if p.control.kind is .DateTime { .At((p.day * 86400 + (p.minute ?? 0).to_i64() * 60 - c.now.zone) * model.SECOND) } else { .Many(p.marks.clone()) })
     }
     if took is .Some(i) { if i < n {
@@ -132,8 +136,20 @@ fn picker_layer(p: Picker, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<A
     let w = if both { PICK_W + 150.0 } else { PICK_W }
     let h = (if cal { CAL_H } else { lh + 14.0 + (if search { 42.0 } else { 0.0 }) }) + (if foot { 52.0 } else { 0.0 })
     kit.popover(mut v, t, "pick", p.at, .Below, w, h, .Pin(.Shut)) { mut v =>
-        v.key(.Down, ui.Mods {}, .Pin(.Step(1)))
-        v.key(.Up, ui.Mods {}, .Pin(.Step(-1)))
+        if list {
+            v.key(.Down, ui.Mods {}, .Pin(.Step(1)))
+            v.key(.Up, ui.Mods {}, .Pin(.Step(-1)))
+        } else {
+            v.key(.Down, ui.Mods {}, .Pin(.Walk(7)))
+            v.key(.Up, ui.Mods {}, .Pin(.Walk(-7)))
+            v.key(.Right, ui.Mods {}, .Pin(.Walk(1)))
+            v.key(.Left, ui.Mods {}, .Pin(.Walk(-1)))
+            if p.day >= 0 { v.key(.Enter, ui.Mods {}, .Pin(.Day(p.day))) }
+        }
+        if cal {
+            v.key(.PageUp, ui.Mods {}, .Pin(.Month(-1)))
+            v.key(.PageDown, ui.Mods {}, .Pin(.Month(1)))
+        }
         if !search && list { v.key(.Enter, ui.Mods {}, .Pin(.Mine)) }
         v.row("both", ui.Box { h: .Fill }) { mut v =>
             if cal { calendar(mut v, p, c) }

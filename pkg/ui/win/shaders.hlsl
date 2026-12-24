@@ -842,7 +842,8 @@ float4 image_fs(ImageVOut inp) : SV_Target0 {
         if (cslot >= clip_count) { discard; }
         clip_cov = clip_coverage(clips[cslot], inp.pt, 0.5 / max(scale, 1.0));
         if (clip_cov <= 0.0005) { discard; }
-    } else if (clipped(m.clip, inp.pt)) {
+    }
+    if (clipped(m.clip, inp.pt)) {
         discard;
     }
     float4 c = image_tex.SampleLevel(image_samp, inp.uv, 0.0);

@@ -183,7 +183,7 @@ fn waiting(mut v: ui.View<Msg>, s: State, x: Item, z: ui.Size, st: store.Store, 
     let lost = f is .Failed(_)
     if f is .Ready(_) && !x.moves() { return }
     v.col("mid", ui.Box { w: .Fixed(z.w), h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.row("p", ui.Box { w: .Hug, h: .Fixed(36.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { radius: t.pill(36.0), bg: .Some(ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.62 }), hover_bg: if lost { .Some(ui.Color { r: 0.1, g: 0.1, b: 0.1, a: 0.8 }) } else { .None }, caret_ink: .Some(WHITE) }) }) { mut v =>
+        v.row("p", ui.Box { w: .Hug, h: .Fixed(36.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { radius: t.pill(36.0), bg: .Some(ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.8 }), hover_bg: if lost { .Some(ui.Color { r: 0.1, g: 0.1, b: 0.1, a: 0.92 }) } else { .None }, caret_ink: .Some(WHITE) }) }) { mut v =>
             if lost { kit.icon(mut v, "i", .ArrowClockwise, 16.0, WHITE) } else { kit.spinner(mut v, "s", 15.0, WHITE) }
             let part = if f is .Loading { got, total } { if total > 0 { " ${got * 100 / total}%" } else { "" } } else { "" }
             kit.text(mut v, t, "t", if lost { l.t("Couldn't load it. Click to try again", "Não carregou. Clique para tentar de novo") } else if x.moves() { "${l.t("Loading…", "Carregando…")}$part" } else { "${l.t("Loading full size…", "Carregando em tamanho real…")}$part" }, kit.Txt { size: .Small, weight: .Medium, color: .Some(WHITE) })

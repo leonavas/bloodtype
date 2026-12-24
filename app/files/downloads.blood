@@ -117,8 +117,9 @@ pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>
 }
 
 fn card(mut v: ui.View<Msg>, t: kit.Theme, l: bloody.base.Lang, d: Down) {
-    v.stack("d${d.tag}", ui.Box { h: .Fixed(64.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(12.0), shadow_blur: 24.0, shadow_dy: 6.0, shadow_alpha: 0.28, clip_children: true, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
-        v.row("r", ui.Box { h: .Fixed(if d.step == .Going { 60.0 } else { 64.0 }), gap: 12.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v =>
+    let high: f32 = if d.step == .Bad { 82.0 } else { 64.0 }
+    v.stack("d${d.tag}", ui.Box { h: .Fixed(high), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(12.0), shadow_blur: 24.0, shadow_dy: 6.0, shadow_alpha: 0.28, clip_children: true, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(if d.step == .Going { 60.0 } else { high }), gap: 12.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v =>
             match d.step {
                 .Going => kit.spinner(mut v, "i", 20.0, t.accent)
                 .Done => kit.icon(mut v, "i", .CheckCircle, 22.0, t.green_ink, .Fill)
@@ -128,7 +129,7 @@ fn card(mut v: ui.View<Msg>, t: kit.Theme, l: bloody.base.Lang, d: Down) {
                 kit.text(mut v, t, "n", bloody.content.elide(mut v, bloody.os.name_of(d.path), 216.0, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi, w: .Fill })
                 match d.step {
                     .Going => kit.text(mut v, t, "s", if d.total == 0 { l.t("Downloading…", "Baixando…") } else { bloody.content.part_words(std.num.min(d.got, d.total), d.total, l) }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
-                    .Bad => kit.text(mut v, t, "s", d.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill })
+                    .Bad => kit.para(mut v, t, "s", d.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill })
                     .Done => v.row("done", ui.Box { gap: 5.0, align: .Center, h: .Fixed(18.0) }) { mut v =>
                         kit.text(mut v, t, "s", l.t("Downloaded ·", "Baixado ·"), kit.Txt { size: .Small, color: .Some(t.soft) })
                         v.row("show", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { caret_ink: .Some(t.accent), radius: t.rad(4.0) }) }) { mut v => kit.text(mut v, t, "s", l.t("Show in folder", "Mostrar na pasta"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink), lit: .Some(t.ink) }) }

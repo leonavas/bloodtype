@@ -796,9 +796,8 @@ fn image_fs(in: ImageVOut) -> @location(0) vec4<f32> {
         if (cslot >= arrayLength(&clips)) { discard; }
         clip_cov = clip_coverage(clips[cslot], in.pt, 0.5 / max(u.scale, 1.0));
         if (clip_cov <= 0.0005) { discard; }
-    } else if (clipped(m.clip, in.pt)) {
-        discard;
     }
+    if (clipped(m.clip, in.pt)) { discard; }
     let c = textureSampleLevel(image_tex, image_samp, in.uv, 0.0);
     let out_col = vec4<f32>(c.rgb * c.a, c.a) * f16x4(m.tint) * clip_cov;
     if (out_col.a <= 0.0005) { discard; }
