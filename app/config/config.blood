@@ -31,7 +31,7 @@ pub struct Settings {
     /// In the order of the rail.
     pub accounts: Vec<AccountPref> = []
     /// Order of search results: "relevant" or "newest".
-    pub search_sort: str = "relevant"
+    pub search_sort: str = "newest"
 }
 
 pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }

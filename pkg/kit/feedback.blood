@@ -90,7 +90,7 @@ pub fn empty<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, i: Icon, title: str, 
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: S3, pad: ui.Insets.all(S6) }) { mut v =>
         icon(mut v, "i", i, 36.0, t.faint)
         v.col("words", ui.Box { w: .Fill, max_w: 340.0, gap: S1 }) { mut v =>
-            para(mut v, t, "t", title, Txt { size: .Title, weight: .Semi, align: .Center })
+            centered(mut v, t, "t", title, 320.0, Txt { size: .Title, weight: .Semi })
             centered(mut v, t, "d", detail, 232.0, Txt { size: .Body, color: .Some(t.soft) })
         }
         body(mut v)

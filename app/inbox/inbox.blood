@@ -433,7 +433,7 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, near: b
                     if x.at > 0 { kit.text(mut v, t, "t", c.now.short(x.at / 1000000), kit.Txt { size: .Tiny, weight: if hot { .Semi } else { .Regular }, color: .Some(if hot { t.accent_ink } else { t.soft }) }) }
                 }
                 v.row("b", ui.Box { h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
-                    if one && bloody.base.twins(st, x.key.account) { kit.text(mut v, t, "acc", st.account(x.key.account).info.name, kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft) }); v.rect("dot", ui.Box { w: .Fixed(2.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.soft), corners: .Circle }) }) }
+                    if one && bloody.base.twins(st, x.key.account) { kit.text(mut v, t, "acc", bloody.base.label(st, x.key.account), kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft) }); v.rect("dot", ui.Box { w: .Fixed(2.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.soft), corners: .Circle }) }) }
                     preview(st, i, c, hot, mut v)
                     if hits > 0 && !mentions { kit.icon(mut v, "at", .At, 15.0, t.accent_ink, .Bold) }
                     if n > 0 { kit.badge(mut v, t, "u", n, if quiet { .Quiet } else { .Accent }) }
