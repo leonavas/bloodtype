@@ -1,0 +1,164 @@
+/// The laid-out document: one box for each line, and only the lines that changed are measured again.
+namespace composer
+
+pub const LINE: f32 = 21.0
+const CODE_LINE: f32 = 20.0
+const BAR: f32 = 14.0
+const STEP: f32 = 22.0
+const EMOJI: f32 = 17.0
+
+struct Line {
+    para: model.Para
+    spans: Vec<rich.Span>
+    lay: rich.Layout
+    x: f32
+    /// Space above and below the words, inside `h`.
+    air: (f32, f32)
+    y: f32
+    h: f32
+    first: bool
+    last: bool
+}
+
+pub struct Page { lines: Vec<Line> = [], pub h: f32 = LINE, w: f32 = 0.0, rev: u64 = 0, hint: str = "" }
+
+/// How words look. `rev` changes with anything in here.
+struct Look { t: kit.Theme, rev: u64 }
+
+fn face(bits: u8) -> kit.Weight {
+    if bits & model.BOLD != 0 && bits & model.ITALIC != 0 { .BoldItalic } else if bits & model.BOLD != 0 { .Bold } else if bits & model.ITALIC != 0 { .Italic } else { .Regular }
+}
+
+fn span_look(s: model.Span, code: bool, t: kit.Theme, art: Art) -> rich.Span {
+    let bits = s.marks.bits
+    let f = kit.font(.Body, face(bits))
+    let base = rich.Span { text: s.text.clone(), font: f, color: t.ink, underline: bits & model.UNDERLINE != 0, strike: bits & model.STRIKE != 0 }
+    if code { base.font = ui.Font.sized(12.5, kit.FACE_MONO); return base }
+    match s.atom {
+        .Emoji(e) => {
+            if !e.glyph.is_empty() { base.text = e.glyph.clone(); base.font = ui.Font.sized(15.0, kit.FACE_TEXT); return base }
+            base.atom = true
+            base.font = ui.Font.sized(EMOJI, kit.FACE_TEXT)
+            if base.text.is_empty() { base.text = ":${e.name}:" }
+            base.image = art.emoji(e, EMOJI + 4.0)
+            if base.image.is_none() { base.font = kit.font(.Body); base.color = t.soft }
+            return base
+        }
+        .None => {}
+        _ => {
+            let call = s.atom is .Broadcast(_)
+            base.atom = true
+            base.font = kit.font(.Body, .Medium)
+            base.color = if call { t.yellow_ink } else { t.accent_ink }
+            base.bg = .Some(if call { t.yellow.with_alpha(0.18) } else { t.accent.with_alpha(0.16) })
+            return base
+        }
+    }
+    if bits & model.CODE != 0 { base.font = ui.Font.sized(12.5, kit.FACE_MONO); base.color = t.red_ink; base.bg = .Some(t.ink.with_alpha(0.08)) }
+    if !s.link.is_empty() { base.color = t.accent_ink; base.underline = true }
+    base
+}
+
+fn inset(p: model.Para) -> f32 {
+    let q = if p.quote { BAR } else { 0.0 }
+    match p.kind {
+        .Bullet | .Numbered(_) | .Task(_) => q + STEP + p.indent.to_f32() * STEP
+        .Code(_) => 12.0
+        _ => q
+    }
+}
+
+/// The label of an emoji without a label of its own must have the length that `shown_of` counts.
+fn build(p: model.Para, w: f32, host: u64, t: kit.Theme, art: Art) -> Line needs { ui.WindowHost } {
+    let code = p.kind is .Code(_)
+    let spans: Vec<rich.Span> = [span_look(s, code, t, art) for s in p.spans]
+    let x = inset(p)
+    let lay = rich.layout_host(host, spans, std.num.max(w - x - (if code { 12.0 } else { 0.0 }), 40.0), if code { CODE_LINE } else { LINE })
+    Line { para: p.clone(), spans: move spans, lay: move lay, x, air: (0.0, 0.0), y: 0.0, h: 0.0, first: true, last: true }
+}
+
+fn is_code(p: model.Para) -> bool { p.kind is .Code(_) }
+
+/// Lays out what changed since the last time.
+fn Page.fit(mut p: Page, paras: Vec<model.Para>, w: f32, host: u64, rev: u64, t: kit.Theme, art: Art) needs { ui.WindowHost } {
+    let n = paras.len()
+    let same = p.w == w && p.rev == rev
+    let head: u64 = 0
+    let tail: u64 = 0
+    let had = p.lines.len()
+    if same {
+        while head < n && head < had && p.lines[head].para == paras[head] { head += 1 }
+        while tail < n - head && tail < had - head && p.lines[had - 1 - tail].para == paras[n - 1 - tail] { tail += 1 }
+        if head == n && had == n { return }
+    }
+    p.w = w
+    p.rev = rev
+    let next: Vec<Line> = Vec.with_capacity(n)
+    let i: u64 = 0
+    for l in move std.mem.take(mut p.lines) {
+        if i == head { for k in head..n - tail { next.push(build(paras[k], w, host, t, art)) } }
+        if i < head || i >= had - tail { next.push(move l) }
+        i += 1
+    }
+    if had == head { for k in head..n { next.push(build(paras[k], w, host, t, art)) } }
+    let y: f32 = 0.0
+    for k in 0..n {
+        let code = is_code(paras[k])
+        let first = !code || k == 0 || !is_code(paras[k - 1])
+        let last = !code || k + 1 == n || !is_code(paras[k + 1])
+        let air: (f32, f32) = if code { (if first { if k == 0 { 7.0 } else { 10.0 } } else { 0.0 }, if last { if k + 1 == n { 7.0 } else { 10.0 } } else { 0.0 }) } else { (0.0, 0.0) }
+        let h = next[k].lay.h + air.0 + air.1
+        next[k].first = first
+        next[k].last = last
+        next[k].air = air
+        next[k].y = y
+        next[k].h = h
+        y += h
+    }
+    p.lines = move next
+    p.h = y
+}
+
+/// The next picture of each film. The layout does not change with it.
+fn Page.play(mut p: Page, art: Art) {
+    for i in 0..p.lines.len() {
+        for k in 0..p.lines[i].para.spans.len() {
+            if p.lines[i].para.spans[k].atom is .Emoji(e) { if e.animated && k < p.lines[i].spans.len() { let id = art.emoji(e, EMOJI + 4.0); p.lines[i].spans[k].image = id } }
+        }
+    }
+}
+
+fn Page.at_y(p: Page, y: f32) -> u64 {
+    let lo: u64 = 0
+    let hi = p.lines.len()
+    while lo < hi { let mid = (lo + hi) / 2; if p.lines[mid].y <= y { lo = mid + 1 } else { hi = mid } }
+    if lo > 0 { lo - 1 } else { 0 }
+}
+
+/// Left edge, top and height of the caret at a spot, from the top of the page.
+fn Page.caret(p: Page, s: slacktext.Spot, host: u64) -> (f32, f32, f32) needs { ui.WindowHost } {
+    if s.line >= p.lines.len() { return (0.0, 0.0, LINE) }
+    let l: view Line = p.lines[s.line]
+    let at = slacktext.shown_of(l.para, s.col).to_u32()
+    let x = l.lay.end_x
+    let row = l.lay.lines - 1
+    for f in l.lay.frags {
+        let n = f.to - f.from
+        if at >= f.at && at < f.at + n {
+            let q: view rich.Span = l.spans[f.span.to_u64()]
+            x = if at == f.at || q.atom || f.w == 0.0 { f.x } else { f.x + rich.host_width(host, q.text[f.from.to_u64()..(f.from + at - f.at).to_u64()], q.font) }
+            row = f.line
+            break
+        }
+    }
+    (l.x + x, l.y + l.air.0 + row.to_f32() * l.lay.line_h, l.lay.line_h)
+}
+
+/// The spot nearest to a point of the page.
+fn Page.hit(p: Page, x: f32, y: f32, host: u64) -> slacktext.Spot needs { ui.WindowHost } {
+    if p.lines.is_empty() { return slacktext.Spot { line: 0, col: 0 } }
+    let i = p.at_y(y)
+    let l: view Line = p.lines[i]
+    let shown = rich.hit(host, l.spans, l.lay, x - l.x, y - l.y - l.air.0)
+    slacktext.Spot { line: i, col: slacktext.col_of(l.para, shown.to_u64()) }
+}

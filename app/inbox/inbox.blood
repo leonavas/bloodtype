@@ -153,7 +153,6 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
         v.key(.Escape, ui.Mods { shift: true }, .Do(.ReadAll))
         v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Do(.Reload))
     }
-    if s.pull is .Some(p) { if p.live { v.key(.Escape, ui.Mods {}, .Release) } }
     ghost(s, st, c, mut v)
     kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
 }

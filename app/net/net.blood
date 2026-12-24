@@ -26,7 +26,7 @@ pub struct Answer { pub from: bloody.base.View, pub tag: u64, pub outcome: model
 pub fn Net.new(s: Setup, mut st: store.Store) -> Net needs { native.Sys, std.sys.Fs, std.sys.Clock } {
     let n = Net { fake: Fake.new(s), waits: Map.new(), away: s.away.clone() }
     if s.fake { return n }
-    for d in [s.runtime.clone(), s.config.clone(), s.data.clone(), s.cache.clone()] { std.sys.Fs.make_dir_all(d[0..std.text.rfind(d, "/") ?? 0]) ?? {}; std.sys.Fs.create_dir_mode(d, 448) ?? {} }
+    for d in [s.runtime.clone(), s.config.clone(), s.data.clone(), s.cache.clone()] { std.sys.Fs.make_dir_all(d[0..std.text.rfind(d, "/") ?? 0]) ?? {}; std.sys.Fs.create_dir_mode(d, 448) ?? {}; only_me(d) }
     n.slack.push(slack.Hub.new(slack.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone(), empty: s.empty }))
     n.wa.push(wa.Hub.new(wa.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone(), empty: s.empty, demo_args: s.wa_args.clone() }))
     let away = n.away.clone()
@@ -35,6 +35,13 @@ pub fn Net.new(s: Setup, mut st: store.Store) -> Net needs { native.Sys, std.sys
         for (key, _) in found { if away.contains((.WhatsApp, key.clone())) { continue }; let id = st.add_account(.WhatsApp, key, model.Caps.whatsapp()); h.add(id, key) }
     }
     n
+}
+
+/// The folder may be from another program or an old run, with other rights.
+fn only_me(dir: str) needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(dir, .Read)? } catch { _ => return }
+    std.sys.set_file_mode(fd, 448) ?? {}
+    std.sys.Fs.close(move fd) ?? {}
 }
 
 fn caps(n: model.Network) -> model.Caps { match n { .WhatsApp => model.Caps.whatsapp(), .Slack => model.Caps.slack() } }

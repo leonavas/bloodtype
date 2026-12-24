@@ -159,8 +159,11 @@ fn here(a: store.AccountState) -> bool { !a.info.me.is_empty() || !(a.conn is .O
 /// The middle of an account's portrait in the window.
 pub fn spot(st: store.Store, id: model.AccountId) -> (f32, f32) { (bloody.base.RAIL * 0.5, 94.0 + (accounts(st).find_index { x => x == id } ?? 0).to_f32() * 50.0) }
 
+/// Every place of an account.
+pub fn places(k: model.Caps) -> Vec<bloody.base.Place> { let (all, more) = split(k); for p in more { all.push(p) }; all }
+
 /// The places on the rail; the second list goes in the menu "More".
-fn places(k: model.Caps) -> (Vec<bloody.base.Place>, Vec<bloody.base.Place>) {
+fn split(k: model.Caps) -> (Vec<bloody.base.Place>, Vec<bloody.base.Place>) {
     let main: Vec<bloody.base.Place> = [.Home]
     let more: Vec<bloody.base.Place> = []
     if k.sections { main.push(.Dms) }
@@ -177,7 +180,7 @@ fn places(k: model.Caps) -> (Vec<bloody.base.Place>, Vec<bloody.base.Place>) {
 fn more_items(st: store.Store, a: model.AccountId, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
     let x = st.account(a)
     let items: Vec<kit.Item<Act>> = []
-    for p in places(x.info.caps).1 { items.push(kit.item<Act>(bloody.pages.name(p, l), .Go(p)).with_icon(bloody.pages.icon(p)).with_keys(if p == .Threads && x.threads_mentions > 0 { "${x.threads_mentions}" } else { "" })) }
+    for p in split(x.info.caps).1 { items.push(kit.item<Act>(bloody.pages.name(p, l), .Go(p)).with_icon(bloody.pages.icon(p)).with_keys(if p == .Threads && x.threads_mentions > 0 { "${x.threads_mentions}" } else { "" })) }
     items.push(kit.item_line<Act>())
     if x.info.caps.browse_channels { items.push(kit.item<Act>(l.t("Browse channels", "Ver todos os canais"), .Browse).with_icon(.Compass)) }
     if x.info.caps.people_directory { items.push(kit.item<Act>(l.t("People", "Pessoas"), .People).with_icon(.AddressBook)) }
@@ -203,7 +206,7 @@ fn create_items(s: State, st: store.Store, c: bloody.base.Ctx) -> Vec<kit.Item<A
 fn needs(s: State, st: store.Store) -> f32 {
     let n = accounts(st).len().to_f32()
     let some = s.account ?? return 72.0 + n * TILE + 110.0
-    let (main, more) = places(st.caps(some))
+    let (main, more) = split(st.caps(some))
     72.0 + n * TILE + 11.0 + (main.len() + (if more.is_empty() { 0 } else { 1 })).to_f32() * PLACE + 150.0
 }
 fn piled(s: State, st: store.Store, c: bloody.base.Ctx) -> bool { accounts(st).len() > 1 && (c.set.rail_stacked || needs(s, st) > c.h) }
@@ -237,7 +240,7 @@ pub fn draw(s: State, c: bloody.base.Ctx, st: store.Store, mut v: ui.View<Msg>) 
                 v.spacer("g2", .Fill, .Fixed(2.0))
                 bar(t, "r2", mut v)
                 v.spacer("g3", .Fill, .Fixed(8.0))
-                let (main, more) = places(st.caps(a))
+                let (main, more) = split(st.caps(a))
                 for i in 0..main.len() { place(s, st, c, a, main[i], i, mut v) }
                 if !more.is_empty() {
                     let on = more.contains(s.place) && st.front == store.NONE
@@ -320,7 +323,7 @@ fn face(st: store.Store, c: bloody.base.Ctx, id: model.AccountId, size: f32) -> 
 /// A mark on the portrait of an account that needs you.
 fn troubled(t: kit.Theme, a: store.AccountState, mut v: ui.View<Msg>) {
     if a.conn.needs_user() || a.conn is .Failed { .. } {
-        kit.place(mut v, "warn", 28.0, 27.0) { mut v =>
+        kit.place(mut v, "warn", 26.0, 26.0) { mut v =>
             v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
         }
     }
@@ -330,9 +333,9 @@ fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, home: bool, c
     let t = c.t
     let a = st.account(id)
     let n = st.badge(id)
-    v.row_ix(i, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(12.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.stack("a${id.n}", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: v.style(ui.Style { radius: t.rad(12.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
-        kit.portrait(mut v, t, "p", face(st, c, id, 34.0), kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
+        kit.place(mut v, "p", 5.0, 5.0) { mut v => kit.portrait(mut v, t, "p", face(st, c, id, 34.0), kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: bloody.login.quiet(a.conn) }) }
         troubled(t, a, mut v)
     }
     v.on_click(if on && home { .AccountMenu(id, ui.Rect { x: 10.0, y: 72.0 + i.to_f32() * TILE, w: 44.0, h: 44.0 }) } else { .Account(id) })

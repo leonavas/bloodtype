@@ -160,3 +160,11 @@ test "an avatar without a picture, a file that is there, and a track after anoth
     b.hear("{\"t\":\"player\",\"chat\":\"$ANA\",\"id\":\"v2\",\"error\":\"no mpv\"}")
     std.test.assert_eq("player says why", b.end(p2), "player")
 }
+
+test "WhatsApp refuses this client: why, and until when" {
+    let b = bench()
+    for (line, code) in [("\"why\":\"clock\",\"until\":0", "clock"), ("\"why\":\"outdated\",\"until\":0", "outdated"), ("\"why\":\"banned\",\"until\":1700003600", "banned:1700003600"), ("\"why\":\"banned\"", "banned:0")] {
+        b.hear("{\"t\":\"state\",\"state\":\"refused\",$line}")
+        assert b.l.conn == model.Conn.Failed { code: code.clone() }
+    }
+}

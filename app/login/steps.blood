@@ -69,7 +69,7 @@ fn phone(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     if conn is .Pairing(.Code { code: x, .. }) { code = x.clone() }
     let failed = false
     let why = ("", "")
-    if conn is .Failed { code: x } { failed = true; why = start_problem(l, x) }
+    if conn is .Failed { code: x } { failed = true; why = start_problem(c, x) }
     let building = conn is .Preparing
     let title = if failed { why.0.clone() } else if building { l.t("Getting WhatsApp ready", "Preparando o WhatsApp") } else if !code.is_empty() { l.t("Enter code on phone", "Digite o código no celular") } else if s.by_number { l.t("Enter phone number", "Insira o número de telefone") } else { l.t("Steps to log in", "Etapas para entrar") }
     v.row("phone", ui.Box { gap: 40.0, align: .Center }) { mut v =>

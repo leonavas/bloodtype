@@ -359,6 +359,7 @@ fn ghost(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     }
     let ok = target(s, st).is_some()
     v.stack("ghost", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Release)
         v.decorative()
         kit.place(mut v, "at", p.x + 10.0, p.y + 6.0) { mut v =>
             v.row("pill", ui.Box { w: .Hug, h: .Fixed(30.0), max_w: 260.0, gap: 7.0, align: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.raise), border: .Some(if ok { t.accent } else { t.line }), border_w: 1.0, radius: t.rad(8.0), pad: ui.Insets.xy(10.0, 0.0), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.32, opacity: if ok { 1.0 } else { 0.8 } }) }) { mut v =>

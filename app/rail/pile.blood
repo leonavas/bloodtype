@@ -10,7 +10,7 @@ fn pile_tile(st: store.Store, id: model.AccountId, on: bool, c: bloody.base.Ctx,
     v.stack("pile", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: v.style(ui.Style { radius: t.rad(12.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
         kit.place(mut v, "under", 11.0, 14.0) { mut v => v.rect("u", ui.Box { w: .Fixed(22.0), h: .Fixed(28.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.frame, t.ink, 0.28)), radius: t.rad(8.0) }) }) }
-        kit.place(mut v, "face", 5.0, 3.0) { mut v => kit.portrait(mut v, t, "p", face(st, c, id, 34.0), kit.Portrait { size: 34.0, seal: true, badge: n.number - std.num.min(mine.number, n.number), dot: n.dots > mine.dots, ground: .Some(t.frame), off: !a.conn.is_live() }) }
+        kit.place(mut v, "face", 5.0, 3.0) { mut v => kit.portrait(mut v, t, "p", face(st, c, id, 34.0), kit.Portrait { size: 34.0, seal: true, badge: n.number - std.num.min(mine.number, n.number), dot: n.dots > mine.dots, ground: .Some(t.frame), off: bloody.login.quiet(a.conn) }) }
         troubled(t, a, mut v)
     }
     v.on_input() { move e => match e.kind {
@@ -66,7 +66,7 @@ fn pile_row(s: State, st: store.Store, c: bloody.base.Ctx, id: model.AccountId, 
     let on = s.account == .Some(id)
     v.row_ix(i, ui.Box { h: .Fixed(54.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 12.0 }, style: v.style(kit.row_style(t, false, s.hot == i)) }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
-        kit.portrait(mut v, t, "p", face(st, c, id, 36.0), kit.Portrait { size: 36.0, seal: true, ground: .Some(t.raise), off: !a.conn.is_live() })
+        kit.portrait(mut v, t, "p", face(st, c, id, 36.0), kit.Portrait { size: 36.0, seal: true, ground: .Some(t.raise), off: bloody.login.quiet(a.conn) })
         v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             kit.text(mut v, t, "n", a.info.name, kit.Txt { weight: .Medium, w: .Fill })
             kit.text(mut v, t, "d", if a.info.detail.is_empty() { bloody.base.net_name(bloody.base.net(st, id)) } else { a.info.detail.clone() }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })

@@ -2,8 +2,11 @@ namespace bloody.login
 
 fn face(st: store.Store, c: bloody.base.Ctx, id: model.AccountId, z: f32, seal: bool, mut v: ui.View<Msg>) {
     let a = st.account(id)
-    kit.portrait(mut v, c.t, "p", bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, std.num.max(z, 34.0)), kit.Portrait { size: z, seal, ground: .Some(c.t.raise), off: seal && !a.conn.is_live() })
+    kit.portrait(mut v, c.t, "p", bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, std.num.max(z, 34.0)), kit.Portrait { size: z, seal, ground: .Some(c.t.raise), off: seal && quiet(a.conn) })
 }
+
+/// Out for a moment, with nothing to do: only then the portrait fades. A warning goes on a clear portrait.
+pub fn quiet(k: model.Conn) -> bool { !k.is_live() && !k.needs_user() && !(k is .Failed { .. }) }
 
 fn manage(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     if s.step == .Drop { leave(s, st, c, mut v); return }
@@ -14,7 +17,7 @@ fn manage(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
         for i in 0..all.len() {
             let id = all[i]
             let a = st.account(id)
-            let (what, way) = trouble(st, id, l)
+            let (what, way) = trouble(st, id, c)
             v.row("a${id.n}", ui.Box { h: .Fixed(60.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 4.0 }, style: v.style(ui.Style { radius: 10.0, animate: true, bg: if s.has && s.id == id { .Some(t.hover) } else { .None }, transition: .Curve(kit.REFLOW.enter) }) }) { mut v =>
                 face(st, c, id, 40.0, true, mut v)
                 if s.editing && s.id == id {
@@ -25,7 +28,7 @@ fn manage(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
                     v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                         kit.text(mut v, t, "n", a.info.name, kit.Txt { weight: .Semi, w: .Fill })
                         let more = if a.alias.is_empty() { a.info.detail.clone() } else { a.own_name.clone() }
-                        kit.text(mut v, t, "s", if !what.is_empty() { what.clone() } else if more.is_empty() { state(st, id, l) } else { "${state(st, id, l)} · $more" }, kit.Txt { size: .Small, color: .Some(if what.is_empty() { t.soft } else { t.yellow_ink }), w: .Fill })
+                        kit.text(mut v, t, "s", if !what.is_empty() { what.clone() } else if more.is_empty() { state(st, id, c) } else { "${state(st, id, c)} · $more" }, kit.Txt { size: .Small, color: .Some(if what.is_empty() { t.soft } else { t.yellow_ink }), w: .Fill })
                     }
                     if !way.is_empty() { kit.button(mut v, t, "fix", way, kit.Btn { small: true }, .Fix(id)) }
                     if all.len() > 1 {

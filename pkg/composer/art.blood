@@ -1,0 +1,54 @@
+/// Pictures that the composer draws, by address on disk and size. The app fills it from its own cache; an
+/// animated emoji is a film, opened by the `Desk`.
+namespace composer
+
+struct Film { ids: Vec<ui.ImageId> }
+
+pub struct Art {
+    still: Map<str, ui.ImageId>
+    films: Map<str, Film>
+    asked: Set<str>
+    pub rev: u64 = 0
+    /// Moves the films. Stays while nothing animated is on the screen.
+    pub clock: u64 = 0
+}
+
+
+const FILM_SIDE: u64 = 48
+const FILM_FRAMES: u64 = 100
+const FILM_MS: u64 = 60
+
+pub fn Art.new() -> Art { Art { still: Map.new(), films: Map.new(), asked: Set.new() } }
+/// `key` is `kit.wish_key`, which `Probe.wishes` gives.
+pub fn Art.put(mut a: Art, key: str, id: ui.ImageId) { a.still.insert(key.clone(), id); a.rev += 1 }
+pub fn Art.get(a: Art, path: str, w: f32, h: f32) -> ui.ImageId { if a.still.get_view(kit.wish_key(path, w, h, false)) is .Some(x) { x.to_owned() } else { ui.ImageId.none() } }
+
+fn Art.emoji(a: Art, e: model.Emoji, side: f32) -> ui.ImageId {
+    if !(e.pic is .Path(_)) { return ui.ImageId.none() }
+    let path = pic_path(e.pic)
+    if e.animated { if a.films.get_view(path) is .Some(f) { return f.at(a.clock) } }
+    a.get(path, side, side)
+}
+
+fn pic_path(p: model.Pic) -> str { if p is .Path(x) { x.clone() } else { "" } }
+
+fn Film.at(f: Film, clock: u64) -> ui.ImageId { f.ids[clock / 1000000 / FILM_MS % f.ids.len()] }
+
+/// The animated pictures of `paths` that nobody opened yet.
+fn Art.films_to_open(mut a: Art, paths: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in paths { if !p.is_empty() && !a.asked.contains(p) { a.asked.insert(p.clone()); out.push(p.clone()) } }
+    out
+}
+
+/// `px` are whole frames of FILM_SIDE squared, four bytes a point.
+fn Art.take_film(mut a: Art, path: str, px: [u8], mut w: ui.Window) needs { ui.WindowHost } {
+    let size = FILM_SIDE * FILM_SIDE * 4
+    let n = std.num.min(px.len() / size, FILM_FRAMES)
+    if n < 2 { return }
+    let ids: Vec<ui.ImageId> = []
+    for i in 0..n { ids.push(w.upload_image(px[i * size..(i + 1) * size], FILM_SIDE, FILM_SIDE)) }
+    a.films.insert(path.clone(), Film { ids: move ids })
+    a.rev += 1
+}
+pub fn Art.has_film(a: Art, path: str) -> bool { a.films.contains(path) }
