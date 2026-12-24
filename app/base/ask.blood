@@ -55,6 +55,8 @@ pub enum Ask {
     Voice(Option<model.AccountId>)
     /// The accounts, or one of them.
     Accounts(Option<model.AccountId>)
+    /// Asks how an account leaves: signed out, or only put away.
+    SignOut(model.AccountId)
     /// An account that must sign in again.
     SignIn(model.AccountId)
     /// Settings, at the key of an account or the name of a section: see `bloody.prefs.show`.

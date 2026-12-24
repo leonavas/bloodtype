@@ -146,7 +146,7 @@ fn run_it(r: Run, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let set = c.set.clone()
     match r {
         .Go(a, p) => out.push(.Go { account: a, place: p })
-        .Pause(a, until) => out.push(.Do { account: a, command: .PauseUntil { until: until * 1000000 } })
+        .Pause(a, until) => out.push(.Pause { account: .Some(a), until: until * 1000000 })
         .PauseMore(a) => out.push(.Dialog(.Pause(a)))
         .Status(a) => out.push(.Dialog(.Status(a)))
         .Away(a, x) => out.push(.Do { account: a, command: .SetPresence { away: x } })

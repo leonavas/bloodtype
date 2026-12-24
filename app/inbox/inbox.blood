@@ -150,10 +150,6 @@ fn filter_items(s: State, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<
 
 /// Menus of the list, over the whole window.
 pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    if st.filter(s.list).account.is_some() {
-        v.key(.Escape, ui.Mods { shift: true }, .Do(.ReadAll))
-        v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Do(.Reload))
-    }
     ghost(s, st, c, mut v)
     kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
 }

@@ -8,6 +8,7 @@ pub enum Show {
     Account(model.AccountId)
     /// The accounts, or one of them.
     Manage(Option<model.AccountId>)
+    Leave(model.AccountId)
 }
 
 @derive(Copy, Eq) enum Step { Choose, Phone, Slack, Linked, Manage, Drop }
@@ -77,6 +78,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
     s.editing = false
     match x {
         .Choose => s.turn(.Choose)
+        .Leave(id) => { s.turn(.Drop); s.id = id; s.has = true }
         .Manage(who) => { s.turn(.Manage); s.has = who.is_some(); if who is .Some(id) { s.id = id } }
         .Account(id) => {
             let a = st.account(id)

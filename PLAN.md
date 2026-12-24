@@ -70,3 +70,7 @@ Juntar um branch por vez na main, build e PNG a cada junção; revisão independ
 - Helpers de rede ficam em Go e Python: o TLS do Blood é pré-alfa sem auditoria, e o protocolo do WhatsApp depende do whatsmeow.
 - Desenvolvimento e verificação visual só com dados demo. Nenhum agente usa contas reais.
 - Sessões dos apps atuais não são tocadas; o login no app novo é separado.
+
+## Queda vista pelo dono (24/12)
+- Configurações > Idioma: menu com largura mínima acima de 420 (`Fit.size` em pkg/kit/menu.blood). Corrigida em 2981e81. Reproduzida no binário antigo em 2150x870.
+- `tools/fuzz.py SEED W H FILE` gera um roteiro aleatório para `--script`. Rodar com `xdg-open` e `omarchy-launch-browser` falsos no PATH. Não achou essa queda: na revisão final, abrir também cada menu e diálogo em 2150x870 e em janela estreita.

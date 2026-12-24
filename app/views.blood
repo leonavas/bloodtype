@@ -12,7 +12,6 @@ pub enum V {
 pub struct Views {
     inbox: bloody.inbox.State
     rail: bloody.rail.State = bloody.rail.State {}
-    footer: bloody.footer.State = bloody.footer.State {}
     pages: bloody.pages.State
     chat: bloody.chat.State
     thread: bloody.chat.State
@@ -36,7 +35,7 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
     match move m {
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
         .Rail(m) => bloody.rail.on(mut x.rail, move m, st, c, now, mut out)
-        .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(mut x.footer, move m, a, st, c, mut out) }
+        .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(m, a, mut out) }
         .Pages(m) => bloody.pages.on(mut x.pages, move m, st, c, mut out)
         .Chat(m) => bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out)
         .Thread(m) => bloody.chat.on(mut x.thread, move m, st, c, mut x.blocks, now, mut out)
@@ -47,7 +46,7 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
         .Dialogs(m) => bloody.dialogs.on(mut x.dialogs, move m, st, c, mut out)
         .Viewer(m) => bloody.viewer.on(mut x.viewer, move m, st, c, mut out)
         .Login(m) => bloody.login.on(mut x.login, move m, st, c, mut out)
-        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, mut out)
+        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, now, mut out)
         .System(m) => bloody.system.on(mut x.system, m, st, c, mut out)
         .Bar(m) => bloody.bar.on(mut x.bar, m, st, c, mut out)
     }
@@ -110,7 +109,6 @@ fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: blood
     v.scope("viewer-l", { move m => .Viewer(move m) }) { mut v => bloody.viewer.layer(x.viewer, st, c, mut v) }
     v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, st, c, mut v) }
     v.scope("rail-l", { move m => .Rail(move m) }) { mut v => bloody.rail.layer(x.rail, st, c, mut v) }
-    v.scope("footer-l", { move m => .Footer(move m) }) { mut v => bloody.footer.layer(x.footer, c, mut v) }
     v.scope("chat-l", { move m => .Chat(move m) }) { mut v => bloody.chat.layer(x.chat, st, c, mut v) }
     v.scope("thread-l", { move m => .Thread(move m) }) { mut v => bloody.chat.layer(x.thread, st, c, mut v) }
     v.scope("write-l", { move m => .Write(move m) }) { mut v => bloody.write.layer(x.write, st, c, mut v) }
