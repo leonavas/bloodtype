@@ -85,7 +85,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
             s.turn(.Phone)
             s.id = id
             s.has = true
-            if !(a.conn is .Pairing(_)) { out.push(.Do { account: id, command: .Connect }) }
+            if !(a.conn is .Pairing(_) | .Failed { .. }) { out.push(.Do { account: id, command: .Connect }) }
         }
     }
     let _ = c
@@ -207,9 +207,12 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
     }
 }
 
+/// Escape in the welcome: one step back, from any field.
+pub fn back(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) { if s.step is .Phone | .Slack { on(mut s, .Back, st, c, mut out) } }
+
 /// The way out of each bad state.
 fn fix(id: model.AccountId, st: store.Store, mut out: Vec<bloody.base.Ask>) {
-    if st.account(id).conn is .Expired { .. } | .LoggedOut | .Pairing(_) { out.push(.SignIn(id)) } else { out.push(.Do { account: id, command: .Connect }) }
+    if st.account(id).conn is .Expired { .. } | .LoggedOut | .Pairing(_) | .Failed { .. } { out.push(.SignIn(id)) } else { out.push(.Do { account: id, command: .Connect }) }
 }
 
 fn State.act(mut s: State, x: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
@@ -217,7 +220,7 @@ fn State.act(mut s: State, x: Act, st: store.Store, c: bloody.base.Ctx, mut out:
     let a = st.account(id)
     let k = st.account_list().find_index { x => x == id } ?? 0
     match x {
-        .Rename => { s.shown = true; s.step = .Manage; s.has = true; s.editing = true; s.name = field(a.info.name); s.name.select_all(); out.push(.Focus("login-name")) }
+        .Rename => { s.shown = true; s.step = .Manage; s.has = true; s.editing = true; s.name = field(a.alias); s.name.select_all(); out.push(.Focus("login-name")) }
         .Up => if k > 0 { out.push(.MoveAccount { account: id, to: k - 1 }) }
         .Down => out.push(.MoveAccount { account: id, to: k + 1 })
         .Again => { out.push(.Do { account: id, command: .Connect }); out.push(bloody.base.toast(c.l.t("Reconnecting ${a.info.name}", "Reconectando ${a.info.name}"))) }
