@@ -1,0 +1,355 @@
+namespace bloody.login
+
+/// The mark of a network in its own shape: the thing the user picks, and what waits in the next step.
+fn mark(t: kit.Theme, net: kit.Net, z: f32, lit: bool, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style {
+        radius: kit.portrait_radius(z, kit.shape_of(net)), bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, if t.dark { 0.10 } else { 0.07 }))
+        transition: .Curve(kit.ROUTINE.enter)
+    })
+    v.row("mark", ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.decorative()
+        kit.icon_live(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, std.f32.round(z * 0.46), if lit { t.accent_ink } else { t.ink }, t.accent_ink, .Fill)
+        v.shared(match net { .WhatsApp => "login-logo-wa", .Slack => "login-logo-slack" })
+    }
+    v.shared(match net { .WhatsApp => "login-mark-wa", .Slack => "login-mark-slack" })
+}
+
+fn way(t: kit.Theme, net: kit.Net, hint: str, z: f32, move msg: Msg, mut v: ui.View<Msg>) {
+    let name = bloody.base.net_name(net)
+    v.col(name, ui.Box { w: .Fixed(z + 72.0), align: .Center, gap: 14.0, pad: ui.Insets { top: 18.0, bottom: 16.0, left: 8.0, right: 8.0 }, style: v.style(ui.Style { radius: 18.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent), transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+        v.describe(0, "$name. $hint")
+        mark(t, net, z, false, mut v)
+        v.col("w", ui.Box { gap: 2.0 }) { mut v =>
+            kit.para(mut v, t, "n", name, kit.Txt { size: .Title, weight: .Semi, align: .Center })
+            kit.centered(mut v, t, "h", hint, z + 56.0, kit.Txt { size: .Small, color: .Some(t.soft), align: .Center })
+        }
+    }
+    v.on_click(move msg)
+}
+
+fn choose(c: bloody.base.Ctx, z: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.col("choose", ui.Box { align: .Center, gap: 20.0 }) { mut v =>
+        v.row("ways", ui.Box { w: .Hug, gap: 20.0 }) { mut v =>
+            way(t, .WhatsApp, l.t("Read a QR code with the phone", "Leia um QR code com o celular"), z, .WhatsApp, mut v)
+            way(t, .Slack, l.t("Sign in to your workspace", "Entre no seu workspace"), z, .Slack, mut v)
+        }
+        let away = [p.clone() for p in c.set.accounts if p.away]
+        if !away.is_empty() {
+            v.col("away", ui.Box { w: .Fixed(380.0), gap: 4.0 }) { mut v =>
+                kit.text(mut v, t, "t", l.t("Put away on this computer", "Guardadas neste computador"), kit.Txt { size: .Small, color: .Some(t.soft) })
+                for p in away {
+                    let net: kit.Net = if p.key.starts_with("wa/") { .WhatsApp } else { .Slack }
+                    v.row(p.key, ui.Box { h: .Fixed(44.0), gap: 10.0, align: .Center }) { mut v =>
+                        kit.portrait(mut v, t, "p", kit.Who { id: p.key.clone(), name: p.was.clone(), net }, kit.Portrait { size: 30.0, seal: true, ground: .Some(t.raise) })
+                        kit.text(mut v, t, "n", p.was, kit.Txt { w: .Fill, weight: .Medium })
+                        kit.button(mut v, t, "b", l.t("Bring back", "Trazer de volta"), kit.Btn { small: true }, .Bring(p.key.clone()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn numbered(t: kit.Theme, lines: Vec<str>, mut v: ui.View<Msg>) {
+    for i in 0..lines.len() {
+        v.row_ix(i, ui.Box { gap: 12.0 }) { mut v =>
+            v.row("n", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, border_w: 1.5, border: .Some(t.line_strong) }) }) { mut v => kit.text(mut v, t, "i", "${i + 1}", kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft) }) }
+            v.col("w", ui.Box { w: .Fill, pad: ui.Insets { top: 2.0 } }) { mut v => kit.para(mut v, t, "s", lines[i], kit.Txt { size: .Body }) }
+        }
+    }
+}
+
+const TILE: f32 = 272.0
+
+fn phone(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let conn: model.Conn = if s.has { st.account(s.id).conn.clone() } else { .Starting }
+    let code = ""
+    if conn is .Pairing(.Code { code: x, .. }) { code = x.clone() }
+    let failed = false
+    let why = ("", "")
+    if conn is .Failed { code: x } { failed = true; why = start_problem(l, x) }
+    let building = conn is .Preparing
+    let title = if failed { why.0.clone() } else if building { l.t("Getting WhatsApp ready", "Preparando o WhatsApp") } else if !code.is_empty() { l.t("Enter code on phone", "Digite o código no celular") } else if s.by_number { l.t("Enter phone number", "Insira o número de telefone") } else { l.t("Steps to log in", "Etapas para entrar") }
+    v.row("phone", ui.Box { gap: 40.0, align: .Center }) { mut v =>
+        v.col("left", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+            v.col(title, ui.Box { gap: 14.0, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+                kit.para(mut v, t, "t", title, kit.Txt { size: .Head, weight: .Semi })
+                if failed {
+                    kit.para(mut v, t, "d", why.1, kit.Txt { color: .Some(t.soft) })
+                    v.row("r", ui.Box { w: .Hug, pad: ui.Insets { top: 4.0 } }) { mut v => kit.button(mut v, t, "b", l.t("Try again", "Tentar de novo"), kit.Btn { kind: .Primary, icon: .Some(.ArrowsClockwise) }, .Retry) }
+                }
+                else if building { kit.para(mut v, t, "d", l.t("The first time, the WhatsApp bridge is compiled on this computer (Go comes through mise, already part of Omarchy). It takes a minute or two, and only happens again after an update.", "Na primeira vez, o bridge do WhatsApp é compilado neste computador (o Go vem pelo mise, que já faz parte do Omarchy). Leva um ou dois minutos e só acontece de novo depois de uma atualização."), kit.Txt { color: .Some(t.soft) }) }
+                else if s.by_number && code.is_empty() { kit.para(mut v, t, "d", l.t("WhatsApp gives a code to type on the phone. Start with the country code: 55 for Brazil.", "O WhatsApp gera um código para digitar no celular. Comece com o código do país: 55 para o Brasil."), kit.Txt { color: .Some(t.soft) }) }
+                else {
+                    numbered(t, [
+                        l.t("Open WhatsApp on your phone", "Abra o WhatsApp no seu celular")
+                        l.t("On Android tap the menu, on iPhone tap Settings", "No Android, toque em Mais opções. No iPhone, em Configurações")
+                        l.t("Tap Linked devices, then Link device", "Toque em Dispositivos conectados e em Conectar dispositivo")
+                        if code.is_empty() { l.t("Scan the QR code to confirm", "Escaneie o QR code para confirmar") } else { l.t("Tap Link with phone number instead and enter this code", "Toque em Conectar com número de telefone e insira este código") }
+                    ], mut v)
+                }
+            }
+            if !failed && !building {
+                v.row("flip", ui.Box { w: .Hug, pad: ui.Insets { top: 2.0, left: -12.0 } }) { mut v => kit.button(mut v, t, "b", if s.by_number { l.t("Log in with QR code", "Entrar com QR code") } else { l.t("Log in with phone number", "Entrar com número de telefone") }, kit.Btn { kind: .Ghost, trail: .Some(.CaretRight) }, .Flip) }
+            }
+        }
+        v.col("right", ui.Box { w: .Fixed(TILE), gap: 10.0 }) { mut v =>
+            if s.by_number && !failed && !building { call(s, code, c, mut v) } else { tile(conn, failed, st, c, mut v) }
+        }
+    }
+}
+
+/// The square of the QR code. The network's circle waits in the middle, and the code grows around it.
+fn tile(conn: model.Conn, bad: bool, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let ready = conn is .Pairing(.Qr { .. })
+    v.stack("tile", ui.Box { w: .Fixed(TILE), h: .Fixed(TILE), style: v.style(ui.Style { bg: .Some(t.well), radius: 16.0, border_w: 1.0, border: .Some(t.line) }) }) { mut v =>
+        if conn is .Pairing(.Qr { rows, text, .. }) {
+            v.stack("qr-$text", ui.Box { w: .Fixed(TILE), h: .Fixed(TILE), style: v.style(ui.Style { fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) { mut v =>
+                v.describe(0, l.t("QR code to link the phone", "QR code para conectar o celular"))
+                kit.qr(mut v, "q", rows, TILE, 60.0)
+            }
+        }
+        if ready { kit.place(mut v, "logo", TILE * 0.5 - 24.0, TILE * 0.5 - 24.0) { mut v => mark(t, .WhatsApp, 48.0, false, mut v) } }
+        else {
+            if !bad && !(conn is .Pairing(.TimedOut) | .Offline) { kit.place(mut v, "spin", TILE * 0.5 - 38.0, 72.0) { mut v => kit.spinner(mut v, "s", 76.0, t.accent) } }
+            kit.place(mut v, "logo", TILE * 0.5 - 30.0, if bad { TILE * 0.5 - 30.0 } else { 80.0 }) { mut v => mark(t, .WhatsApp, 60.0, false, mut v) }
+            v.col("w", ui.Box { h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { top: 168.0, left: 24.0, right: 24.0 } }) { mut v =>
+                let words = match conn {
+                    .Preparing => l.t("Compiling…", "Compilando…")
+                    .Offline => l.t("No connection. The code comes when it is back.", "Sem conexão. O código aparece quando ela voltar.")
+                    .Pairing(.TimedOut) => l.t("The codes expired.", "Os códigos venceram.")
+                    .Connecting | .Syncing { .. } => l.t("The phone answered…", "O celular respondeu…")
+                    _ => if bad { "" } else { l.t("Loading…", "Carregando…") }
+                }
+                if !words.is_empty() { kit.centered(mut v, t, "s", words, TILE - 48.0, kit.Txt { color: .Some(t.soft), align: .Center }) }
+                if conn is .Pairing(.TimedOut) { kit.button(mut v, t, "again", l.t("New code", "Novo código"), kit.Btn { small: true, icon: .Some(.ArrowsClockwise) }, .Retry) }
+            }
+        }
+    }
+    let note = " "
+    if conn is .Pairing(.Qr { until, .. }) {
+        let left = std.num.max((until - st.now + model.SECOND - 1) / model.SECOND, 0)
+        note = if left > 0 { l.t("A new code comes in $left s", "Um novo código vem em $left s") } else { l.t("A new code is on its way", "Um novo código está a caminho") }
+    }
+    kit.para(mut v, t, "left", note, kit.Txt { size: .Small, color: .Some(t.soft), align: .Center })
+}
+
+fn call(s: State, code: str, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    if code.is_empty() {
+        kit.field(mut v, t, "number", s.number, kit.Field { placeholder: "+55 11 98765-4321", label: l.t("Phone number", "Número de telefone"), icon: .Some(.DeviceMobile), error: number_problem(l, s.number_bad), h: 42.0, tag: "login-number" }, .None, { move x => .Number(move x) }, .Some(Msg.Call))
+        kit.button(mut v, t, "next", l.t("Next", "Avançar"), kit.Btn { kind: .Primary, wide: true, loading: s.calling, disabled: !s.has }, .Call)
+        return
+    }
+    v.row("code", ui.Box { gap: 5.0, align: .Center, justify: .Center, h: .Fixed(64.0) }) { mut v =>
+        v.describe(0, code)
+        for i in 0..code.len() {
+            let ch = code[i..i + 1].clone()
+            if ch == "-" { v.row_ix(i, ui.Box { w: .Fixed(12.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.faint), radius: 1.0 }) }) { _ => }; continue }
+            v.row_ix(i, ui.Box { w: .Fixed(27.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 7.0, bg: .Some(t.well), border_w: 1.0, border: .Some(t.line_strong), fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 6.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v => kit.text(mut v, t, "c", ch, kit.Txt { size: .Head, weight: .Semi }) }
+        }
+    }
+    v.row("wait", ui.Box { gap: 8.0, align: .Center, justify: .Center, h: .Fixed(24.0) }) { mut v =>
+        kit.spinner(mut v, "s", 14.0, t.soft)
+        kit.text(mut v, t, "w", l.t("Waiting for the phone", "Aguardando o celular"), kit.Txt { size: .Small, color: .Some(t.soft) })
+    }
+}
+
+fn workspace(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let going = busy(s)
+    let bad = if s.signing is .Failed(x) { slack_problem(l, x) } else { "" }
+    v.col("slack", ui.Box { w: .Fixed(400.0), gap: 12.0, align: .Center }) { mut v =>
+        mark(t, .Slack, 60.0, going, mut v)
+        v.col("words", ui.Box { gap: 4.0, pad: ui.Insets { top: 4.0, bottom: 6.0 } }) { mut v =>
+            kit.centered(mut v, t, "t", if s.has { l.t("Sign in to ${st.account(s.id).info.name} again", "Entre de novo em ${st.account(s.id).info.name}") } else { l.t("Sign in to Slack", "Entre no Slack") }, 400.0, kit.Txt { size: .Head, weight: .Semi, align: .Center })
+            kit.centered(mut v, t, "d", l.t("Slack's sign-in page opens in a window. Your session stays on this computer.", "A página de login do Slack abre numa janela. A sua sessão fica neste computador."), 400.0, kit.Txt { color: .Some(t.soft), align: .Center })
+        }
+        kit.field(mut v, t, "space", s.space, kit.Field { placeholder: l.t("your-workspace.slack.com (optional)", "seu-workspace.slack.com (opcional)"), icon: .Some(.Globe), disabled: going, h: 40.0, tag: "login-space" }, .None, { move x => .Space(move x) }, .Some(Msg.Web))
+        if going && !s.by_token {
+            v.row("wait", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 14.0, right: 6.0, top: 6.0, bottom: 6.0 }, style: v.style(ui.Style { bg: .Some(t.well), radius: kit.R, fade_enter: true }) }) { mut v =>
+                kit.spinner(mut v, "s", 16.0, t.accent)
+                let words = match s.signing {
+                    .Starting => l.t("Opening the window…", "Abrindo a janela…")
+                    .Checking => l.t("Checking the session…", "Conferindo a sessão…")
+                    .Waiting(x) => if x.is_empty() { l.t("Sign in to Slack in the window that opened", "Entre no Slack na janela que abriu") } else { x.clone() }
+                    _ => ""
+                }
+                v.col("w", ui.Box { w: .Fill }) { mut v => kit.para(mut v, t, "s", words, kit.Txt { size: .Body }) }
+                kit.button(mut v, t, "stop", l.t("Cancel", "Cancelar"), kit.Btn { kind: .Ghost, small: true }, .Stop)
+            }
+        } else { kit.button(mut v, t, "go", l.t("Sign in with Slack", "Entrar com o Slack"), kit.Btn { kind: .Primary, wide: true, disabled: going, icon: .Some(.SignIn) }, .Web) }
+        if !bad.is_empty() && !s.by_token { oops(t, bad, mut v) }
+        kit.button(mut v, t, "form", if s.form { l.t("Hide the token form", "Esconder o formulário de token") } else { l.t("Sign in with a token", "Entrar com um token") }, kit.Btn { kind: .Ghost, small: true, disabled: going }, .Form)
+        if s.form {
+            v.col("token", ui.Box { gap: 8.0, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -6.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+                kit.field(mut v, t, "tk", s.token, kit.Field { placeholder: "xoxc-… / xoxp-…", icon: .Some(.Key), secret: true, disabled: going, tag: "login-token" }, .None, { move x => .Token(move x) }, .Some(Msg.ToCookie))
+                kit.field(mut v, t, "ck", s.cookie, kit.Field { placeholder: l.t("d cookie: xoxd-… (only for xoxc tokens)", "cookie d: xoxd-… (só para tokens xoxc)"), icon: .Some(.Cookie), secret: true, disabled: going, tag: "login-cookie" }, .None, { move x => .Cookie(move x) }, .Some(Msg.Paste))
+                kit.button(mut v, t, "go", l.t("Sign in with the token", "Entrar com o token"), kit.Btn { wide: true, loading: going && s.by_token, disabled: s.token.value.trim().is_empty() }, .Paste)
+                if !bad.is_empty() && s.by_token { oops(t, bad, mut v) }
+                kit.para(mut v, t, "help", l.t("A browser session's token (xoxc-) is in Slack's web app (localStorage localConfig_v2) and needs its d cookie. A user token (xoxp-) from your own Slack app needs nothing else.", "O token de uma sessão do navegador (xoxc-) fica no app web do Slack (localStorage localConfig_v2) e precisa do cookie d. Um token de usuário (xoxp-) do seu próprio app do Slack não precisa de mais nada."), kit.Txt { size: .Small, color: .Some(t.soft) })
+            }
+        }
+    }
+}
+
+fn oops(t: kit.Theme, words: str, mut v: ui.View<Msg>) { kit.notice(mut v, t, "bad", .Alert, .WarningCircle, words) { _ => } }
+
+/// The account is in: its face takes the place of the network's mark, and the line around it closes.
+fn arrived(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let a = st.account(s.id)
+    let net = bloody.base.net(st, s.id)
+    let ready = a.conn is .Ready
+    let share: f32 = match a.conn { .Ready => 1.0, .Syncing { percent } => 0.12 + percent.to_f32() * 0.0085, _ => 0.06 }
+    let who = if net == .Slack { a.info.name.clone() } else { st.person_name(s.id, a.info.me, a.info.name) }
+    v.col("in", ui.Box { align: .Center, gap: 18.0 }) { mut v =>
+        let p = v.spring("line", share, kit.REFLOW)
+        let wave = v.spring("wave", if ready { 1.0 } else { 0.0 }, WAVE)
+        let shape = kit.shape_of(net)
+        v.stack("face", ui.Box { w: .Fixed(168.0), h: .Fixed(168.0) }) { mut v =>
+            if wave > 0.01 && wave < 0.99 && !t.reduced {
+                let z = 124.0 + 44.0 * wave
+                kit.place(mut v, "wave", 84.0 - z * 0.5, 84.0 - z * 0.5) { mut v => v.rect("r", ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { radius: kit.portrait_radius(z, shape), border_w: 2.5 * (1.0 - wave), border: .Some(t.accent.with_alpha(1.0 - wave)) }) }) }
+            }
+            kit.place(mut v, "line", 22.0, 22.0) { mut v => around(t, 124.0, shape, p, mut v) }
+            kit.place(mut v, "me", 32.0, 32.0) { mut v =>
+                kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, s.id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net }, 104.0), kit.Portrait { size: 104.0 })
+                v.shared("account-${s.id.n}")
+            }
+            if ready {
+                kit.place(mut v, "ok", 112.0, 112.0) { mut v =>
+                    v.row("c", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(if s.shown { t.raise } else { t.bg }), corners: .Circle, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v => kit.icon(mut v, "i", .CheckCircle, 28.0, t.green_ink, .Fill) }
+                }
+            }
+        }
+        v.col("words", ui.Box { w: .Fixed(420.0), gap: 4.0 }) { mut v =>
+            kit.centered(mut v, t, "t", if ready { l.t("$who is in", "$who entrou") } else { l.t("Hello, $who", "Olá, $who") }, 420.0, kit.Txt { size: .Huge, weight: .Semi, align: .Center })
+            let line = match a.conn {
+                .Syncing { percent } => l.t("Bringing your chats, $percent%", "Trazendo suas conversas, $percent%")
+                .Ready => if s.shown { l.t("Its chats are in the inbox now.", "As conversas já estão no inbox.") } else { l.t("Your chats are here. Add the other network whenever you want.", "Suas conversas estão aqui. Adicione a outra rede quando quiser.") }
+                .Offline | .Degraded => l.t("The connection dropped. It goes on by itself.", "A conexão caiu. Ela continua sozinha.")
+                _ => l.t("Connecting…", "Conectando…")
+            }
+            kit.centered(mut v, t, "d", line, 420.0, kit.Txt { color: .Some(t.soft), align: .Center })
+        }
+        if !s.shown {
+            v.row("go", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                kit.button(mut v, t, "more", l.t("Add another account", "Adicionar outra conta"), kit.Btn {}, .Back)
+                kit.button(mut v, t, "b", l.t("Open the inbox", "Abrir o inbox"), kit.Btn { kind: .Primary }, .Shut)
+            }
+            v.key(.Enter, ui.Mods {}, Msg.Shut)
+        }
+    }
+}
+const WAVE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.7, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.1, bounce: 0.0 } }
+
+/// A line around a portrait, drawn from the top as far as `p`, in the shape of the network.
+fn around(t: kit.Theme, z: f32, shape: f32, p: f32, mut v: ui.View<Msg>) {
+    let r = std.num.min(kit.portrait_radius(z, shape), z * 0.5) - 1.5
+    v.canvas_static("line", ui.Size { w: z, h: z }) { mut c =>
+        let side = z - 3.0 - r * 2.0
+        let bend = ui.motion.TAU * 0.25 * r
+        let all = (side + bend) * 4.0
+        for lap in 0..2u8 {
+            let left = if lap == 0 { all } else { all * std.num.min(p, 1.0) }
+            let ink = ui.canvas.StrokeStyle { width: 3.0, ink: if lap == 0 { t.line } else { t.accent } }
+            let lo: f32 = 1.5
+            let hi = z - 1.5
+            let mid = z * 0.5
+            let at = [(mid, lo, hi - r, lo), (hi, lo + r, hi, hi - r), (hi - r, hi, lo + r, hi), (lo, hi - r, lo, lo + r), (lo + r, lo, mid, lo)]
+            let bends: Vec<(f32, f32, f32)> = [(hi - r, lo + r, 0.75), (hi - r, hi - r, 0.0), (lo + r, hi - r, 0.25), (lo + r, lo + r, 0.5)]
+            for i in 0..5u64 {
+                let q = at[i]
+                let len = std.f32.abs(q.2 - q.0) + std.f32.abs(q.3 - q.1)
+                if left <= 0.0 { break }
+                if len > 0.05 { let k = std.num.min(left / len, 1.0); c.line(ui.canvas.Pt.new(q.0, q.1), ui.canvas.Pt.new(q.0 + (q.2 - q.0) * k, q.1 + (q.3 - q.1) * k), ink); left -= len }
+                if i < 4 && left > 0.0 { let k = std.num.min(left / bend, 1.0); let from: f32 = bends[i].2 * ui.motion.TAU; c.arc(ui.canvas.Pt.new(bends[i].0, bends[i].1), r, from, from + ui.motion.TAU * 0.25 * k, ink); left -= bend }
+            }
+        }
+    }
+}
+
+fn step(s: State, st: store.Store, c: bloody.base.Ctx, z: f32, mut v: ui.View<Msg>) {
+    match s.step {
+        .Phone => phone(s, st, c, mut v)
+        .Slack => workspace(s, st, c, mut v)
+        .Linked => arrived(s, st, c, mut v)
+        _ => choose(c, z, mut v)
+    }
+}
+
+fn promise(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let words = match s.step {
+        .Phone => l.t("Your personal messages are end-to-end encrypted", "Suas mensagens pessoais são protegidas com a criptografia de ponta a ponta")
+        .Choose => l.t("Each session stays only on this computer", "Cada sessão fica só neste computador")
+        _ => return
+    }
+    v.row("lock", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        kit.icon(mut v, "i", .LockSimple, 14.0, c.t.soft)
+        kit.text(mut v, c.t, "s", words, kit.Txt { size: .Small, color: .Some(c.t.soft) })
+    }
+}
+
+/// In place of the columns, until the first account is in.
+pub fn welcome(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    if s.shown { return }
+    v.stack("welcome", ui.Box { h: .Fill }) { mut v =>
+        if s.looking && s.step == .Choose {
+            if s.at == 0 && s.since > 0 {
+                v.row("wait", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: v.style(ui.Style { fade_enter: true }) }) { mut v =>
+                    kit.spinner(mut v, "s", 16.0, t.soft)
+                    kit.text(mut v, t, "w", l.t("Waiting for the system keyring to open", "Esperando o chaveiro do sistema abrir"), kit.Txt { color: .Some(t.soft) })
+                }
+            }
+            return
+        }
+        v.col("mid", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 28.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 24.0, bottom: 44.0 } }) { mut v =>
+            if !(s.step is .Phone | .Slack | .Linked) {
+                v.col("head", ui.Box { w: .Fixed(560.0), gap: 6.0 }) { mut v =>
+                    kit.para(mut v, t, "t", l.t("Slack and WhatsApp in one place", "Slack e WhatsApp em um só lugar"), kit.Txt { size: .Huge, weight: .Semi, align: .Center })
+                    let gone = [a.info.name.clone() for a in st.accounts if !a.gone && a.conn is .LoggedOut && !a.info.me.is_empty()]
+                    kit.centered(mut v, t, "d", if gone.is_empty() { l.t("Start with one account. The others come in the same way.", "Comece com uma conta. As outras entram do mesmo jeito.") } else { l.t("The phone signed out ${gone[0]}. Link it again to go on.", "O celular desconectou ${gone[0]}. Conecte de novo para continuar.") }, 560.0, kit.Txt { size: .Lead, color: .Some(t.soft), align: .Center })
+                }
+            }
+            v.col("step", ui.Box { w: .Fixed(std.num.min(c.w - 48.0, 720.0)), align: .Center }) { mut v => step(s, st, c, 132.0, mut v) }
+        }
+        v.col("foot", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 22.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => promise(s, c, mut v) }
+        if s.step is .Phone | .Slack {
+            kit.place(mut v, "back", 20.0, 18.0) { mut v => kit.button(mut v, t, "b", l.t("Back", "Voltar"), kit.Btn { kind: .Ghost, icon: .Some(.ArrowLeft) }, .Back) }
+            v.key(.Escape, ui.Mods {}, Msg.Back)
+        }
+    }
+}
+
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    if s.shown {
+        let looks = s.step is .Manage | .Drop
+        let title = match s.step { .Manage => l.t("Accounts", "Contas"), .Drop | .Linked => "", _ => l.t("Add account", "Adicionar conta") }
+        let tall: f32 = if s.step == .Slack && s.form { 640.0 } else if looks { 0.0 } else { 500.0 }
+        kit.modal(mut v, t, if looks { "accounts" } else { "login" }, kit.Dialog { title, w: if looks { 520.0 } else { 760.0 }, h: tall, close: l.t("Close", "Fechar") }, .Shut) { mut v =>
+            if looks { manage(s, st, c, mut v) } else {
+                v.stack("body", ui.Box { h: .Fill }) { mut v =>
+                    v.col("mid", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 24.0, right: 24.0 } }) { mut v => step(s, st, c, 108.0, mut v) }
+                    if s.step is .Phone | .Slack { kit.place(mut v, "back", 0.0, 0.0) { mut v => kit.icon_button(mut v, t, "b", .ArrowLeft, kit.IconBtn { size: 32.0, icon: 18.0, tip: l.t("Back", "Voltar") }, .Back) } }
+                }
+                promise(s, c, mut v)
+            }
+        }
+    }
+    kit.menu(mut v, t, s.menu) { m => .RowMenu(m) }
+}

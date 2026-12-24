@@ -1,0 +1,63 @@
+namespace bloody.login
+
+const MOST: u64 = 3
+
+/// Accounts that need the user, then accounts without a connection.
+fn troubled(s: State, st: store.Store, l: bloody.base.Lang) -> (Vec<model.AccountId>, Vec<model.AccountId>) {
+    let bad: Vec<model.AccountId> = []
+    let off: Vec<model.AccountId> = []
+    for id in st.account_list() {
+        if s.fresh && s.id == id { continue }
+        if !trouble(st, id, l).0.is_empty() { bad.push(id) } else if st.account(id).conn is .Offline { off.push(id) }
+    }
+    (bad, off)
+}
+
+/// The height that `strip` takes in a list `w` wide.
+pub fn strip_h(s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> f32 {
+    let (bad, off) = troubled(s, st, c.l)
+    if bad.is_empty() && off.is_empty() { return 0.0 }
+    let h: f32 = 4.0 + std.num.min(bad.len(), MOST).to_f32() * 52.0
+    if bad.len() > MOST && w >= 200.0 { h += 32.0 }
+    if !off.is_empty() { h += 34.0 }
+    h
+}
+
+/// Over the list, one line for each account that needs the user. Draws nothing when all is well.
+pub fn strip(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let (bad, off) = troubled(s, st, l)
+    let h = v.spring("h", strip_h(s, st, c, w), kit.REFLOW)
+    if h < 1.0 { return }
+    let thin = w < 200.0
+    v.col("strip", ui.Box { h: .Fixed(h), gap: 4.0, align: if thin { .Center } else { .Start }, pad: ui.Insets { left: 8.0, right: 8.0, top: 8.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        for i in 0..std.num.min(bad.len(), MOST) {
+            let id = bad[i]
+            let a = st.account(id)
+            let (what, way) = trouble(st, id, l)
+            v.row("b${id.n}", ui.Box { w: if thin { .Fixed(48.0) } else { .Fill }, h: .Fixed(48.0), gap: 10.0, align: .Center, justify: if thin { .Center } else { .Start }, pad: if thin { ui.Insets.zero() } else { ui.Insets { left: 9.0, right: 8.0 } }, style: v.style(ui.Style { bg: .Some(t.yellow_ink.with_alpha(0.12)), radius: 10.0, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+                face(st, c, id, 30.0, false, mut v)
+                if !thin {
+                    v.col("w", ui.Box { w: .Fill }) { mut v =>
+                        kit.text(mut v, t, "n", a.info.name, kit.Txt { size: .Small, weight: .Semi, w: .Fill })
+                        kit.text(mut v, t, "s", what, kit.Txt { size: .Small, color: .Some(t.yellow_ink), w: .Fill })
+                    }
+                    kit.button(mut v, t, "go", way, kit.Btn { small: true }, .Fix(id))
+                }
+            }
+            if thin { v.on_click(.Fix(id)); kit.tip(mut v, "${a.info.name}: $what", .Right) }
+        }
+        if bad.len() > MOST && !thin { kit.button(mut v, t, "rest", l.n(bad.len() - MOST, "more account needs you", "more accounts need you", "outra conta precisa de você", "outras contas precisam de você"), kit.Btn { kind: .Ghost, small: true }, .Manage) }
+        if !off.is_empty() {
+            let name = st.account(off[0]).info.name.clone()
+            let words = if off.len() == st.account_list().len() { l.t("No connection. Trying again.", "Sem conexão. Tentando de novo.") } else if off.len() == 1 { l.t("$name has no connection. Trying again.", "$name está sem conexão. Tentando de novo.") } else { l.t("${off.len()} accounts have no connection", "${off.len()} contas estão sem conexão") }
+            v.row("off", ui.Box { w: if thin { .Hug } else { .Fill }, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: 8.0, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+                v.describe(0, words)
+                kit.icon(mut v, "i", .WifiSlash, 15.0, t.soft)
+                if !thin { kit.text(mut v, t, "s", words, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+            }
+            if thin { kit.tip(mut v, words, .Right) }
+        }
+    }
+}
