@@ -84,7 +84,12 @@ pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
 }
 
 /// At the end of the program: nothing stays recording. Files of messages on their way stay for the adapter.
-pub fn Desk.close(mut d: Desk) needs { native.Sys } { if d.tape is .Some(x) { native.Sys.kill(x.c.pid, 9) } }
+pub fn Desk.close(mut d: Desk) needs { native.Sys } {
+    let .Some(x) = d.tape else { return }
+    native.Sys.kill(x.c.pid, 9)
+    let path = x.path.clone()
+    d.run(.Forget(path))
+}
 
 fn hex(b: u8) -> u8 { if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { 255 } }
 /// The path of a `file://` address, or nothing.

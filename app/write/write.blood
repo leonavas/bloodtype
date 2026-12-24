@@ -113,6 +113,13 @@ pub fn on(mut s: State, move m: composer.Msg, st: store.Store, c: bloody.base.Ct
     s.answer(st, c, mut out)
 }
 
+/// Escape while it records throws the recording away. True when it did.
+pub fn escape(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost } {
+    if !s.s.recording() { return false }
+    on(mut s, .RecDrop, st, c, mut out)
+    true
+}
+
 fn State.want(mut s: State, a: model.AccountId, move w: Wait, move command: model.Command, mut out: Vec<bloody.base.Ask>) {
     s.n += 1
     s.waits.push((s.n, move w))
@@ -313,7 +320,15 @@ pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
     s.ns = ui.WindowHost.now_ns()
     s.w = w
     s.h = h
-    let .Some(k) = s.ctx(st, c, w) else { s.heard = []; s.answer(st, c, mut out); return }
+    let .Some(k) = s.ctx(st, c, w) else {
+        for x in move std.mem.replace(mut s.heard, []) {
+            if x is .Voice { path, .. } { s.jobs.push(.Forget(path.clone())) }
+            if x is .Files { paths, temp, .. } { if temp { for p in paths { s.jobs.push(.Forget(p.clone())) } } }
+        }
+        s.answer(st, c, mut out)
+        for j in move std.mem.replace(mut s.jobs, []) { s.desk.run(j) }
+        return
+    }
     let at = composer.due(s.s)
     let woke = at > 0 && at <= s.ns
     if woke { composer.tick(mut s.s, k, mut s.art, mut s.out) }
