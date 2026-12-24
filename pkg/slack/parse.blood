@@ -1,0 +1,366 @@
+namespace slack
+
+fn remote(url: str) -> model.Pic {
+    if url.starts_with("https://") && url.len() < 4000 { .Remote(url.clone()) } else { .None }
+}
+fn first_of(n: std.json.DocNode, keys: [str]) -> str {
+    for k in keys { let v = txt(n, k); if !v.is_empty() { return v } }
+    ""
+}
+
+fn Space.person(w: Space, n: std.json.DocNode) -> model.Person {
+    let id = txt_max(n, "id", 64)
+    let old = w.people.lookup(id) ?? model.Person { id: id.clone() }
+    let p = model.Person { id: id.clone(), handle: old.handle.clone(), tz_offset: old.tz_offset, tz_name: old.tz_name.clone(), admin: old.admin, guest: old.guest, deleted: old.deleted, kind: old.kind, app_id: old.app_id.clone() }
+    if !txt(n, "name").is_empty() { p.handle = txt_max(n, "name", 200) }
+    if n.get("tz_offset").is_some() { p.tz_offset = num(n, "tz_offset").to_i32() }
+    if n.get("tz_label").is_some() { p.tz_name = txt_max(n, "tz_label", 200) }
+    if n.get("deleted").is_some() { p.deleted = flag(n, "deleted") }
+    if n.get("is_admin").is_some() { p.admin = flag(n, "is_admin") }
+    if n.get("is_restricted").is_some() || n.get("is_ultra_restricted").is_some() { p.guest = flag(n, "is_restricted") || flag(n, "is_ultra_restricted") }
+    if flag(n, "is_bot") || id == "USLACKBOT" { p.kind = .App }
+    let .Some(f) = n.get("profile") else { p.name = old.name; p.real_name = old.real_name; p.pic = old.pic; p.photo = old.photo; p.status = old.status; p.title = old.title; p.email = old.email; p.phone = old.phone; return p }
+    p.real_name = if f.get("real_name").is_some() { txt_max(f, "real_name", 400) } else { old.real_name }
+    p.name = first_of(f, ["display_name", "real_name"])
+    if p.name.is_empty() { p.name = if old.name.is_empty() { p.handle.clone() } else { old.name } }
+    p.name = clip(p.name, 400)
+    p.title = if f.get("title").is_some() { txt_max(f, "title", 1000) } else { old.title }
+    p.email = if f.get("email").is_some() { txt_max(f, "email", 400) } else { old.email }
+    p.phone = if f.get("phone").is_some() { txt_max(f, "phone", 100) } else { old.phone }
+    let small = remote(first_of(f, ["image_72", "image_192", "image_48"]))
+    p.pic = if small.is_some() { small } else { old.pic }
+    let big = remote(first_of(f, ["image_1024", "image_512", "image_original", "image_192"]))
+    p.photo = if big.is_some() { big } else { old.photo }
+    if f.get("api_app_id").is_some() { p.app_id = txt_max(f, "api_app_id", 64) }
+    if f.get("status_text").is_some() || f.get("status_emoji").is_some() {
+        let e = bare(txt_max(f, "status_emoji", 128))
+        p.status = model.Status { emoji: if e.is_empty() { .None } else { .Some(w.emoji(e)) }, text: slacktext.unescape(txt_max(f, "status_text", 400)), until: moment(num(f, "status_expiration")) }
+    } else { p.status = old.status }
+    p
+}
+
+fn Space.take_person(mut w: Space, n: std.json.DocNode) -> Option<model.Person> {
+    let p = w.person(n)
+    if p.id.is_empty() { return .None }
+    if !p.handle.is_empty() { w.handles.insert(p.handle.clone(), p.id.clone()) }
+    if w.people.lookup(p.id) is .Some(old) { if old == p { return .None } }
+    if n.get("profile") is .Some(f) {
+        let bot = txt(f, "bot_id")
+        if !bot.is_empty() { w.bots.insert(move bot, p.clone()) }
+    }
+    if p.id == w.me && p.admin != w.admin { w.admin = p.admin; w.tell_account() }
+    w.people.insert(p.id.clone(), p.clone())
+    w.names.set_person(p.id, p.shown())
+    if w.direct_of.lookup(p.id) is .Some(c) { w.refit(c) }
+    .Some(move p)
+}
+
+/// The kind and the access of a direct chat depend on its person, who can come later.
+fn Space.refit(mut w: Space, chat: str) {
+    let .Some(c) = w.convs.lookup(chat) else { return }
+    let kind = w.direct_kind(c.chat.person)
+    let gone = if w.people.get_view(c.chat.person) is .Some(p) { p.deleted } else { false }
+    let access: model.Access = if gone { .Read(.Deactivated) } else { .Write }
+    if c.chat.kind == kind && c.chat.access == access { return }
+    c.chat.kind = kind
+    c.chat.access = access
+    w.convs.insert(chat.clone(), c.clone())
+    w.tell(.Chats { chats: [c.chat.clone()], full: false })
+}
+
+fn Space.direct_kind(w: Space, person: str) -> model.ChatKind {
+    if person == w.me && !person.is_empty() { return .Myself }
+    if person == "USLACKBOT" { return .App }
+    if w.people.get_view(person) is .Some(p) { if p.kind == .App { return .App } }
+    .Direct
+}
+
+fn Space.conv_of(w: Space, n: std.json.DocNode, member_default: bool) -> Conv {
+    let id = txt_max(n, "id", 64)
+    let blank = Conv { chat: model.Chat { key: model.ChatKey.new(w.id, id), kind: .Channel, open: false } }
+    let known = w.convs.get_view(id).is_some()
+    let c = w.convs.lookup(id) ?? blank
+    c.seen = true
+    let im = flag(n, "is_im")
+    let mpim = flag(n, "is_mpim")
+    if im { c.chat.person = txt_max(n, "user", 64); c.chat.kind = w.direct_kind(c.chat.person) }
+    else if mpim { c.chat.kind = .GroupDirect }
+    else if n.get("is_private").is_some() || !known { c.chat.kind = if flag(n, "is_private") || flag(n, "is_group") { .PrivateChannel } else { .Channel } }
+    let direct = c.chat.kind.is_direct()
+    if mpim { c.raw_name = txt_max(n, "name", 1000); let r = w.group_names(c.raw_name); c.chat.name = r.0.clone(); c.chat.faces = r.1.clone() }
+    else if !direct && !txt(n, "name").is_empty() { c.chat.name = txt_max(n, "name", 200) }
+    if n.get("topic") is .Some(t) { c.chat.topic = w.rich(txt_max(t, "value", 4000)) }
+    if n.get("purpose") is .Some(t) { c.chat.purpose = w.rich(txt_max(t, "value", 4000)) }
+    if num(n, "created") > 0 { c.chat.created = moment(num(n, "created")) }
+    if !txt(n, "creator").is_empty() { c.chat.creator = txt_max(n, "creator", 64) }
+    if n.get("num_members").is_some() { c.chat.members = count(n, "num_members") }
+    let member = if n.get("is_member").is_some() { flag(n, "is_member") } else if direct { true } else if known { c.chat.membership == .Member } else { member_default }
+    if member { c.chat.membership = .Member } else if c.chat.membership == .Member { c.chat.membership = .Known }
+    if n.get("is_archived").is_some() { c.chat.shelf = if flag(n, "is_archived") { .Retired } else { .Active } }
+    c.chat.general = flag(n, "is_general") || c.chat.general
+    if n.get("is_ext_shared").is_some() { c.chat.external = flag(n, "is_ext_shared") }
+    if n.get("properties") is .Some(p) { c.chat.dormant = flag(p, "is_dormant") }
+    if im || mpim { if n.get("is_open").is_some() { c.chat.open = flag(n, "is_open") } else if w.open_known { c.chat.open = w.open_ids.contains(id) || c.chat.unread.any } } else { c.chat.open = true }
+    let gone = flag(n, "is_user_deleted") || (if w.people.get_view(c.chat.person) is .Some(p) { p.deleted } else { false })
+    c.chat.access = if c.chat.shelf == .Retired { .Read(.Retired) } else if c.chat.membership != .Member { .Read(.Preview) } else if im && gone { .Read(.Deactivated) } else { .Write }
+    c.chat.hidden = c.chat.person == "USEARCH" || c.chat.person == "UCHANNELEXPERT" || (c.chat.person == "USLACKBOT" && w.prefs.hide_slackbot)
+    w.dress(mut c)
+    c
+}
+
+/// What the account knows about a chat from its own lists: stars and notifications.
+fn Space.dress(w: Space, mut c: Conv) {
+    let id = c.chat.key.id
+    c.chat.favorite = if w.stars.find_index({ x => x == id }) is .Some(i) { i.to_u32() + 1 } else { 0 }
+    let n = w.notify.lookup(id) ?? (false, "")
+    c.chat.mute = if n.0 { -1 } else { 0 }
+    c.chat.notify = level_of(n.1)
+}
+
+fn level_of(s: str) -> model.NotifyLevel {
+    match s {
+        "everything" | "all" => .All
+        "mentions" | "mentions_dms" => .Mentions
+        "vips" | "vip_only" => .Vips
+        "nothing" => .Nothing
+        _ => .Inherit
+    }
+}
+
+/// "mpdm-ana--bia--me-1" as names, without me.
+fn Space.group_names(w: Space, raw: str) -> (str, Vec<str>) {
+    let names: Vec<str> = []
+    let ids: Vec<str> = []
+    if !raw.starts_with("mpdm-") { return (raw.clone(), ids) }
+    let end = std.text.rfind(raw, "-") ?? raw.len()
+    if end <= 5 { return (raw.clone(), ids) }
+    for h in raw[5..end].clone().split("--") {
+        let id = w.handles.lookup(h) ?? ""
+        if id == w.me && !id.is_empty() { continue }
+        if w.people.get_view(id) is .Some(p) { names.push(p.shown()); ids.push(move id) } else { names.push(h.clone()) }
+    }
+    names.sort()
+    (std.text.join(names, ", "), ids)
+}
+
+fn Space.put_conv(mut w: Space, move c: Conv) -> model.Chat {
+    let id = c.chat.key.id.clone()
+    if !c.chat.person.is_empty() { w.direct_of.insert(c.chat.person.clone(), id.clone()) }
+    if !c.chat.name.is_empty() { w.names.set_chat(id, c.chat.name) }
+    let chat = c.chat.clone()
+    w.convs.insert(move id, move c)
+    chat
+}
+
+/// Takes a conversation from an answer or an event, and shows it.
+fn Space.take_conv(mut w: Space, n: std.json.DocNode, member: bool) -> str {
+    let id = txt_max(n, "id", 64)
+    if id.is_empty() { return "" }
+    let c = w.conv_of(n, member)
+    let chat = w.put_conv(move c)
+    w.tell(.Chats { chats: [move chat], full: false })
+    id
+}
+
+fn Space.change_conv(mut w: Space, chat: str, move f: model.ChatField) {
+    let .Some(c) = w.convs.lookup(chat) else { return }
+    let _ = c.chat.put(f.clone())
+    w.convs.insert(chat.clone(), move c)
+    w.tell(.Chat { id: chat.clone(), field: move f })
+}
+
+fn Space.forget(mut w: Space, chat: str) {
+    if w.convs.remove(chat).is_none() { return }
+    w.fronts.retain { o => o.chat != chat }
+    w.tell(.ChatsGone([chat.clone()]))
+}
+
+/// Remembers where the bytes are, and gives the file as the app sees it.
+fn Space.file(mut w: Space, n: std.json.DocNode) -> model.File {
+    let f = slacktext.file(n)
+    w.know_file(n, mut f)
+    f
+}
+
+fn Space.know_file(mut w: Space, n: std.json.DocNode, mut f: model.File) {
+    if f.id.is_empty() { return }
+    let links = slacktext.file_links(n)
+    if !links.download.is_empty() {
+        if w.files.len() > 6000 { let old = w.files.keys_view()[0].clone(); let _ = w.files.remove(old) }
+        w.files.insert(f.id.clone(), FileRef { url: links.download.clone(), name: f.name.clone(), mime: f.mime.clone(), size: f.size })
+        if f.kind is .Video && !f.poster.is_some() { f.poster = .Remote("frame:${f.id}") }
+    }
+    if w.file_stars.any({ x => x.id == f.id }) { f.starred = true }
+}
+
+/// The files of a message are after its text, in the order Slack has them.
+fn Space.know_files(mut w: Space, n: std.json.DocNode, chat: str, ts: str, mut body: Vec<model.Block>) {
+    let .Some(fs) = n.get("files") else { return }
+    let it = fs.elems()
+    let seen: u32 = 0
+    while it.next(fs) is .Some(f) {
+        seen += 1
+        if seen > 100 { break }
+        let mode = txt(f, "mode")
+        if mode == "tombstone" { body.push(.Unsupported("file_deleted")); continue }
+        let id = txt_max(f, "id", 128)
+        if id.is_empty() { continue }
+        for b in mut body {
+            match b {
+                .File(x) => if x.id == id {
+                    if mode == "hidden_by_limit" { b = .Unsupported("file_hidden_by_limit"); break }
+                    let y = x.clone()
+                    w.know_file(f, mut y)
+                    if y.partial { w.complete_file(id, chat, ts, 0) }
+                    b = .File(move y)
+                    break
+                }
+                .Snippet(x) => if x.file.id == id { let y = x.clone(); w.know_file(f, mut y.file); b = .Snippet(move y); break }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn Space.complete_file(mut w: Space, id: str, chat: str, ts: str, tries: u32) {
+    if id.is_empty() || (tries == 0 && !w.asked.insert("file/$id")) { return }
+    w.later("files.info", Args.new().put("file", id), .FileInfo { id: id.clone(), chat: chat.clone(), ts: ts.clone(), tries })
+}
+
+fn is_own_kind(sub: str) -> bool { sub.is_empty() || sub == "thread_broadcast" || sub == "file_share" || sub == "me_message" }
+
+fn Space.author(mut w: Space, n: std.json.DocNode) -> model.Author {
+    let a = model.Author { id: txt_max(n, "user", 64) }
+    let bot = txt_max(n, "bot_id", 64)
+    if bot.is_empty() { return a }
+    a.app = true
+    a.app_id = txt_max(n, "app_id", 64)
+    a.name = slacktext.unescape(txt_max(n, "username", 200))
+    if n.get("icons") is .Some(i) {
+        let e = bare(txt(i, "emoji"))
+        if !e.is_empty() { a.emoji = .Some(w.emoji(e)) }
+        a.pic = remote(first_of(i, ["image_72", "image_64", "image_48", "image_36"]))
+    }
+    if n.get("bot_profile") is .Some(p) {
+        if a.name.is_empty() { a.name = slacktext.unescape(txt_max(p, "name", 200)) }
+        if a.app_id.is_empty() { a.app_id = txt_max(p, "app_id", 64) }
+        if !a.pic.is_some() && a.emoji.is_none() { if p.get("icons") is .Some(i) { a.pic = remote(first_of(i, ["image_72", "image_48", "image_36"])) } }
+    }
+    if w.bots.lookup(bot) is .Some(p) {
+        if a.id.is_empty() && !p.id.starts_with("bot:") { a.id = p.id.clone() }
+        if a.name.is_empty() { a.name = p.shown() }
+        if a.app_id.is_empty() { a.app_id = p.app_id.clone() }
+        if !a.pic.is_some() && a.emoji.is_none() { a.pic = p.pic.clone() }
+    } else if a.name.is_empty() || (!a.pic.is_some() && a.emoji.is_none()) {
+        if w.asked.insert("bot/$bot") { w.later("bots.info", Args.new().put("bot", bot), .Bot { id: bot.clone(), req: model.RequestId {} }) }
+    }
+    if a.id.is_empty() { a.id = "bot:$bot" }
+    a
+}
+
+fn Space.message(mut w: Space, n: std.json.DocNode, chat: str) -> model.Message {
+    let ts = txt_max(n, "ts", 40)
+    let sub = txt_max(n, "subtype", 64)
+    let user = txt_max(n, "user", 64)
+    let at = at_of(ts)
+    let text = txt(n, "text")
+    let thread = txt_max(n, "thread_ts", 40)
+    let m = model.Message { key: model.ChatKey.new(w.id, chat).msg(ts), at, author: w.author(n) }
+    m.mine = user == w.me && is_own_kind(sub) && txt(n, "bot_id").is_empty()
+    m.ephemeral = flag(n, "is_ephemeral") || sub == "ephemeral"
+    if thread != ts { m.root = thread.clone() }
+    m.broadcast = sub == "thread_broadcast"
+    let replies = count(n, "reply_count")
+    if m.root.is_empty() && (replies > 0 || flag(n, "subscribed")) {
+        m.replies = .Some(model.Replies { count: replies, people: ids_of(n, "reply_users", 20), people_count: count(n, "reply_users_count"), latest: at_of(txt(n, "latest_reply")), followed: flag(n, "subscribed"), read_to: at_of(txt(n, "last_read")) })
+    }
+    let dead = sub == "tombstone" || (flag(n, "hidden") && user == "USLACKBOT" && !thread.is_empty() && text == "This message was deleted.")
+    if dead {
+        m.kind = .Deleted
+        m.body = [.Deleted]
+        w.trace(m, "")
+        return m
+    }
+    let said = slacktext.message(n, w.names)
+    m.kind = said.kind
+    m.silent = said.kind is .System | .Join | .Leave
+    m.plain = said.plain.clone()
+    m.body = said.body.clone()
+    w.know_files(n, chat, ts, mut m.body)
+    let edited = if n.get("edited") is .Some(e) { at_of(txt(e, "ts")) } else { 0 }
+    if edited / model.SECOND != at / model.SECOND { m.edited = edited }
+    if !m.mine { m.mention = slacktext.mention_of(m.body, slacktext.Reader { me: w.me.clone(), groups: w.my_groups.clone(), keywords: w.keywords.clone() }) }
+    m.saved = w.saved.contains("$chat/$ts")
+    if n.get("reactions") is .Some(rs) {
+        let it = rs.elems()
+        while it.next(rs) is .Some(r) {
+            if m.reactions.len() >= 100 { break }
+            let who = ids_of(r, "users", 200)
+            let c = std.num.max(count(r, "count"), who.len().to_u32())
+            if c > 0 { m.reactions.push(model.Reaction { emoji: w.emoji(txt(r, "name")), count: c, mine: who.contains(w.me), who }) }
+        }
+    }
+    if n.get("pinned_to").is_some() { m.pinned = ids_of(n, "pinned_to", 100).contains(chat) }
+    let token = txt_max(n, "client_msg_id", 64)
+    if m.mine {
+        if w.sent.lookup(token) is .Some(l) { m.local = l.clone() }
+        if m.local.is_empty() && !w.uploads.is_empty() { for f in ids_in(m.body) { if w.uploads.lookup(f) is .Some(l) { m.local = l.clone() } } }
+    }
+    w.trace(m, txt_max(n, "bot_id", 64))
+    m
+}
+
+fn ids_in(body: Vec<model.Block>) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in body { match b { .File(f) => if !f.external { out.push(f.id.clone()) }, .Snippet(s) => out.push(s.file.id.clone()), _ => {} } }
+    out
+}
+
+/// Keeps a message, and what commands need to know about it later.
+fn Space.trace(mut w: Space, m: model.Message, bot: str) {
+    let key = "${m.key.chat.id}/${m.key.id}"
+    if w.peek { return }
+    let files = ids_in(m.body)
+    if !w.traces.contains(key) {
+        if w.trace_ring.len() < 20000 { w.trace_ring.push(key.clone()) } else {
+            let old = std.mem.replace(mut w.trace_ring[w.trace_at % 20000], key.clone())
+            let _ = w.traces.remove(old)
+        }
+        w.trace_at += 1
+    }
+    w.traces.insert(key.clone(), Trace { root: m.root.clone(), mine: m.mine, bot: bot.clone(), app: m.author.app_id.clone(), author: m.author.id.clone(), files: move files, ephemeral: m.ephemeral })
+    if !w.memory.contains(key) {
+        if w.memory_ring.len() < 1500 { w.memory_ring.push(key.clone()) } else {
+            let old = std.mem.replace(mut w.memory_ring[w.memory_at % 1500], key.clone())
+            let _ = w.memory.remove(old)
+        }
+        w.memory_at += 1
+    }
+    w.memory.insert(move key, m.clone())
+}
+
+fn Space.drop_memory(mut w: Space, chat: str, ts: str) { let _ = w.memory.remove("$chat/$ts") }
+
+fn Space.messages(mut w: Space, b: std.json.DocNode, chat: str) -> Vec<model.Message> {
+    let out: Vec<model.Message> = []
+    let .Some(a) = b.get("messages") else { return out }
+    let it = a.elems()
+    while it.next(a) is .Some(n) {
+        if out.len() >= 1000 { break }
+        if !txt(n, "ts").is_empty() { out.push(w.message(n, chat)) }
+    }
+    out
+}
+
+/// People the messages name that are not known yet.
+fn Space.meet(mut w: Space, ms: Vec<model.Message>) {
+    if !w.people_done { return }
+    for m in ms {
+        w.meet_one(m.author.id)
+        for r in m.reactions { for p in r.who { w.meet_one(p) } }
+    }
+}
+fn Space.meet_one(mut w: Space, id: str) {
+    if id.is_empty() || id.starts_with("bot:") || w.people.contains(id) || !w.asked.insert("user/$id") { return }
+    w.later("users.info", Args.new().put("user", id), .Person { id: id.clone(), req: model.RequestId {} })
+}

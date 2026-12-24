@@ -1,0 +1,314 @@
+namespace slack
+
+/// The answer of a call, by what it was for. `b` is the body, or empty when there is a fault.
+fn Space.answer(mut w: Space, move job: Job, seq: u64, move fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.net_down = f.kind == .Offline } else { w.net_down = false }
+    let failed = fault.is_some()
+    match move job {
+        .None | .Queued(_) | .Swept => {}
+        .Auth => w.on_auth(fault, b)
+        .Team => w.on_team(fault, b)
+        .Boot => w.on_boot(fault, b)
+        .Sections => w.on_sections(fault, b)
+        .Counts => w.on_counts(fault, b)
+        .Prefs | .EmojiUse => if !failed { if job_is_all(b) { w.on_prefs(fault, b) } else if b.get("prefs") is .Some(p) { w.take_quick(p); w.tell_prefs() } }
+        .Emoji => w.on_emoji(fault, b)
+        .Commands => w.on_commands(fault, b)
+        .Vips => w.on_vips(fault, b)
+        .MyPresence => w.on_my_presence(fault, b)
+        .MyDnd => w.on_dnd(fault, b)
+        .TeamDnd => if !failed { if b.get("users") is .Some(u) { let it = u.fields(); while it.next(u) is .Some(f) { w.on_dnd_of(f.key_str(), f.value) } } }
+        .Socket => w.on_socket_url(fault, b)
+        .Rtm => w.on_rtm(fault, b)
+        .Users => w.on_users(fault, b)
+        .Convs => w.on_convs(fault, b)
+        .Stars { chats, files } => w.on_stars(chats, files, fault, b)
+        .Later { open, done, pages } => w.on_later(open, done, pages, fault, b)
+        .Scheduled { items } => w.on_scheduled(items, fault, b)
+        .Directory { items } => w.on_directory(items, fault, b)
+        .ThreadList { items, pages } => w.on_threads(items, pages, fault, b)
+        .Activity { req, kind, more } => w.on_activity(req, kind, more, fault, b)
+        .FileList { req, kind, page } => w.on_files(req, kind, page, fault, b)
+        .SentList { req, page } => w.on_sent(req, page, fault, b)
+        .Person { id, req } => w.on_person(id, req, fault, b)
+        .PresenceOf(id) => if !failed { w.tell(.Presence { person: id, presence: if txt(b, "presence") == "active" { .Active } else { .Away }, last_seen: 0 }) }
+        .DndOf(id) => if !failed { w.on_dnd_of(id, b) }
+        .Bot { id, req } => w.on_bot(id, req, fault, b)
+        .App { id, person, req } => w.on_app(id, person, req, fault, b)
+        .Conv { chat, look } => w.on_conv(chat, look, fault, b)
+        .Members { chat, req, got, pages } => w.on_members(chat, req, got, pages, fault, b)
+        .Managers { chat, req, members } => w.on_managers(chat, req, members, fault, b)
+        .History { chat, range, req, floor, pages } => w.on_history(chat, range, req, floor, pages, seq, fault, b)
+        .Rest { chat, id, req, msgs, older, asked } => w.on_rest(chat, id, req, msgs, older, asked, fault, b)
+        .Replies { chat, root, range, req, got, pages, asked } => w.on_replies(chat, root, range, req, got, pages, asked, fault, b)
+        .ReplyTail { chat, root } => if !failed { w.on_reply_tail(chat, root, b) }
+        .LastOf(chat) => if !failed {
+            let msgs = w.messages(b, chat)
+            w.settle_page(mut msgs, chat, "", seq, true)
+            w.tell_page(model.RequestId {}, model.Page { place: model.ChatKey.new(w.id, chat).place(), msgs: move msgs, older: true })
+        }
+        .Missed { chat, since } => if !failed { w.on_missed(chat, since, b) }
+        .Peek { chat, req } => {
+            if failed { w.finish(req, fault); return }
+            let msgs = w.messages(b, chat)
+            msgs.retain { m => m.root.is_empty() || m.broadcast }
+            msgs.sort_by { (a: model.Message, b: model.Message) -> std.Ordering => a.at.cmp(b.at) }
+            w.meet(msgs)
+            w.reply(req, .Messages(msgs))
+        }
+        .Check { key } => w.on_check(key, fault, b)
+        .One { chat, ts, root, deep, wanted } => w.on_one(chat, ts, root, deep, wanted, fault, b)
+        .Pins { chat, req } => w.on_pins(chat, req, fault, b)
+        .Resync { chat, ts } => if !failed { w.on_resync(chat, ts, b) }
+        .MineReacted { chat, ts, name, who } => if !failed { if b.get("message") is .Some(m) { if txt(m, "user") == w.me { w.reacted(chat, ts, name, who) } } }
+        .React { req, chat, ts } => {
+            if failed { w.later("reactions.get", Args.new().put("channel", chat).put("timestamp", ts).yes("full", true), .Resync { chat, ts }) }
+            w.finish(req, fault)
+        }
+        .FileInfo { id, chat, ts, tries } => w.on_file_info(id, chat, ts, tries, fault, b)
+        .Act { req, then } => { if !failed { w.then(then) } else if then is .Sections | .Stars { w.arm(.Sections, SEC) } else if then is .Later { w.arm(.Later, SEC) }; w.finish(req, fault) }
+        .Part(id) => w.part(id, fault)
+        .Marked(m) | .ThreadMarked(m) => w.on_marked_answer(m, fault)
+        .Opened { req, people, say } => w.on_opened(req, people, say, fault, b)
+        .Created { req, purpose, section } => w.on_created(req, purpose, section, fault, b)
+        .Joined { req, chat } => {
+            if !failed {
+                if b.get("channel") is .Some(c) { let _ = w.take_conv(c, true) }
+                w.change_conv(chat, .Membership(.Member))
+                w.change_conv(chat, .Access(.Write))
+                w.load_newest(chat, model.RequestId {}, "")
+                w.reply(req, .Chat(chat))
+            } else { w.finish(req, fault) }
+        }
+        .Notify { req, chat, mute, level } => w.on_notify(req, chat, mute, level, fault, b)
+        .NotifySet { req, muted } => {
+            if failed || muted.is_empty() { if failed { w.arm(.Prefs, SEC) }; w.finish(req, fault) }
+            else { w.act(req, "users.prefs.set", Args.new().put("name", "muted_channels").put("value", muted[1..muted.len()]), .None) }
+        }
+        .SectionShow { req, .. } => w.finish(req, fault)
+        .Invites { req, emails, channels, note } => w.on_invites(req, emails, channels, note, fault, b)
+        .Invite { req, emails, at, channels, note, done } => {
+            done.push(model.InviteResult { email: emails[at].clone(), problem: if fault is .Some(f) { f.code.clone() } else { "" } })
+            w.invite_one(req, emails, at + 1, channels, note, done)
+        }
+        .Search { req, text, chat, files, sort, page, star } => w.on_search(req, text, chat, files, sort, page, star, fault, b)
+        .Inline { req, text, chat, .. } => w.on_inline(req, text, chat, fault, b)
+        .InlineSpan { req, page, want, left } => w.on_inline_span(req, page.take(), want, left, b)
+        .Slash { req } => {
+            let said = slacktext.unescape(txt_max(b, "response", 4000))
+            if failed || said.is_empty() { w.finish(req, fault) } else { w.reply(req, .Text(said)) }
+        }
+        .Requested { req, app, id, team, answer, pages } => w.on_requested(req, app, id, team, answer, pages, fault, b)
+        .Posted { key } => w.on_posted(key, fault, b)
+        .Edited { req, chat, ts, text, again } => {
+            if fault is .Some(f) { if again && f.code.starts_with("invalid_") { w.call("chat.update", Args.new().put("channel", chat).put("ts", ts).put("text", text).put("blocks", "[]"), .Edited { req, chat, ts, text, again: false }); return } }
+            w.finish(req, fault)
+        }
+        .UploadUrl { key, file } => w.on_upload_url(key, file, fault, b)
+        .UploadPut { key, file, id } => w.uploaded(key, file.to_u64(), if failed { "" } else { id }, fault)
+        .UploadDone { key } => w.on_upload_done(key, fault)
+        .Got { id } => w.on_got(id, fault, b)
+        .Cover { id } => w.on_got(id, fault, b)
+        .SavedTo { req } => if failed { w.finish(req, fault) } else { w.reply(req, .Saved { path: txt(b, "path") }) }
+        .Stream { req } => if failed { w.finish(req, fault) } else { w.reply(req, .Text(txt(b, "url"))) }
+    }
+}
+
+/// `users.prefs.get` with names gives only those; without names it gives all.
+fn job_is_all(b: std.json.DocNode) -> bool {
+    if b.get("prefs") is .Some(p) { p.get("all_notifications_prefs").is_some() || p.get("muted_channels").is_some() || p.get("sidebar_behavior").is_some() || p.get("highlight_words").is_some() } else { false }
+}
+
+fn Space.on_person(mut w: Space, id: str, req: model.RequestId, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { if !w.people.contains(id) { w.fault(req, f); return } }
+    if b.get("user") is .Some(u) { if w.take_person(u) is .Some(p) { w.tell(.People([p])) } }
+    if req.n == 0 { return }
+    let app = if w.people.get_view(id) is .Some(p) { if p.kind == .App { p.app_id.clone() } else { "" } } else { "" }
+    if !app.is_empty() { w.call("apps.profile.get", Args.new().put("app", app), .App { id: app, person: id.clone(), req }); return }
+    let common = [c.chat.key.id.clone() for c in w.convs.values_view() if c.chat.kind == .GroupDirect && c.chat.faces.contains(id)]
+    w.tell(.Profile(model.Profile { person: id.clone(), common }))
+    w.done(req)
+}
+
+fn Space.on_bot(mut w: Space, id: str, req: model.RequestId, fault: Option<Fault>, b: std.json.DocNode) {
+    let who = "bot:$id"
+    if fault is .Some(f) { w.fault(req, f); return }
+    let .Some(n) = b.get("bot") else { w.refuse(req, "bot_not_found"); return }
+    let p = model.Person { id: who.clone(), kind: .App, name: slacktext.unescape(txt_max(n, "name", 200)), app_id: txt_max(n, "app_id", 64), deleted: flag(n, "deleted") }
+    if n.get("icons") is .Some(i) { p.pic = remote(first_of(i, ["image_72", "image_64", "image_48", "image_36"])); p.photo = p.pic.clone() }
+    let user = txt_max(n, "user_id", 64)
+    if !user.is_empty() { if w.people.lookup(user) is .Some(x) { w.bots.insert(id.clone(), x) } else { w.bots.insert(id.clone(), p.clone()) } } else { w.bots.insert(id.clone(), p.clone()) }
+    let app = p.app_id.clone()
+    w.tell(.People([p]))
+    if req.n == 0 { return }
+    if app.is_empty() { w.tell(.Profile(model.Profile { person: who })); w.done(req) } else { w.call("apps.profile.get", Args.new().put("app", app), .App { id: app, person: who, req }) }
+}
+
+fn Space.on_app(mut w: Space, id: str, person: str, req: model.RequestId, fault: Option<Fault>, b: std.json.DocNode) {
+    let a = b.get("app_profile")
+    let about = ""
+    if a is .Some(n) {
+        about = slacktext.unescape(txt_max(n, "desc", 4000))
+        let known = w.people.lookup(person)
+        let p = if known is .Some(x) { x.clone() } else { model.Person { id: person.clone(), kind: .App, app_id: id.clone() } }
+        if p.name.is_empty() || known.is_none() { p.name = slacktext.unescape(txt_max(n, "name", 200)) }
+        p.app_id = id.clone()
+        if n.get("icons") is .Some(i) {
+            let small = remote(first_of(i, ["image_72", "image_64", "image_48"]))
+            if !p.pic.is_some() { p.pic = small }
+            let big = remote(first_of(i, ["image_1024", "image_original", "image_512", "image_192"]))
+            p.photo = if big.is_some() { big } else { p.pic.clone() }
+        }
+        if known.is_some() { w.people.insert(person.clone(), p.clone()) }
+        w.tell(.People([p]))
+    }
+    w.tell(.Profile(model.Profile { person: person.clone(), app_about: about, problem: if fault is .Some(f) { f.code.clone() } else { "" } }))
+    w.done(req)
+}
+
+fn Space.on_conv(mut w: Space, chat: str, move look: Look, fault: Option<Fault>, b: std.json.DocNode) {
+    let c = b.get("channel")
+    if fault.is_none() { if c is .Some(n) { let _ = w.take_conv(n, false); w.arm(.PresenceSub, 500 * MS); w.arm(.Counts, 400 * MS) } }
+    match move look {
+        .None => {}
+        .Load { root, range, req, open: _ } => {
+            if fault is .Some(f) { w.fault(req, f); return }
+            if root.is_empty() { w.load_page(chat, range, req) } else { w.load_thread(chat, root, range, req) }
+        }
+        .Profile(req) => w.finish(req, fault)
+        .Reply(req) => if fault is .Some(f) { w.fault(req, f) } else { w.set_open(chat, true); w.reply(req, .Chat(chat.clone())) }
+    }
+}
+
+fn Space.on_members(mut w: Space, chat: str, req: model.RequestId, move got: Vec<str>, pages: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_none() { for x in ids_of(b, "members", 1000) { got.push(x.clone()) } }
+    let next = next_cursor(b)
+    if !next.is_empty() && fault.is_none() && pages < 100 {
+        w.call("conversations.members", Args.new().put("channel", chat).int("limit", 200).put("cursor", next), .Members { chat: chat.clone(), req, got: move got, pages: pages + 1 })
+        return
+    }
+    if got.is_empty() { if fault is .Some(f) { w.fault(req, f); return } }
+    for i in 0..std.num.min(got.len(), 200) { w.meet_one(got[i]) }
+    w.call("admin.roles.entity.listAssignments", Args.new().put("entity_id", chat), .Managers { chat: chat.clone(), req, members: move got })
+}
+
+fn Space.on_managers(mut w: Space, chat: str, req: model.RequestId, move members: Vec<str>, _fault: Option<Fault>, b: std.json.DocNode) {
+    let chiefs: Vec<str> = []
+    if b.get("role_assignments") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) { if txt(n, "role_id") == MANAGER { for x in ids_of(n, "users", 5000) { chiefs.push(x.clone()) } } }
+    }
+    let c = w.convs.lookup(chat)
+    let p = model.Profile { chat: chat.clone(), members_known: true, i_am_admin: w.admin || chiefs.contains(w.me) }
+    for m in members { p.members.push(model.Member { person: m.clone(), admin: if w.people.get_view(m) is .Some(x) { x.admin } else { false }, manager: chiefs.contains(m) }) }
+    if c is .Some(x) { p.owner = x.chat.creator.clone(); p.created = x.chat.created }
+    w.tell(.Profile(move p))
+    w.done(req)
+}
+
+/// Messages written while there was no socket. Only the ones of the last minutes can notify.
+fn Space.on_missed(mut w: Space, chat: str, since: i64, b: std.json.DocNode) {
+    let nodes: Vec<std.json.DocNode> = []
+    if b.get("messages") is .Some(a) { let it = a.elems(); while it.next(a) is .Some(n) { if nodes.len() < 50 { nodes.push(n) } } }
+    nodes.reverse()
+    for n in nodes {
+        let ts = txt(n, "ts")
+        if w.traces.contains("$chat/$ts") { continue }
+        let recent = at_of(ts) > since && w.now - at_of(ts) < 600 * model.SECOND
+        w.arrived(n, chat, recent)
+    }
+}
+
+fn Space.on_resync(mut w: Space, chat: str, ts: str, b: std.json.DocNode) {
+    let .Some(n) = b.get("message") else { return }
+    let old = w.memory.lookup("$chat/$ts")
+    w.peek = true
+    let m = w.message(n, chat)
+    w.peek = false
+    w.tell(.Patch { chat: chat.clone(), ids: [ts.clone()], field: .Reactions(m.reactions.clone()) })
+    if m.replies.is_some() { w.tell(.Patch { chat: chat.clone(), ids: [ts.clone()], field: .Replies(m.replies.clone()) }) }
+    if old is .Some(o) { o.reactions = m.reactions.clone(); if m.replies.is_some() { o.replies = m.replies.clone() }; w.memory.insert("$chat/$ts", o) }
+}
+
+fn Space.on_opened(mut w: Space, req: model.RequestId, people: Vec<str>, say: str, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let .Some(c) = b.get("channel") else { w.refuse(req, "channel_not_found"); return }
+    let chat = txt_max(c, "id", 64)
+    if chat.is_empty() { w.refuse(req, "channel_not_found"); return }
+    if !say.is_empty() { w.say(model.RequestId {}, chat, "", say, "") }
+    if c.get("is_im").is_none() && c.get("is_mpim").is_none() {
+        w.call("conversations.info", Args.new().put("channel", chat), .Conv { chat, look: .Reply(req) })
+        return
+    }
+    let x = w.conv_of(c, true)
+    x.chat.open = true
+    if people.len() == 1 && x.chat.person.is_empty() { x.chat.person = people[0].clone(); x.chat.kind = w.direct_kind(people[0]) }
+    let shown = w.put_conv(move x)
+    w.tell(.Chats { chats: [shown], full: false })
+    let _ = w.open_ids.insert(chat.clone())
+    w.arm(.PresenceSub, 500 * MS)
+    w.reply(req, .Chat(chat))
+}
+
+fn Space.on_created(mut w: Space, req: model.RequestId, purpose: str, section: str, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let .Some(c) = b.get("channel") else { w.refuse(req, "channel_not_found"); return }
+    let chat = w.take_conv(c, true)
+    if !purpose.is_empty() { w.act(model.RequestId {}, "conversations.setPurpose", Args.new().put("channel", chat).put("purpose", purpose), .Field { chat: chat.clone(), field: .Purpose(w.rich(escape(purpose))) }) }
+    if !section.is_empty() { w.move_to_section(model.RequestId {}, chat, section) }
+    w.reply(req, .Chat(chat))
+}
+
+fn Space.on_invites(mut w: Space, req: model.RequestId, emails: Vec<str>, channels: str, note: str, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { if f.code == "unknown_method" { w.invite_one(req, emails, 0, channels, note, []) } else { w.fault(req, f) }; return }
+    let bad: Map<str, str> = Map.new()
+    for key in ["invites", "errors", "failures"] {
+        let .Some(a) = b.get(key) else { continue }
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let e = std.text.lower(txt_max(n, "email", 320))
+            if e.is_empty() { continue }
+            let code = txt(n, "error")
+            if !code.is_empty() || (n.get("ok").is_some() && !flag(n, "ok")) { bad.insert(e, clean_code(code)) }
+        }
+    }
+    w.reply(req, .Invites([model.InviteResult { email: e.clone(), problem: bad.lookup(std.text.lower(e)) ?? "" } for e in emails]))
+}
+fn Space.invite_one(mut w: Space, req: model.RequestId, emails: Vec<str>, at: u64, channels: str, note: str, done: Vec<model.InviteResult>) {
+    if at >= emails.len() { w.reply(req, .Invites(done.clone())); return }
+    w.call("users.admin.invite", Args.new().put("email", emails[at]).opt("channels", channels).opt("custom_message", note), .Invite { req, emails: emails.clone(), at, channels: channels.clone(), note: note.clone(), done: done.clone() })
+}
+
+fn scope_names(v: Vec<model.AppScope>) -> str { std.text.join([s.name.clone() for s in v], ",") }
+
+fn Space.on_requested(mut w: Space, req: model.RequestId, app: str, id: str, team: str, answer: Option<bool>, pages: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let bot: Vec<model.AppScope> = []
+    let user: Vec<model.AppScope> = []
+    let found = false
+    let person = model.Person { id: app.clone(), kind: .App, app_id: app.clone() }
+    if b.get("app_requests") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            if txt(n, "id") != id { continue }
+            found = true
+            if n.get("app") is .Some(x) {
+                person.name = slacktext.unescape(txt_max(x, "name", 200))
+                if x.get("icons") is .Some(i) { person.pic = remote(first_of(i, ["image_72", "image_64", "image_48"])) }
+            }
+            if n.get("scopes") is .Some(s) {
+                let k = s.elems()
+                while k.next(s) is .Some(x) {
+                    let scope = model.AppScope { name: txt_max(x, "name", 200), about: txt_max(x, "description", 1000) }
+                    if bot.len() + user.len() >= 500 { break }
+                    if txt(x, "token_type") == "user" { user.push(move scope) } else { bot.push(move scope) }
+                }
+            }
+        }
+    }
+    let next = next_cursor(b)
+    if !found && !next.is_empty() && pages < 10 { w.ask_requests(.Requested { req, app: app.clone(), id: id.clone(), team: team.clone(), answer, pages: pages + 1 }, app, team, next); return }
+    let .Some(yes) = answer else { w.reply(req, .AppRequest(model.AppRequest { id: id.clone(), app: person, bot, user, handled: !found })); return }
+    if !found { w.refuse(req, "request_not_found"); return }
+    w.act(req, if yes { "admin.apps.approve" } else { "admin.apps.restrict" }, Args.new().put(if team.starts_with("E") { "enterprise_id" } else { "team_id" }, team).put("request_id", id).put("reason", "make-admin-app-resolution-from-slackbot-message").opt("user_scopes", scope_names(user)).opt("bot_scopes", scope_names(bot)), .None)
+}

@@ -12,9 +12,16 @@ pub fn twins(st: store.Store, account: model.AccountId) -> bool {
     n > 1
 }
 
+/// Path of a picture for `Pics.get`. Its version goes with it: a new photo can come at the same path.
+pub fn picture(st: store.Store, account: model.AccountId, pic: model.Pic) -> Option<str> {
+    let .Some(p) = st.pic_path(account, pic) else { return .None }
+    let rev = st.asset_rev(account, if pic is .Remote(x) { x } else { p })
+    .Some(if rev > 0 { "$p\u{2}$rev" } else { p })
+}
+
 pub fn with_pic(st: store.Store, c: Ctx, account: model.AccountId, pic: model.Pic, move w: kit.Who, size: f32) -> kit.Who {
     w.account = account.n
-    if st.pic_path(account, pic) is .Some(p) { w.image = c.pics.get(p, size, size, w.gone); w.path = p }
+    if picture(st, account, pic) is .Some(p) { w.image = c.pics.get(p, size, size, w.gone); w.path = p }
     else if pic is .Remote(url) { if st.fetch(account, url) is .Idle { w.remote = url.clone() } }
     w
 }

@@ -1,0 +1,221 @@
+namespace slack
+
+/// Puts in a page what came by the socket after it was asked for, and takes out what was deleted since.
+fn Space.settle_page(w: Space, mut msgs: Vec<model.Message>, chat: str, root: str, asked: u64, ends: bool) {
+    let floor: i64 = std.i64.MAX
+    for m in msgs { floor = std.num.min(floor, m.at) }
+    for x in w.lives {
+        if x.seq < asked || x.chat != chat || x.msg.ephemeral { continue }
+        if msgs.find_index({ m => m.key.id == x.msg.key.id }) is .Some(i) { msgs[i] = x.msg.clone(); continue }
+        let here = x.root == root || (root.is_empty() && x.msg.broadcast)
+        if ends && here && (msgs.is_empty() || x.msg.at >= floor) { msgs.push(x.msg.clone()) }
+    }
+    for g in w.graves {
+        if g.0 < asked { continue }
+        msgs.retain { m => "$chat/${m.key.id}" != g.1 }
+    }
+}
+
+fn Space.tell_page(mut w: Space, req: model.RequestId, move p: model.Page) {
+    w.meet(p.msgs)
+    if req.n == 0 { w.tell(.Page(move p)) } else { w.up.push(model.Envelope.answer(w.id, req, .Page(move p))) }
+}
+
+fn Space.load_newest(mut w: Space, chat: str, req: model.RequestId, floor: str) {
+    w.call("conversations.history", Args.new().put("channel", chat).int("limit", PAGE.to_i64()), .History { chat: chat.clone(), range: .Newest, req, floor: floor.clone(), pages: 0 })
+}
+
+fn Space.load_page(mut w: Space, chat: str, range: model.PageRange, req: model.RequestId) {
+    let a = Args.new().put("channel", chat).int("limit", if range is .Around(_) { 30 } else { PAGE.to_i64() })
+    match range {
+        .Newest => {}
+        .Before(ts) => a = Args.put(move a, "latest", ts)
+        .After(ts) => a = Args.put(move a, "oldest", ts)
+        .Around(ts) => a = Args.yes(Args.put(move a, "latest", ts), "inclusive", true)
+    }
+    w.call("conversations.history", move a, .History { chat: chat.clone(), range: range.clone(), req, floor: "", pages: 0 })
+}
+
+fn has_more(b: std.json.DocNode) -> bool { flag(b, "has_more") || !next_cursor(b).is_empty() }
+
+fn Space.on_history(mut w: Space, chat: str, range: model.PageRange, req: model.RequestId, floor: str, pages: u32, asked: u64, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) {
+        if f.code == "not_in_channel" || f.code == "channel_not_found" { w.change_conv(chat, .Access(.Read(.Preview))) }
+        w.fault(req, f)
+        return
+    }
+    let msgs = w.messages(b, chat)
+    let more = has_more(b)
+    let place = model.ChatKey.new(w.id, chat).place()
+    match range {
+        .Around(ts) => {
+            w.call("conversations.history", Args.new().put("channel", chat).put("oldest", ts).int("limit", 30), .Rest { chat: chat.clone(), id: ts.clone(), req, msgs: move msgs, older: more, asked })
+            return
+        }
+        .After(_) => {
+            w.settle_page(mut msgs, chat, "", asked, !more)
+            w.tell_page(req, model.Page { place, range: range.clone(), msgs: move msgs, newer: more })
+        }
+        _ => {
+            let newest = range is .Newest
+            if newest { w.remember(chat, b) }
+            w.settle_page(mut msgs, chat, "", asked, newest)
+            let low = ""
+            for m in msgs { if low.is_empty() || at_of(m.key.id) < at_of(low) { low = m.key.id.clone() } }
+            if newest { w.seen_up_to(chat, "", msgs) }
+            w.tell_page(req, model.Page { place, range: range.clone(), msgs: move msgs, older: more })
+            if more && !floor.is_empty() && !low.is_empty() && at_of(low) > at_of(floor) && pages < 5 {
+                w.call("conversations.history", Args.new().put("channel", chat).int("limit", PAGE.to_i64()).put("latest", low), .History { chat: chat.clone(), range: .Before(low.clone()), req: model.RequestId {}, floor: floor.clone(), pages: pages + 1 })
+            }
+        }
+    }
+    w.done(req)
+}
+
+fn Space.seen_up_to(mut w: Space, chat: str, root: str, msgs: Vec<model.Message>) {
+    for o in mut w.fronts {
+        if o.chat != chat || o.root != root { continue }
+        for m in msgs { if !m.ephemeral && at_of(m.key.id) > at_of(o.newest) { o.newest = m.key.id.clone() } }
+    }
+}
+
+/// Keeps the first page of the last chats, for the next start.
+fn Space.remember(mut w: Space, chat: str, b: std.json.DocNode) {
+    if w.replay { return }
+    let raw = std.text.from_utf8_lossy(b.raw_bytes())
+    if raw.len() > 400000 { return }
+    w.pages.retain { x => x.0 != chat }
+    w.pages.push((chat.clone(), move raw))
+    if w.pages.len() > 12 { let _ = w.pages.try_remove(0) }
+}
+
+fn Space.on_rest(mut w: Space, chat: str, id: str, req: model.RequestId, move msgs: Vec<model.Message>, older: bool, asked: u64, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let more = has_more(b)
+    for m in w.messages(b, chat) { if !msgs.any({ x => x.key.id == m.key.id }) { msgs.push(m.clone()) } }
+    w.settle_page(mut msgs, chat, "", asked, !more)
+    if msgs.is_empty() { w.refuse(req, "message_not_found"); return }
+    w.tell_page(req, model.Page { place: model.ChatKey.new(w.id, chat).place(), range: .Around(id.clone()), msgs: move msgs, older, newer: more })
+    w.done(req)
+}
+
+const THREAD_PAGES: u32 = 25
+
+fn Space.load_thread(mut w: Space, chat: str, root: str, range: model.PageRange, req: model.RequestId) {
+    let a = Args.new().put("channel", chat).put("ts", root).int("limit", 200)
+    if range is .After(ts) { a = Args.put(move a, "oldest", ts) }
+    w.call("conversations.replies", move a, .Replies { chat: chat.clone(), root: root.clone(), range: range.clone(), req, got: [], pages: 1, asked: w.seq + 1 })
+}
+
+fn Space.on_replies(mut w: Space, chat: str, root: str, range: model.PageRange, req: model.RequestId, move got: Vec<model.Message>, pages: u32, asked: u64, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    for m in w.messages(b, chat) { if !got.any({ x => x.key.id == m.key.id }) { got.push(m.clone()) } }
+    let next = next_cursor(b)
+    if !next.is_empty() && pages < THREAD_PAGES {
+        let a = Args.new().put("channel", chat).put("ts", root).int("limit", 200).put("cursor", next)
+        if range is .After(ts) { a = Args.put(move a, "oldest", ts) }
+        w.call("conversations.replies", move a, .Replies { chat: chat.clone(), root: root.clone(), range: range.clone(), req, got: move got, pages: pages + 1, asked })
+        return
+    }
+    let cut = !next.is_empty()
+    w.settle_page(mut got, chat, root, asked, !cut)
+    w.seen_up_to(chat, root, got)
+    let shown = if cut && range is .Newest { model.PageRange.Around(root.clone()) } else { range.clone() }
+    w.tell_page(req, model.Page { place: model.ChatKey.new(w.id, chat).thread(root), range: shown, msgs: move got, newer: cut })
+    w.done(req)
+}
+
+/// One message by its id. A reply is found only through its thread.
+fn Space.find_one(mut w: Space, chat: str, ts: str, root: str, move wanted: Wanted) {
+    let deep = !root.is_empty() && root != ts
+    let job = Job.One { chat: chat.clone(), ts: ts.clone(), root: root.clone(), deep, wanted: move wanted }
+    let a = Args.new().put("channel", chat)
+    if deep { w.later("conversations.replies", a.put("ts", root).put("oldest", ts).put("latest", ts).yes("inclusive", true).int("limit", 2), move job) }
+    else { w.later("conversations.history", a.put("latest", ts).yes("inclusive", true).int("limit", 1), move job) }
+}
+
+fn Space.on_one(mut w: Space, chat: str, ts: str, root: str, deep: bool, move wanted: Wanted, fault: Option<Fault>, b: std.json.DocNode) {
+    let found: Option<model.Message> = .None
+    if fault.is_none() { for m in w.messages(b, chat) { if m.key.id == ts { found = .Some(m.clone()) } } }
+    if found.is_none() && fault.is_none() && !deep {
+        w.later("conversations.replies", Args.new().put("channel", chat).put("ts", ts).put("oldest", ts).put("latest", ts).yes("inclusive", true).int("limit", 2), .One { chat: chat.clone(), ts: ts.clone(), root: root.clone(), deep: true, wanted: move wanted })
+        return
+    }
+    match move wanted {
+        .Reply(req) => match found { .Some(m) => w.reply(req, .Message(m.clone())), .None => if fault is .Some(f) { w.fault(req, f) } else { w.refuse(req, "message_not_found") } }
+        .Feed { kind, item } => {
+            if fault is .Some(f) { if f.kind == .Offline || f.kind == .Limited { return } }
+            let none = found.is_none()
+            let entry: model.Entry = match move item.entry {
+                .Later { chat, root, msg: _, due, gone: _ } => { let r = if found is .Some(m) { m.root.clone() } else { root }; .Later { chat, root: r, msg: found.clone(), due, gone: none } }
+                .Activity { kind, chat, root, person, emoji, msg: _, unread, fresh, raw } => {
+                    let who = if person.is_empty() { if found is .Some(m) { m.author.id.clone() } else { "" } } else { person }
+                    .Activity { kind, chat, root, person: who, emoji, msg: found.clone(), unread, fresh, raw }
+                }
+                x => x
+            }
+            w.tell(.FeedItem { kind: move kind, item: model.FeedItem { id: item.id.clone(), at: item.at, entry } })
+        }
+    }
+}
+
+fn Space.read(mut w: Space, req: model.RequestId, place: model.Place, to: i64) {
+    let chat = place.chat.id.clone()
+    let ts = if to > 0 { ts_of(to) } else { "" }
+    if place.root.is_empty() {
+        let .Some(c) = w.convs.get_view(chat) else { w.done(req); return }
+        if c.chat.membership != .Member { w.done(req); return }
+        if at_of(c.latest) > to { ts = c.latest.clone() }
+        if !ts.is_empty() && at_of(c.last_read) >= at_of(ts) && !c.chat.unread.any { w.done(req); return }
+    } else if ts.is_empty() { for o in w.fronts { if o.chat == chat && o.root == place.root { ts = o.newest.clone() } } }
+    if ts.is_empty() { w.done(req); return }
+    let old: Vec<model.RequestId> = []
+    for m in w.marks { if m.chat == chat && m.root == place.root { old.push(m.req); if at_of(m.ts) > at_of(ts) { ts = m.ts.clone() } } }
+    w.marks.retain { m => m.chat != chat || m.root != place.root }
+    for r in old { w.done(r) }
+    if place.root.is_empty() {
+        if w.convs.lookup(chat) is .Some(c) {
+            c.last_read = ts.clone()
+            c.chat.unread = model.Unread { mentions: .Some(0), read_to: at_of(ts), latest: std.num.max(at_of(ts), at_of(c.latest)) }
+            let _ = w.put_conv(move c)
+        }
+    }
+    w.marks.push(Mark { chat, root: place.root.clone(), ts, req, tries: 0 })
+    w.arm(.Marks, 600 * MS)
+}
+
+fn Space.send_marks(mut w: Space) {
+    for m in move std.mem.take(mut w.marks) {
+        let a = Args.new().put("channel", m.chat)
+        if m.root.is_empty() { w.call("conversations.mark", a.put("ts", m.ts), .Marked(move m)) }
+        else { w.call("subscriptions.thread.mark", a.put("thread_ts", m.root).put("ts", m.ts).int("read", 1), .Marked(move m)) }
+    }
+}
+
+fn Space.on_marked_answer(mut w: Space, move m: Mark, fault: Option<Fault>) {
+    if fault is .Some(f) {
+        if m.tries < 3 && f.kind is .Offline | .Unknown | .Limited && w.phase != .Expired {
+            m.tries += 1
+            let wait = 3 * SEC * m.tries.to_u64()
+            if w.marks.any({ x => x.chat == m.chat && x.root == m.root }) { w.done(m.req); return }
+            w.marks.push(move m)
+            w.arm(.Marks, wait)
+            return
+        }
+    }
+    let thread = !m.root.is_empty()
+    w.finish(m.req, fault)
+    if thread { w.arm(.Threads, 800 * MS) }
+    w.arm(.Counts, 400 * MS)
+}
+
+fn Space.mark_unread(mut w: Space, req: model.RequestId, chat: str, ts: str) {
+    let before = ts_of(at_of(ts) - 1)
+    w.marks.retain { m => m.chat != chat || !m.root.is_empty() }
+    if w.traces.get_view("$chat/$ts") is .Some(t) {
+        if !t.root.is_empty() { let root = t.root.clone(); w.call("subscriptions.thread.mark", Args.new().put("channel", chat).put("thread_ts", root).put("ts", before).int("read", 0), .Act { req, then: .Threads }); return }
+    }
+    let _ = w.convs.modify(chat) { mut c => c.last_read = before.clone(); c.chat.unread.any = true }
+    w.call("conversations.mark", Args.new().put("channel", chat).put("ts", before), .Act { req, then: .None })
+    w.arm(.Counts, SEC)
+}

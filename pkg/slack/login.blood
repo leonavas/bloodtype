@@ -1,0 +1,220 @@
+namespace slack
+
+fn Hub.web_dir(h: Hub) -> str { "${if h.setup.runtime.is_empty() { h.setup.data } else { h.setup.runtime }}/webview" }
+
+/// Opens the sign-in window. `workspace` is the first part of its address, or empty. Follow it with `sign_in`.
+pub fn Hub.sign_in_web(mut h: Hub, workspace: str) needs { native.Sys } {
+    h.cancel_sign_in()
+    h.state = .Starting
+    h.no_engine = false
+    let clean = std.text.lower(workspace.trim())
+    for i in 0..clean.len() { let c = clean.byte(i); if !((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45) { h.state = .Failed("bad_workspace"); return } }
+    h.errand("login_challenge", Args.new(), .Challenge { try_no: h.try_no, workspace: clean })
+}
+
+/// For a token from another place. `xoxc-` needs the `d` cookie.
+pub fn Hub.sign_in_token(mut h: Hub, token: str, cookie: str) needs { native.Sys } {
+    h.cancel_sign_in()
+    let t = token.trim()
+    let c = cookie.trim()
+    if c.starts_with("d=") { c = c[2..c.len()].clone() }
+    if !is_token(t) { h.state = .Failed("bad_token"); return }
+    if t.starts_with("xoxc-") && !c.starts_with("xoxd-") { h.state = .Failed("needs_cookie"); return }
+    h.state = .Checking
+    h.check(t, if t.starts_with("xoxp-") { "" } else { c }, "")
+}
+
+/// Late answers of the attempt before are dropped by its number.
+pub fn Hub.cancel_sign_in(mut h: Hub) needs { native.Sys } {
+    h.try_no += 1
+    h.challenge = ""
+    h.result = ("", "")
+    h.window.stop(mut h.dead)
+    h.state = .Idle
+}
+
+fn is_token(t: str) -> bool {
+    if t.len() < 12 || t.len() > 4096 || !t.starts_with("xox") || t.byte(4) != 45 { return false }
+    for i in 0..t.len() { let c = t.byte(i); if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45) { return false } }
+    true
+}
+
+fn Hub.aux_ready(mut h: Hub) needs { native.Sys, std.sys.Fs } {
+    let lines = h.aux.lines()
+    let gone = h.aux.gone()
+    for l in lines { h.aux_line(l) }
+    if !gone { return }
+    h.aux.stop(mut h.dead)
+    h.errands.clear()
+    h.aux_again = h.mono + 3 * SEC
+    if h.state is .Starting | .Checking && h.checks.is_empty() { h.state = .Failed("transport") }
+}
+
+fn Hub.aux_line(mut h: Hub, line: str) needs { native.Sys, std.sys.Fs } {
+    let d = std.json.Doc.parse(line) ?? std.json.Doc.new()
+    if d.is_empty() { return }
+    let n = d.root()
+    let .Some(e) = h.errands.remove(std.num.max(num(n, "id"), 0).to_u64()) else { return }
+    let ok = flag(n, "ok")
+    match move e {
+        .None => {}
+        .Lookup(team) => {
+            let s = std.json.Doc.parse(txt(n, "secret")) ?? std.json.Doc.new()
+            let token = if ok && !s.is_empty() { txt(s.root(), "token") } else { "" }
+            let cookie = if token.is_empty() { "" } else { txt(s.root(), "cookie") }
+            h.unlocked(team, token, cookie)
+        }
+        .Stored(team) => { for x in mut h.saved { if x.team == team { x.vault = ok; x.storing = false } }; h.write_accounts() }
+        .Challenge { try_no, workspace } => if try_no == h.try_no && h.state is .Starting {
+            let c = txt(n, "challenge")
+            if !ok || c.len() != 64 { h.state = .Failed("no_challenge") } else { h.challenge = c; h.open_window(workspace) }
+        }
+        .Cookie { try_no, team, token } => if try_no == h.try_no && h.state is .Checking {
+            let c = txt(n, "cookie")
+            if !ok || !c.starts_with("xoxd-") { h.state = .Failed("no_cookie") } else { h.check(token, c, "") }
+            let _ = team
+        }
+    }
+}
+
+fn Hub.unlocked(mut h: Hub, team: str, token: str, cookie: str) needs { native.Sys, std.sys.Fs } {
+    let .Some(i) = h.saved.find_index({ x => x.team == team }) else { return }
+    if token.is_empty() && h.saved[i].sample { let _ = h.saved.try_remove(i); return }
+    if !token.is_empty() { h.saved[i].token = token.clone(); h.saved[i].cookie = cookie.clone() }
+    if !h.saved[i].ready { h.saved[i].ready = true; h.show(i); return }
+    if !token.is_empty() { h.renew(team, token, cookie) }
+}
+
+fn Hub.renew(mut h: Hub, team: str, token: str, cookie: str) needs { native.Sys } {
+    let args = h.helper()
+    for s in mut h.seats {
+        if s.space.team != team { continue }
+        if s.space.token == token && s.space.cookie == cookie && s.space.phase != .Expired { return }
+        s.space.token = token.clone()
+        s.space.cookie = cookie.clone()
+        s.proc.stop(mut h.dead)
+        s.space.lost()
+        s.space.up_again()
+        s.proc = Proc.spawn(args)
+        s.again = 0
+        s.space.start()
+    }
+}
+
+fn Hub.open_window(mut h: Hub, workspace: str) needs { native.Sys } {
+    let known = [s.team.clone() for s in h.saved if !s.token.is_empty() && !h.is_expired(s.team)]
+    let rest = ["--", h.web_dir(), std.text.join(known, ","), h.setup.lang.clone(), workspace.clone(), "${h.setup.cache}/webview", user_agent(h.now), h.challenge.clone()]
+    let argv: Vec<str> = ["env", "-u", "QTWEBENGINE_DISABLE_SANDBOX", "QT_FORCE_STDERR_LOGGING=1", "sh", "-c"]
+    if h.setup.demo {
+        for x in ["exec \"$$@\" 2>&1", "login", "python3", "${h.setup.helpers}/demo/login.py"] { argv.push(x.clone()) }
+    } else {
+        argv.push("for q in qml6 /usr/lib/qt6/bin/qml qml; do command -v \"$$q\" >/dev/null 2>&1 && exec \"$$q\" \"$$@\" 2>&1; done; echo no-qml")
+        argv.push("login")
+        argv.push("${h.setup.helpers}/slack/Login.qml")
+    }
+    for x in rest { argv.push(x.clone()) }
+    h.window = Proc.spawn(argv)
+    h.state = .Waiting("")
+}
+
+fn Hub.is_expired(h: Hub, team: str) -> bool { for s in h.seats { if s.space.team == team { return s.space.phase == .Expired } }; false }
+
+fn after(line: str, mark: str) -> str {
+    let at = line.find(mark) ?? line.len()
+    if at + mark.len() >= line.len() { return "" }
+    line[at + mark.len()..line.len()].clone()
+}
+
+fn Hub.window_ready(mut h: Hub) needs { native.Sys } {
+    let lines = h.window.lines()
+    let gone = h.window.gone()
+    for l in lines {
+        if l.contains("QtWebEngine is not installed") || l == "no-qml" { h.no_engine = true }
+        let status = after(l, "SLACKQS-STATUS ")
+        if !status.is_empty() { h.state = .Waiting(clip(status, 200)); continue }
+        let r = after(l, "SLACKQS-RESULT ")
+        if r.is_empty() || h.challenge.is_empty() || !r.starts_with("${h.challenge} ") { continue }
+        let d = std.json.Doc.parse(r[65..r.len()]) ?? std.json.Doc.new()
+        if d.is_empty() { continue }
+        let token = txt(d.root(), "token")
+        let team = txt(d.root(), "team")
+        if !is_token(token) || !is_team(team) || !team.starts_with("T") { continue }
+        h.challenge = ""
+        h.result = (token, team)
+        h.state = .Checking
+    }
+    if !gone { return }
+    h.window.stop(mut h.dead)
+    h.sweep_web = h.mono + 2 * SEC
+    let r = std.mem.replace(mut h.result, ("", ""))
+    if r.0.is_empty() { h.state = if h.no_engine { .Failed("no_webengine") } else { .Idle }; return }
+    h.errand("read_cookie", Args.new().put("db", "${h.web_dir()}/Cookies"), .Cookie { try_no: h.try_no, team: r.1.clone(), token: r.0.clone() })
+}
+
+/// The caches of the browser go. The cookies stay, so the next sign-in does not ask for the password.
+fn Hub.clean_web(h: Hub) needs { std.sys.Fs } {
+    if h.window.on() { return }
+    for x in ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache", "Service Worker/CacheStorage"] { std.sys.Fs.remove_tree("${h.web_dir()}/$x") ?? {} }
+    std.sys.Fs.remove_tree("${h.setup.cache}/webview") ?? {}
+}
+
+fn Hub.check(mut h: Hub, token: str, cookie: str, share: str) needs { native.Sys } {
+    let p = Proc.spawn(h.helper())
+    p.send(Args.new().put("op", "creds").put("token", token).put("cookie", cookie).done())
+    p.send("{\"op\":\"call\",\"id\":1,\"method\":\"auth.test\",\"params\":{},\"read\":true}")
+    h.checks.push(Check { proc: move p, token: token.clone(), cookie: cookie.clone(), share: share.clone(), try_no: h.try_no, until: h.mono + 40 * SEC })
+}
+
+fn Hub.check_ready(mut h: Hub, i: u64) needs { native.Sys } {
+    let lines = h.checks[i].proc.lines()
+    for l in lines {
+        let d = std.json.Doc.parse(l) ?? std.json.Doc.new()
+        if d.is_empty() { continue }
+        let n = d.root()
+        if num(n, "id") != 1 { continue }
+        let .Some(b) = n.get("body") else { h.end_check(i, "offline"); return }
+        if !flag(b, "ok") { h.end_check(i, if is_dead(clean_code(txt(b, "error"))) { "bad_session" } else { "refused" }); return }
+        let team = txt(b, "team_id")
+        let url = txt(b, "url")
+        let x = Saved { team: team.clone(), name: txt_max(b, "team", 200), user: txt_max(b, "user_id", 64), domain: domain_of(url), token: h.checks[i].token.clone(), cookie: h.checks[i].cookie.clone(), ready: true }
+        let share = h.checks[i].share.clone()
+        let old = h.checks[i].try_no != h.try_no
+        if !share.is_empty() { h.end_check(i, ""); if share == team { h.keep(move x) }; return }
+        h.end_check(i, "")
+        if old { return }
+        if !is_team(team) { h.state = .Failed("refused"); return }
+        let cookie = x.cookie.clone()
+        h.keep(move x)
+        h.state = .Done(team.clone())
+        if !cookie.is_empty() { h.share_cookie(team, cookie) }
+        return
+    }
+    if h.checks[i].proc.gone() { h.end_check(i, "transport") }
+}
+
+fn Hub.end_check(mut h: Hub, i: u64, problem: str) needs { native.Sys } {
+    let .Some(c) = h.checks.try_remove(i) else { return }
+    c.proc.stop(mut h.dead)
+    if c.share.is_empty() && !problem.is_empty() && c.try_no == h.try_no { h.state = .Failed(problem.clone()) }
+}
+
+/// A new sign-in replaces the cookie of the browser, and the old one stops working for the other workspaces.
+fn Hub.share_cookie(mut h: Hub, team: str, cookie: str) needs { native.Sys } {
+    let others = [(x.team.clone(), x.token.clone()) for x in h.saved if x.team != team && x.token.starts_with("xoxc-") && x.cookie != cookie]
+    for x in others { h.check(x.1, cookie, x.0) }
+}
+
+/// Keeps an account that works. A known one goes on with the new session.
+fn Hub.keep(mut h: Hub, move x: Saved) needs { native.Sys } {
+    let team = x.team.clone()
+    let (token, cookie) = (x.token.clone(), x.cookie.clone())
+    x.storing = true
+    if h.saved.find_index({ s => s.team == team }) is .Some(i) {
+        if x.name.is_empty() { x.name = h.saved[i].name.clone() }
+        x.icon = h.saved[i].icon.clone()
+        x.vault = h.saved[i].vault
+        h.saved[i] = move x
+        if h.seats.any({ s => s.space.team == team }) { h.renew(team, token, cookie) } else { h.show(i) }
+    } else { h.saved.push(move x); h.show(h.saved.len() - 1) }
+    if h.saved.find_index({ s => s.team == team }) is .Some(i) { h.store_secret(i) }
+}

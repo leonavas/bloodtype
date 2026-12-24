@@ -1,0 +1,144 @@
+namespace slack
+
+test "timestamps keep their order and their text" {
+    assert at_of("1766000000.000100") == 1766000000000100
+    assert at_of("1766000000.5") == 1766000000500000
+    assert at_of("x") == 0
+    assert ts_of(1766000000000100) == "1766000000.000100"
+}
+
+test "arguments become one object" {
+    let a = Args.new().put("a", "x\"y").opt("b", "").int("n", 3).yes("t", true).raw("r", "[1]")
+    assert Args.done(move a) == "{\"a\":\"x\\\"y\",\"n\":3,\"t\":true,\"r\":[1]}"
+    assert Args.new().done() == "{}"
+}
+
+test "nodes are read with limits" {
+    let d = std.json.Doc.parse("{\"a\":\"olá\",\"n\":\"12\",\"f\":1.5,\"l\":[\"x\",3,\"\",\"y\"]}")?
+    let r = d.root()
+    assert txt(r, "a") == "olá"
+    assert txt_max(r, "a", 3) == "ol"
+    assert num(r, "n") == 12
+    assert num(r, "f") == 1
+    assert ids_of(r, "l", 9).len() == 2
+}
+
+fn ready_space() -> Space {
+    let w = Space.new(model.AccountId { n: 0 }, "T0TEST", true)
+    w.token = "xoxc-secret-token"
+    w.cookie = "xoxd-secret-cookie"
+    w.clock(1766000000000000, SEC)
+    w.start()
+    w.me = "U0ME"
+    w.phase = .Up
+    w.calls.clear()
+    w.out.clear()
+    w.up.clear()
+    w
+}
+fn ask(mut w: Space, n: u64, move c: model.Command) { w.issue(model.Request { id: model.RequestId { n }, account: w.id, command: move c }); w.pump() }
+fn words(text: str, root: str) -> model.Outgoing { model.Outgoing { place: model.ChatKey.new(model.AccountId { n: 0 }, "C1").thread(root), text: model.Rich.plain(text) } }
+fn answers(w: Space, n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in w.up { if e.request.n == n { match e.event { .Done => out.push("done"), .Reply(_) => out.push("reply"), .Problem(p) => out.push("${p.kind}"), _ => {} } } }
+    out
+}
+fn calls_of(w: Space, method: str) -> Vec<u64> { let out = [k.clone() for k in w.calls.keys() if (w.calls.get_view(k) ?? Call { job: .None, method: "", reads: true, quiet: false, deadline: 0, seq: 0 }).method == method]; out.sort(); out }
+fn say_back(mut w: Space, id: u64, rest: str) { w.line("{\"id\":$id,$rest}") }
+
+test "every command ends once when the process or the session ends" {
+    for expires in [false, true] {
+        let w = ready_space()
+        let c = model.ChatKey.new(w.id, "C1")
+        ask(mut w, 1, .Send { out: words("a", ""), local: "local:1" })
+        ask(mut w, 2, .Send { out: words("b", ""), local: "local:2" })
+        ask(mut w, 3, .SetTopic { chat: c.clone(), text: "x" })
+        ask(mut w, 4, .Search { text: "x", chat: "", files: false, sort: .Newest, next: "" })
+        ask(mut w, 5, .Feed { kind: .Activity { tab: .All, unread: false }, more: false })
+        ask(mut w, 6, .Read { place: c.place(), to: 1766000000000000, how: .Tell })
+        ask(mut w, 7, .Open(c.place()))
+        ask(mut w, 8, .Feed { kind: .Later, more: false })
+        ask(mut w, 9, .ChatInfo(c.clone()))
+        if expires { w.expire("token_revoked"); w.expire("token_revoked") }
+        w.lost()
+        for n in 1u64..10u64 { let got = "$n ${answers(w, n).len()}"; assert got == "$n 1" }
+        assert w.open.is_empty()
+        let told: u32 = 0
+        for e in w.up { if e.event is .Conn(.Expired { .. }) { told += 1 } }
+        assert told == (if expires { 1 } else { 0 })
+    }
+}
+
+test "a chat posts one message at a time, and another thread does not wait" {
+    let w = ready_space()
+    ask(mut w, 1, .Send { out: words("a", ""), local: "local:1" })
+    ask(mut w, 2, .Send { out: words("b", ""), local: "local:2" })
+    ask(mut w, 3, .Send { out: words("c", "1766000000.000100"), local: "local:3" })
+    let first = calls_of(w, "chat.postMessage")
+    assert first.len() == 2
+    say_back(mut w, first[0], "\"ok\":true,\"body\":{\"ok\":true,\"ts\":\"1766000001.000100\"}")
+    assert answers(w, 1) == ["done"]
+    assert calls_of(w, "chat.postMessage").len() == 2
+    say_back(mut w, first[0], "\"ok\":true,\"body\":{\"ok\":true,\"ts\":\"1766000001.000100\"}")
+    assert answers(w, 1).len() == 1
+}
+
+test "a lost write is looked for, told as unknown, and not sent twice" {
+    let w = ready_space()
+    ask(mut w, 1, .Send { out: words("a", ""), local: "local:1" })
+    let token = ""
+    if w.kept.get_view("local:1") is .Some(p) { token = p.token.clone() }
+    say_back(mut w, calls_of(w, "chat.postMessage")[0], "\"ok\":false,\"error\":\"network\",\"uncertain\":true")
+    assert answers(w, 1).is_empty()
+    say_back(mut w, calls_of(w, "conversations.history")[0], "\"ok\":true,\"body\":{\"ok\":true,\"messages\":[]}")
+    assert answers(w, 1) == ["ProblemKind.Unknown"]
+    ask(mut w, 2, .Retry(model.ChatKey.new(w.id, "C1").msg("local:1")))
+    assert calls_of(w, "chat.postMessage").is_empty()
+    say_back(mut w, calls_of(w, "conversations.history")[0], "\"ok\":true,\"body\":{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U0ME\",\"text\":\"a\",\"ts\":\"1766000001.000100\",\"client_msg_id\":\"$token\"}]}")
+    assert answers(w, 2) == ["done"]
+    assert w.up.any({ e => e.event is .Sent { .. } })
+    assert calls_of(w, "chat.postMessage").is_empty()
+}
+
+test "a message that comes during the fetch stays, and a deleted one does not come back" {
+    let w = ready_space()
+    w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"channel_joined\",\"channel\":{\"id\":\"C1\",\"name\":\"one\",\"is_channel\":true}}}")
+    ask(mut w, 1, .Open(model.ChatKey.new(w.id, "C1").place()))
+    w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"message\",\"channel\":\"C1\",\"user\":\"U2\",\"text\":\"live\",\"ts\":\"1766000005.000100\"}}")
+    w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"message\",\"subtype\":\"message_deleted\",\"channel\":\"C1\",\"deleted_ts\":\"1766000002.000100\"}}")
+    let h = calls_of(w, "conversations.history")
+    say_back(mut w, h[0], "\"ok\":true,\"body\":{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U2\",\"text\":\"gone\",\"ts\":\"1766000002.000100\"},{\"type\":\"message\",\"user\":\"U2\",\"text\":\"old\",\"ts\":\"1766000001.000100\"}]}")
+    let ids: Vec<str> = []
+    for e in w.up { if e.event is .Page(p) { for m in p.msgs { ids.push(m.key.id.clone()) } } }
+    assert ids.contains("1766000005.000100") && ids.contains("1766000001.000100")
+    assert !ids.contains("1766000002.000100")
+}
+
+test "a read says so, a write does not, and the secret goes only in creds" {
+    let w = ready_space()
+    w.start()
+    ask(mut w, 1, .SetTopic { chat: model.ChatKey.new(w.id, "C1"), text: "x" })
+    ask(mut w, 2, .ChatInfo(model.ChatKey.new(w.id, "C1")))
+    for l in w.out {
+        assert l.contains("\"op\":\"creds\"") == l.contains("secret")
+        if l.contains("conversations.setTopic") { assert !l.contains("\"read\"") }
+        if l.contains("conversations.info") { assert l.contains("\"read\":true") }
+    }
+    assert w.scrub("bad xoxc-secret-token here") == "bad [token] here"
+    assert w.scrub("other xoxp-1 here") == "[hidden]"
+}
+
+test "bad lines and deep trees are dropped" {
+    let w = ready_space()
+    let deep = ""
+    for _ in 0..200 { deep.push("[") }
+    for l in ["", "x", "[]", "{\"ws\":3}", "{\"id\":-4}", "{\"ws\":\"msg\",\"data\":{\"type\":\"message\"}}", "{\"ws\":\"msg\",\"data\":{\"type\":\"message\",\"channel\":\"C1\",\"ts\":\"y\",\"blocks\":$deep"] { w.line(l) }
+    assert w.phase == .Up
+}
+
+test "the sign-in takes only what looks like a token and a team" {
+    assert is_token("xoxc-1-abcDEF") && !is_token("xoxc-1 --x aaaa") && !is_token("abc-1-abcDEF1") && !is_token("xoxc")
+    assert is_team("T0DEMO") && !is_team("../T0") && !is_team("")
+    assert after("qml: SLACKQS-STATUS hello", "SLACKQS-STATUS ") == "hello"
+    assert after("nothing", "SLACKQS-STATUS ") == ""
+}

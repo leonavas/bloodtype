@@ -1,0 +1,72 @@
+namespace slack
+
+const MAX_LINE: u64 = 25165824
+const TAIL: u64 = 96
+
+/// A helper process and its lines. A line above the limit is dropped, and its request gets an error.
+struct Proc {
+    child: native.Child
+    buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    scanned: u64 = 0
+    skipping: bool = false
+    /// The pipe was full: some bytes still wait.
+    waiting: bool = false
+}
+
+fn Proc.spawn(argv: Vec<str>) -> Proc needs { native.Sys } { Proc { child: native.Child.spawn(argv) } }
+
+fn Proc.lines(mut p: Proc) -> Vec<str> needs { native.Sys } {
+    let out: Vec<str> = []
+    if p.child.fd < 0 { return move out }
+    let _ = p.child.bytes(mut p.buf, 4194304)
+    cut_lines(mut p, mut out)
+    move out
+}
+
+fn cut_lines(mut p: Proc, mut out: Vec<str>) {
+    let start: u64 = 0
+    let v = p.buf.view_of()
+    let skipping = p.skipping
+    for i in p.scanned..v.len() {
+        if v[i] == 10 {
+            if skipping || i - start > MAX_LINE {
+                let from = if i - start > TAIL { i - TAIL } else { start }
+                out.push(too_large(std.text.from_utf8_lossy(v[from..i])))
+            } else if i > start { out.push(std.text.from_utf8_lossy(v[start..i])) }
+            skipping = false
+            start = i + 1
+        }
+    }
+    let left = v.len() - start
+    if left > MAX_LINE { skipping = true; start = v.len() - TAIL; left = TAIL }
+    p.skipping = skipping
+    p.buf.consume(start)
+    p.scanned = left
+}
+
+/// The transport writes the id at the end of an answer.
+fn too_large(end: str) -> str {
+    let at = std.text.rfind(end, "\"id\":") ?? end.len()
+    let id: str = ""
+    for i in std.num.min(at + 5, end.len())..end.len() {
+        let c = end.byte(i)
+        if c >= 48 && c <= 57 { id.push(end[i..i + 1]) } else { break }
+    }
+    if id.is_empty() { return "{}" }
+    "{\"id\":$id,\"ok\":false,\"error\":\"too_large\"}"
+}
+
+fn Proc.none() -> Proc { Proc { child: native.Child.of_fd(-1) } }
+fn Proc.on(p: Proc) -> bool { p.child.fd >= 0 }
+fn Proc.gone(p: Proc) -> bool { !p.child.open }
+
+fn Proc.send(mut p: Proc, line: str) needs { native.Sys } { if p.on() { p.child.send(line) } }
+fn Proc.flush(mut p: Proc) needs { native.Sys } { p.waiting = p.on() && p.child.flush() }
+
+/// `dead` collects what `Hub.reap` has to wait for.
+fn Proc.stop(mut p: Proc, mut dead: Vec<u32>) needs { native.Sys } {
+    if p.child.pid > 1 { native.Sys.kill(p.child.pid, 15); dead.push(p.child.pid) }
+    p.child.close()
+    p.child.pid = 0
+    p.waiting = false
+}

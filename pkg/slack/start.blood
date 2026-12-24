@@ -1,0 +1,658 @@
+namespace slack
+
+const USER_FIELDS: str = "{\"members\":[\"id\",\"name\",\"is_bot\",\"deleted\",\"tz_offset\",\"tz_label\",\"is_restricted\",\"is_ultra_restricted\",\"is_admin\",\"profile.display_name\",\"profile.real_name\",\"profile.bot_id\",\"profile.api_app_id\",\"profile.image_72\",\"profile.image_192\",\"profile.image_512\",\"profile.image_1024\",\"profile.title\",\"profile.email\",\"profile.phone\",\"profile.status_emoji\",\"profile.status_text\",\"profile.status_expiration\"]}"
+const CHANNEL_FIELDS: str = "{\"channels\":[\"id\",\"name\",\"is_channel\",\"is_private\",\"is_member\",\"is_archived\",\"is_general\",\"is_ext_shared\",\"num_members\",\"topic.value\",\"purpose.value\",\"created\",\"creator\"]}"
+const QUICK_PREFS: str = "frecency,user_customized_quick_reactions_display_feature,user_customized_quick_reactions_use_frequently_used_emoji,user_customized_quick_reactions_has_customized,user_customized_quick_reactions_emoji_1,user_customized_quick_reactions_emoji_2,user_customized_quick_reactions_emoji_3,preferred_skin_tone"
+
+/// Types the transport drops: nothing here depends on them. It drops everything without a type too.
+const QUIET: str = "[\"pong\",\"desktop_notification\",\"reconnect_url\",\"accounts_changed\",\"file_shared\",\"file_public\",\"file_unshared\",\"file_change\",\"file_created\",\"file_deleted\",\"file_comment_added\",\"file_comment_edited\",\"file_comment_deleted\",\"member_joined_channel\",\"member_left_channel\",\"channel_history_changed\",\"group_history_changed\",\"im_history_changed\",\"user_huddle_changed\",\"sh_room_join\",\"sh_room_leave\",\"sh_room_update\",\"huddle_updated\",\"subteam_created\",\"subteam_updated\",\"subteam_members_changed\",\"apps_changed\",\"apps_installed\",\"apps_uninstalled\",\"commands_changed\",\"bot_added\",\"bot_changed\",\"team_profile_change\",\"team_profile_reorder\",\"team_profile_delete\",\"user_read_only_channels\",\"draft_create\",\"draft_update\",\"draft_delete\",\"drafts_updated\"]"
+
+/// Starts over with the credentials it has. What is on screen stays.
+fn Space.start(mut w: Space) {
+    w.out.push(Args.new().put("op", "creds").put("token", w.token).put("cookie", w.cookie).done())
+    w.phase = .Auth
+    w.socket = .Down
+    w.reason = ""
+    w.counted = false
+    w.convs_done = false
+    w.convs_busy = false
+    w.timers.clear()
+    w.drop_waiting(Fault { kind: .Offline, code: "transport" })
+    w.idle.clear()
+    w.asked.clear()
+    w.cool.clear()
+    if !(w.conn is .Offline | .Degraded) { w.set_conn(.Connecting) }
+    w.call("auth.test", Args.new(), .Auth)
+}
+
+fn Space.tell_account(mut w: Space) {
+    w.tell(.AccountInfo { name: w.name.clone(), detail: w.domain.clone(), pic: remote(w.icon), me: w.me.clone(), url: w.url.clone(), paid: w.paid, admin: w.admin, business: false })
+}
+
+fn Space.refresh_conn(mut w: Space) {
+    match w.phase {
+        .Off | .Auth | .Expired => {}
+        .Loading => {
+            let n: u32 = 10
+            if w.convs_done { n += 40 }
+            if w.counted { n += 20 }
+            if w.people_done { n += 20 }
+            w.set_conn(.Syncing { percent: n })
+        }
+        .Up => w.set_conn(if w.socket == .Up { .Ready } else if !w.ever_up && w.backoff == 2 && !w.net_down { .Syncing { percent: 95 } } else if w.net_down { .Offline } else { .Degraded })
+    }
+}
+
+fn Space.loaded(mut w: Space) {
+    if w.phase == .Loading && w.convs_done && w.counted { w.phase = .Up; w.rearm(.Cache, 20 * SEC); w.last_lines() }
+    w.refresh_conn()
+}
+
+fn Space.on_auth(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) {
+        if w.phase == .Expired { return }
+        w.set_conn(if f.kind == .Offline || f.kind == .Limited { .Offline } else { .Failed { code: f.code.clone() } })
+        w.arm(.Auth, 15 * SEC)
+        return
+    }
+    let team = txt(b, "team_id")
+    if !team.is_empty() && team != w.team { w.expire("wrong_team"); return }
+    w.me = txt_max(b, "user_id", 64)
+    w.url = safe_link(txt(b, "url"))
+    w.name = txt_max(b, "team", 200)
+    w.domain = domain_of(w.url)
+    w.tell_account()
+    if w.replay { return }
+    w.phase = .Loading
+    w.refresh_conn()
+    w.connect()
+    w.load_convs()
+    w.load_users()
+    w.call("client.counts", Args.new(), .Counts)
+    w.call("client.userBoot", Args.new(), .Boot)
+    w.call("users.prefs.get", Args.new(), .Prefs)
+    w.load_sections()
+    w.later("users.getPresence", Args.new(), .MyPresence)
+    w.later("dnd.info", Args.new(), .MyDnd)
+    w.later("team.info", Args.new(), .Team)
+    w.later("emoji.list", Args.new(), .Emoji)
+    w.later("users.prefs.get", Args.new().put("prefs", QUICK_PREFS), .EmojiUse)
+    w.later("commands.list", Args.new(), .Commands)
+    w.later("users.priority.list", Args.new(), .Vips)
+    w.load_later()
+    w.load_threads()
+    w.load_scheduled()
+    w.arm(.Directory, 5 * SEC)
+    w.arm(.Minute, 60 * SEC)
+    w.arm(.Users, 3600 * SEC)
+}
+
+fn domain_of(url: str) -> str {
+    let at = url.find("://") ?? url.len()
+    if at + 3 >= url.len() { return "" }
+    let rest = url[at + 3..url.len()]
+    clip(rest[0..rest.find(".") ?? rest.len()].clone(), 100)
+}
+
+fn Space.load_users(mut w: Space) {
+    w.users_at = w.mono
+    w.keep_from("users.list")
+    let _ = w.send_call("users.list", Args.new().int("limit", 200).done(), USER_FIELDS, .Users, false)
+}
+
+fn Space.on_users(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.rearm(.Users, 60 * SEC); return }
+    let ps: Vec<model.Person> = []
+    if b.get("members") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) { if w.take_person(n) is .Some(p) { ps.push(move p) } }
+    }
+    if !ps.is_empty() { w.tell(.People(move ps)) }
+    let next = next_cursor(b)
+    if !next.is_empty() && !w.replay {
+        w.later_pick("users.list", Args.new().int("limit", 200).put("cursor", next), USER_FIELDS, .Users)
+        return
+    }
+    if !w.replay { w.people_done = true; w.arm(.Users, 3600 * SEC) }
+    w.name_groups()
+    w.rearm(.PresenceSub, 100 * MS)
+    w.loaded()
+}
+
+/// Group chats have the handles of their people as a name.
+fn Space.name_groups(mut w: Space) {
+    let out: Vec<model.Chat> = []
+    for id in w.convs.keys() {
+        let .Some(c) = w.convs.lookup(id) else { continue }
+        if c.chat.kind != .GroupDirect || c.raw_name.is_empty() { continue }
+        let r = w.group_names(c.raw_name)
+        if r.0 == c.chat.name && r.1 == c.chat.faces { continue }
+        c.chat.name = r.0.clone()
+        c.chat.faces = r.1.clone()
+        out.push(w.put_conv(move c))
+    }
+    if !out.is_empty() { w.tell(.Chats { chats: move out, full: false }) }
+}
+
+fn Space.load_convs(mut w: Space) {
+    if w.convs_busy { w.convs_again = true; return }
+    w.convs_busy = true
+    for c in w.convs.keys() { let _ = w.convs.modify(c) { mut x => x.seen = false } }
+    w.keep_from("users.conversations")
+    w.call("users.conversations", conv_args(""), .Convs)
+}
+fn conv_args(cursor: str) -> Args { Args.new().put("types", "public_channel,private_channel,mpim,im").yes("exclude_archived", false).int("limit", 200).opt("cursor", cursor) }
+
+fn Space.on_convs(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.convs_busy = false; w.arm(.Convs, 15 * SEC); return }
+    let chats: Vec<model.Chat> = []
+    if b.get("channels") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            if txt(n, "id").is_empty() { continue }
+            let c = w.conv_of(n, true)
+            chats.push(w.put_conv(move c))
+        }
+    }
+    let next = next_cursor(b)
+    if !next.is_empty() && !w.replay {
+        w.tell(.Chats { chats: move chats, full: false })
+        w.call("users.conversations", conv_args(next), .Convs)
+        return
+    }
+    if w.replay { w.tell(.Chats { chats: move chats, full: false }); return }
+    for id in w.convs.keys() {
+        let gone = if w.convs.get_view(id) is .Some(c) { !c.seen && c.chat.membership == .Member } else { false }
+        if gone { let _ = w.convs.remove(id) }
+    }
+    w.tell(.Chats { chats: [c.chat.clone() for c in w.convs.values_view()], full: true })
+    w.convs_busy = false
+    w.convs_done = true
+    if !w.early_counts.is_empty() {
+        let d = std.json.Doc.parse_with(std.mem.take(mut w.early_counts), std.json.ParseOptions { max_depth: 96 }) ?? std.json.Doc.new()
+        if !d.is_empty() { w.on_counts(.None, d.root()) }
+    }
+    w.rearm(.PresenceSub, 100 * MS)
+    w.loaded()
+    if w.convs_again { w.convs_again = false; w.arm(.Convs, 2 * SEC) }
+}
+
+fn Space.on_boot(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    if b.get("is_open").is_some() {
+        let open: Set<str> = Set.new()
+        for x in ids_of(b, "is_open", 5000) { let _ = open.insert(x.clone()) }
+        w.open_known = true
+        let out: Vec<model.Chat> = []
+        for id in w.convs.keys() {
+            let .Some(c) = w.convs.lookup(id) else { continue }
+            if !c.chat.kind.is_direct() { continue }
+            let on = open.contains(id) || c.chat.unread.any
+            if on == c.chat.open { continue }
+            c.chat.open = on
+            out.push(w.put_conv(move c))
+        }
+        if !out.is_empty() { w.tell(.Chats { chats: move out, full: false }) }
+        w.open_ids = move open
+    }
+    if b.get("prefs") is .Some(p) {
+        if p.get("show_sidebar_avatars").is_some() { w.prefs.dm_photos = flag(p, "show_sidebar_avatars") }
+        if p.get("sidebar_behavior").is_some() { w.behavior = txt_max(p, "sidebar_behavior", 100) }
+    }
+    if b.get("subteams") is .Some(s) { w.my_groups = ids_of(s, "self", 500) }
+    if b.get("team") is .Some(t) {
+        w.paid = !txt(t, "plan").is_empty()
+        w.enterprise = txt_max(t, "enterprise_id", 64)
+        if t.get("prefs") is .Some(p) {
+            w.admin_quick = ids_of(p, "admin_customized_quick_reactions", 3)
+            w.emoji_only_admins = flag(p, "emoji_only_admins")
+            w.invite_only_admins = flag(p, "invites_only_admins")
+        }
+        w.tell_account()
+    }
+    w.tell_prefs()
+}
+
+fn Space.on_team(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let .Some(t) = b.get("team") else { return }
+    if !txt(t, "name").is_empty() { w.name = txt_max(t, "name", 200) }
+    if t.get("icon") is .Some(i) { w.icon = clip(first_of(i, ["image_132", "image_88", "image_68"]), 2000) }
+    w.saved_info = true
+    w.tell_account()
+}
+
+fn Space.load_counts(mut w: Space) { w.later("client.counts", Args.new(), .Counts) }
+
+fn Space.on_counts(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    w.rearm(.Poll, if w.socket == .Up { 60 * SEC } else { 15 * SEC })
+    if fault.is_some() { return }
+    if !w.convs_done && !w.replay { w.early_counts = std.text.from_utf8_lossy(b.raw_bytes()); return }
+    let out: Vec<model.Chat> = []
+    let news: Vec<(str, str)> = []
+    for key in ["channels", "ims", "mpims"] {
+        let .Some(a) = b.get(key) else { continue }
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let id = txt_max(n, "id", 64)
+            let latest = txt_max(n, "latest", 40)
+            let any = flag(n, "has_unreads")
+            let said = count(n, "mention_count")
+            let .Some(c) = w.convs.lookup(id) else {
+                if (any || said > 0) && w.convs_done && w.asked.insert("adopt/$id") { w.later("conversations.info", Args.new().put("channel", id), .Conv { chat: id, look: .None }) }
+                continue
+            }
+            let direct = c.chat.kind.is_direct()
+            if w.catching && w.counted && at_of(latest) > at_of(c.latest) { news.push((id.clone(), c.latest.clone())) }
+            if at_of(latest) >= at_of(c.latest) { c.latest = latest }
+            c.last_read = txt_max(n, "last_read", 40)
+            let u = model.Unread { any: any || said > 0, count: if direct { std.num.max(said, if any { 1 } else { 0 }) } else { 0 }, mentions: .Some(said), read_to: at_of(c.last_read), latest: at_of(c.latest) }
+            let at = std.num.max(c.chat.at, at_of(c.latest))
+            let open = c.chat.open || (direct && any)
+            if u == c.chat.unread && at == c.chat.at && open == c.chat.open { continue }
+            c.chat.unread = u
+            c.chat.at = at
+            c.chat.open = open
+            out.push(w.put_conv(move c))
+        }
+    }
+    if !out.is_empty() { w.tell(.Chats { chats: move out, full: false }) }
+    if b.get("threads") is .Some(t) {
+        let sum = (flag(t, "has_unreads"), count(t, "mention_count"))
+        if sum != w.thread_sum { w.thread_sum = sum; w.tell(.ThreadTotals { unread: sum.0, mentions: sum.1 }); if w.counted { w.arm(.Threads, 800 * MS) } }
+    }
+    if b.get("activity_v2") is .Some(a) {
+        let total: u32 = 0
+        let it = a.fields()
+        while it.next(a) is .Some(f) { total += std.num.clamp(whole(f.value), 0, 1000000).to_u32() }
+        if total != w.activity_sum { w.activity_sum = total; w.tell(.ActivityTotal { unread: total }) }
+    }
+    if !w.counted { w.counted = true; w.loaded() }
+    for x in news { if news.len() <= 40 { w.later("conversations.history", Args.new().put("channel", x.0).opt("oldest", x.1).int("limit", 20), .Missed { chat: x.0.clone(), since: w.down_at }) } }
+    if w.socket == .Up { w.catching = false }
+}
+
+/// The last line of the chats a list shows first.
+fn Space.last_lines(mut w: Space) {
+    let ids = [c.chat.key.id.clone() for c in w.convs.values_view() if !c.latest.is_empty() && !c.asked && c.chat.open && c.chat.membership == .Member && c.chat.shelf == .Active]
+    ids.sort_by { (a: str, b: str) -> std.Ordering => w.latest_of(b).cmp(w.latest_of(a)) }
+    ids.truncate(40)
+    for id in ids {
+        let _ = w.convs.modify(id) { mut c => c.asked = true }
+        w.later("conversations.history", Args.new().put("channel", id).int("limit", 1), .LastOf(id.clone()))
+    }
+}
+fn Space.latest_of(w: Space, chat: str) -> i64 { if w.convs.get_view(chat) is .Some(c) { at_of(c.latest) } else { 0 } }
+
+fn Space.load_sections(mut w: Space) {
+    w.keep_from("users.channelSections.list")
+    w.keep_from("stars.list")
+    w.call("users.channelSections.list", Args.new(), .Sections)
+    w.call("stars.list", Args.new().int("limit", 200), .Stars { chats: [], files: [] })
+}
+
+fn section_kind(t: str) -> Option<model.SectionKind> {
+    match t {
+        "stars" => .Some(.Starred)
+        "standard" | "custom" => .Some(.Own)
+        "user_group" => .Some(.UserGroup)
+        "channels" | "org_channels" => .Some(.Channels)
+        "direct_messages" => .Some(.Directs)
+        "recent_apps" => .Some(.Apps)
+        "slack_connect" | "shared_channels" => .Some(.External)
+        "silenced" => .Some(.Silenced)
+        _ => .None
+    }
+}
+
+fn Space.on_sections(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let out: Vec<Sec> = []
+    if b.get("channel_sections") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            if out.len() >= 500 { break }
+            let ids: Vec<str> = if n.get("channel_ids_page") is .Some(p) { ids_of(p, "channel_ids", 5000) } else { [] }
+            out.push(Sec { id: txt_max(n, "channel_section_id", 64), kind: txt_max(n, "type", 40), name: slacktext.unescape(txt_max(n, "name", 200)), emoji: bare(txt_max(n, "emoji", 100)), next: txt_max(n, "next_channel_section_id", 64), ids, hidden: flag(n, "is_hidden") })
+        }
+    }
+    w.sections = move out
+    w.tell_sections()
+}
+
+fn Space.tell_sections(mut w: Space) {
+    let out: Vec<model.SectionDef> = []
+    let own = w.section_shows()
+    for s in w.sections {
+        let .Some(kind) = section_kind(s.kind) else { continue }
+        let show = own.lookup(s.id)
+        if show is .Some(x) { if kind == .Directs && x == .Mentions { show = .Some(.Unread) } }
+        if show.is_none() && w.behavior == CUSTOM && w.paid { show = .Some(if kind is .Channels | .Directs | .Apps | .External { .Unread } else { .Active }) }
+        if show.is_none() && w.behavior == "show_mentions_only" && kind == .Directs { show = .Some(.Unread) }
+        out.push(model.SectionDef { id: s.id.clone(), kind, name: s.name.clone(), emoji: if s.emoji.is_empty() { .None } else { .Some(w.emoji(s.emoji)) }, chats: if kind == .Starred { w.stars.clone() } else { s.ids.clone() }, hidden: s.hidden, show })
+    }
+    w.tell(.Sections(move out))
+}
+
+const CUSTOM: str = "hide_read_channels_unless_starred"
+
+fn show_of(s: str) -> Option<model.SectionShow> {
+    match s { "all" => .Some(.All), "active" => .Some(.Active), "hid" => .Some(.Unread), "mentions" => .Some(.Mentions), _ => .None }
+}
+fn show_name(s: model.SectionShow) -> str { match s { .All => "all", .Active => "active", .Unread => "hid", .Mentions => "mentions" } }
+
+/// The filters of each section, when the side bar is set section by section.
+fn Space.section_shows(w: Space) -> Map<str, model.SectionShow> {
+    let out: Map<str, model.SectionShow> = Map.new()
+    if w.behavior != CUSTOM || !w.paid { return out }
+    let d = std.json.Doc.parse(w.section_prefs) ?? std.json.Doc.new()
+    if d.is_empty() { return out }
+    let r = d.root()
+    let it = r.fields()
+    while it.next(r) is .Some(f) { if show_of(txt(f.value, "sidebar")) is .Some(s) { out.insert(f.key_str(), s) } }
+    out
+}
+
+fn Space.on_stars(mut w: Space, move chats: Vec<str>, move files: Vec<model.FeedItem>, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.feed_end(.Starred, fault); return }
+    if b.get("items") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let t = txt(n, "type")
+            if t == "file" {
+                if n.get("file") is .Some(f) { let x = w.file(f); x.starred = true; files.push(model.FeedItem { id: x.id.clone(), at: std.num.max(x.updated, x.created), entry: .File(move x) }) }
+            } else if t == "im" || t == "mpim" || t == "channel" || t == "group" {
+                let id = txt_max(n, "channel", 64)
+                if !id.is_empty() { chats.push(move id) }
+            }
+        }
+    }
+    let next = next_cursor(b)
+    if !next.is_empty() && !w.replay && chats.len() + files.len() < 5000 {
+        w.call("stars.list", Args.new().int("limit", 200).put("cursor", next), .Stars { chats: move chats, files: move files })
+        return
+    }
+    w.stars = move chats
+    w.file_stars = move files
+    w.tell(.Feed { kind: .Starred, items: w.file_stars.clone(), append: false, next: "" })
+    w.feed_end(.Starred, .None)
+    w.redress()
+    w.tell_sections()
+}
+
+/// Applies stars and notification levels to every chat, and tells the ones that changed.
+fn Space.redress(mut w: Space) {
+    let out: Vec<model.Chat> = []
+    for id in w.convs.keys() {
+        let .Some(c) = w.convs.lookup(id) else { continue }
+        let was = (c.chat.favorite, c.chat.mute, c.chat.notify, c.chat.hidden)
+        w.dress(mut c)
+        c.chat.hidden = c.chat.person == "USEARCH" || c.chat.person == "UCHANNELEXPERT" || (c.chat.person == "USLACKBOT" && w.prefs.hide_slackbot)
+        if (c.chat.favorite, c.chat.mute, c.chat.notify, c.chat.hidden) != was { out.push(w.put_conv(move c)) }
+    }
+    if !out.is_empty() { w.tell(.Chats { chats: move out, full: false }) }
+}
+
+fn Space.on_prefs(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let .Some(p) = b.get("prefs") else { return }
+    w.take_notify(txt(p, "all_notifications_prefs"))
+    for id in csv(txt(p, "muted_channels")) { let n = w.notify.lookup(id) ?? (false, ""); w.notify.insert(id.clone(), (true, n.1.clone())) }
+    if p.get("sidebar_behavior").is_some() { w.behavior = txt_max(p, "sidebar_behavior", 100) }
+    if p.get("channel_sections").is_some() { w.section_prefs = txt_max(p, "channel_sections", 200000) }
+    if p.get("enable_slackbot_view").is_some() { w.prefs.hide_slackbot = flag(p, "enable_slackbot_view") }
+    if p.get("show_sidebar_avatars").is_some() { w.prefs.dm_photos = flag(p, "show_sidebar_avatars") }
+    if p.get("highlight_words").is_some() { w.keywords = [k.trim() for k in txt_max(p, "highlight_words", 10000).split(",") if !k.trim().is_empty()] }
+    w.take_quick(p)
+    w.redress()
+    w.tell_prefs()
+    w.tell_sections()
+}
+
+fn Space.take_notify(mut w: Space, text: str) {
+    w.notify.clear()
+    w.prefs.notify = .All
+    let d = std.json.Doc.parse(text) ?? std.json.Doc.new()
+    if d.is_empty() { return }
+    let r = d.root()
+    if r.get("global") is .Some(g) {
+        let l = level_of(txt(g, "global_desktop"))
+        w.prefs.notify = match l { .Inherit => .All, .Nothing => .Mentions, x => x }
+    }
+    let .Some(cs) = r.get("channels") else { return }
+    let it = cs.fields()
+    while it.next(cs) is .Some(f) { w.notify.insert(f.key_str(), (flag(f.value, "muted"), txt_max(f.value, "desktop", 40))) }
+}
+
+fn is_on(p: std.json.DocNode, key: str) -> bool {
+    let .Some(x) = p.get(key) else { return false }
+    (x.as_bool() ?? false) || x.as_str() == .Some("true") || whole(x) > 0
+}
+
+fn Space.take_quick(mut w: Space, p: std.json.DocNode) {
+    for k in csv(QUICK_PREFS) {
+        let .Some(x) = p.get(k) else { continue }
+        let v = if k == "frecency" { txt_max(p, k, 500000) } else if x.is_str() { clip(x.as_str() ?? "", 200) } else if is_on(p, k) { "1" } else { "0" }
+        w.quick.insert(k.clone(), v)
+    }
+}
+
+/// Slack's one click reactions: yours, then the ones of the workspace, then the default.
+fn Space.tell_prefs(mut w: Space) {
+    let used = w.emoji_use()
+    let names: Vec<str> = []
+    let pre = "user_customized_quick_reactions_"
+    let shown = w.quick.lookup("${pre}display_feature") ?? "1"
+    if shown != "0" && shown != "false" {
+        if (w.quick.lookup("${pre}use_frequently_used_emoji") ?? "0") == "1" {
+            for i in 0..std.num.min(used.len(), 3) { names.push(used[i].name.clone()) }
+        } else {
+            let mine = (w.quick.lookup("${pre}has_customized") ?? "1") != "0"
+            let usual = ["white_check_mark", "eyes", "raised_hands"]
+            for i in 0..3u64 {
+                let own = if mine { bare(w.quick.lookup("${pre}emoji_${i + 1}") ?? "") } else { "" }
+                names.push(if !own.is_empty() { own } else if i < w.admin_quick.len() { w.admin_quick[i].clone() } else { usual[i].clone() })
+            }
+        }
+    }
+    w.prefs.quick_reactions = [w.emoji(n) for n in names]
+    w.prefs.emoji_use = used
+    w.prefs.section_show = match w.behavior { "hide_inactive_channels" => .Active, "hide_read_channels" => .Unread, "show_mentions_only" => .Mentions, _ => .All }
+    w.prefs.may_invite = !w.invite_only_admins || w.admin
+    w.prefs.may_add_emoji = !w.emoji_only_admins || w.admin
+    w.tell(.Prefs(w.prefs.clone()))
+}
+
+/// Slack counts the emoji you pick in `frecency`, as "E" and the code points or the name.
+fn Space.emoji_use(w: Space) -> Vec<model.EmojiUse> {
+    let out: Vec<model.EmojiUse> = []
+    let d = std.json.Doc.parse(w.quick.lookup("frecency") ?? "") ?? std.json.Doc.new()
+    if d.is_empty() { return out }
+    let r = d.root()
+    let it = r.fields()
+    while it.next(r) is .Some(f) {
+        let k = f.key_str()
+        if !k.starts_with("E") || k.len() < 2 || out.len() >= 1000 { continue }
+        let n = count(f.value, "count")
+        if n > 0 { out.push(model.EmojiUse { name: used_name(k[1..k.len()].clone()), count: n }) }
+    }
+    out.sort_by { (a: model.EmojiUse, b: model.EmojiUse) -> std.Ordering => b.count.cmp(a.count) }
+    out.truncate(60)
+    out
+}
+
+fn Space.on_emoji(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let .Some(e) = b.get("emoji") else { return }
+    w.names.clear_emoji()
+    let it = e.fields()
+    let n: u32 = 0
+    while it.next(e) is .Some(f) {
+        n += 1
+        if n > 30000 { break }
+        if f.value.as_str() is .Some(v) { w.names.set_emoji(f.key_str(), v) }
+    }
+    w.tell(.Emoji(w.names.custom_emoji()))
+    w.tell_prefs()
+}
+
+fn Space.on_commands(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let .Some(list) = b.get("commands") else { return }
+    let out: Vec<model.SlashCommand> = []
+    let own = " /shrug /me /away /active /status /dnd /topic /open /join /msg /dm "
+    if list.is_array() {
+        let it = list.elems()
+        while it.next(list) is .Some(c) { if out.len() < 3000 { push_command(mut out, c, txt(c, "name"), own) } }
+    } else {
+        let it = list.fields()
+        while it.next(list) is .Some(f) { if out.len() < 3000 { push_command(mut out, f.value, f.key_str(), own) } }
+    }
+    w.commands = out.clone()
+    w.tell(.Slash(move out))
+}
+fn push_command(mut out: Vec<model.SlashCommand>, c: std.json.DocNode, name: str, own: str) {
+    if name.is_empty() { return }
+    let n = if name.starts_with("/") { clip(name.clone(), 100) } else { clip("/$name", 100) }
+    let local = own.contains(" $n ")
+    let threads = if local { n != "/me" } else { txt(c, "type") != "app" || flag(c, "is_runnable_from_thread") }
+    out.push(model.SlashCommand { name: n, usage: txt_max(c, "usage", 300), about: txt_max(c, "desc", 300), threads, local })
+}
+
+fn Space.on_vips(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let out: Vec<str> = []
+    if b.get("users") is .Some(u) {
+        let it = u.fields()
+        while it.next(u) is .Some(f) { let v = f.value; let e = v.elems(); while e.next(v) is .Some(x) { if x.as_str() is .Some(s) { if out.len() < 1000 { out.push(move s) } } } }
+    }
+    w.vips = out.clone()
+    w.tell(.Vips(move out))
+}
+
+fn Space.load_directory(mut w: Space) {
+    w.later_pick("conversations.list", Args.new().put("types", "public_channel").yes("exclude_archived", false).int("limit", 1000), CHANNEL_FIELDS, .Directory { items: [] })
+}
+
+fn Space.on_directory(mut w: Space, move items: Vec<model.FeedItem>, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.rearm(.Directory, 600 * SEC); w.feed_end(.Directory, fault); return }
+    let chats: Vec<model.Chat> = []
+    if b.get("channels") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            if txt(n, "id").is_empty() { continue }
+            let c = w.conv_of(n, false)
+            let chat = w.put_conv(move c)
+            items.push(model.FeedItem { id: chat.key.id.clone(), at: chat.created, entry: .Channel(chat.clone()) })
+            chats.push(move chat)
+        }
+    }
+    w.tell(.Chats { chats: move chats, full: false })
+    let next = next_cursor(b)
+    if !next.is_empty() && items.len() < 50000 {
+        w.later_pick("conversations.list", Args.new().put("types", "public_channel").yes("exclude_archived", false).int("limit", 1000).put("cursor", next), CHANNEL_FIELDS, .Directory { items: move items })
+        return
+    }
+    items.sort_by { (a: model.FeedItem, b: model.FeedItem) -> std.Ordering => channel_name(a).cmp(channel_name(b)) }
+    w.directory = items.clone()
+    w.tell(.Feed { kind: .Directory, items: move items, append: false, next: "" })
+    w.feed_end(.Directory, .None)
+    w.rearm(.Directory, 21600 * SEC)
+}
+fn channel_name(x: model.FeedItem) -> str { if x.entry is .Channel(c) { c.name.clone() } else { "" } }
+
+fn window_of(n: std.json.DocNode, now: i64) -> model.Pause {
+    if flag(n, "snooze_enabled") {
+        let end = moment(num(n, "snooze_endtime"))
+        if end > now { return model.Pause { until: end } }
+    }
+    let from = moment(num(n, "next_dnd_start_ts"))
+    let to = moment(num(n, "next_dnd_end_ts"))
+    if flag(n, "dnd_enabled") && from <= now && to > now { return model.Pause { until: to, by_user: false } }
+    model.Pause {}
+}
+
+fn Space.on_dnd(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    let p = window_of(b, w.now)
+    if p != w.pause || !w.pause_known { w.pause = p; w.pause_known = true; w.tell(.MyPause(p)) }
+}
+
+fn Space.on_dnd_of(mut w: Space, who: str, n: std.json.DocNode) { w.tell(.Paused { person: who.clone(), pause: window_of(n, w.now) }) }
+
+fn Space.on_my_presence(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { return }
+    w.away = flag(b, "manual_away")
+    w.tell(.MyPresence(if txt(b, "presence") == "active" { .Active } else { .Away }))
+}
+
+fn Space.partners(w: Space, max: u64) -> Vec<str> {
+    let out = [c.chat.person.clone() for c in w.convs.values_view() if c.chat.kind == .Direct && c.chat.open && !c.chat.person.is_empty()]
+    for x in w.watched { if !out.contains(x) { out.push(x.clone()) } }
+    out.sort()
+    out.dedup()
+    out.truncate(max)
+    out
+}
+
+/// Asks for the presence of the open direct chats, when the set changed.
+fn Space.subscribe(mut w: Space) {
+    if w.socket != .Up || w.me.is_empty() { return }
+    let ids = w.partners(99)
+    ids.push(w.me.clone())
+    let key = std.text.join(ids, ",")
+    if key == w.sub_key { return }
+    w.sub_key = key
+    w.ws("{\"type\":\"presence_sub\",\"ids\":${json_list(ids)}}")
+}
+
+const KEPT: str = " users.list users.conversations users.channelSections.list stars.list client.userBoot emoji.list auth.test "
+
+fn Space.keep_from(mut w: Space, method: str) { w.cached.retain { x => x.0 != method } }
+
+fn Space.keep(mut w: Space, method: str, ok: bool, b: std.json.DocNode) {
+    if !ok || w.replay || !KEPT.contains(" $method ") { return }
+    if method == "client.userBoot" || method == "emoji.list" || method == "auth.test" { w.keep_from(method) }
+    let raw = std.text.from_utf8_lossy(b.raw_bytes())
+    if raw.len() > 4000000 { return }
+    w.cached.push((method.clone(), move raw))
+}
+
+/// Shows lists from the last run. Network answers replace them.
+fn Space.recall(mut w: Space, text: str) {
+    w.replay = true
+    for l in text.lines() {
+        let d = std.json.Doc.parse_with(l, std.json.ParseOptions { max_depth: 96 }) ?? std.json.Doc.new()
+        if d.is_empty() { continue }
+        let n = d.root()
+        let .Some(b) = n.get("b") else { continue }
+        let fine: Option<Fault> = .None
+        match txt(n, "m") {
+            "auth.test" => w.on_auth(fine, b)
+            "users.list" => w.on_users(fine, b)
+            "users.conversations" => w.on_convs(fine, b)
+            "users.channelSections.list" => w.on_sections(fine, b)
+            "stars.list" => w.on_stars([], [], fine, b)
+            "client.userBoot" => w.on_boot(fine, b)
+            "emoji.list" => w.on_emoji(fine, b)
+            "conversations.history" => {
+                let chat = txt_max(n, "c", 64)
+                let msgs = w.messages(b, chat)
+                w.tell(.Page(model.Page { place: model.ChatKey.new(w.id, chat).place(), msgs: move msgs, older: true, cached: true }))
+            }
+            _ => {}
+        }
+    }
+    w.replay = false
+    w.asked.clear()
+    w.idle.clear()
+}
+
+fn Space.memo(w: Space) -> str {
+    let out = std.bytes.Bytes.new()
+    for m in ["auth.test", "users.list", "users.conversations", "client.userBoot", "users.channelSections.list", "stars.list", "emoji.list"] {
+        for x in w.cached { if x.0 == m { out.push_str(Args.new().put("m", m).raw("b", x.1).done()); out.push_byte(10) } }
+    }
+    for x in w.pages { out.push_str(Args.new().put("m", "conversations.history").put("c", x.0).raw("b", x.1).done()); out.push_byte(10) }
+    out.to_str() ?? ""
+}

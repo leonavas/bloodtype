@@ -12,6 +12,7 @@ pub enum Msg {
 pub struct Undo { asks: Vec<bloody.base.Ask> }
 
 pub struct State {
+    signing: slack.SignIn = .Idle
     c: bloody.base.Ctx
     st: store.Store
     net: bloody.net.Net
@@ -223,7 +224,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
 
 fn State.save(mut s: State) { s.save_at = s.ns + 1200000000 }
 
-fn State.visit(mut s: State, i: u64) needs { native.Sys } {
+fn State.visit(mut s: State, i: u64) needs { native.Sys, std.sys.Fs } {
     let key = s.st.chats[i].chat.key.clone()
     if s.st.front != i { s.x.profile.at = .None; bloody.chat.turn(mut s.x.thread, .None); bloody.write.turn(mut s.x.reply, .None, s.st) }
     s.st.go(i)
@@ -288,6 +289,12 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Find(text) => bloody.palette.show(mut s.x.palette, bloody.palette.Show { text }, s.st, s.c, mut more)
                 .AddAccount => bloody.login.show(mut s.x.login, .Choose, s.st, s.c, mut more)
                 .SignIn(a) => bloody.login.show(mut s.x.login, .Account(a), s.st, s.c, mut more)
+                .Begin(x) => { s.net.made = .None; s.net.begin(mut s.st, x) }
+                .Forget { account, wipe } => {
+                    if s.st.front != store.NONE { if s.st.chats[s.st.front].chat.key.account == account { s.leave() } }
+                    if s.x.rail.account == .Some(account) { s.go(.None, .Home) }
+                    s.net.forget(mut s.st, account, wipe)
+                }
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
@@ -314,6 +321,12 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         let more: Vec<bloody.base.Ask> = []
         for p in problems { more.push(.Toast { text: bloody.base.problem(s.c.l, p), tone: .Alert, undo: .None }) }
         for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a; s.x.heard(from, .Answer { tag, outcome: move outcome }, s.st, s.c, mut more) }
+        let signing = s.net.sign_in()
+        if signing != s.signing || s.net.made.is_some() {
+            s.signing = signing.clone()
+            s.x.heard(.Login, .SignIn { state: move signing, made: s.net.made }, s.st, s.c, mut more)
+            s.net.made = .None
+        }
         let notes = std.mem.replace(mut s.st.notes, [])
         if !notes.is_empty() {
             bloody.system.news(mut s.x.system, notes, s.st, s.c, mut more)
@@ -416,6 +429,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         }
         .Window(i) => if i.w > 0.0 {
             s.st.set_focused(i.focused || s.headless)
+            s.net.focus(s.st.focused, 0)
             if s.c.w != i.w || s.c.h != i.h {
                 s.c.w = i.w
                 s.c.h = i.h
@@ -462,7 +476,7 @@ fn setup(is_demo: bool, lang: str, many: u64) -> bloody.net.Setup needs { std.sy
     let helpers = std.sys.Env.var("BLOODY_HELPERS") ?? "helpers"
     if is_demo {
         let d = "$run/bloody-chat-demo"
-        return bloody.net.Setup { demo: true, config: "$d/config", data: "$d/data", cache: "$d/cache", runtime: d.clone(), helpers, lang: lang.clone(), many }
+        return bloody.net.Setup { demo: true, config: "$d/config", data: "$d/data", cache: "$d/cache", runtime: d.clone(), helpers, lang: lang.clone(), fake: many > 0, many }
     }
     bloody.net.Setup { demo: false, config: "${dir_of("XDG_CONFIG_HOME", ".config")}/bloody-chat", data: "${dir_of("XDG_DATA_HOME", ".local/share")}/bloody-chat", cache: "${dir_of("XDG_CACHE_HOME", ".cache")}/bloody-chat", runtime: "$run/bloody-chat", helpers, lang: lang.clone() }
 }
@@ -475,6 +489,7 @@ pub fn main() -> u8 {
         let peer: i32 = -1
         let many = if args.contains("--many") { 10000u64 } else { 0u64 }
         let dirs = setup(is_demo, "", many)
+        if args.contains("--fake") { dirs.fake = is_demo }
         if !is_demo {
             let _ = try { std.sys.Fs.create_dir_mode(dirs.runtime, 448)? } catch { _ => {} }
             match native.single_instance("${dirs.runtime}/app.sock", "show") { .First(fd) => peer = fd, .Second => return 0 }
@@ -497,10 +512,11 @@ pub fn main() -> u8 {
             let w1 = fork { bloody.pics.worker(jobs, done, waker) }
             let w2 = fork { bloody.pics.worker(jobs, done, waker) }
             let st = store.Store.new(std.sys.Clock.wall().ns / 1000)
+            let net = bloody.net.Net.new(dirs, mut st)
             let x = Views.new(mut st)
             let s = State {
                 c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), demo: is_demo, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
-                st: move st, net: bloody.net.Net.new(dirs), x: move x, set, cfg, picker: bloody.os.Picker.new(), waker, headless: script.headless
+                st: move st, net: move net, x: move x, set, cfg, picker: bloody.os.Picker.new(), waker, headless: script.headless
                 theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig")), peer_fd: peer
             }
             s.minute()
@@ -551,6 +567,7 @@ pub fn main() -> u8 {
                 was = ui.WindowHost.now_ns()
             }
             r.close()
+            s.net.close()
             if keep && times.len() > 0 {
                 times.sort()
                 let n = times.len()

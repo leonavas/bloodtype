@@ -1,0 +1,564 @@
+namespace slack
+
+const MANAGER: str = "Rl0A"
+
+/// Every command ends with one Done, Reply or Problem, here or when its last call is answered.
+fn Space.issue(mut w: Space, move r: model.Request) {
+    let req = r.id
+    if req.n != 0 { let _ = w.open.insert(req.n) }
+    if w.phase == .Expired && !(r.command is .Connect | .LinkTo(_) | .Discard { .. } | .Read { .. }) { w.fault(req, Fault { kind: .NotAllowed, code: "expired" }); return }
+    match move r.command {
+        .Connect => { if w.phase is .Up | .Loading { w.connect() } else { w.start() }; w.done(req) }
+        .Reload => { if w.phase is .Up | .Loading { w.reload_all() } else { w.start() }; w.done(req) }
+
+        .Open(p) => w.open_place(req, p)
+        .Load { place, range } => if place.root.is_empty() { w.load_page(place.chat.id, range, req) } else { w.load_thread(place.chat.id, place.root, range, req) }
+        .AskOlder(_) => w.reply(req, .Asked(false))
+        .Watch(chat) => { w.watch(chat.id); w.done(req) }
+        .Read { place, to, .. } => w.read(req, place, to)
+        .ReadAll => w.read_all(req)
+        .MarkUnread(chat) => { let ts = if w.convs.get_view(chat.id) is .Some(c) { c.latest.clone() } else { "" }; if ts.is_empty() { w.done(req) } else { w.mark_unread(req, chat.id, ts) } }
+        .MarkUnreadFrom(m) => w.mark_unread(req, m.chat.id, m.id)
+        .Typing { place, state } => { if state == .Writing { w.typing(place) }; w.done(req) }
+
+        .Send { out, local } => w.send_out(req, out, local)
+        .SendSnippet { place, title, lang, text, note, local } => w.send_snippet(req, place, title, lang, text, note, local)
+        .Schedule { out, when } => {
+            if !out.files.is_empty() { w.refuse(req, "files_not_scheduled"); return }
+            let t = w.outgoing(out.text)
+            w.call("chat.scheduleMessage", Args.new().put("channel", out.place.chat.id).put("text", t.0).opt("blocks", t.1).put("post_at", "${when / model.SECOND}").opt("thread_ts", out.place.root), .Act { req, then: .Scheduled })
+        }
+        .Unschedule { chat, id } => w.act(req, "chat.deleteScheduledMessage", Args.new().put("channel", chat).put("scheduled_message_id", id), .Scheduled)
+        .CancelUpload { local, .. } => w.cancel_upload(req, local)
+        .Retry { msg } => w.retry(req, msg.id)
+        .Discard { msg } => w.discard(req, msg.id)
+        .Slash { place, name, text } => w.slash(req, place, name, text)
+        .PreviewLink(_) => w.reply(req, .LinkPreview(.None))
+
+        .React { msg, emoji, on } => w.call(if on { "reactions.add" } else { "reactions.remove" }, Args.new().put("channel", msg.chat.id).put("timestamp", msg.id).put("name", emoji.name), .React { req, chat: msg.chat.id.clone(), ts: msg.id.clone() })
+        .Edit { msg, text } => w.edit(req, msg, text)
+        .Delete { chat, ids, .. } => {
+            let b = w.bundle(req, ids.len(), .None)
+            for id in ids { w.call("chat.delete", Args.new().put("channel", chat.id).put("ts", id), .Part(b)) }
+        }
+        .SaveLater { msg, on } => {
+            let key = "${msg.chat.id}/${msg.id}"
+            if on { let _ = w.saved.insert(key) } else { let _ = w.saved.remove(key) }
+            w.act(req, if on { "saved.add" } else { "saved.delete" }, Args.new().put("item_type", "message").put("item_id", msg.chat.id).put("ts", msg.id), .Later)
+        }
+        .Remind { msg, at } => w.act(req, "reminders.add", Args.new().put("text", w.link_to(msg)).put("time", "${at / model.SECOND}"), .None)
+        .Pin { msg, on } => w.act(req, if on { "pins.add" } else { "pins.remove" }, Args.new().put("channel", msg.chat.id).put("timestamp", msg.id), .Pins(msg.chat.id.clone()))
+        .Follow { place, on } => w.act(req, if on { "subscriptions.thread.add" } else { "subscriptions.thread.remove" }, Args.new().put("channel", place.chat.id).put("thread_ts", place.root), .Threads)
+        .Forward { chat, ids, to, note } => w.forward(req, chat, ids, to, note)
+        .RemovePreview { msg, attachment } => w.act(req, "chat.deleteAttachment", Args.new().put("channel", msg.chat.id).put("ts", msg.id).put("attachment", attachment), .None)
+        .LinkTo(m) => { let url = w.link_to(m); w.reply(req, .Link(url)) }
+        .FindMessage(m) => {
+            let key = "${m.chat.id}/${m.id}"
+            if w.memory.lookup(key) is .Some(x) { w.reply(req, .Message(x)); return }
+            let root = if w.traces.get_view(key) is .Some(t) { t.root.clone() } else { "" }
+            w.find_one(m.chat.id, m.id, root, .Reply(req))
+        }
+        .Peek { chat, limit } => {
+            let from = if w.convs.get_view(chat.id) is .Some(c) { c.last_read.clone() } else { "" }
+            w.call("conversations.history", Args.new().put("channel", chat.id).opt("oldest", from).int("limit", std.num.clamp(limit, 1, 50).to_i64()), .Peek { chat: chat.id.clone(), req })
+        }
+        .Act { msg, control, pick, state } => w.app_action(req, msg, control, pick, state)
+        .RefreshWork { msg, id } => w.act(req, "chat.refreshUnfurl", Args.new().put("channel", msg.chat.id).put("ts", msg.id).put("entity_id", id), .None)
+
+        .FavoriteChat { chat, on } => w.star_chat(req, chat.id, on)
+        .MuteChat { chat, until } => w.call("users.prefs.get", Args.new(), .Notify { req, chat: chat.id.clone(), mute: .Some(until != 0), level: .None })
+        .NotifyChat { chat, level } => w.call("users.prefs.get", Args.new(), .Notify { req, chat: chat.id.clone(), mute: .None, level: .Some(level) })
+        .CloseChat(chat) => { let _ = w.open_ids.remove(chat.id); w.act(req, "conversations.close", Args.new().put("channel", chat.id), .Field { chat: chat.id.clone(), field: .Open(false) }) }
+        .OpenWith { people } => w.open_with(req, people, "")
+        .ChatInfo(chat) => w.call("conversations.info", Args.new().put("channel", chat.id).yes("include_num_members", true), .Conv { chat: chat.id.clone(), look: .Profile(req) })
+
+        .CreateChannel { name, private, purpose, section } => w.call("conversations.create", Args.new().put("name", channel_slug(name)).yes("is_private", private), .Created { req, purpose, section })
+        .Join(chat) => w.call("conversations.join", Args.new().put("channel", chat.id), .Joined { req, chat: chat.id.clone() })
+        .Leave(chat) => w.act(req, "conversations.leave", Args.new().put("channel", chat.id), .Left(chat.id.clone()))
+        .Rename { chat, name } => { let n = channel_slug(name); w.act(req, "conversations.rename", Args.new().put("channel", chat.id).put("name", n), .Field { chat: chat.id.clone(), field: .Name(n) }) }
+        .SetTopic { chat, text } => w.act(req, "conversations.setTopic", Args.new().put("channel", chat.id).put("topic", text), .Field { chat: chat.id.clone(), field: .Topic(w.rich(escape(text))) })
+        .SetPurpose { chat, text } => w.act(req, "conversations.setPurpose", Args.new().put("channel", chat.id).put("purpose", text), .Field { chat: chat.id.clone(), field: .Purpose(w.rich(escape(text))) })
+        .RetireChannel { chat, on } => w.act(req, if on { "conversations.archive" } else { "conversations.unarchive" }, Args.new().put("channel", chat.id), .Field { chat: chat.id.clone(), field: .Shelf(if on { .Retired } else { .Active }) })
+        .DeleteChannel(chat) => w.act(req, "conversations.delete", Args.new().put("channel", chat.id), .Gone(chat.id.clone()))
+        .MakePrivate(chat) => w.act(req, "conversations.convertToPrivate", Args.new().put("channel", chat.id), .Field { chat: chat.id.clone(), field: .Kind(.PrivateChannel) })
+        .AddPeople { chat, people } => w.act(req, "conversations.invite", Args.new().put("channel", chat.id).put("users", std.text.join(people, ",")), .None)
+        .RemovePerson { chat, person } => w.act(req, "conversations.kick", Args.new().put("channel", chat.id).put("user", person), .None)
+        .SetManager { chat, person, on } => w.act(req, if on { "admin.roles.addAssignments" } else { "admin.roles.removeAssignments" }, Args.new().put("role_id", MANAGER).put("entity_id", chat.id).put("entity_ids", chat.id).put("user_ids", person), .None)
+        .InvitePeople { emails, channels, note } => w.invite_people(req, emails, std.text.join(channels, ","), note)
+
+        .CreateSection { name, emoji } => w.act(req, "users.channelSections.create", Args.new().put("name", name).opt("emoji", bare(emoji)), .Sections)
+        .RenameSection { id, name, emoji } => {
+            let next = ""
+            for s in mut w.sections { if s.id == id { next = s.next.clone(); s.name = name.clone(); s.emoji = bare(emoji) } }
+            w.tell_sections()
+            w.act(req, "users.channelSections.set", Args.new().put("channel_section_id", id).put("name", name).put("emoji", bare(emoji)).put("next_channel_section_id", next), .Sections)
+        }
+        .DeleteSection { id } => { w.sections.retain { s => s.id != id }; w.tell_sections(); w.act(req, "users.channelSections.delete", Args.new().put("channel_section_id", id), .Sections) }
+        .MoveSection { id, before } => w.move_section(req, id, before)
+        .ShowInSection { id, show } => w.show_in_section(req, id, show)
+        .MoveToSection { chat, section } => w.move_to_section(req, chat.id, section)
+
+        .Profile { person, chat } => w.profile(req, person, chat)
+        .SetMe(f) => w.set_me(req, f)
+        .SetStatus(s) => w.set_status(req, s)
+        .SetPresence { away } => w.set_away(req, away)
+        .PauseUntil { until } => w.set_pause(req, until)
+        .SetVip { person, on } => w.act(req, if on { "users.priority.add" } else { "users.priority.remove" }, Args.new().put("user", person), .Vips)
+        .AddEmoji { name, path } => {
+            let n = bare(name)
+            w.mark("call emoji.add")
+            let _ = w.op("multipart", Args.new().put("method", "emoji.add").raw("fields", Args.new().put("mode", "data").put("name", n).done()).put("path", path).put("field", "image").put("mime", mime_of(path)), .Act { req, then: .Emoji }, 120)
+        }
+
+        .Feed { kind, more } => w.feed(req, kind, more)
+        .ReadActivity { raw, on, .. } => w.read_activity(req, raw, on)
+        .StarFile { id, on } => w.act(req, if on { "stars.add" } else { "stars.remove" }, Args.new().put("file", id), .Stars)
+        .Search { text, chat, files, sort, next } => w.search(req, text, chat, files, sort, next)
+        .ChatLines => w.reply(req, .ChatLines([]))
+
+        .Fetch { id, by_hand, .. } => w.fetch(req, id, by_hand)
+        .SaveFile { id, to } => w.save_file(req, id, to)
+        .Play { msg, .. } => w.play(req, msg)
+        .AppRequest { id } => w.app_request(req, id, .None)
+        .AnswerApp { id, approve } => w.app_request(req, id, .Some(approve))
+        .SignOut => w.done(req)
+        .PairByPhone(_) | .SendSticker { .. } | .Vote { .. } | .Star { .. } | .MessageInfo(_) | .ShelveChat { .. } | .PinChat { .. } | .ClearChat(_) | .DeleteChat(_) | .FavoriteSticker { .. } | .StickerState(_) | .Player(_) => w.unsupported(req)
+    }
+}
+
+fn Space.act(mut w: Space, req: model.RequestId, method: str, move a: Args, move then: Then) { w.call(method, move a, .Act { req, then: move then }) }
+
+fn Space.then(mut w: Space, t: Then) {
+    match t {
+        .None => {}
+        .Sections => w.load_sections()
+        .Convs => w.arm(.Convs, SEC)
+        .Dnd => w.call("dnd.info", Args.new(), .MyDnd)
+        .Later => w.arm(.Later, 300 * MS)
+        .Scheduled => w.load_scheduled()
+        .Emoji => w.call("emoji.list", Args.new(), .Emoji)
+        .Prefs => w.arm(.Prefs, 300 * MS)
+        .Stars => w.arm(.Sections, 300 * MS)
+        .Threads => w.arm(.Threads, 300 * MS)
+        .Vips => w.later("users.priority.list", Args.new(), .Vips)
+        .Me => { let me = w.me.clone(); w.call("users.info", Args.new().put("user", me), .Person { id: me, req: model.RequestId {} }) }
+        .Tickle => if w.socket == .Up { w.tickle() }
+        .Reload(chat) => w.load_newest(chat, model.RequestId {}, "")
+        .Gone(chat) => w.forget(chat)
+        .Left(chat) => w.on_left(chat)
+        .Field { chat, field } => {
+            if field is .Shelf(s) { w.on_retired(chat, s == .Retired) } else { w.change_conv(chat, field.clone()) }
+        }
+        .Pins(chat) => w.later("pins.list", Args.new().put("channel", chat), .Pins { chat: chat.clone(), req: model.RequestId {} })
+    }
+}
+
+fn Space.reload_all(mut w: Space) {
+    w.asked.clear()
+    w.load_convs()
+    w.load_users()
+    w.load_sections()
+    w.load_threads()
+    w.load_later()
+    w.load_scheduled()
+    w.call("client.counts", Args.new(), .Counts)
+    w.call("client.userBoot", Args.new(), .Boot)
+    w.call("users.prefs.get", Args.new(), .Prefs)
+    w.later("emoji.list", Args.new(), .Emoji)
+    w.later("commands.list", Args.new(), .Commands)
+    w.connect()
+    w.refill()
+}
+
+fn Space.open_place(mut w: Space, req: model.RequestId, p: model.Place) {
+    let chat = p.chat.id.clone()
+    let newest = ""
+    if w.fronts.find_index({ o => o.chat == chat && o.root == p.root }) is .Some(i) { if w.fronts.try_remove(i) is .Some(o) { newest = o.newest.clone() } }
+    w.fronts.push(Front { chat: chat.clone(), root: p.root.clone(), newest })
+    if w.fronts.len() > 10 { let _ = w.fronts.try_remove(0) }
+    if !p.root.is_empty() { w.load_thread(chat, p.root, .Newest, req); return }
+    if !w.convs.contains(chat) {
+        w.call("conversations.info", Args.new().put("channel", chat).yes("include_num_members", true), .Conv { chat, look: .Load { root: "", range: .Newest, req, open: true } })
+        return
+    }
+    w.load_newest(chat, req, "")
+    w.later("pins.list", Args.new().put("channel", chat), .Pins { chat: chat.clone(), req: model.RequestId {} })
+    if w.convs.get_view(chat) is .Some(c) { if c.chat.kind == .Direct { w.watch(chat) } }
+}
+
+fn Space.watch(mut w: Space, chat: str) {
+    let who = if w.convs.get_view(chat) is .Some(c) { c.chat.person.clone() } else { "" }
+    if who.is_empty() || who == w.me { return }
+    w.later("users.getPresence", Args.new().put("user", who), .PresenceOf(who.clone()))
+    w.later("dnd.info", Args.new().put("user", who), .DndOf(who.clone()))
+    if w.watched.contains(who) { return }
+    w.watched.push(who)
+    if w.watched.len() > 40 { let _ = w.watched.try_remove(0) }
+    w.arm(.PresenceSub, 200 * MS)
+}
+
+fn Space.typing(mut w: Space, p: model.Place) {
+    if w.socket != .Up || (w.typed_at > 0 && w.mono - w.typed_at < 3 * SEC) { return }
+    w.typed_at = w.mono
+    let n = w.next
+    w.next += 1
+    w.ws(Args.new().int("id", n.to_i64()).put("type", "typing").put("channel", p.chat.id).opt("thread_ts", p.root).done())
+}
+
+fn Space.read_all(mut w: Space, req: model.RequestId) {
+    let todo: Vec<(str, str)> = []
+    for id in w.convs.keys() {
+        let .Some(c) = w.convs.lookup(id) else { continue }
+        if !c.chat.unread.any || c.latest.is_empty() || c.chat.membership != .Member { continue }
+        todo.push((id.clone(), c.latest.clone()))
+        c.last_read = c.latest.clone()
+        c.chat.unread = model.Unread { mentions: .Some(0), read_to: at_of(c.latest), latest: at_of(c.latest) }
+        w.convs.insert(id.clone(), move c)
+    }
+    let b = w.bundle(req, todo.len(), .None)
+    for x in todo { w.call("conversations.mark", Args.new().put("channel", x.0).put("ts", x.1), .Part(b)) }
+    w.rearm(.Counts, 2 * SEC)
+}
+
+fn Space.send_snippet(mut w: Space, req: model.RequestId, place: model.Place, title: str, lang: str, text: str, note: model.Rich, local: str) {
+    if text.trim().is_empty() { w.refuse(req, "no_text"); return }
+    let t = title.trim()
+    let ext = snippet_ext(lang)
+    let name = if t.is_empty() { "snippet.$ext" } else if (t.find(".") ?? 0) > 0 { t.clone() } else { "$t.$ext" }
+    let part = Part { file: model.Upload { path: "", name, caption: t, size: std.bytes.of_str(text).len() }, data: text.clone(), snippet: lang.clone() }
+    w.enqueue(Parcel { local: local.clone(), req, chat: place.chat.id.clone(), root: place.root.clone(), broadcast: false, emote: false, text: w.outgoing(note).0.clone(), blocks: "", token: "", step: .Uploading, parts: [move part] })
+}
+
+fn snippet_ext(lang: str) -> str {
+    match lang {
+        "" | "text" | "auto" => "txt"
+        "python" => "py"
+        "javascript" => "js"
+        "typescript" => "ts"
+        "rust" => "rs"
+        "shell" => "sh"
+        "markdown" => "md"
+        "ruby" => "rb"
+        "kotlin" => "kt"
+        "csharp" => "cs"
+        "cpp" => "cpp"
+        "yaml" => "yml"
+        "perl" => "pl"
+        "haskell" => "hs"
+        x => if x.len() < 12 && std.text.is_ascii(x) && !x.contains("/") { x.clone() } else { "txt" }
+    }
+}
+
+fn Space.edit(mut w: Space, req: model.RequestId, m: model.MsgKey, text: model.Rich) {
+    if text.is_blank() { w.act(req, "chat.delete", Args.new().put("channel", m.chat.id).put("ts", m.id), .None); return }
+    let t = w.outgoing(text)
+    let blocks = if t.1.is_empty() { "[]" } else { t.1.clone() }
+    w.call("chat.update", Args.new().put("channel", m.chat.id).put("ts", m.id).put("text", t.0).put("blocks", blocks), .Edited { req, chat: m.chat.id.clone(), ts: m.id.clone(), text: t.0.clone(), again: blocks != "[]" })
+}
+
+fn Space.link_to(w: Space, m: model.MsgKey) -> str {
+    let base = if w.url.is_empty() { "https://${w.domain}.slack.com/" } else { w.url.clone() }
+    if !base.ends_with("/") { base.push("/") }
+    let url = "${base}archives/${m.chat.id}"
+    if m.id.is_empty() { return url }
+    url.push("/p${m.id.replace(".", "")}")
+    if w.traces.get_view("${m.chat.id}/${m.id}") is .Some(t) { if !t.root.is_empty() { url.push("?thread_ts=${t.root}&cid=${m.chat.id}") } }
+    url
+}
+
+/// Words go as a link, which Slack shows as a quote. Files are shared, because a link to a private chat shows nothing.
+fn Space.forward(mut w: Space, req: model.RequestId, from: model.ChatKey, ids: Vec<str>, to: Vec<model.ChatKey>, note: model.Rich) {
+    let links: Vec<str> = []
+    let files: Vec<str> = []
+    for id in ids {
+        let mine: Vec<str> = []
+        let words = true
+        let key = "${from.id}/$id"
+        if w.traces.get_view(key) is .Some(t) { mine = t.files.clone() }
+        if w.memory.get_view(key) is .Some(m) { words = m.body.any({ b => match b { .Text(r) => !r.is_blank(), .File(_) | .Snippet(_) => false, _ => true } }) }
+        if words || mine.is_empty() { links.push(w.link_to(from.msg(id))) }
+        for f in mine { files.push(f.clone()) }
+    }
+    let said = w.outgoing(note).0.clone()
+    let text = said.clone()
+    if !links.is_empty() { if !text.is_empty() { text.push("\n") }; text.push(std.text.join(links, "\n")) }
+    let each = files.len() + (if text.is_empty() { 0 } else { 1 })
+    let b = w.bundle(req, each * to.len(), .None)
+    for c in to {
+        if !text.is_empty() { w.call("chat.postMessage", Args.new().put("channel", c.id).put("text", text), .Part(b)) }
+        for f in files { w.call("files.share", Args.new().put("file", f).put("channel", c.id), .Part(b)) }
+    }
+}
+
+fn Space.app_action(mut w: Space, req: model.RequestId, m: model.MsgKey, c: model.Control, pick: model.Pick, state: Vec<model.PickState>) {
+    let key = "${m.chat.id}/${m.id}"
+    let t = w.traces.lookup(key) ?? Trace { root: "", mine: false, bot: "", app: "", author: "", files: [], ephemeral: false }
+    let token = "web-${w.now / 1000}"
+    w.acted_at = w.mono
+    w.acted = (m.chat.id.clone(), m.id.clone())
+    if c.kind is .Legacy {
+        w.act(req, "chat.attachmentAction", Args.new().put("payload", slacktext.legacy_json(c, m.chat.id, m.id, t.root, t.ephemeral)).put("client_token", token).opt("service_id", t.bot).opt("app_id", t.app).opt("bot_user_id", if t.author.starts_with("bot:") { "" } else { t.author }), .None)
+        return
+    }
+    let body: Vec<model.Block> = if w.memory.get_view(key) is .Some(x) { x.body.clone() } else { [] }
+    let place = Args.new().put("type", "message").put("message_ts", m.id).put("channel_id", m.chat.id).yes("is_ephemeral", t.ephemeral)
+    let a = Args.new().raw("actions", "[${slacktext.action_json(c, pick, w.now)}]").raw("container", place.done()).put("client_token", token)
+    let s = slacktext.state_json(body, state)
+    if !s.is_empty() { a = Args.raw(move a, "state", s) }
+    w.act(req, "blocks.actions", a.opt("service_id", t.bot).opt("app_id", t.app), .None)
+}
+
+fn channel_slug(name: str) -> str {
+    let out = ""
+    for word in std.text.lower(name.trim()).split(" ") { if !word.is_empty() { if !out.is_empty() { out.push("-") }; out.push(word) } }
+    let clean = ""
+    for i in 0..out.len() {
+        if !out.is_char_boundary(i) { continue }
+        let end = i + 1
+        while end < out.len() && !out.is_char_boundary(end) { end += 1 }
+        let c = out.byte(i)
+        if c >= 128 || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 95 { clean.push(out[i..end]) }
+    }
+    clip(clean, 80)
+}
+
+fn mime_of(path: str) -> str {
+    let p = std.text.lower(path)
+    if p.ends_with(".png") { "image/png" } else if p.ends_with(".gif") { "image/gif" } else if p.ends_with(".webp") { "image/webp" } else { "image/jpeg" }
+}
+
+fn Space.open_with(mut w: Space, req: model.RequestId, people: Vec<str>, say: str) {
+    let ids = [p.clone() for p in people if p != w.me && !p.is_empty()]
+    if ids.is_empty() { ids.push(w.me.clone()) }
+    if ids.len() == 1 {
+        if w.direct_of.lookup(ids[0]) is .Some(chat) {
+            if w.convs.contains(chat) {
+                w.set_open(chat, true)
+                if !say.is_empty() { w.say(model.RequestId {}, chat, "", say, "") }
+                w.reply(req, .Chat(chat))
+                return
+            }
+        }
+    }
+    w.call("conversations.open", Args.new().put("users", std.text.join(ids, ",")).yes("return_im", true), .Opened { req, people: ids, say: say.clone() })
+}
+
+fn Sec.is_own(s: Sec) -> bool { s.kind == "standard" || s.kind == "custom" }
+
+fn Space.star_chat(mut w: Space, req: model.RequestId, chat: str, on: bool) {
+    w.stars.retain { x => x != chat }
+    if on { w.stars.push(chat.clone()) }
+    let from = w.sections.find_index({ s => s.is_own() && s.ids.contains(chat) })
+    let b = w.bundle(req, if on && from.is_some() { 2 } else { 1 }, .Stars)
+    w.call(if on { "stars.add" } else { "stars.remove" }, Args.new().put("channel", chat), .Part(b))
+    if on { if from is .Some(i) {
+        let id = w.sections[i].id.clone()
+        w.sections[i].ids.retain { x => x != chat }
+        w.call("users.channelSections.channels.bulkUpdate", Args.new().put("remove", change_of(id, chat)), .Part(b))
+    } }
+    w.redress()
+    w.tell_sections()
+}
+
+fn change_of(section: str, chat: str) -> str { "[${Args.new().put("channel_section_id", section).raw("channel_ids", json_list([chat.clone()])).done()}]" }
+
+fn Space.move_to_section(mut w: Space, req: model.RequestId, chat: str, section: str) {
+    let to = w.sections.find_index({ s => s.id == section })
+    if to is .Some(i) { if w.sections[i].kind == "stars" { w.star_chat(req, chat, true); return } }
+    let into = if to is .Some(i) { if w.sections[i].is_own() { w.sections[i].id.clone() } else { "" } } else { "" }
+    let from = if w.sections.find_index({ s => s.is_own() && s.ids.contains(chat) }) is .Some(i) { w.sections[i].id.clone() } else { "" }
+    if from == into { from = ""; if w.sections.any({ s => s.id == into && s.ids.contains(chat) }) { into = "" } }
+    let starred = w.stars.contains(chat)
+    w.stars.retain { x => x != chat }
+    for s in mut w.sections { if s.is_own() { s.ids.retain { x => x != chat }; if s.id == section { s.ids.push(chat.clone()) } } }
+    let moves = !into.is_empty() || !from.is_empty()
+    let b = w.bundle(req, (if starred { 1 } else { 0 }) + (if moves { 1 } else { 0 }), .Sections)
+    if starred { w.call("stars.remove", Args.new().put("channel", chat), .Part(b)) }
+    if moves {
+        let a = Args.new()
+        if !into.is_empty() { a = Args.put(move a, "insert", change_of(into, chat)) }
+        if !from.is_empty() { a = Args.put(move a, "remove", change_of(from, chat)) }
+        w.call("users.channelSections.channels.bulkUpdate", move a, .Part(b))
+    }
+    w.redress()
+    w.tell_sections()
+}
+
+fn Space.move_section(mut w: Space, req: model.RequestId, id: str, before: str) {
+    let .Some(at) = w.sections.find_index({ s => s.id == id }) else { w.refuse(req, "section_not_found"); return }
+    if id == before { w.done(req); return }
+    let .Some(s) = w.sections.try_remove(at) else { w.done(req); return }
+    let to = w.sections.find_index({ x => x.id == before }) ?? w.sections.len()
+    let next = if to < w.sections.len() { w.sections[to].id.clone() } else { "" }
+    s.next = next.clone()
+    let out: Vec<Sec> = []
+    for i in 0..w.sections.len() { if i == to { out.push(s.clone()) }; out.push(w.sections[i].clone()) }
+    if to >= w.sections.len() { out.push(move s) }
+    w.sections = move out
+    w.tell_sections()
+    w.act(req, "users.channelSections.set", Args.new().put("channel_section_id", id).put("next_channel_section_id", next), .Sections)
+}
+
+fn Space.usual_show(w: Space, kind: str) -> str {
+    match w.behavior {
+        "hide_inactive_channels" => "active"
+        "hide_read_channels" => "hid"
+        "show_mentions_only" => if kind == "direct_messages" { "hid" } else { "mentions" }
+        _ => if w.behavior == CUSTOM && w.paid { if " channels direct_messages org_channels recent_apps shared_channels slack_connect ".contains(" $kind ") { "hid" } else { "active" } } else { "all" }
+    }
+}
+
+/// With no section it is the rule for all. One section apart from it makes the side bar "custom" for all of them.
+fn Space.show_in_section(mut w: Space, req: model.RequestId, id: str, show: model.SectionShow) {
+    if id.is_empty() {
+        w.behavior = match show { .All => "", .Active => "hide_inactive_channels", .Unread => "hide_read_channels", .Mentions => "show_mentions_only" }
+        w.tell_prefs()
+        w.tell_sections()
+        w.act(req, "users.prefs.set", Args.new().put("name", "sidebar_behavior").put("value", w.behavior), .Prefs)
+        return
+    }
+    let doc = std.json.Doc.parse(w.section_prefs) ?? std.json.Doc.new()
+    let out = Args.new()
+    let differs = false
+    let to_custom = false
+    for pass in 0..2u32 {
+        out = Args.new()
+        for s in w.sections {
+            let entry = Args.new()
+            let own = ""
+            if !doc.is_empty() { if doc.root().get(s.id) is .Some(e) { if e.is_object() {
+                own = txt(e, "sidebar")
+                let it = e.fields()
+                while it.next(e) is .Some(f) { if f.key_str() != "sidebar" { entry = Args.raw(move entry, f.key_str(), std.text.from_utf8_lossy(f.value.raw_bytes())) } }
+            } } }
+            if s.id == id { own = show_name(show) }
+            let usual = w.usual_show(s.kind)
+            if !own.is_empty() && own != usual { differs = true }
+            if pass == 1 && to_custom && own.is_empty() { own = usual }
+            if !own.is_empty() { entry = Args.put(move entry, "sidebar", own) }
+            let e = entry.done()
+            if e != "{}" { out = Args.raw(move out, s.id, e) }
+        }
+        to_custom = differs && w.behavior != CUSTOM
+        if !to_custom { break }
+    }
+    let value = out.done()
+    w.section_prefs = value.clone()
+    let b = w.bundle(req, if to_custom { 2 } else { 1 }, .Prefs)
+    if to_custom { w.behavior = CUSTOM; w.call("users.prefs.set", Args.new().put("name", "sidebar_behavior").put("value", CUSTOM), .Part(b)) }
+    w.call("users.prefs.set", Args.new().put("name", "channel_sections").put("value", value), .Part(b))
+    w.tell_prefs()
+    w.tell_sections()
+}
+
+fn Space.on_notify(mut w: Space, req: model.RequestId, chat: str, mute: Option<bool>, level: Option<model.NotifyLevel>, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let p = b.get("prefs") ?? b
+    let doc = std.json.Doc.parse(txt(p, "all_notifications_prefs")) ?? std.json.Doc.new()
+    let mine = Args.new()
+    let muted = false
+    let desk = ""
+    let rest = Args.new()
+    let chans = Args.new()
+    if !doc.is_empty() {
+        let r = doc.root()
+        let it = r.fields()
+        while it.next(r) is .Some(f) {
+            if f.key_str() != "channels" { rest = Args.raw(move rest, f.key_str(), std.text.from_utf8_lossy(f.value.raw_bytes())); continue }
+            let v = f.value
+            let e = v.fields()
+            while e.next(v) is .Some(c) {
+                if c.key_str() != chat { chans = Args.raw(move chans, c.key_str(), std.text.from_utf8_lossy(c.value.raw_bytes())); continue }
+                let x = c.value
+                muted = flag(x, "muted")
+                desk = txt(x, "desktop")
+                let k = x.fields()
+                while k.next(x) is .Some(y) { if !(y.key_str() == "muted" || (level.is_some() && (y.key_str() == "desktop" || y.key_str() == "mobile"))) { mine = Args.raw(move mine, y.key_str(), std.text.from_utf8_lossy(y.value.raw_bytes())) } }
+            }
+        }
+    }
+    if mute is .Some(on) { muted = on }
+    if level is .Some(l) {
+        desk = match l { .All => "everything", .Mentions => "mentions", .Vips => "vips", .Nothing => "nothing", .Inherit => "default" }
+        mine = Args.put(Args.put(move mine, "desktop", desk), "mobile", desk)
+        muted = false
+    }
+    mine = Args.yes(move mine, "muted", muted)
+    chans = Args.raw(move chans, chat, mine.done())
+    rest = Args.raw(move rest, "channels", chans.done())
+    let list = ""
+    if p.get("muted_channels") is .Some(x) { if x.is_str() {
+        let ids = [i.clone() for i in csv(x.as_str() ?? "") if i != chat]
+        if muted { ids.push(chat.clone()) }
+        list = "=${std.text.join(ids, ",")}"
+    } }
+    w.notify.insert(chat.clone(), (muted, desk))
+    w.redress()
+    w.call("users.prefs.set", Args.new().put("name", "all_notifications_prefs").put("value", rest.done()), .NotifySet { req, muted: list })
+}
+
+fn Space.set_me(mut w: Space, req: model.RequestId, f: model.MyField) {
+    let a = Args.new()
+    match f {
+        .Name(x) | .DisplayName(x) => a = Args.put(move a, "display_name", x)
+        .RealName(x) => a = Args.put(move a, "real_name", x)
+        .Title(x) => a = Args.put(move a, "title", x)
+        .Phone(x) => a = Args.put(move a, "phone", x)
+        .Photo(path) => { w.mark("call users.setPhoto"); let _ = w.op("multipart", Args.new().put("method", "users.setPhoto").raw("fields", "{}").put("path", path).put("field", "image").put("mime", mime_of(path)), .Act { req, then: .Me }, 120); return }
+        .About(_) | .NoPhoto => { w.unsupported(req); return }
+    }
+    w.act(req, "users.profile.set", Args.new().put("profile", a.done()), .Me)
+}
+
+fn Space.set_status(mut w: Space, req: model.RequestId, s: model.Status) {
+    let e = if s.emoji is .Some(x) { if x.name.is_empty() { "" } else { ":${bare(x.name)}:" } } else { "" }
+    let text = s.text.trim()
+    let cut: u64 = 0
+    let n: u32 = 0
+    while cut < text.len() && n < 100 { cut += 1; while cut < text.len() && !text.is_char_boundary(cut) { cut += 1 }; n += 1 }
+    w.act(req, "users.profile.set", Args.new().put("profile", Args.new().put("status_text", text[0..cut]).put("status_emoji", e).int("status_expiration", std.num.max(s.until, 0) / model.SECOND).done()), .Me)
+}
+
+fn Space.set_away(mut w: Space, req: model.RequestId, away: bool) {
+    w.away = away
+    w.act(req, "users.setPresence", Args.new().put("presence", if away { "away" } else { "auto" }), if away { .None } else { .Tickle })
+}
+
+fn Space.set_pause(mut w: Space, req: model.RequestId, until: i64) {
+    if until == 0 { w.act(req, if w.pause.by_user { "dnd.endSnooze" } else { "dnd.endDnd" }, Args.new(), .Dnd); return }
+    let mins = if until < 0 { 525600 } else { std.num.max((until - w.now + 59 * model.SECOND) / (60 * model.SECOND), 1) }
+    w.act(req, "dnd.setSnooze", Args.new().put("num_minutes", "$mins"), .Dnd)
+}
+
+fn Space.profile(mut w: Space, req: model.RequestId, person: str, chat: str) {
+    if person.is_empty() {
+        if chat.is_empty() { w.refuse(req, "user_not_found"); return }
+        w.call("conversations.info", Args.new().put("channel", chat).yes("include_num_members", true), .Conv { chat: chat.clone(), look: .None })
+        w.call("conversations.members", Args.new().put("channel", chat).int("limit", 200), .Members { chat: chat.clone(), req, got: [], pages: 1 })
+        return
+    }
+    if person.starts_with("bot:") { let id = person[4..person.len()].clone(); w.call("bots.info", Args.new().put("bot", id), .Bot { id, req }); return }
+    if person.starts_with("A") { w.call("apps.profile.get", Args.new().put("app", person), .App { id: person.clone(), person: person.clone(), req }); return }
+    w.call("users.info", Args.new().put("user", person), .Person { id: person.clone(), req })
+    if person != w.me {
+        w.later("users.getPresence", Args.new().put("user", person), .PresenceOf(person.clone()))
+        w.later("dnd.info", Args.new().put("user", person), .DndOf(person.clone()))
+    }
+}
+
+fn Space.invite_people(mut w: Space, req: model.RequestId, emails: Vec<str>, channels: str, note: str) {
+    let list = [Args.new().put("email", e).put("type", "regular").put("mode", "manual").done() for e in emails]
+    if list.is_empty() { w.reply(req, .Invites([])); return }
+    let a = Args.new().put("invites", "[${std.text.join(list, ",")}]").put("source", "invite_modal").put("mode", "manual").yes("restricted", false).yes("ultra_restricted", false).yes("email_password_policy_enabled", false)
+    w.call("users.admin.inviteBulk", a.opt("channels", channels).opt("channel_ids", channels).opt("custom_message", note), .Invites { req, emails: emails.clone(), channels: channels.clone(), note: note.clone() })
+}
+
+/// `id` is "<app>_<request>_<team>", as in the callback of the button.
+fn Space.app_request(mut w: Space, req: model.RequestId, id: str, answer: Option<bool>) {
+    let bits = id.replace("whitelist_", "").split("_")
+    if bits.len() < 3 { w.refuse(req, "request_not_found"); return }
+    w.ask_requests(.Requested { req, app: bits[0].clone(), id: bits[1].clone(), team: bits[2].clone(), answer, pages: 1 }, bits[0], bits[2], "")
+}
+fn Space.ask_requests(mut w: Space, move job: Job, app: str, team: str, cursor: str) {
+    w.call("admin.apps.requests.list", Args.new().put(if team.starts_with("E") { "enterprise_id" } else { "team_id" }, team).put("app_ids", app).int("limit", 1000).put("reason", "Fetch approval request for admin resolution from message").opt("cursor", cursor), move job)
+}

@@ -1,0 +1,88 @@
+namespace slack
+
+/// What to do when a command worked.
+enum Then {
+    None, Sections, Convs, Dnd, Later, Scheduled, Emoji, Prefs, Stars, Threads, Me, Tickle, Vips
+    Reload(str)
+    Gone(str)
+    Left(str)
+    Field { chat: str, field: model.ChatField }
+    Pins(str)
+}
+
+/// Who asked for a conversation that was not known.
+enum Look {
+    None
+    Load { root: str, range: model.PageRange, req: model.RequestId, open: bool }
+    Profile(model.RequestId)
+    Reply(model.RequestId)
+}
+
+/// Who waits for one message.
+enum Wanted { Reply(model.RequestId), Feed { kind: model.FeedKind, item: model.FeedItem } }
+
+/// What a call was for. Each command that is waiting keeps its request here.
+enum Job {
+    None
+    Queued(Box<Waiting>)
+    Auth, Team, Boot, Sections, Counts, Prefs, EmojiUse, Emoji, Commands, Vips, MyPresence, MyDnd, TeamDnd, Socket, Rtm
+    Users
+    Convs
+    Stars { chats: Vec<str>, files: Vec<model.FeedItem> }
+    Later { open: Vec<model.FeedItem>, done: Vec<model.FeedItem>, pages: u32 }
+    Scheduled { items: Vec<model.FeedItem> }
+    Directory { items: Vec<model.FeedItem> }
+    ThreadList { items: Vec<model.FeedItem>, pages: u32 }
+    Activity { req: model.RequestId, kind: model.FeedKind, more: bool }
+    FileList { req: model.RequestId, kind: model.FeedKind, page: u32 }
+    SentList { req: model.RequestId, page: u32 }
+    Person { id: str, req: model.RequestId }
+    PresenceOf(str)
+    DndOf(str)
+    Bot { id: str, req: model.RequestId }
+    App { id: str, person: str, req: model.RequestId }
+    Conv { chat: str, look: Look }
+    Members { chat: str, req: model.RequestId, got: Vec<str>, pages: u32 }
+    Managers { chat: str, req: model.RequestId, members: Vec<str> }
+    History { chat: str, range: model.PageRange, req: model.RequestId, floor: str, pages: u32 }
+    Rest { chat: str, id: str, req: model.RequestId, msgs: Vec<model.Message>, older: bool, asked: u64 }
+    Replies { chat: str, root: str, range: model.PageRange, req: model.RequestId, got: Vec<model.Message>, pages: u32, asked: u64 }
+    ReplyTail { chat: str, root: str }
+    LastOf(str)
+    Missed { chat: str, since: i64 }
+    Check { key: str }
+    Peek { chat: str, req: model.RequestId }
+    One { chat: str, ts: str, root: str, deep: bool, wanted: Wanted }
+    Pins { chat: str, req: model.RequestId }
+    Resync { chat: str, ts: str }
+    React { req: model.RequestId, chat: str, ts: str }
+    MineReacted { chat: str, ts: str, name: str, who: str }
+    FileInfo { id: str, chat: str, ts: str, tries: u32 }
+    Act { req: model.RequestId, then: Then }
+    Part(u64)
+    Marked(Mark)
+    ThreadMarked(Mark)
+    Opened { req: model.RequestId, people: Vec<str>, say: str }
+    Created { req: model.RequestId, purpose: str, section: str }
+    Joined { req: model.RequestId, chat: str }
+    Notify { req: model.RequestId, chat: str, mute: Option<bool>, level: Option<model.NotifyLevel> }
+    NotifySet { req: model.RequestId, muted: str }
+    SectionShow { req: model.RequestId, value: str }
+    Invites { req: model.RequestId, emails: Vec<str>, channels: str, note: str }
+    Invite { req: model.RequestId, emails: Vec<str>, at: u64, channels: str, note: str, done: Vec<model.InviteResult> }
+    Search { req: model.RequestId, text: str, chat: str, files: bool, sort: model.Sort, page: u32, star: bool }
+    Inline { req: model.RequestId, text: str, chat: str, page: u32 }
+    InlineSpan { req: model.RequestId, page: Box<model.SearchPage>, want: Vec<str>, left: u32 }
+    Slash { req: model.RequestId }
+    Requested { req: model.RequestId, app: str, id: str, team: str, answer: Option<bool>, pages: u32 }
+    Posted { key: str }
+    Edited { req: model.RequestId, chat: str, ts: str, text: str, again: bool }
+    UploadUrl { key: str, file: u32 }
+    UploadPut { key: str, file: u32, id: str }
+    UploadDone { key: str }
+    Got { id: str }
+    SavedTo { req: model.RequestId }
+    Stream { req: model.RequestId }
+    Cover { id: str }
+    Swept
+}
