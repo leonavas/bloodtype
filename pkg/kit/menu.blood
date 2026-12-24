@@ -1,0 +1,274 @@
+/// One menu for everything: context menus, dropdowns, selects. The state holds what each row
+/// does, so a view opens it with a list and gets the choice back.
+namespace kit
+
+struct Entry<A> {
+    label: str = ""
+    note: str = ""
+    icon: Option<Icon> = .None
+    act: Option<A> = .None
+    keys: str = ""
+    checked: Option<bool> = .None
+    danger: bool = false
+    disabled: bool = false
+    title: bool = false
+    line: bool = false
+}
+/// A row, and the rows of its submenu. One level: the compiler has no recursive generic types.
+pub struct Item<A> { e: Entry<A>, sub: Vec<Entry<A>> = [] }
+
+pub fn item<A>(s: str, move act: A) -> Item<A> { Item { e: Entry { label: s.clone(), act: .Some(move act) } } }
+pub fn item_line<A>() -> Item<A> { Item { e: Entry { line: true } } }
+pub fn item_title<A>(s: str) -> Item<A> { Item { e: Entry { label: s.clone(), title: true } } }
+pub fn item_sub<A>(s: str, move sub: Vec<Item<A>>) -> Item<A> {
+    let rows: Vec<Entry<A>> = []
+    for x in move sub { let Item { e, sub: _ } = move x; rows.push(move e) }
+    Item { e: Entry { label: s.clone() }, sub: move rows }
+}
+pub fn Item.with_icon<A>(move i: Item<A>, ic: Icon) -> Item<A> { i.e.icon = .Some(ic); i }
+pub fn Item.with_keys<A>(move i: Item<A>, ks: str) -> Item<A> { i.e.keys = ks.clone(); i }
+pub fn Item.with_note<A>(move i: Item<A>, s: str) -> Item<A> { i.e.note = s.clone(); i }
+pub fn Item.check<A>(move i: Item<A>, on: bool) -> Item<A> { i.e.checked = .Some(on); i }
+pub fn Item.red<A>(move i: Item<A>) -> Item<A> { i.e.danger = true; i }
+pub fn Item.off<A>(move i: Item<A>, off: bool = true) -> Item<A> { i.e.disabled = off; i }
+fn Entry.live<A>(i: Entry<A>) -> bool { !i.title && !i.line && !i.disabled }
+
+@derive(Copy, Eq) pub enum MenuKey { Up, Down, Home, End, Enter, Right, Left }
+@derive(Copy, Eq) pub enum MenuMsg { Hover(u64), HoverSub(u64), Pick(u64), PickSub(u64), Quick(u64), Key(MenuKey), Close }
+
+pub struct Menu<A> {
+    pub open: bool = false
+    at: ui.Rect = ui.Rect.zero()
+    side: Side = .Below
+    items: Vec<Item<A>> = []
+    /// Emoji in a row on top, as in the message menu.
+    quick: Vec<(str, A)> = []
+    hot: Option<u64> = .None
+    sub_open: bool = false
+    sub_hot: Option<u64> = .None
+    min_w: f32 = 0.0
+    n: u64 = 0
+}
+
+pub fn Menu.new<A>() -> Menu<A> { Menu {} }
+
+/// Opens beside `at`: the rect of a button, or `kit.pointer(e)` for a right click.
+pub fn Menu.show<A>(mut m: Menu<A>, at: ui.Rect, move items: Vec<Item<A>>, side: Side = .Below, min_w: f32 = 0.0) {
+    m.at = at
+    m.side = side
+    m.items = move items
+    m.quick = []
+    m.hot = .None
+    m.sub_open = false
+    m.sub_hot = .None
+    m.min_w = min_w
+    m.open = true
+    m.n += 1
+}
+pub fn Menu.with_quick<A>(mut m: Menu<A>, move quick: Vec<(str, A)>) { m.quick = move quick }
+pub fn Menu.close<A>(mut m: Menu<A>) { m.open = false; m.sub_open = false }
+
+/// The place of a pointer event in the window.
+pub fn pointer(e: ui.InputEvent) -> ui.Rect { ui.Rect { x: e.rect.x + e.x, y: e.rect.y + e.y, w: 0.0, h: 0.0 } }
+
+fn step(live: Vec<bool>, from: Option<u64>, down: bool) -> Option<u64> {
+    let n = live.len()
+    if n == 0 { return .None }
+    let at = from ?? (if down { n - 1 } else { 0 })
+    for _ in 0..n {
+        at = if down { (at + 1) % n } else { (at + n - 1) % n }
+        if live[at] { return .Some(at) }
+    }
+    .None
+}
+
+fn Menu.rows<A>(m: Menu<A>) -> Vec<bool> { [i.e.live() for i in m.items] }
+fn Menu.subs<A>(m: Menu<A>, h: u64) -> Vec<bool> { [e.live() for e in m.items[h].sub] }
+
+/// Applies a message. Gives the action when a row was chosen; the menu is then closed.
+pub fn Menu.on<A: std.Clone>(mut m: Menu<A>, msg: MenuMsg) -> Option<A> {
+    if !m.open { return .None }
+    match msg {
+        .Close => m.close()
+        .Hover(i) => if m.hot != .Some(i) { m.hot = .Some(i); m.sub_open = m.items[i].sub.len() > 0 && m.items[i].e.live(); m.sub_hot = .None }
+        .HoverSub(i) => m.sub_hot = .Some(i)
+        .Pick(i) => return m.run(i)
+        .PickSub(i) => return m.run_sub(i)
+        .Quick(i) => { let a = m.quick[i].1.clone(); m.close(); return .Some(move a) }
+        .Key(k) => return m.key(k)
+    }
+    .None
+}
+
+fn Menu.run<A: std.Clone>(mut m: Menu<A>, i: u64) -> Option<A> {
+    if i >= m.items.len() || !m.items[i].e.live() { return .None }
+    if m.items[i].sub.len() > 0 { m.hot = .Some(i); m.sub_open = true; return .None }
+    let a = m.items[i].e.act.clone()
+    m.close()
+    a
+}
+fn Menu.run_sub<A: std.Clone>(mut m: Menu<A>, i: u64) -> Option<A> {
+    let h = m.hot ?? return .None
+    if i >= m.items[h].sub.len() || !m.items[h].sub[i].live() { return .None }
+    let a = m.items[h].sub[i].act.clone()
+    m.close()
+    a
+}
+
+fn Menu.key<A: std.Clone>(mut m: Menu<A>, k: MenuKey) -> Option<A> {
+    let inside = m.sub_open && m.sub_hot.is_some()
+    let h = m.hot ?? 0
+    match k {
+        .Down => if inside { m.sub_hot = step(m.subs(h), m.sub_hot, true) } else { m.hot = step(m.rows(), m.hot, true); m.sub_open = false }
+        .Up => if inside { m.sub_hot = step(m.subs(h), m.sub_hot, false) } else { m.hot = step(m.rows(), m.hot, false); m.sub_open = false }
+        .Home => if !inside { m.hot = step(m.rows(), .None, true) }
+        .End => if !inside { m.hot = step(m.rows(), .None, false) }
+        .Right => if m.hot.is_some() && m.items[h].sub.len() > 0 { m.sub_open = true; m.sub_hot = step(m.subs(h), .None, true) }
+        .Left => { m.sub_open = false; m.sub_hot = .None }
+        .Enter => {
+            if inside { return m.run_sub(m.sub_hot ?? 0) }
+            if m.hot is .Some(i) {
+                if m.items[i].sub.len() > 0 { m.sub_open = true; m.sub_hot = step(m.subs(i), .None, true); return .None }
+                return m.run(i)
+            }
+        }
+    }
+    .None
+}
+
+const PAD: f32 = 5.0
+
+fn Entry.height<A>(i: Entry<A>) -> f32 { if i.line { 9.0 } else if i.title { 26.0 } else if !i.note.is_empty() { 46.0 } else { 32.0 } }
+
+/// Running size of a card: widest row, height, and whether a row has a mark on its left.
+@derive(Copy) struct Fit { w: f32 = 0.0, h: f32 = 0.0, lead: bool = false }
+
+fn Fit.add<A, Msg>(mut z: Fit, mut v: ui.View<Msg>, i: Entry<A>, more: bool) {
+    if i.icon.is_some() || i.checked.is_some() { z.lead = true }
+    z.h += i.height()
+    let x = v.measure_text(i.label, font(.Body))
+    if !i.note.is_empty() { x = std.num.max(x, v.measure_text(i.note, font(.Small))) }
+    if !i.keys.is_empty() { x += v.measure_text(i.keys, font(.Small)) + 26.0 }
+    if more { x += 24.0 }
+    z.w = std.num.max(z.w, x)
+}
+fn Fit.size(z: Fit, min_w: f32) -> (f32, f32) {
+    (std.num.clamp(z.w + 24.0 + PAD * 2.0 + (if z.lead { 26.0 } else { 0.0 }), std.num.max(min_w, 180.0), 420.0), z.h + PAD * 2.0)
+}
+
+fn card_style(t: Theme, dy: f32) -> ui.Style {
+    ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: R_CARD, pad: ui.Insets.all(PAD), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: if t.dark { 0.42 } else { 0.20 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { dy }, transition: .Curve(QUICK.enter) }
+}
+
+/// Draw at the root of the window, after everything that it must cover.
+pub fn menu<A, Msg>(mut v: ui.View<Msg>, t: Theme, m: Menu<A>, send: |MenuMsg| -> Msg) {
+    if m.open {
+        let vw = v.width()
+        let vh = v.height()
+        let fit = Fit {}
+        for i in m.items { fit.add(mut v, i.e, i.sub.len() > 0) }
+        let (w0, h0) = fit.size(m.min_w)
+        let lead = fit.lead
+        let qw = m.quick.len().to_f32() * 36.0 + PAD * 2.0
+        let w = std.num.max(w0, if m.quick.len() > 0 { qw } else { 0.0 })
+        let h = h0 + (if m.quick.len() > 0 { 42.0 } else { 0.0 })
+        let (x, y) = beside(m.at, m.side, w, h, vw, vh, if m.at.w > 0.0 { 5.0 } else { 2.0 })
+        v.stack("kit-menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+            v.key(.Escape, ui.Mods {}, send(.Close))
+            v.key(.Down, ui.Mods {}, send(.Key(.Down)))
+            v.key(.Up, ui.Mods {}, send(.Key(.Up)))
+            v.key(.Tab, ui.Mods {}, send(.Key(.Down)))
+            v.key(.Tab, ui.Mods { shift: true }, send(.Key(.Up)))
+            v.key(.Home, ui.Mods {}, send(.Key(.Home)))
+            v.key(.End, ui.Mods {}, send(.Key(.End)))
+            v.key(.Enter, ui.Mods {}, send(.Key(.Enter)))
+            v.key(.Right, ui.Mods {}, send(.Key(.Right)))
+            v.key(.Left, ui.Mods {}, send(.Key(.Left)))
+            v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+            v.on_input() { move e => match e.kind { .Down { button: _, clicks: _ } => .Send(send(.Close)), .Wheel { dx: _, dy: _, precise: _ } => .Send(send(.Close)), _ => .Pass } }
+            v.col("at", ui.Box { w: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
+                v.col_at("card", m.n, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(card_style(t, if y >= m.at.y { -5.0 } else { 5.0 })) }) { mut v =>
+                    if m.quick.len() > 0 {
+                        v.row("quick", ui.Box { h: .Fixed(42.0), justify: .Center }) { mut v =>
+                            for i in 0..m.quick.len() {
+                                v.row_ix(i, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, hover_bg: .Some(t.press) }) }) { mut v =>
+                                    v.text("e", m.quick[i].0, v.style(ui.Style { font: ui.Font.sized(20.0, FACE_TEXT) }))
+                                }
+                                v.on_click(send(.Quick(i)))
+                            }
+                        }
+                    }
+                    for i in 0..m.items.len() {
+                        item_row(mut v, t, i, m.items[i].e, lead, m.hot == .Some(i), m.items[i].sub.len() > 0)
+                        if m.items[i].e.live() {
+                            v.on_input() { move e => match e.kind {
+                                .Move => if m.hot == .Some(i) { .Pass } else { .Send(send(.Hover(i))) }
+                                .Down { button: _, clicks: _ } => .Take
+                                .Up { button: _ } => if e.x >= 0.0 && e.y >= 0.0 && e.x <= e.rect.w && e.y <= e.rect.h { .Send(send(.Pick(i))) } else { .Pass }
+                                _ => .Pass
+                            } }
+                        }
+                    }
+                }
+            }
+            if m.sub_open && m.hot is .Some(hi) {
+                let top = y + PAD + (if m.quick.len() > 0 { 42.0 } else { 0.0 })
+                for i in 0..hi { top += m.items[i].e.height() }
+                let sub: view Vec<Entry<A>> = m.items[hi].sub
+                let sfit = Fit {}
+                for e in m.items[hi].sub { sfit.add(mut v, e, false) }
+                let (sw, sh) = sfit.size(0.0)
+                let slead = sfit.lead
+                let (sx, sy) = beside(ui.Rect { x: x + PAD, y: top - PAD, w: w - PAD * 2.0, h: 32.0 }, .Right, sw, sh, vw, vh, 3.0)
+                v.col("sub-at", ui.Box { w: .Hug, pad: ui.Insets { left: sx, top: sy } }) { mut v =>
+                    v.col_at("sub", hi, ui.Box { w: .Fixed(sw), h: .Fixed(sh), style: v.style(card_style(t, 0.0)) }) { mut v =>
+                        for i in 0..sub.len() {
+                            item_row(mut v, t, i, sub[i], slead, m.sub_hot == .Some(i), false)
+                            if sub[i].live() {
+                                v.on_input() { move e => match e.kind {
+                                    .Move => if m.sub_hot == .Some(i) { .Pass } else { .Send(send(.HoverSub(i))) }
+                                    .Down { button: _, clicks: _ } => .Take
+                                    .Up { button: _ } => if e.x >= 0.0 && e.y >= 0.0 && e.x <= e.rect.w && e.y <= e.rect.h { .Send(send(.PickSub(i))) } else { .Pass }
+                                    _ => .Pass
+                                } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn item_row<A, Msg>(mut v: ui.View<Msg>, t: Theme, ix: u64, i: Entry<A>, lead: bool, hot: bool, more: bool) {
+    if i.line {
+        v.col_ix(ix, ui.Box { h: .Fixed(9.0), justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => rule(mut v, t, "l") }
+        return
+    }
+    if i.title {
+        v.row_ix(ix, ui.Box { h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            text(mut v, t, "s", i.label, Txt { size: .Small, weight: .Semi, color: .Some(t.soft), w: .Fill })
+        }
+        return
+    }
+    let on_it = hot && !i.disabled
+    let ink = if i.danger { t.red_ink } else { t.ink }
+    let bg: Option<ui.Color> = if !on_it { .None } else if i.danger { .Some(t.red.with_alpha(0.17)) } else { .Some(t.ink.with_alpha(0.10)) }
+    let st = v.style(ui.Style { bg, radius: 7.0, opacity: if i.disabled { OFF } else { 1.0 }, pad: ui.Insets { left: 9.0, right: 9.0 } })
+    v.row_ix(ix, ui.Box { h: .Fixed(i.height()), gap: 9.0, align: .Center, style: st }) { mut v =>
+        v.describe(if i.disabled { ui.DISABLED } else if i.checked == .Some(true) { ui.CHECKED } else { ui.SELECTABLE }, i.label)
+        if i.checked is .Some(c) {
+            if c { icon(mut v, "i", .Check, 16.0, t.accent_ink, .Bold) } else { v.spacer("i", .Fixed(16.0), .Fixed(16.0)) }
+        } else if i.icon is .Some(ic) { icon(mut v, "i", ic, 17.0, if i.danger { t.red_ink } else if on_it { t.ink } else { t.soft }) }
+        else if lead { v.spacer("i", .Fixed(17.0), .Fixed(17.0)) }
+        v.col("w", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+            text(mut v, t, "s", i.label, Txt { color: .Some(ink), w: .Fill })
+            if !i.note.is_empty() { text(mut v, t, "n", i.note, Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+        }
+        if !i.keys.is_empty() { text(mut v, t, "k", i.keys, Txt { size: .Small, color: .Some(t.soft) }) }
+        if more { icon(mut v, "m", .CaretRight, 13.0, t.soft, .Bold) }
+    }
+}
+
+pub fn rule<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) { v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) }) }
+pub fn rule_v<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) { v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.line) }) }) }

@@ -1,0 +1,178 @@
+/// Words and formats in two languages. Screen text sits beside its translation:
+/// `c.l.t("Reply", "Responder")`.
+namespace bloody.base
+
+@derive(Copy, Eq) pub enum Lang { En, Pt }
+
+pub fn Lang.t(l: Lang, en: str, pt: str) -> str { match l { .En => en.clone(), .Pt => pt.clone() } }
+/// "1 message", "3 messages": both languages use the singular for 1 only.
+pub fn Lang.n(l: Lang, n: u64, en1: str, en: str, pt1: str, pt: str) -> str {
+    "$n ${match l { .En => if n == 1 { en1.clone() } else { en.clone() }, .Pt => if n == 1 { pt1.clone() } else { pt.clone() } }}"
+}
+/// `lang` from the settings wins; then LC_ALL, LC_MESSAGES and LANG.
+pub fn Lang.pick(set: str) -> Lang needs { std.sys.Env } {
+    if set == "pt" { return .Pt }
+    if set == "en" { return .En }
+    for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if std.sys.Env.var(k) is .Some(x) { if !x.is_empty() { return if x.starts_with("pt") { .Pt } else { .En } } }
+    }
+    .En
+}
+
+@derive(Copy, Eq) pub struct Civil { pub year: i64, pub month: u64, pub day: u64, pub hour: u64, pub minute: u64, pub second: u64, pub weekday: u64, pub number: i64 }
+
+/// Calendar parts of `s` seconds since 1970, moved by `zone` seconds. `weekday` 0 is Sunday; `number` counts days.
+pub fn civil(s: i64, zone: i64) -> Civil {
+    let x = s + zone
+    let number = if x >= 0 { x / 86400 } else { (x - 86399) / 86400 }
+    let rest = (x - number * 86400).to_u64()
+    let z = number + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    Civil { year: yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month: month.to_u64(), day: (doy - (153 * mp + 2) / 5 + 1).to_u64(), hour: rest / 3600, minute: rest / 60 % 60, second: rest % 60, weekday: ((number + 4) % 7 + 7).to_u64() % 7, number }
+}
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+fn ordinal(n: u64) -> str {
+    let tail = if n % 100 >= 11 && n % 100 <= 13 { "th" } else { match n % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }
+    "$n$tail"
+}
+
+const MONTH_EN: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const MONTH_PT: [str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+const DAY_EN: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const DAY_PT: [str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
+const DAY3_PT: [str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+
+/// The moment that every date is read against.
+@derive(Copy) pub struct Now { pub s: i64 = 0, pub zone: i64 = 0, pub clock24: bool = true, pub l: Lang = .En }
+
+fn Now.of(n: Now, s: i64) -> (Civil, i64) { let d = civil(s, n.zone); (d, civil(n.s, n.zone).number - d.number) }
+fn Now.this_year(n: Now, d: Civil) -> bool { civil(n.s, n.zone).year == d.year }
+
+fn Now.clock_of(n: Now, d: Civil, seconds: bool) -> str {
+    let tail = if seconds { ":${two(d.second)}" } else { "" }
+    if n.clock24 { return "${two(d.hour)}:${two(d.minute)}$tail" }
+    let h = if d.hour % 12 == 0 { 12 } else { d.hour % 12 }
+    "$h:${two(d.minute)}$tail ${if d.hour < 12 { "AM" } else { "PM" }}"
+}
+/// "14:05" or "2:05 PM".
+pub fn Now.clock(n: Now, s: i64, seconds: bool = false) -> str { n.clock_of(n.of(s).0, seconds) }
+
+fn Now.month_day(n: Now, d: Civil, ordinals: bool, long: bool) -> str {
+    let m = d.month - 1
+    match n.l {
+        .En => "${if long { MONTH_EN[m].clone() } else { MONTH_EN[m][0..3].clone() }} ${if ordinals { ordinal(d.day) } else { "${d.day}" }}"
+        .Pt => "${d.day} de ${if long { MONTH_PT[m].clone() } else { MONTH_PT[m][0..3].clone() }}"
+    }
+}
+fn Now.weekday(n: Now, d: Civil) -> str { match n.l { .En => DAY_EN[d.weekday].clone(), .Pt => DAY_PT[d.weekday].clone() } }
+
+/// Divider between days: "Today", "Monday, September 28th".
+pub fn Now.day(n: Now, s: i64) -> str {
+    let (d, ago) = n.of(s)
+    if ago == 0 { return n.l.t("Today", "Hoje") }
+    if ago == 1 { return n.l.t("Yesterday", "Ontem") }
+    let base = "${n.weekday(d)}, ${n.month_day(d, true, true)}"
+    if n.this_year(d) { base } else { n.l.t("$base, ${d.year}", "$base de ${d.year}") }
+}
+/// The end of a row in a list: "10:20", "Yesterday", "Mon", "Oct 3".
+pub fn Now.short(n: Now, s: i64) -> str {
+    let (d, ago) = n.of(s)
+    if ago <= 0 { return n.clock_of(d, false) }
+    if ago == 1 { return n.l.t("Yesterday", "Ontem") }
+    if ago < 7 { return match n.l { .En => DAY_EN[d.weekday][0..3].clone(), .Pt => DAY3_PT[d.weekday].clone() } }
+    n.date(d)
+}
+fn Now.date(n: Now, d: Civil) -> str {
+    let y = n.this_year(d)
+    match n.l {
+        .En => if y { n.month_day(d, false, false) } else { "${n.month_day(d, false, false)}, ${d.year}" }
+        .Pt => if y { "${two(d.day)}/${two(d.month)}" } else { "${two(d.day)}/${two(d.month)}/${d.year}" }
+    }
+}
+/// "Today at 7:53 AM", "Oct 3rd at 10:20 AM". `lower` is for the middle of a sentence.
+pub fn Now.at(n: Now, s: i64, lower: bool = false) -> str {
+    let (d, ago) = n.of(s)
+    let c = n.clock_of(d, false)
+    let day = if ago == 0 { if lower { n.l.t("today", "hoje") } else { n.l.t("Today", "Hoje") } }
+        else if ago == 1 { if lower { n.l.t("yesterday", "ontem") } else { n.l.t("Yesterday", "Ontem") } }
+        else if ago > 1 && ago < 7 { n.weekday(d) }
+        else { n.month_day(d, true, false) }
+    n.l.t("$day at $c", "$day às $c")
+}
+/// "just now", "5 minutes ago", then `at`.
+pub fn Now.relative(n: Now, s: i64) -> str {
+    let gap = n.s - s
+    if gap < 60 { return n.l.t("just now", "agora mesmo") }
+    if gap < 3600 { let m = (gap / 60).to_u64(); return n.l.t("${n.l.n(m, "minute", "minutes", "", "")} ago", "há ${n.l.n(m, "", "", "minuto", "minutos")}") }
+    n.at(s)
+}
+/// "3 days ago", "2 years ago".
+pub fn Now.ago(n: Now, s: i64) -> str {
+    let gap = std.num.max(n.s - s, 0).to_u64()
+    if gap < 60 { return n.l.t("just now", "agora mesmo") }
+    let x = if gap < 3600 { n.l.n(gap / 60, "minute", "minutes", "minuto", "minutos") }
+        else if gap < 86400 { n.l.n(gap / 3600, "hour", "hours", "hora", "horas") }
+        else if gap < 2592000 { n.l.n(gap / 86400, "day", "days", "dia", "dias") }
+        else if gap < 31536000 { n.l.n(gap / 2592000, "month", "months", "mês", "meses") }
+        else { n.l.n(gap / 31536000, "year", "years", "ano", "anos") }
+    n.l.t("$x ago", "há $x")
+}
+/// End of a pause: "until 14:30", "until tomorrow, 8:00", "until Oct 17, 8:00".
+pub fn Now.until(n: Now, s: i64) -> str {
+    let (d, ago) = n.of(s)
+    let c = n.clock_of(d, false)
+    if ago == 0 { return n.l.t("until $c", "até $c") }
+    if ago == -1 { return n.l.t("until tomorrow, $c", "até amanhã, $c") }
+    n.l.t("until ${n.month_day(d, false, false)}, $c", "até ${n.date(d)}, $c")
+}
+/// End of a status: "Until today, 5:00 PM", "Until Friday, 9:00 AM".
+pub fn Now.status_until(n: Now, s: i64) -> str {
+    let (d, ago) = n.of(s)
+    let day = if ago == 0 { n.l.t("today", "hoje") } else if ago == -1 { n.l.t("tomorrow", "amanhã") } else if ago > -7 && ago < 0 { n.weekday(d) } else { n.month_day(d, false, false) }
+    n.l.t("Until $day, ${n.clock_of(d, false)}", "Até $day, ${n.clock_of(d, false)}")
+}
+/// "Updated just now", "Updated 5 min ago", "Updated on Monday".
+pub fn Now.updated(n: Now, s: i64) -> str {
+    let gap = n.s - s
+    if gap < 60 { return n.l.t("Updated just now", "Atualizado agora") }
+    if gap < 3600 { return n.l.t("Updated ${gap / 60} min ago", "Atualizado há ${gap / 60} min") }
+    let (d, ago) = n.of(s)
+    if ago == 0 { return n.l.t("Updated today", "Atualizado hoje") }
+    let day = if ago < 7 { n.weekday(d) } else { n.month_day(d, true, false) }
+    n.l.t("Updated on $day", "Atualizado: $day")
+}
+/// "As of today at 3:58 PM".
+pub fn Now.as_of(n: Now, s: i64) -> str { n.l.t("As of ${n.at(s, true)}", "Dados de ${n.at(s, true)}") }
+
+/// "1.4 MB", "1,4 MB". A thousand bytes to the kilobyte.
+pub fn size(bytes: u64, l: Lang) -> str {
+    if bytes < 1000 { return "$bytes B" }
+    let units = ["kB", "MB", "GB", "TB"]
+    let x = bytes
+    let u: u64 = 0
+    while x >= 1000000 && u < 3 { x = x / 1000; u += 1 }
+    let tenths = (x + 50) / 100
+    if tenths >= 10000 && u < 3 { tenths = 10; u += 1 }
+    if tenths >= 100 || tenths % 10 == 0 { return "${(tenths + 5) / 10} ${units[u]}" }
+    "${tenths / 10}${match l { .En => ".", .Pt => "," }}${tenths % 10} ${units[u]}"
+}
+
+/// "+55 11 91234-5678", "+1 234-567-8901", groups of three elsewhere.
+pub fn phone(digits: str) -> str {
+    let d = digits.trim_matches("+").clone()
+    let n = d.len()
+    if d.starts_with("55") && (n == 12 || n == 13) { return "+55 ${d[2..4]} ${d[4..n - 4]}-${d[n - 4..n]}" }
+    if d.starts_with("1") && n == 11 { return "+1 ${d[1..4]}-${d[4..7]}-${d[7..11]}" }
+    if n <= 4 { return "+$d" }
+    let i: u64 = if n > 10 { n - 9 } else { 2 }
+    let out = "+"
+    out.push(d[0..i])
+    while i < n { let e = if n - i <= 4 { n } else { i + 3 }; out.push(" "); out.push(d[i..e]); i = e }
+    out
+}

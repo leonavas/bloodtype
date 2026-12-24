@@ -1,0 +1,68 @@
+namespace kit
+
+/// How a line of text looks. `color` falls back to the theme's ink.
+@derive(Copy) pub struct Txt {
+    pub size: Size = .Body
+    pub weight: Weight = .Regular
+    pub color: Option<ui.Color> = .None
+    pub w: ui.Sizing = .Hug
+    pub align: ui.TextAlign = .Left
+    /// Color while the control around it is hovered.
+    pub lit: Option<ui.Color> = .None
+    pub opacity: f32 = 1.0
+}
+
+/// One line. With a `w` of `.Fill` or `.Fixed` a long text ends in an ellipsis.
+pub fn text<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, s: str, x: Txt = Txt {}) {
+    let f = font(x.size, x.weight)
+    let st = v.style(ui.Style { font: ui.Font { align: x.align, ..f }, color: .Some(x.color ?? t.ink), hover_color: x.lit, inherit_hover: x.lit.is_some(), opacity: x.opacity })
+    v.text_box(key, s, x.w, .Fixed(x.size.line()), st)
+}
+
+/// Text that wraps in the width of its parent.
+pub fn para<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, s: str, x: Txt = Txt {}) {
+    let f = font(x.size, x.weight)
+    let st = v.style(ui.Style { font: ui.Font { align: x.align, ..f }, color: .Some(x.color ?? t.ink), opacity: x.opacity })
+    v.text_box(key, s, .Fill, .Hug, st)
+}
+
+/// Short text that wraps with every line centered; the toolkit centers a single line only.
+pub fn centered<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, s: str, w: f32, x: Txt = Txt {}) {
+    let f = font(x.size, x.weight)
+    let lines: Vec<str> = []
+    let cur = ""
+    for word in s.split(" ") {
+        let next = if cur.is_empty() { word.clone() } else { "$cur $word" }
+        if !cur.is_empty() && v.measure_text(next, f) > w { lines.push(move cur); cur = word.clone() } else { cur = move next }
+    }
+    lines.push(move cur)
+    v.col(key, ui.Box {}) { mut v => for i in 0..lines.len() { v.col_ix(i, ui.Box {}) { mut v => text(mut v, t, "l", lines[i], Txt { w: .Fill, align: .Center, ..x }) } } }
+}
+
+pub fn fill<Msg>(mut v: ui.View<Msg>, key: str) { v.spacer(key, .Fill, .Fixed(0.0)) }
+
+/// Puts `body` at `x`, `y` inside a `stack`.
+@inline
+pub fn place<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_col(key, ui.Box { w: .Hug, pad: ui.Insets { left: std.num.max(x, 0.0), top: std.num.max(y, 0.0) } })
+    defer v.end(move g)
+    body(mut v)
+}
+
+/// Names a node for `Probe.find`: focus, anchors.
+pub fn tag<Msg>(mut v: ui.View<Msg>, name: str) { v.describe(0, "\u{1}t$name") }
+
+@derive(Copy, Eq) pub enum Side { Below, Above, Right, Left }
+
+/// Tooltip of the control just closed. `keys` is a shortcut such as "Ctrl+K", or empty.
+pub fn tip<Msg>(mut v: ui.View<Msg>, text: str, side: Side = .Below, keys: str = "") {
+    if text.is_empty() { return }
+    let s = match side { .Below => "b", .Above => "a", .Right => "r", .Left => "l" }
+    v.describe(0, "\u{1}h$s$text\u{1}$keys")
+}
+
+/// Asks for a hover card on the control just closed; `Probe.card` then gives `id` and its place.
+pub fn hover_card<Msg>(mut v: ui.View<Msg>, id: str, side: Side = .Right) {
+    let s = match side { .Below => "b", .Above => "a", .Right => "r", .Left => "l" }
+    v.describe(0, "\u{1}c$s$id")
+}

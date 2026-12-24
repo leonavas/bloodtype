@@ -1,0 +1,53 @@
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -2258,15 +2258,18 @@
+ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
+     BORROW_SHELL(s, host);
+     if (!s || s->dead || scale_milli == 0uLL) return 0u;
+-    if (scale_milli < 750uLL) scale_milli = 750uLL;
+-    if (scale_milli > 1600uLL) scale_milli = 1600uLL;
++    if (scale_milli < 700uLL) scale_milli = 700uLL;
++    if (scale_milli > 1800uLL) scale_milli = 1800uLL;
+     float next_ui = (float)scale_milli / 1000.0f;
+-    if (fabsf(next_ui - ui_scale_of(s)) < 0.0005f) return 1u;
++    float was_ui = ui_scale_of(s);
++    if (fabsf(next_ui - was_ui) < 0.0005f) return 1u;
+     s->ui_scale = next_ui;
+     sync_wayland_min_size(s);
+     sync_x11_min_size(s);
+     configure_x11_window_size(s);
+     resize_gpu_for_shell(s);
++    // The window keeps its size on the screen, so the layout gets fewer or more points.
++    set_size(s, (uint32_t)lroundf((float)s->w_pt * was_ui / next_ui), (uint32_t)lroundf((float)s->h_pt * was_ui / next_ui));
+     return 1u;
+ }
+ 
+--- a/pkg/ui/slab/field.blood
++++ b/pkg/ui/slab/field.blood
+@@ -219,7 +219,6 @@
+     shown.field_preedit_node = ui.NO_NODE
+     shown.ime_cursor = ui.ImeCursor.inactive()
+     if fields.len == 0 { return }
+-    let selection_color = ui.Color.srgb(88u8, 132u8, 255u8, 0.32)
+     for f in fields {
+         let i = f.node.to_u64()
+         if i >= shown.presented.len() || i >= decl.len() || i >= shown.style.len() { continue }
+@@ -227,6 +226,7 @@
+         if !(f.kind is .SingleLine) { continue }
+         let st = shown.style[i]
+         let caret_color = field_caret_color(decl, shown.style.view_of(), i)
++        let selection_color = if st.caret_ink is .Some(c) { c.with_alpha(0.32) } else { ui.Color.srgb(88u8, 132u8, 255u8, 0.32) }
+         let tr = button_text_rect_in(at, st.pad, laid.is_cell_medium())
+         let value_len = f.value_len
+         let text_at = decl.text_at[i]
+--- a/pkg/ui/gpu/encode.blood
++++ b/pkg/ui/gpu/encode.blood
+@@ -916,7 +916,7 @@
+         // Leave two points of the surface between the control and its
+         // 1.5 pt ring. Both contours have the same corner centers.
+         let inset = FOCUS_OUTSET
+-        let base_ink = theme_palette(theme).text
++        let base_ink = shown.style[i].caret_ink ?? theme_palette(theme).text
+         let ink = ui.Color { a: 0.80, ..base_ink }
+         let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
+             1.5, clear, ink, 0.0, 0.0, 0.0, alpha)

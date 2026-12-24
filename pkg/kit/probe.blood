@@ -1,0 +1,207 @@
+/// Reads the last frame to answer what `draw` cannot know: what is under the pointer, for how
+/// long, and where it is. One `Probe` for a window drives every tooltip and hover card.
+namespace kit
+
+@derive(Copy, Eq) pub enum Hint { None, Tip, Card }
+
+pub struct Probe {
+    id: ui.Id = ui.Id.none()
+    kind: Hint = .None
+    text: str = ""
+    keys: str = ""
+    side: Side = .Below
+    at: ui.Rect = ui.Rect.zero()
+    since: u64 = 0
+    pub open: bool = false
+    left: u64 = 0
+    quiet: bool = false
+    /// A pointer button is down. Move focus only when it is not: the release takes focus back.
+    pub held: bool = false
+    /// What the pointer should look like: give it to `Window.set_cursor`.
+    pub cursor: ui.PointerCursor = .Default
+}
+
+pub struct Found { pub id: ui.Id, pub rect: ui.Rect }
+
+const TIP_NS: u64 = 420000000
+const CARD_NS: u64 = 260000000
+const WARM_NS: u64 = 350000000
+
+fn note(d: view ui.engine.Decl, node: u32) -> Option<str> {
+    for m in d.marks {
+        if m.node != node || m.value_len < 3 { continue }
+        let from = m.value_at.to_u64()
+        let b = d.bytes.view_of()[from..from + m.value_len.to_u64()]
+        if b[0] != 1 || b[1] == 't' || b[1] == 'f' || b[1] == 'g' || b[1] == 'i' { continue }
+        return .Some(std.text.from_utf8_lossy(b))
+    }
+    .None
+}
+
+fn cursor_at(d: view ui.engine.Decl, node: u32) -> ui.PointerCursor {
+    let up = d.parent[node.to_u64()]
+    let field = up != ui.NO_NODE && d.id[node.to_u64()] == d.id[up.to_u64()].child("in")
+    for m in d.marks {
+        if m.value_len != 2 || (m.node != node && m.node != up) { continue }
+        let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + 2]
+        if b[0] != 1 { continue }
+        if b[1] == 'g' && m.node == node { return .ResizeEW }
+        if b[1] == 'i' && field { return .Text }
+    }
+    .Default
+}
+
+/// Call after each `Runner.next`. True asks for a new frame.
+pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<W, Msg>, win: W, now: u64) -> bool {
+    let was_open = p.open
+    let was = p.id
+    if r.find_slot(win) is .Some(ix) {
+        if r.take_slot(ix) is .Some(lw) {
+            {
+                let sc = lw.session.scene
+                let d: view ui.engine.Decl = sc.slab.v.decl
+                let hov = sc.eph.hover
+                let held = !sc.eph.press.is_none()
+                let node: Option<u32> = if hov.is_none() { .None } else { d.find(hov) }
+                let found = false
+                if node is .Some(n0) {
+                    let n = n0
+                    for _ in 0..12u8 {
+                        if note(d, n) is .Some(s) {
+                            found = true
+                            let id = d.id[n.to_u64()]
+                            if id != p.id {
+                                p.id = id
+                                p.since = now
+                                p.quiet = false
+                                p.open = p.open || (p.left > 0 && now - p.left < WARM_NS)
+                            }
+                            p.read(s)
+                            if n.to_u64() < sc.slab.shown.presented.len() { p.at = sc.slab.shown.presented[n.to_u64()] }
+                            break
+                        }
+                        n = d.parent[n.to_u64()]
+                        if n == ui.NO_NODE { break }
+                    }
+                }
+                p.held = held
+                if !held { p.cursor = if node is .Some(n0) { cursor_at(d, n0) } else { .Default } }
+                if held { p.quiet = true; p.open = false; p.left = 0 }
+                if !found {
+                    if p.open { p.left = now }
+                    p.id = ui.Id.none()
+                    p.kind = .None
+                    p.open = false
+                }
+            }
+            r.restore_slot(ix, move lw)
+        }
+    }
+    if p.kind != .None && !p.open && !p.quiet && now >= p.deadline() { p.open = true }
+    p.open != was_open || (p.open && p.id != was)
+}
+
+fn Probe.read(mut p: Probe, s: str) {
+    p.kind = if s.byte(1) == 'c' { .Card } else { .Tip }
+    p.side = match s.byte(2) { 'a' => .Above, 'r' => .Right, 'l' => .Left, _ => .Below }
+    let rest = s[3..s.len()].clone()
+    p.keys = ""
+    if p.kind == .Tip {
+        let cut = rest.find("\u{1}") ?? rest.len()
+        if cut < rest.len() { p.keys = rest[cut + 1..rest.len()].clone() }
+        p.text = rest[0..cut].clone()
+    } else { p.text = move rest }
+}
+
+fn Probe.deadline(p: Probe) -> u64 { p.since + (if p.kind == .Card { CARD_NS } else { TIP_NS }) }
+
+/// When to look again: declare `sh.at("probe", ns, msg)` with it.
+pub fn Probe.due(p: Probe) -> Option<u64> {
+    if p.kind == .None || p.open || p.quiet { .None } else { .Some(p.deadline() + 1000000) }
+}
+
+pub fn Probe.hush(mut p: Probe) { p.quiet = true; p.open = false }
+
+/// The hover card that is open: the id given to `hover_card`, the control's place and side.
+pub fn Probe.card(p: Probe) -> Option<(str, ui.Rect, Side)> {
+    if p.open && p.kind == .Card { .Some((p.text.clone(), p.at, p.side)) } else { .None }
+}
+
+/// The node named by `tag`, for `Cmds.focus` or to hang something on it.
+pub fn find<W: std.Copy + std.Eq, Msg>(mut r: ui.app.Runner<W, Msg>, win: W, name: str) -> Option<Found> {
+    let want = "\u{1}t$name"
+    let field = "\u{1}f$name"
+    let out: Option<Found> = .None
+    if r.find_slot(win) is .Some(ix) {
+        if r.take_slot(ix) is .Some(lw) {
+            {
+                let sc = lw.session.scene
+                let d: view ui.engine.Decl = sc.slab.v.decl
+                for m in d.marks {
+                    if m.value_len.to_u64() != want.len() { continue }
+                    let from = m.value_at.to_u64()
+                    let got = std.text.from_utf8_lossy(d.bytes.view_of()[from..from + want.len()])
+                    if got != want && got != field { continue }
+                    let n = m.node.to_u64()
+                    let at = if n < sc.slab.shown.presented.len() { sc.slab.shown.presented[n] } else { ui.Rect.zero() }
+                    out = .Some(Found { id: if got == field { d.id[n].child("in") } else { d.id[n] }, rect: at })
+                    break
+                }
+            }
+            r.restore_slot(ix, move lw)
+        }
+    }
+    out
+}
+
+/// Left and top for a box of `w` by `h` next to `a`: on `side` when it fits, on the other side
+/// when not, and always inside the window.
+pub fn beside(a: ui.Rect, side: Side, w: f32, h: f32, vw: f32, vh: f32, gap: f32 = 6.0, center: bool = false) -> (f32, f32) {
+    let below = a.bottom() + gap
+    let above = a.y - gap - h
+    let right = a.right() + gap
+    let left = a.x - gap - w
+    let mx = if center { a.x + (a.w - w) * 0.5 } else { a.x }
+    let my = if center { a.y + (a.h - h) * 0.5 } else { a.y }
+    let (x, y) = match side {
+        .Below => (mx, if below + h > vh - 6.0 && above >= 6.0 { above } else { below })
+        .Above => (mx, if above < 6.0 && below + h <= vh - 6.0 { below } else { above })
+        .Right => (if right + w > vw - 6.0 && left >= 6.0 { left } else { right }, my)
+        .Left => (if left < 6.0 && right + w <= vw - 6.0 { right } else { left }, my)
+    }
+    (std.num.max(std.num.min(x, vw - w - 6.0), 6.0), std.num.max(std.num.min(y, vh - h - 6.0), 6.0))
+}
+
+/// Draws the open tooltip. Call it last, at the root of the window.
+pub fn Probe.draw<Msg>(p: Probe, t: Theme, mut v: ui.View<Msg>) {
+    if !p.open || p.kind != .Tip { return }
+    let f = font(.Small, .Medium)
+    let tw = v.measure_text(p.text, f)
+    let kw = if p.keys.is_empty() { 0.0 } else { keys_width(mut v, p.keys) + 8.0 }
+    let w = std.num.min(tw + kw + 18.0, 320.0)
+    let (x, y) = beside(p.at, p.side, w, 28.0, v.width(), v.height(), 6.0, true)
+    let dy: f32 = if t.reduced { 0.0 } else { match p.side { .Above => 3.0, .Below => -3.0, _ => 0.0 } }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.stack("kit-tip", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.decorative()
+        place(mut v, "at", x, y) { mut v =>
+            let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.10) } else { t.ink }), radius: R_SMALL, pad: ui.Insets.xy(9.0, 5.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.28, fade_enter: true, fade_exit: true, enter_dy: dy })
+            let words = if t.dark { t.ink } else { t.bg }
+            v.row(p.text, ui.Box { w: .Fixed(w), h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+                text(mut v, t, "s", p.text, Txt { size: .Small, weight: .Medium, color: .Some(words), w: .Fixed(std.num.min(tw + 1.0, 300.0 - kw)) })
+                if !p.keys.is_empty() { keys(mut v, t, "k", p.keys, words) }
+            }
+        }
+    }
+}
+
+fn keys_width<Msg>(mut v: ui.View<Msg>, ks: str) -> f32 { v.measure_text(ks, font(.Tiny, .Medium)) + 10.0 }
+
+/// A shortcut, such as "Ctrl+K", in a quiet key cap.
+pub fn keys<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, ks: str, color: ui.Color) {
+    let w = keys_width(mut v, ks)
+    let st = v.style(ui.Style { bg: .Some(color.with_alpha(0.12)), radius: 4.0 })
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(17.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        text(mut v, t, "k", ks, Txt { size: .Tiny, weight: .Medium, color: .Some(color) })
+    }
+}

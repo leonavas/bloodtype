@@ -1,0 +1,188 @@
+/// The app's look, worked out from the Omarchy palette. Views take every color, size and
+/// duration from here. Text colors are moved away from their backgrounds until they read.
+namespace kit
+
+pub struct Theme {
+    pub dark: bool
+    /// Goes up with each palette, font or language change. Part of the stamp of every memoized row.
+    pub rev: u64 = 0
+    pub reduced: bool = false
+
+    /// Rail, then list and side pane, then conversation: three depths of one neutral.
+    pub frame: ui.Color
+    pub side: ui.Color
+    pub bg: ui.Color
+    /// Menus, dialogs, cards.
+    pub raise: ui.Color
+    /// Fields and tracks.
+    pub well: ui.Color
+    pub hover: ui.Color
+    pub press: ui.Color
+    pub sel: ui.Color
+    pub line: ui.Color
+    pub line_strong: ui.Color
+    pub scrim: ui.Color
+
+    /// Text at 4.5:1 or better on every surface above.
+    pub ink: ui.Color
+    pub soft: ui.Color
+    /// 3:1: icons at rest and decoration, never words.
+    pub faint: ui.Color
+
+    pub accent: ui.Color
+    pub on_accent: ui.Color
+    /// The accent as text.
+    pub accent_ink: ui.Color
+    pub red: ui.Color
+    pub on_red: ui.Color
+    pub red_ink: ui.Color
+    pub green: ui.Color
+    pub green_ink: ui.Color
+    pub yellow: ui.Color
+    pub yellow_ink: ui.Color
+    /// Author names and portraits without a photo, picked by a hash of the person.
+    pub hues: Vec<ui.Color>
+    pub plates: Vec<ui.Color>
+    pub plate_inks: Vec<ui.Color>
+}
+
+pub fn luminance(c: ui.Color) -> f32 { c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 }
+
+pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let x = luminance(a) + 0.05
+    let y = luminance(b) + 0.05
+    if x > y { x / y } else { y / x }
+}
+
+fn worst(c: ui.Color, on: Vec<ui.Color>) -> f32 {
+    let w: f32 = 99.0
+    for b in on { w = std.num.min(w, contrast(c, b)) }
+    w
+}
+
+/// `c` moved toward white or black by the smallest step that reaches `ratio` on every color of `on`.
+pub fn readable(c: ui.Color, on: Vec<ui.Color>, ratio: f32) -> ui.Color {
+    if worst(c, on) >= ratio { return c }
+    let white = ui.Color.from_rgb(0xffffff, 1.0)
+    let black = ui.Color.from_rgb(0x000000, 1.0)
+    let to = if worst(white, on) >= worst(black, on) { white } else { black }
+    for i in 1..=20u32 {
+        let m = ui.Color.mix_srgb(c, to, i.to_f32() * 0.05)
+        if worst(m, on) >= ratio { return m }
+    }
+    to
+}
+
+fn plate_ink(plate: ui.Color, hue: ui.Color) -> ui.Color { readable(hue, [plate], 4.6) }
+
+pub fn Theme.from_palette(p: omarchy.Palette, rev: u64, reduced: bool) -> Theme {
+    let mix = p.bg
+    let dark = luminance(p.bg) < 0.18
+    let black = ui.Color.from_rgb(0x000000, 1.0)
+    let white = ui.Color.from_rgb(0xffffff, 1.0)
+    let tint = ui.Color.mix_srgb(p.bg, p.accent, if dark { 0.035 } else { 0.05 })
+    let side = if dark { ui.Color.mix_srgb(tint, black, 0.16) } else { ui.Color.mix_srgb(tint, p.ink, 0.035) }
+    let frame = if dark { ui.Color.mix_srgb(tint, black, 0.34) } else { ui.Color.mix_srgb(tint, p.ink, 0.085) }
+    let raise = if dark { ui.Color.mix_srgb(p.bg, p.ink, 0.065) } else { ui.Color.mix_srgb(p.bg, white, 0.6) }
+    let well = if dark { ui.Color.mix_srgb(p.bg, p.ink, 0.05) } else { ui.Color.mix_srgb(p.bg, white, 0.45) }
+    let sel = ui.Color.mix_srgb(side, p.accent, if dark { 0.17 } else { 0.16 })
+    let grounds: Vec<ui.Color> = [frame, side, mix, raise, well, sel]
+    let ink = readable(p.ink, grounds, 7.0)
+    let soft = readable(ui.Color.mix_srgb(ink, p.bg, 0.34), grounds, 4.6)
+    let faint = readable(ui.Color.mix_srgb(ink, p.bg, 0.52), grounds, 3.0)
+    let accent = readable(p.accent, [side, p.bg], 2.2)
+    let base: Vec<ui.Color> = [
+        p.red, ui.Color.mix_srgb(p.red, p.yellow, 0.5), p.yellow, ui.Color.mix_srgb(p.yellow, p.green, 0.5),
+        p.green, ui.Color.mix_srgb(p.green, p.cyan, 0.5), p.cyan, ui.Color.mix_srgb(p.cyan, p.blue, 0.5),
+        p.blue, ui.Color.mix_srgb(p.blue, p.magenta, 0.5), p.magenta, ui.Color.mix_srgb(p.magenta, p.red, 0.5),
+    ]
+    let plates: Vec<ui.Color> = [ui.Color.mix_srgb(p.bg, h, if dark { 0.34 } else { 0.28 }) for h in base]
+    let inks: Vec<ui.Color> = []
+    for i in 0..base.len() { inks.push(plate_ink(plates[i], base[i])) }
+    Theme {
+        dark, rev, reduced, frame, side, bg: p.bg, raise, well, sel, ink, soft, faint, accent
+        hover: ink.with_alpha(if dark { 0.06 } else { 0.055 })
+        press: ink.with_alpha(if dark { 0.11 } else { 0.10 })
+        line: ink.with_alpha(if dark { 0.09 } else { 0.11 })
+        line_strong: ink.with_alpha(if dark { 0.20 } else { 0.24 })
+        scrim: black.with_alpha(if dark { 0.52 } else { 0.30 })
+        on_accent: on(accent, p.bg)
+        accent_ink: readable(p.accent, grounds, 4.6)
+        red: p.red, on_red: on(p.red, p.bg), red_ink: readable(p.red, grounds, 4.6)
+        green: readable(p.green, [side, p.bg], 2.2), green_ink: readable(p.green, grounds, 4.6)
+        yellow: readable(p.yellow, [side, p.bg], 2.0), yellow_ink: readable(p.yellow, grounds, 4.6)
+        hues: [readable(h, grounds, 4.6) for h in base]
+        plates, plate_inks: inks
+    }
+}
+
+/// Words on a solid `fill`: the theme's own dark or light when it reads, else black or white.
+fn on(fill: ui.Color, bg: ui.Color) -> ui.Color {
+    if contrast(fill, bg) >= 4.6 { return bg }
+    let white = ui.Color.from_rgb(0xffffff, 1.0)
+    let black = ui.Color.from_rgb(0x000000, 1.0)
+    if contrast(fill, white) >= contrast(fill, black) { white } else { ui.Color.mix_srgb(black, fill, 0.08) }
+}
+
+/// A stable index below `n` for a person, a channel or an account.
+pub fn pick(id: view str, n: u64) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in 0..id.len() { h = (h ^ id.byte(i).to_u64()).wrapping_mul(1099511628211) }
+    (h ^ (h >> 29)) % n
+}
+pub fn Theme.hue(t: Theme, id: view str) -> ui.Color { t.hues[pick(id, t.hues.len())] }
+
+/// Spacing. Inside a group 4 or 8, between groups 12 or 16, around a page 24.
+pub const S1: f32 = 4.0
+pub const S2: f32 = 8.0
+pub const S3: f32 = 12.0
+pub const S4: f32 = 16.0
+pub const S6: f32 = 24.0
+pub const S8: f32 = 32.0
+
+pub const R_SMALL: f32 = 6.0
+pub const R: f32 = 8.0
+pub const R_CARD: f32 = 12.0
+/// Hit height of a control.
+pub const CONTROL: f32 = 34.0
+/// Header of every column, so their bottom lines meet.
+pub const HEADER: f32 = 56.0
+
+/// Faces filled by `fonts`.
+pub const FACE_TEXT: u8 = 16
+pub const FACE_MEDIUM: u8 = 17
+pub const FACE_SEMI: u8 = 18
+pub const FACE_BOLD: u8 = 19
+pub const FACE_ITALIC: u8 = 20
+pub const FACE_BOLD_ITALIC: u8 = 21
+const FACE_ICON: u8 = 24
+const FACE_ICON_FILL: u8 = 25
+const FACE_ICON_BOLD: u8 = 26
+
+/// One family, steps of about 1.15.
+@derive(Copy, Eq) pub enum Size { Tiny, Small, Body, Lead, Title, Head, Huge }
+@derive(Copy, Eq) pub enum Weight { Regular, Medium, Semi, Bold, Italic, BoldItalic }
+
+pub fn Size.pt(s: Size) -> f32 {
+    match s { .Tiny => 10.5, .Small => 12.0, .Body => 13.5, .Lead => 14.5, .Title => 16.5, .Head => 19.0, .Huge => 26.0 }
+}
+pub fn Size.line(s: Size) -> f32 {
+    match s { .Tiny => 14.0, .Small => 17.0, .Body => 20.0, .Lead => 20.0, .Title => 23.0, .Head => 26.0, .Huge => 34.0 }
+}
+pub fn font(s: Size, w: Weight = .Regular) -> ui.Font {
+    ui.Font.sized(s.pt(), match w { .Regular => FACE_TEXT, .Medium => FACE_MEDIUM, .Semi => FACE_SEMI, .Bold => FACE_BOLD, .Italic => FACE_ITALIC, .BoldItalic => FACE_BOLD_ITALIC })
+}
+
+/// Motion. `v.spring` and springs in styles go straight to the end when motion is reduced.
+/// Feedback under the pointer.
+pub const QUICK: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.12, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.09, bounce: 0.0 } }
+/// Menus, cards, drawers.
+pub const ROUTINE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.2, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.14, bounce: 0.0 } }
+/// Columns changing width, rows changing place.
+pub const REFLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.3, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.26, bounce: 0.0 } }
+/// A circle turning into a square: the one motion with a little give.
+pub const MORPH: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.42, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.42, bounce: 0.18 } }
+/// Tied to the hand.
+pub const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.02, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.02, bounce: 0.0 } }
+/// The wheel.
+pub const SCROLL: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 } }

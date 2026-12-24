@@ -1,0 +1,42 @@
+/// Preferences of the app itself. Those of the networks join as sections.
+namespace bloody.prefs
+
+@derive(Copy, Eq) pub enum Act { Lang(u64) }
+pub enum Msg { Close, Clock, Reduced, Zoom(f32), LangMenu(ui.Rect), Menu(kit.MenuMsg) }
+pub enum Out { Close, Changed }
+pub struct State { pub open: bool = false, menu: kit.Menu<Act> = kit.Menu.new<Act>() }
+
+pub fn on(mut s: State, move m: Msg, mut set: bloody.config.Settings, l: bloody.base.Lang) -> Option<Out> {
+    match move m {
+        .Close => { s.open = false; .Some(.Close) }
+        .Clock => { set.clock24 = !set.clock24; .Some(.Changed) }
+        .Reduced => { set.reduced = !set.reduced; .Some(.Changed) }
+        .Zoom(x) => { set.zoom = x.to_u64(); .Some(.Changed) }
+        .LangMenu(at) => {
+            s.menu.show(at, [kit.item<Act>(l.t("Same as the system", "Igual ao sistema"), .Lang(0)).check(set.lang.is_empty()), kit.item<Act>("English", .Lang(1)).check(set.lang == "en"), kit.item<Act>("Português (Brasil)", .Lang(2)).check(set.lang == "pt")], .Below, at.w)
+            .None
+        }
+        .Menu(x) => if s.menu.on(x) is .Some(.Lang(i)) { set.lang = match i { 1 => "en", 2 => "pt", _ => "" }; .Some(.Changed) } else { .None }
+    }
+}
+
+pub fn layer(s: State, c: bloody.base.Ctx, set: bloody.config.Settings, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    if s.open {
+        kit.modal(mut v, t, "prefs", kit.Dialog { title: c.l.t("Settings", "Configurações"), w: 480.0, close: c.l.t("Close", "Fechar") }, .Close) { mut v =>
+            v.col("b", ui.Box { gap: 14.0 }) { mut v =>
+                kit.select(mut v, t, "lang", match set.lang { "pt" => "Português (Brasil)", "en" => "English", _ => c.l.t("Same as the system", "Igual ao sistema") }, kit.Field { label: c.l.t("Language", "Idioma"), icon: .Some(.Globe) }) { r => .LangMenu(r) }
+                v.row("z", ui.Box { h: .Fixed(28.0), align: .Center, gap: 12.0, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+                    kit.text(mut v, t, "l", "Zoom", kit.Txt { w: .Fill })
+                    kit.slider(mut v, t, "s", "Zoom", set.zoom.to_f32(), kit.Range { min: 70.0, max: 180.0, step: 10.0, w: 200.0 }) { x => .Zoom(x) }
+                    kit.text(mut v, t, "n", "${set.zoom}%", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fixed(40.0), align: .Right })
+                }
+                v.col("sw", ui.Box { gap: 2.0 }) { mut v =>
+                    kit.switch(mut v, t, "c", kit.Choice { label: c.l.t("24-hour clock", "Relógio de 24 horas"), on: set.clock24 }, .Clock)
+                    kit.switch(mut v, t, "r", kit.Choice { label: c.l.t("Reduce motion", "Reduzir movimento"), hint: c.l.t("Fades instead of slides", "Troca deslocamento por fade"), on: set.reduced }, .Reduced)
+                }
+            }
+        }
+    }
+    kit.menu(mut v, t, s.menu) { m => .Menu(m) }
+}

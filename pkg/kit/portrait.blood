@@ -1,0 +1,122 @@
+/// The shape is the network: a circle is WhatsApp, a rounded square is Slack, everywhere.
+namespace kit
+
+@derive(Copy, Eq) pub enum Net { WhatsApp, Slack }
+@derive(Copy, Eq) pub enum Presence { None, Online, Away, Busy }
+
+/// Whose portrait it is. `icon` stands in for a channel, a group or an unknown person.
+pub struct Who {
+    pub id: str
+    pub name: str
+    pub net: Net
+    pub image: ui.ImageId = ui.ImageId.none()
+    pub icon: Option<Icon> = .None
+}
+
+@derive(Copy) pub struct Portrait {
+    pub size: f32 = 40.0
+    pub presence: Presence = .None
+    /// Shows the small network seal.
+    pub seal: bool = false
+    pub badge: u32 = 0
+    pub quiet_badge: bool = false
+    pub loading: bool = false
+    /// Overrides the shape while it changes: 0 circle, 1 rounded square.
+    pub shape: Option<f32> = .None
+    /// The color behind the portrait; seals cut their outline out of it.
+    pub ground: Option<ui.Color> = .None
+    pub off: bool = false
+}
+
+pub fn shape_of(n: Net) -> f32 { match n { .WhatsApp => 0.0, .Slack => 1.0 } }
+
+/// Corner radius of a portrait of `size` at `shape`. Overshoot from a spring is safe.
+pub fn portrait_radius(size: f32, shape: f32) -> f32 {
+    std.num.max(std.num.min(size * 0.5 + (size * 0.24 - size * 0.5) * shape, size * 0.5), size * 0.12)
+}
+
+pub fn initials(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for w in name.split(" ") {
+        if w.is_empty() { continue }
+        let c = std.text.decode_char(w, 0)
+        let letter = (c.c >= 'a' && c.c <= 'z') || (c.c >= 'A' && c.c <= 'Z') || c.c >= 192
+        if !letter && !out.is_empty() { continue }
+        if !letter && !(c.c >= '0' && c.c <= '9') { continue }
+        out.push(std.text.upper(w[0..c.len].clone()))
+        n += 1
+        if n == 2 { break }
+    }
+    out
+}
+
+/// Draws the portrait. To make it open a profile, wrap it with `portrait_button`.
+pub fn portrait<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portrait = Portrait {}) {
+    let z = p.size
+    let shape = p.shape ?? shape_of(who.net)
+    let rad = portrait_radius(z, shape)
+    let ground = p.ground ?? t.side
+    let hue = pick(who.id, t.plates.len())
+    v.stack(key, ui.Box { w: .Fixed(z), h: .Fixed(z) }) { mut v =>
+        let plate = v.style(ui.Style { bg: .Some(if p.loading { t.well } else { t.plates[hue] }), radius: rad, clip_children: true, opacity: if p.off { 0.5 } else { 1.0 } })
+        v.row("plate", ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center, style: plate }) { mut v =>
+            if p.loading { shimmer(mut v, t, "load", z, z) }
+            else if !who.image.is_none() { v.image("img", ui.Size { w: z, h: z }, who.image) }
+            else if who.icon is .Some(ic) { icon(mut v, "ic", ic, std.f32.round(z * 0.5), t.plate_inks[hue]) }
+            else {
+                let s = initials(who.name)
+                if s.is_empty() { icon(mut v, "ic", .User, std.f32.round(z * 0.52), t.plate_inks[hue], .Fill) }
+                else {
+                    let f = ui.Font.aligned(std.f32.round(z * 0.36 * 2.0) * 0.5, FACE_SEMI, .Center)
+                    v.text_box("in", s, .Fixed(z), .Fixed(std.f32.round(z * 0.48)), v.style(ui.Style { font: f, color: .Some(t.plate_inks[hue]) }))
+                }
+            }
+        }
+        if !p.loading {
+            if p.seal {
+                let m = seal_size(z)
+                place(mut v, "seal", rim(z, m, shape), z - m + 3.0 - rim(z, m, shape)) { mut v => seal(mut v, t, "s", who.net, m, ground, shape) }
+            }
+            if p.presence != .None {
+                let m = std.num.clamp(std.f32.round(z * 0.27), 9.0, 22.0)
+                let e = rim(z, m, shape)
+                place(mut v, "pres", z - m + 2.0 - e, z - m + 2.0 - e) { mut v => presence(mut v, t, "p", p.presence, m, ground) }
+            }
+            if p.badge > 0 {
+                let w = badge_width(mut v, p.badge)
+                place(mut v, "badge", z - w * 0.5 - 5.0, 0.0) { mut v => badge(mut v, t, "b", p.badge, if p.quiet_badge { .Quiet } else { .Accent }, .Some(ground)) }
+            }
+        }
+    }
+}
+
+/// How far in from the corner a mark sits so that it touches the edge of a large circle.
+fn rim(z: f32, m: f32, shape: f32) -> f32 { std.num.max(z * 0.146 - m * 0.5, 0.0) * std.num.clamp(1.0 - shape, 0.0, 1.0) }
+
+fn seal_size(z: f32) -> f32 { std.num.clamp(std.f32.round(z * 0.4), 13.0, 20.0) }
+
+/// The network's logo on a chip cut out of the ground.
+pub fn seal<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, net: Net, size: f32, ground: ui.Color, shape: f32) {
+    let st = v.style(ui.Style { bg: .Some(ground), radius: portrait_radius(size, shape) })
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: st }) { mut v =>
+        icon(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, size - 3.0, t.soft, .Fill)
+    }
+}
+
+/// Full is here, hollow is away, a bar is do not disturb: color is never the only sign.
+pub fn presence<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, p: Presence, size: f32, ground: ui.Color) {
+    if p == .None { return }
+    let st = v.style(ui.Style { bg: .Some(ground), corners: .Circle })
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: st }) { mut v =>
+        let d = size - 4.0
+        let dot = match p {
+            .Online => ui.Style { bg: .Some(t.green), corners: .Circle }
+            .Away => ui.Style { border: .Some(t.faint), border_w: 1.5, corners: .Circle }
+            _ => ui.Style { bg: .Some(t.red), corners: .Circle }
+        }
+        v.row("d", ui.Box { w: .Fixed(d), h: .Fixed(d), align: .Center, justify: .Center, style: v.style(dot) }) { mut v =>
+            if p == .Busy { v.rect("bar", ui.Box { w: .Fixed(d * 0.55), h: .Fixed(1.5), style: v.style(ui.Style { bg: .Some(t.on_red) }) }) }
+        }
+    }
+}

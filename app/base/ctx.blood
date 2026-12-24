@@ -1,0 +1,17 @@
+/// What every view gets with its own state: the look, the language, the moment and the window.
+namespace bloody.base
+
+pub struct Ctx {
+    pub t: kit.Theme
+    pub l: Lang = .En
+    pub now: Now = Now {}
+    /// Window in logical points.
+    pub w: f32 = 1280.0
+    pub h: f32 = 820.0
+    pub demo: bool = false
+}
+
+pub const LIST_THIN: f32 = 68.0
+pub const LIST_MIN: f32 = 300.0
+pub const RAIL: f32 = 64.0
+pub const PANE_MIN: f32 = 320.0

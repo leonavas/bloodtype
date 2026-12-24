@@ -1,0 +1,50 @@
+/// Phosphor icons, drawn as glyphs so they take hover colors and stay sharp at any zoom.
+namespace kit
+
+pub extern service Embed { priv fn icon_font(which: u32, mut out: [u8]) -> u32 = "kit_icon_font" }
+
+@derive(Copy, Eq) pub enum Ink { Line, Fill, Bold }
+
+/// Registers the text family and the icons. Call it once the loop runs, and again when the
+/// Omarchy font changes.
+pub fn fonts<W, Msg>(mut r: ui.app.Runner<W, Msg>, family: str, first: bool) needs { ui.WindowHost, std.sys.Process, Embed } {
+    for i in 0..4u8 { r.font(FACE_TEXT + i, family, i) }
+    r.font(FACE_ITALIC, italic(family, "regular"))
+    r.font(FACE_BOLD_ITALIC, italic(family, "bold"))
+    if !first { return }
+    for i in 0..3u8 {
+        let buf: [u8; 64] = [0; 64]
+        let n = Embed.icon_font(i.to_u32(), mut buf)
+        if n > 0 { r.font(FACE_ICON + i, std.text.from_utf8_lossy(buf[0..n.to_u64()])) }
+    }
+}
+
+fn italic(family: str, weight: str) -> str needs { std.sys.Process } {
+    try {
+        let c = std.sys.command("fc-match")
+        for a in ["$family:italic:$weight", "-f", "%{file}"] { std.sys.arg(mut c, a) }
+        std.sys.Process.run(c)?.stdout.trim().clone()
+    } catch { _ => family.clone() }
+}
+
+pub fn Icon.text(i: Icon) -> str {
+    let s = ""
+    s.push_char(std.text.Char(code(i)))
+    s
+}
+
+fn icon_font(size: f32, ink: Ink) -> ui.Font {
+    ui.Font.aligned(size, match ink { .Line => FACE_ICON, .Fill => FACE_ICON_FILL, .Bold => FACE_ICON_BOLD }, .Center)
+}
+
+/// An icon in a square of `size`. Inside a button it follows the button's hover.
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, i: Icon, size: f32, color: ui.Color, ink: Ink = .Line) {
+    let st = v.style(ui.Style { font: icon_font(size, ink), color: .Some(color), skip_text_measure: true })
+    v.text_box(key, i.text(), .Fixed(size), .Fixed(size), st)
+}
+
+/// The same, brighter while the control around it is hovered.
+pub fn icon_live<Msg>(mut v: ui.View<Msg>, key: str, i: Icon, size: f32, color: ui.Color, lit: ui.Color, ink: Ink = .Line) {
+    let st = v.style(ui.Style { font: icon_font(size, ink), color: .Some(color), hover_color: .Some(lit), inherit_hover: true, skip_text_measure: true })
+    v.text_box(key, i.text(), .Fixed(size), .Fixed(size), st)
+}

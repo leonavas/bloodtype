@@ -1,0 +1,327 @@
+/// Every control of `pkg/kit` in every state: `blood build bloody.gallery.main -o /tmp/gallery`.
+namespace bloody.gallery
+
+@derive(Copy, Eq) pub enum Win { Main }
+@derive(Copy, Eq) pub enum Act { Reply, React, Copy, Mute(u32), Archive, Delete, Lang(u64), Open }
+pub enum Msg {
+    Page(u64), Nothing, Toggle(u64), Radio(u64), Slide(f32), Text(ui.FieldChange), Clear, Tab(u64), Chip(u64)
+    Menu(kit.MenuMsg), OpenMenu(ui.Rect), OpenSelect(ui.Rect), Dialog(bool), Pop(ui.Rect), PopShut, Say(u64), Undo
+    List(kit.ScrollMsg), Grip(kit.GripMsg), Row(u64), Probe, ToastOff, Morph, FocusAt(ui.Id)
+}
+pub struct State {
+    t: kit.Theme
+    page: u64 = 0
+    on: Vec<bool> = [true, false, true, false]
+    radio: u64 = 0
+    level: f32 = 0.4
+    f: ui.TextField = ui.TextField {}
+    tab: u64 = 0
+    chip: u64 = 0
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    lang: u64 = 0
+    dialog: bool = false
+    pop: Option<ui.Rect> = .None
+    toast: kit.Toast<Act> = kit.Toast.new<Act>()
+    scroll: kit.Scroll = kit.Scroll {}
+    probe: kit.Probe = kit.Probe {}
+    split: f32 = 260.0
+    grip: Option<f32> = .None
+    row: u64 = 2
+    slack: bool = false
+    now: u64 = 0
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Main, "Kit", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1280.0, h: 800.0 } }, theme: if s.t.dark { .Dark } else { .Light }, motion: if s.t.reduced { .Reduced } else { .Full } })
+    if s.probe.due() is .Some(at) { sh.at("probe", at, .Probe) }
+    if s.toast.until > 0 { sh.at("toast", s.toast.until, .ToastOff) }
+}
+
+fn section(mut v: ui.View<Msg>, t: kit.Theme, title: str) {
+    kit.text(mut v, t, title, title, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft) })
+}
+
+@inline
+fn line(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: 12.0, h: .Hug, align: .Center }) { mut v => body(mut v) }
+}
+
+fn who(i: u64, net: kit.Net) -> kit.Who {
+    let names = ["Marina Duarte", "Rafael", "João Pedro Lima", "Ana", "engineering", "Família", "", "+55 11 91234-5678"]
+    kit.Who { id: "p$i", name: names[i % 8].clone(), net, icon: match i % 8 { 4 => .Some(.Hash), 5 => .Some(.UsersThree), _ => .None } }
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods { cmd: true }, .Morph)
+        v.col("page", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            kit.tabs(mut v, t, "pages", ["Base", "Buttons", "Form", "Rows", "Overlays"], s.page) { i => .Page(i) }
+            match s.page { 0 => base(s, mut v), 1 => buttons(s, mut v), 2 => form(s, mut v), 3 => rows(s, mut v), _ => overlays(s, mut v) }
+        }
+        if s.pop is .Some(at) {
+            kit.popover(mut v, t, "pop", at, .Below, 260.0, 120.0, .PopShut) { mut v =>
+                v.col("in", ui.Box { gap: 8.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                    kit.text(mut v, t, "a", "Popover", kit.Txt { weight: .Semi })
+                    kit.para(mut v, t, "b", "Any content, beside its button and always inside the window.", kit.Txt { size: .Small, color: .Some(t.soft) })
+                }
+            }
+        }
+        if s.dialog { dialog(s, mut v) }
+        kit.menu(mut v, t, s.menu) { m => .Menu(m) }
+        kit.toast(mut v, t, s.toast) { _a => .Undo }
+        s.probe.draw(t, mut v)
+        if s.probe.card() is .Some(c) {
+            kit.card(mut v, t, c.0, c.1, c.2, 260.0, 74.0) { mut v =>
+                kit.text(mut v, t, "n", "Hover card: ${c.0}", kit.Txt { weight: .Semi, w: .Fill })
+                kit.para(mut v, t, "d", "Name, preview and time when the list is only portraits.", kit.Txt { size: .Small, color: .Some(t.soft) })
+            }
+        }
+    }
+}
+
+fn swatch(mut v: ui.View<Msg>, t: kit.Theme, name: str, c: ui.Color, words: ui.Color) {
+    v.col(name, ui.Box { w: .Fixed(112.0), h: .Fixed(54.0), pad: ui.Insets.all(8.0), justify: .End, style: v.style(ui.Style { bg: .Some(c), radius: 8.0, border_w: 1.0, border: .Some(t.line) }) }) { mut v =>
+        kit.text(mut v, t, "n", name, kit.Txt { size: .Small, color: .Some(words) })
+    }
+}
+
+fn base(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    section(mut v, t, "Surfaces, with ink and soft on them")
+    line(mut v, "s1") { mut v =>
+        swatch(mut v, t, "frame", t.frame, t.soft); swatch(mut v, t, "side", t.side, t.soft); swatch(mut v, t, "bg", t.bg, t.soft)
+        swatch(mut v, t, "raise", t.raise, t.soft); swatch(mut v, t, "well", t.well, t.soft); swatch(mut v, t, "sel", t.sel, t.ink)
+        swatch(mut v, t, "accent", t.accent, t.on_accent); swatch(mut v, t, "red", t.red, t.on_red)
+    }
+    line(mut v, "s2") { mut v =>
+        for i in 0..t.hues.len() { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.text(mut v, t, "n", "Marina", kit.Txt { weight: .Semi, color: .Some(t.hues[i]) }) } }
+    }
+    section(mut v, t, "Type")
+    kit.text(mut v, t, "huge", "Huge 26 Ação e coração", kit.Txt { size: .Huge, weight: .Semi })
+    kit.text(mut v, t, "head", "Head 19 Conversas não lidas", kit.Txt { size: .Head, weight: .Semi })
+    kit.text(mut v, t, "title", "Title 16.5 #engenharia", kit.Txt { size: .Title, weight: .Semi })
+    line(mut v, "ty") { mut v =>
+        kit.text(mut v, t, "body", "Body 13.5 Regular", kit.Txt {}); kit.text(mut v, t, "med", "Medium", kit.Txt { weight: .Medium }); kit.text(mut v, t, "semi", "Semi", kit.Txt { weight: .Semi })
+        kit.text(mut v, t, "bold", "Bold", kit.Txt { weight: .Bold }); kit.text(mut v, t, "it", "Italic", kit.Txt { weight: .Italic }); kit.text(mut v, t, "bi", "Bold italic", kit.Txt { weight: .BoldItalic })
+        kit.text(mut v, t, "sm", "Small 12", kit.Txt { size: .Small, color: .Some(t.soft) }); kit.text(mut v, t, "ti", "Tiny 10.5  12:45", kit.Txt { size: .Tiny, color: .Some(t.soft) })
+    }
+    section(mut v, t, "Icons: line, fill, bold")
+    let ics: Vec<kit.Icon> = [.Tray, .ChatCircle, .Hash, .Lock, .MagnifyingGlass, .PaperPlaneRight, .Smiley, .At, .Paperclip, .Microphone, .Bell, .BellSlash, .PushPin, .Star, .Archive, .GearSix, .DotsThreeVertical, .Checks, .Phone, .VideoCamera, .WhatsappLogo, .SlackLogo]
+    for w in 0..3u64 {
+        v.row_at("ic", w, ui.Box { gap: 14.0, h: .Hug }) { mut v =>
+            for i in 0..ics.len() { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.icon(mut v, "i", ics[i], 20.0, if w == 1 { t.accent_ink } else { t.ink }, match w { 0 => .Line, 1 => .Fill, _ => .Bold }) } }
+        }
+    }
+    section(mut v, t, "Portraits: shape, photo or initials, presence, seal, badge, loading. Ctrl+M morphs the last one")
+    line(mut v, "po") { mut v =>
+        for i in 0..8u64 {
+            let net: kit.Net = if i % 2 == 0 { .WhatsApp } else { .Slack }
+            v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.portrait_button(mut v, t, "p", who(i, net), kit.Portrait { size: 44.0, seal: i < 5, presence: match i { 1 => .Online, 2 => .Away, 3 => .Busy, _ => .None }, badge: if i == 4 { 3 } else if i == 5 { 128 } else { 0 }, quiet_badge: i == 5, off: i == 7, ground: .Some(t.bg) }, "Open profile", .Nothing) }
+        }
+        kit.portrait(mut v, t, "l", who(0, .Slack), kit.Portrait { size: 44.0, loading: true, ground: .Some(t.bg) })
+        for z in [20.0f32, 28.0, 36.0, 64.0] { v.row("z$z", ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", who(0, .WhatsApp), kit.Portrait { size: z, ground: .Some(t.bg), seal: z > 60.0 }) } }
+        let m = v.spring("morph", if s.slack { 1.0 } else { 0.0 }, kit.MORPH)
+        kit.portrait(mut v, t, "m", who(if s.slack { 2 } else { 0 }, if s.slack { .Slack } else { .WhatsApp }), kit.Portrait { size: 64.0, shape: .Some(m), seal: true, presence: .Online, ground: .Some(t.bg) })
+    }
+}
+
+fn buttons(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    let kinds: Vec<kit.Kind> = [.Primary, .Plain, .Ghost, .Danger]
+    section(mut v, t, "Buttons: default, icon, small, with menu, loading, disabled")
+    for i in 0..4u64 {
+        let k = kinds[i]
+        v.row_ix(i, ui.Box { gap: 12.0, h: .Hug, align: .Center }) { mut v =>
+            let name = match k { .Primary => "Enviar", .Plain => "Salvar", .Ghost => "Cancelar", .Danger => "Apagar" }
+            kit.button(mut v, t, "a", name, kit.Btn { kind: k, tip: "Tooltip" }, .Say(0))
+            kit.button(mut v, t, "b", name, kit.Btn { kind: k, icon: .Some(match k { .Primary => .PaperPlaneRight, .Danger => .Trash, _ => .Check }) }, .Say(1))
+            kit.button(mut v, t, "c", name, kit.Btn { kind: k, small: true }, .Nothing)
+            kit.button(mut v, t, "d", name, kit.Btn { kind: k, trail: .Some(.CaretDown) }, .Nothing)
+            kit.button(mut v, t, "e", name, kit.Btn { kind: k, loading: true }, .Nothing)
+            kit.button(mut v, t, "f", name, kit.Btn { kind: k, disabled: true }, .Nothing)
+        }
+    }
+    section(mut v, t, "Icon buttons: default, active, round, primary, danger, loading, disabled")
+    line(mut v, "ib") { mut v =>
+        kit.icon_button(mut v, t, "a", .MagnifyingGlass, kit.IconBtn { tip: "Search", keys: "Ctrl+K" }, .Nothing)
+        kit.icon_button(mut v, t, "b", .Star, kit.IconBtn { active: true, ink: .Fill, tip: "Favorite" }, .Nothing)
+        kit.icon_button(mut v, t, "c", .Smiley, kit.IconBtn { round: true, tip: "Emoji" }, .Nothing)
+        kit.icon_button(mut v, t, "d", .PaperPlaneRight, kit.IconBtn { primary: true, ink: .Fill, tip: "Send", keys: "Enter" }, .Nothing)
+        kit.icon_button(mut v, t, "e", .Trash, kit.IconBtn { danger: true, tip: "Delete" }, .Nothing)
+        kit.icon_button(mut v, t, "f", .Phone, kit.IconBtn { loading: true }, .Nothing)
+        kit.icon_button(mut v, t, "g", .Phone, kit.IconBtn { disabled: true }, .Nothing)
+        kit.icon_button_at(mut v, t, "h", .DotsThreeVertical, kit.IconBtn { tip: "More" }) { r => .OpenMenu(r) }
+    }
+    section(mut v, t, "Badges, labels, spinner, skeleton")
+    line(mut v, "bg") { mut v =>
+        kit.badge(mut v, t, "a", 3); kit.badge(mut v, t, "b", 128); kit.badge(mut v, t, "c", 12, .Quiet); kit.badge(mut v, t, "d", 1, .Alert); kit.badge(mut v, t, "e", 7, .Good)
+        kit.label(mut v, t, "f", "APP"); kit.label(mut v, t, "g", "admin", .Accent); kit.label(mut v, t, "h", "offline", .Alert); kit.label(mut v, t, "i", "pausado", .Warn)
+        kit.spinner(mut v, "sp", 18.0, t.accent)
+        v.col("sk", ui.Box { w: .Hug, gap: 7.0 }) { mut v => kit.skeleton(mut v, t, "a", 180.0, 12.0); kit.skeleton(mut v, t, "b", 120.0, 10.0) }
+        for p in [1u64, 2, 3] { v.row_ix(p, ui.Box { w: .Hug }) { mut v => kit.presence(mut v, t, "p", match p { 1 => .Online, 2 => .Away, _ => .Busy }, 14.0, t.bg) } }
+    }
+    section(mut v, t, "Notices")
+    kit.notice(mut v, t, "n1", .Warn, .WifiSlash, "WhatsApp Pessoal está sem conexão. Tentando de novo em 5 s.") { mut v => kit.button(mut v, t, "r", "Tentar agora", kit.Btn { small: true }, .Nothing) }
+    kit.notice(mut v, t, "n2", .Alert, .WarningCircle, "A sessão da Acme expirou.") { mut v => kit.button(mut v, t, "r", "Entrar", kit.Btn { small: true }, .Nothing) }
+    kit.notice(mut v, t, "n3", .Good, .CheckCircle, "Conta conectada.") { _v => {} }
+}
+
+fn form(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    v.row("cols", ui.Box { gap: 40.0, h: .Hug }) { mut v =>
+        v.col("a", ui.Box { w: .Fixed(340.0), gap: 14.0 }) { mut v =>
+            section(mut v, t, "Fields")
+            v.col("t", ui.Box { h: .Hug }) { mut v => kit.field(mut v, t, "f1", s.f, kit.Field { placeholder: "Nome", label: "Nome de exibição", hint: "É assim que os outros veem você." }, .Some(.Clear)) { move c => .Text(move c) } }
+            kit.field(mut v, t, "f2", ui.TextField {}, kit.Field { placeholder: "Buscar", icon: .Some(.MagnifyingGlass), round: true, keys: "Ctrl+K" }, .None) { move _c => .Nothing }
+            kit.field(mut v, t, "f3", ui.TextField { value: "ana@" }, kit.Field { placeholder: "E-mail", error: "Falta o domínio do e-mail." }, .None) { move _c => .Nothing }
+            kit.field(mut v, t, "f4", ui.TextField { value: "acme" }, kit.Field { placeholder: "Workspace", loading: true }, .None) { move _c => .Nothing }
+            kit.field(mut v, t, "f5", ui.TextField { value: "Só leitura" }, kit.Field { placeholder: "x", disabled: true }, .None) { move _c => .Nothing }
+            kit.select(mut v, t, "s1", ["Português (Brasil)", "English"][s.lang], kit.Field { label: "Idioma", icon: .Some(.Globe) }) { r => .OpenSelect(r) }
+            kit.select(mut v, t, "s2", "", kit.Field { placeholder: "Escolha um canal", error: "Escolha um canal." }) { r => .OpenSelect(r) }
+        }
+        v.col("b", ui.Box { w: .Fixed(360.0), gap: 4.0 }) { mut v =>
+            section(mut v, t, "Switch")
+            kit.switch(mut v, t, "w0", kit.Choice { label: "Notificações", hint: "Som e aviso na tela", on: s.on[0] }, .Toggle(0))
+            kit.switch(mut v, t, "w1", kit.Choice { label: "Confirmação de leitura", on: s.on[1] }, .Toggle(1))
+            kit.switch(mut v, t, "w2", kit.Choice { label: "Salvando", on: true, loading: true }, .Nothing)
+            kit.switch(mut v, t, "w3", kit.Choice { label: "Bloqueado pelo administrador", disabled: true }, .Nothing)
+            section(mut v, t, "Checkbox")
+            kit.checkbox(mut v, t, "c2", kit.Choice { label: "Enviar também para #engenharia", on: s.on[2] }, .Toggle(2))
+            kit.checkbox(mut v, t, "c3", kit.Choice { label: "Lembrar", on: s.on[3] }, .Toggle(3))
+            kit.checkbox(mut v, t, "c4", kit.Choice { label: "Desabilitado", on: true, disabled: true }, .Nothing)
+            section(mut v, t, "Radio")
+            for i in 0..3u64 { v.col_ix(i, ui.Box {}) { mut v => kit.radio(mut v, t, "r", kit.Choice { label: ["Todas as mensagens", "Menções", "Nada"][i].clone(), on: s.radio == i }, .Radio(i)) } }
+        }
+        v.col("c", ui.Box { w: .Fixed(340.0), gap: 14.0 }) { mut v =>
+            section(mut v, t, "Slider")
+            kit.slider(mut v, t, "sl", "Zoom", s.level, kit.Range { w: 260.0, step: 0.05 }) { x => .Slide(x) }
+            kit.slider(mut v, t, "sd", "Zoom", 0.7, kit.Range { w: 260.0, disabled: true }) { _x => .Nothing }
+            section(mut v, t, "Tabs")
+            kit.tabs(mut v, t, "tb", ["Sobre", "Mídia", "Links"], s.tab) { i => .Tab(i) }
+            section(mut v, t, "Chips")
+            v.row("ch", ui.Box { gap: 6.0 }) { mut v =>
+                for i in 0..3u64 { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.chip(mut v, t, "c", kit.Chip { label: ["Tudo", "Não lidas", "Menções"][i].clone(), on: s.chip == i, count: if i == 1 { 12 } else { 0 } }, .Chip(i)) } }
+            }
+            v.row("ch2", ui.Box { gap: 6.0 }) { mut v =>
+                kit.chip(mut v, t, "a", kit.Chip { label: "Slack", icon: .Some(.SlackLogo), on: true, closes: true }, .Nothing)
+                kit.chip(mut v, t, "b", kit.Chip { label: "Arquivos", icon: .Some(.File) }, .Nothing)
+                kit.chip(mut v, t, "d", kit.Chip { label: "Fora", disabled: true }, .Nothing)
+            }
+        }
+    }
+}
+
+fn rows(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    let r = kit.Rows.same(60, 56.0)
+    v.row("split", ui.Box { h: .Fixed(500.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(t.line), radius: 12.0, clip_children: true }) }) { mut v =>
+        v.col("l", ui.Box { w: .Fixed(s.split), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
+            let l = kit.open_list(mut v, "list", r, s.scroll, 500.0)
+            for i in l.first..l.end {
+                v.row_ix(i, ui.Box { h: .Fixed(56.0), pad: ui.Insets.xy(6.0, 2.0) }) { mut v =>
+                    v.row("r", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(kit.row_style(t, s.row == i, i == 4)) }) { mut v =>
+                        kit.portrait(mut v, t, "p", who(i, if i % 3 == 0 { .Slack } else { .WhatsApp }), kit.Portrait { size: 34.0 })
+                        kit.text(mut v, t, "n", "Row $i with a name", kit.Txt { w: .Fill, weight: .Medium })
+                    }
+                    v.on_click(.Row(i))
+                    kit.hover_card(mut v, "row $i")
+                }
+            }
+            kit.end_list(mut v, t, move l) { m => .List(m) }
+        }
+        kit.grip(mut v, t, "g", s.grip.is_some()) { m => .Grip(m) }
+        kit.empty(mut v, t, "empty", .Tray, "Tudo em dia", "Nenhuma mensagem não lida nas suas contas.") { mut v => kit.button(mut v, t, "b", "Ver tudo", kit.Btn {}, .Nothing) }
+        v.col("sk", ui.Box { w: .Fixed(280.0), gap: 18.0, pad: ui.Insets.all(16.0) }) { mut v =>
+            section(mut v, t, "Loading")
+            for i in 0..6u64 { v.row_ix(i, ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                kit.portrait(mut v, t, "p", who(0, if i % 2 == 0 { .WhatsApp } else { .Slack }), kit.Portrait { size: 40.0, loading: true })
+                v.col("w", ui.Box { gap: 8.0 }) { mut v => kit.skeleton(mut v, t, "a", 90.0 + (i * 37 % 60).to_f32(), 11.0); kit.skeleton(mut v, t, "b", 150.0 + (i * 23 % 40).to_f32(), 9.0) }
+            } }
+        }
+    }
+}
+
+fn overlays(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    section(mut v, t, "Right click anywhere on this page for the context menu")
+    line(mut v, "a") { mut v =>
+        kit.button(mut v, t, "d", "Dialog", kit.Btn { kind: .Primary }, .Dialog(true))
+        kit.icon_button_at(mut v, t, "p", .Info, kit.IconBtn { tip: "Popover" }) { r => .Pop(r) }
+        kit.button(mut v, t, "t", "Toast", kit.Btn {}, .Say(0))
+        kit.button(mut v, t, "t1", "Toast with action", kit.Btn {}, .Say(1))
+        kit.button(mut v, t, "t2", "Toast error", kit.Btn {}, .Say(2))
+    }
+    v.col("area", ui.Box { h: .Fill }) { _v => {} }
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.OpenMenu(kit.pointer(e))), _ => .Pass } }
+}
+
+fn dialog(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.t
+    kit.modal(mut v, t, "dlg", kit.Dialog { title: "Apagar mensagem", close: "Fechar" }, .Dialog(false)) { mut v =>
+        kit.para(mut v, t, "p", "A mensagem some para todos em #engenharia. Não dá para desfazer.", kit.Txt { color: .Some(t.soft) })
+        kit.actions(mut v, "act") { mut v =>
+            kit.button(mut v, t, "no", "Cancelar", kit.Btn { kind: .Ghost }, .Dialog(false))
+            kit.button(mut v, t, "yes", "Apagar", kit.Btn { kind: .Danger }, .Dialog(false))
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) {
+    match move msg {
+        .Page(i) => s.page = i
+        .Toggle(i) => s.on[i] = !s.on[i]
+        .Radio(i) => s.radio = i
+        .Slide(x) => s.level = x
+        .Text(c) => { let _ = s.f.apply_change(c) }
+        .Clear => s.f.set("")
+        .Tab(i) => s.tab = i
+        .Chip(i) => s.chip = i
+        .Menu(m) => if s.menu.on(m) is .Some(a) { match a { .Lang(i) => s.lang = i, .Archive => s.toast.say(s.now, "Conversa arquivada", .Good, .Some(("Desfazer", .Open))), _ => {} } }
+        .OpenMenu(r) => {
+            s.menu.show(r, [
+                kit.item<Act>("Responder", .Reply).with_icon(.ArrowBendUpLeft).with_keys("R")
+                kit.item<Act>("Copiar texto", .Copy).with_icon(.Copy).with_keys("Ctrl+C")
+                kit.item_sub<Act>("Silenciar", [kit.item<Act>("1 hora", .Mute(1)), kit.item<Act>("8 horas", .Mute(8)), kit.item<Act>("Sempre", .Mute(0))]).with_icon(.BellSlash)
+                kit.item<Act>("Arquivar", .Archive).with_icon(.Archive).with_note("Sai do inbox até chegar mensagem")
+                kit.item<Act>("Encaminhar", .React).with_icon(.ArrowBendUpRight).off()
+                kit.item_line<Act>()
+                kit.item<Act>("Apagar", .Delete).with_icon(.Trash).red()
+            ])
+            s.menu.with_quick([("👍", .React), ("❤️", .React), ("😂", .React), ("🎉", .React), ("👀", .React)])
+        }
+        .OpenSelect(r) => s.menu.show(r, [kit.item<Act>("Português (Brasil)", .Lang(0)).check(s.lang == 0), kit.item<Act>("English", .Lang(1)).check(s.lang == 1)], .Below, r.w)
+        .Dialog(b) => s.dialog = b
+        .Pop(r) => s.pop = .Some(r)
+        .PopShut => s.pop = .None
+        .Say(i) => match i { 0 => s.toast.say(s.now, "Texto copiado"), 1 => s.toast.say(s.now, "Conversa arquivada", .Good, .Some(("Desfazer", .Open))), _ => s.toast.say(s.now, "A mensagem não foi enviada.", .Alert, .Some(("Tentar de novo", .Open))) }
+        .Undo | .ToastOff => s.toast.hide()
+        .List(m) => s.scroll.on(m, 60.0 * 56.0)
+        .Grip(g) => match g {
+            .Start(x) => s.grip = .Some(s.split - x)
+            .Move(x) => if s.grip is .Some(d) { s.split = std.num.clamp(x + d, 160.0, 460.0) }
+            .End => s.grip = .None
+            .Twice => { s.split = 260.0; s.grip = .None }
+        }
+        .Row(i) => s.row = i
+        .Morph => s.slack = !s.slack
+        .Probe | .Nothing | .FocusAt(_) => {}
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, kit.Embed, std.sys.Host } {
+        let script = bloody.harness.Script.from_args()
+        let p = omarchy.load(omarchy.current_dir()) ?? omarchy.parse("", "")
+        let s = State { t: kit.Theme.from_palette(p, 1, std.os.args().contains("--reduced")) }
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        kit.fonts(mut r, omarchy.mono_font(), true)
+        while r.next(mut s, shell, draw, on) {
+            s.now = ui.WindowHost.now_ns()
+            if s.probe.sync(mut r, .Main, s.now) { r.invalidate(.Main) }
+            if !script.step(mut r, .Main) { break }
+        }
+        0
+    }
+}

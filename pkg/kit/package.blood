@@ -1,0 +1,15 @@
+Package {
+    name: "kit"
+    caps: [.Env, .Fs, .Process]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "omarchy", caps: [.Env, .Fs, .Process] }
+    ]
+    ffi: .Some { value: Ffi {
+        symbols: ["kit_*"]
+        common: Link {}
+        linux: Link { c_sources: ["kit.c"], include_dirs: ["."], c_flags: ["-std=gnu23"] }
+    } }
+    batches: [Batch { name: "source", include: ["pkg/kit/*.blood"] }]
+}

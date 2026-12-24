@@ -1,0 +1,143 @@
+namespace kit
+
+@derive(Copy, Eq) pub enum Tone { Accent, Quiet, Alert, Good, Warn }
+
+fn tone_fill(t: Theme, x: Tone) -> (ui.Color, ui.Color) {
+    match x {
+        .Accent => (t.accent, t.on_accent)
+        .Quiet => (ui.Color.mix_srgb(t.side, t.ink, 0.16), t.ink)
+        .Alert => (t.red, t.on_red)
+        .Good => (t.green, on(t.green, t.bg))
+        .Warn => (t.yellow, on(t.yellow, t.bg))
+    }
+}
+
+fn count_label(n: u32) -> str { if n > 99 { "99+" } else { "$n" } }
+
+pub fn badge_width<Msg>(mut v: ui.View<Msg>, n: u32) -> f32 {
+    std.num.max(std.f32.ceil(v.measure_text(count_label(n), font(.Tiny, .Bold))) + 9.0, 17.0)
+}
+
+/// A count. `cut` draws an outline of the ground, for a badge that sits on a portrait.
+pub fn badge<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, n: u32, tone: Tone = .Accent, cut: Option<ui.Color> = .None) {
+    if n == 0 { return }
+    let (bg, ink) = tone_fill(t, tone)
+    let w = badge_width(mut v, n)
+    let body = v.style(ui.Style { bg: .Some(bg), corners: .Capsule, fade_enter: true })
+    if cut is .Some(g) {
+        v.row(key, ui.Box { w: .Fixed(w + 4.0), h: .Fixed(21.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(g), corners: .Capsule }) }) { mut v =>
+            v.row("b", ui.Box { w: .Fixed(w), h: .Fixed(17.0), align: .Center, justify: .Center, style: body }) { mut v =>
+                text(mut v, t, "n", count_label(n), Txt { size: .Tiny, weight: .Bold, color: .Some(ink) })
+            }
+        }
+    } else {
+        v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(17.0), align: .Center, justify: .Center, style: body }) { mut v =>
+            text(mut v, t, "n", count_label(n), Txt { size: .Tiny, weight: .Bold, color: .Some(ink) })
+        }
+    }
+}
+
+/// A short word in a tint: "APP", "admin", "novo".
+pub fn label<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, s: str, tone: Tone = .Quiet) {
+    let ink = match tone { .Accent => t.accent_ink, .Quiet => t.soft, .Alert => t.red_ink, .Good => t.green_ink, .Warn => t.yellow_ink }
+    let st = v.style(ui.Style { bg: .Some(ink.with_alpha(0.13)), radius: 4.0, pad: ui.Insets.xy(5.0, 1.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(17.0), align: .Center, style: st }) { mut v =>
+        text(mut v, t, "s", s, Txt { size: .Tiny, weight: .Medium, color: .Some(ink) })
+    }
+}
+
+fn box_tris(mut c: ui.canvas.Ctx, x0: f32, x1: f32, h: f32, a: ui.Color, b: ui.Color) {
+    let p = ui.canvas.Pt.new(x0, 0.0)
+    let q = ui.canvas.Pt.new(x1, 0.0)
+    let r = ui.canvas.Pt.new(x1, h)
+    let s = ui.canvas.Pt.new(x0, h)
+    c.tri(p, q, r, a, b, b, 0)
+    c.tri(p, r, s, a, b, a, 0)
+}
+
+/// A soft band of light that crosses a loading shape. Still when motion is reduced.
+fn shimmer<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, w: f32, h: f32) {
+    if t.reduced { return }
+    let hi = t.ink.with_alpha(0.09)
+    let lo = t.ink.with_alpha(0.0)
+    v.canvas(key, ui.Size { w, h }) { mut c, tm =>
+        let band: f32 = 140.0
+        let x = (w + band * 2.0) * tm.cycle_ns(1500000000) - band
+        box_tris(mut c, x - band * 0.5, x, h, lo, hi)
+        box_tris(mut c, x, x + band * 0.5, h, hi, lo)
+    }
+}
+
+/// A block that stands where content will be. Give it the size of that content.
+pub fn skeleton<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, w: f32, h: f32, radius: f32 = 5.0) {
+    let st = v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.08)), radius, clip_children: true })
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { mut v => shimmer(mut v, t, "s", w, h) }
+}
+
+pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color) {
+    v.canvas(key, ui.Size { w: size, h: size }) { mut c, tm =>
+        let at = tm.cycle_ns(800000000) * ui.motion.TAU
+        let mid = ui.canvas.Pt.new(size * 0.5, size * 0.5)
+        let r = size * 0.5 - 1.5
+        c.ring(mid, r, 0.0, ui.motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 1.8, ink: color.with_alpha(0.22) })
+        c.arc(mid, r, at, at + 1.9, ui.canvas.StrokeStyle { width: 1.8, ink: color })
+    }
+}
+
+/// Nothing here, and what to do about it. The action comes from the caller, below the words.
+@inline
+pub fn empty<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, i: Icon, title: str, detail: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: S3, pad: ui.Insets.all(S6) }) { mut v =>
+        icon(mut v, "i", i, 36.0, t.faint)
+        v.col("words", ui.Box { w: .Fill, max_w: 340.0, gap: S1 }) { mut v =>
+            para(mut v, t, "t", title, Txt { size: .Title, weight: .Semi, align: .Center })
+            centered(mut v, t, "d", detail, 232.0, Txt { size: .Body, color: .Some(t.soft) })
+        }
+        body(mut v)
+    }
+}
+
+/// A line about the state of something, in place: offline, error, information.
+@inline
+pub fn notice<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, i: Icon, s: str, body: |mut ui.View<Msg>| -> ()) {
+    let ink = match tone { .Accent => t.accent_ink, .Quiet => t.soft, .Alert => t.red_ink, .Good => t.green_ink, .Warn => t.yellow_ink }
+    let st = v.style(ui.Style { bg: .Some(ink.with_alpha(0.11)), radius: R, pad: ui.Insets.xy(S3, S2), fade_enter: true, fade_exit: true })
+    v.row(key, ui.Box { gap: S2, align: .Center, style: st }) { mut v =>
+        icon(mut v, "i", i, 17.0, ink)
+        para(mut v, t, "s", s, Txt { size: .Small })
+        body(mut v)
+    }
+}
+
+/// The one message at the bottom of the window. A new one takes the place of the old one.
+pub struct Toast<A> { pub text: str = "", tone: Tone = .Quiet, act: Option<(str, A)> = .None, pub until: u64 = 0, n: u64 = 0 }
+pub fn Toast.new<A>() -> Toast<A> { Toast { } }
+pub fn Toast.say<A>(mut x: Toast<A>, now: u64, s: str, tone: Tone = .Quiet, move act: Option<(str, A)> = .None) {
+    x.text = s.clone()
+    x.tone = tone
+    x.until = now + (if act.is_some() { 6000000000 } else { 3800000000 })
+    x.act = move act
+    x.n += 1
+}
+/// Declare `sh.at("toast", ns, msg)` with `until` while it is not 0, and call this from the message.
+pub fn Toast.hide<A>(mut x: Toast<A>) { x.until = 0; x.act = .None }
+
+pub fn toast<A: std.Clone, Msg>(mut v: ui.View<Msg>, t: Theme, x: Toast<A>, run: |A| -> Msg) {
+    if x.until == 0 { return }
+    v.col("kit-toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 84.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.08) } else { t.ink }), radius: 10.0, pad: ui.Insets { left: 14.0, right: if x.act.is_some() { 6.0 } else { 14.0 }, top: 6.0, bottom: 6.0 }, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 10.0 } })
+        let ink = if t.dark { t.ink } else { t.bg }
+        let mark: Option<(Icon, ui.Color)> = match x.tone { .Alert => .Some((.WarningCircle, if t.dark { t.red_ink } else { t.red })), .Good => .Some((.CheckCircle, t.green)), .Warn => .Some((.Warning, t.yellow)), _ => .None }
+        v.row("t${x.n}", ui.Box { w: .Hug, h: .Fixed(40.0), max_w: 560.0, gap: 10.0, align: .Center, style: st }) { mut v =>
+            if mark is .Some(m) { icon(mut v, "i", m.0, 18.0, m.1, .Fill) }
+            text(mut v, t, "s", x.text, Txt { weight: .Medium, color: .Some(ink) })
+            if x.act is .Some(a) {
+                let b = v.style(ui.Style { radius: R_SMALL, hover_bg: .Some(ink.with_alpha(0.12)), pressed_bg: .Some(ink.with_alpha(0.2)), pad: ui.Insets.xy(10.0, 0.0) })
+                v.row("a", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: b }) { mut v =>
+                    text(mut v, t, "s", a.0, Txt { weight: .Semi, color: .Some(if t.dark { t.accent_ink } else { t.accent }) })
+                }
+                v.on_click(run(a.1))
+            }
+        }
+    }
+}

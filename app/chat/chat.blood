@@ -1,0 +1,139 @@
+/// The open conversation: header, messages, composer. One skeleton; the network picks bubbles or lines.
+namespace bloody.chat
+
+pub enum Msg { Profile, Search, Close, Text(ui.FieldChange), Send, Clear, Menu }
+pub enum Out { Profile, Search, Close, Send(str) }
+pub struct State { pub f: ui.TextField = ui.TextField {} }
+
+pub fn on(mut s: State, move m: Msg) -> Option<Out> {
+    match move m {
+        .Profile => .Some(.Profile)
+        .Search => .Some(.Search)
+        .Close => .Some(.Close)
+        .Text(x) => { let _ = s.f.apply_change(x); .None }
+        .Clear => { s.f.set(""); .None }
+        .Send => { let x = s.f.value.trim().clone(); if x.is_empty() { .None } else { s.f.set(""); .Some(.Send(x)) } }
+        .Menu => .None
+    }
+}
+
+pub fn draw(s: State, c: bloody.base.Ctx, d: bloody.demo.Data, i: u64, pane: bool, w: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let ch: view bloody.demo.Chat = d.chats[i]
+    let net = d.net(i)
+    v.col("chat", ui.Box { h: .Fill }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 12.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+            v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v =>
+                kit.portrait_button(mut v, t, "p", d.who(i), kit.Portrait { size: 34.0, presence: ch.presence, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Profile)
+            }
+            if !pane { v.shared("face-${ch.id}") }
+            v.col("n", ui.Box { w: .Fill }) { mut v =>
+                kit.text(mut v, t, "n", ch.name, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                kit.text(mut v, t, "s", subtitle(ch, d, c), kit.Txt { size: .Small, color: .Some(if ch.typing { t.accent_ink } else { t.soft }), w: .Fill })
+            }
+            kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, .Search)
+            kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Ctrl+I" }, .Profile)
+        }
+        kit.rule(mut v, t, "l")
+        v.col("log", ui.Box { h: .Fill, justify: .End, gap: if net == .Slack { 2.0 } else { 0.0 }, pad: ui.Insets { left: 8.0, right: 8.0, top: 12.0, bottom: 14.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            divider(ch, c, mut v)
+            for k in 0..ch.log.len() {
+                let b: view bloody.demo.Bubble = ch.log[k]
+                let same = k > 0 && ch.log[k - 1].who == b.who
+                if net == .Slack { line(b, same, d.accounts[ch.account], c, k, mut v) } else { bubble(b, same, ch.sort != .Person, c, w, k, mut v) }
+            }
+        }
+        composer(s, c, ch, net, mut v)
+    }
+}
+
+fn subtitle(ch: bloody.demo.Chat, d: bloody.demo.Data, c: bloody.base.Ctx) -> str {
+    if ch.typing { return c.l.t("typing…", "digitando…") }
+    let where_ = d.accounts[ch.account].name.clone()
+    let state = match ch.sort { .Channel => c.l.t("Channel", "Canal"), .Group => c.l.t("Group", "Grupo"), .Person => match ch.presence { .Online => c.l.t("online", "online"), .Away => c.l.t("away", "ausente"), _ => "" } }
+    if state.is_empty() { where_ } else { "$state · $where_" }
+}
+
+fn divider(ch: bloody.demo.Chat, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    v.row("day", ui.Box { h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v =>
+        v.row("p", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(c.t.raise), corners: .Capsule }) }) { mut v =>
+            kit.text(mut v, c.t, "d", c.now.day(ch.at), kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.soft) })
+        }
+    }
+}
+
+fn arrive(t: kit.Theme) -> ui.Style { ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 14.0 }, animate: !t.reduced, transition: .Curve(kit.REFLOW.enter) } }
+
+fn line(b: bloody.demo.Bubble, same: bool, a: bloody.demo.Account, c: bloody.base.Ctx, k: u64, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let name = if b.mine { a.me.clone() } else { b.who.clone() }
+    v.row("m$k", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 16.0, top: if same { 3.0 } else { 8.0 }, bottom: 3.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.hover), ..arrive(t) }) }) { mut v =>
+        if same { v.spacer("g", .Fixed(36.0), .Fixed(1.0)) }
+        else { kit.portrait_button(mut v, t, "p", kit.Who { id: name.clone(), name: name.clone(), net: a.net }, kit.Portrait { size: 36.0, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Profile) }
+        v.col("b", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            if !same {
+                v.row("h", ui.Box { gap: 8.0, align: .End }) { mut v =>
+                    kit.text(mut v, t, "n", name, kit.Txt { weight: .Bold })
+                    kit.text(mut v, t, "t", c.now.clock(b.at), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                }
+            }
+            kit.para(mut v, t, "x", b.text, kit.Txt {})
+        }
+    }
+}
+
+fn bubble(b: bloody.demo.Bubble, same: bool, named: bool, c: bloody.base.Ctx, w: f32, k: u64, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let clock = c.now.clock(b.at)
+    let tail = v.measure_text(clock, kit.font(.Tiny)) + (if b.mine { 20.0 } else { 0.0 })
+    let most = std.num.min(w * 0.72, 560.0)
+    let text_w = v.measure_text(b.text, kit.font(.Body))
+    let one = text_w + tail + 12.0 <= most - 24.0
+    let head = if named && !b.mine && !same { v.measure_text(b.who, kit.font(.Small, .Semi)) } else { 0.0 }
+    let inner = std.num.max(if one { text_w + tail + 13.0 } else { most - 24.0 }, head + 2.0)
+    let r: f32 = 14.0
+    let far: f32 = if same { r } else { 4.0 }
+    let fill = if b.mine { ui.Color.mix_srgb(t.bg, t.accent, if t.dark { 0.26 } else { 0.18 }) } else { t.raise }
+    v.row("m$k", ui.Box { justify: if b.mine { .End } else { .Start }, pad: ui.Insets { left: 12.0, right: 12.0, top: if same { 2.0 } else { 8.0 } }, style: v.style(arrive(t)) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(fill), radii: .Some(ui.CornerRadii { tl: if b.mine { r } else { far }, tr: if b.mine { far } else { r }, br: r, bl: r }), pad: ui.Insets.xy(12.0, 7.0) })
+        v.col("b", ui.Box { w: .Fixed(inner + 24.0), gap: 1.0, style: st }) { mut v =>
+            if head > 0.0 { kit.text(mut v, t, "n", b.who, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.hue(b.who)), w: .Fill }) }
+            if one {
+                v.row("o", ui.Box { gap: 12.0, align: .End }) { mut v =>
+                    kit.text(mut v, t, "x", b.text, kit.Txt { w: .Fill })
+                    stamp(b, clock, c, mut v)
+                }
+            } else {
+                kit.para(mut v, t, "x", b.text, kit.Txt {})
+                v.row("o", ui.Box { justify: .End }) { mut v => stamp(b, clock, c, mut v) }
+            }
+        }
+    }
+}
+
+fn stamp(b: bloody.demo.Bubble, clock: str, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    v.row("st", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(if b.mine { t.ink } else { t.soft }), opacity: if b.mine { 0.8 } else { 1.0 } })
+        if b.mine { kit.icon(mut v, "k", match b.tick { .Wait => .Clock, .Sent => .Check, _ => .Checks }, 16.0, if b.tick == .Seen { t.accent_ink } else { t.ink }) }
+    }
+}
+
+fn composer(s: State, c: bloody.base.Ctx, ch: bloody.demo.Chat, net: kit.Net, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let ready = !s.f.value.trim().is_empty()
+    v.row("write", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0, bottom: 14.0 } }) { mut v =>
+        let to = if ch.sort == .Channel { "#${ch.name}" } else { ch.name.clone() }
+        v.row("f", ui.Box { w: .Fill }) { mut v =>
+            kit.field(mut v, t, "text", s.f, kit.Field { placeholder: c.l.t("Message $to", "Mensagem para $to"), h: 42.0, round: net == .WhatsApp, tag: "composer" }, .None, { move x => .Text(move x) }, .Some(.Send))
+        }
+        kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 42.0, icon: 19.0, ink: .Fill, round: net == .WhatsApp, primary: ready, disabled: !ready, tip: c.l.t("Send", "Enviar"), keys: "Enter", side: .Above }, .Send)
+    }
+}
+
+/// Before a conversation is chosen.
+pub fn none(c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    kit.empty(mut v, c.t, "none", .ChatsCircle, c.l.t("Choose a conversation", "Escolha uma conversa"), c.l.t("Or press Ctrl+K to jump to anyone, in any account.", "Ou use Ctrl+K para ir até qualquer pessoa, em qualquer conta.")) { mut v =>
+        kit.button(mut v, c.t, "k", c.l.t("Search", "Buscar"), kit.Btn { icon: .Some(.MagnifyingGlass) }, .Search)
+    }
+}

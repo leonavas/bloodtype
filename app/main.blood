@@ -1,3 +1,388 @@
+/// The program: one window, one state, and the views side by side. Each view is a folder with its
+/// own State, Msg, `draw` and `on`; this file wraps their messages and does what they ask for.
 namespace bloody
 
-pub fn main() -> u8 { 0 }
+@derive(Copy, Eq) pub enum Win { Main }
+
+pub enum Msg {
+    Rail(bloody.rail.Msg), Inbox(bloody.inbox.Msg), Footer(bloody.footer.Msg), Chat(bloody.chat.Msg), Pane(bloody.pane.Msg), Prefs(bloody.prefs.Msg)
+    ListGrip(kit.GripMsg), PaneGrip(kit.GripMsg), Fold, PaneFlip, Esc, Zoom(i64), Account(u64), OpenPrefs, Search, Compose
+    Window(ui.WindowInfo), Theme, ThemeRead, Peer, Tick, Save, ToastOff, Undo(Undo), Probe, Settled, Focus(ui.Id), Demo
+}
+@derive(Copy, Eq) pub enum Undo { Archive(u64) }
+
+pub struct State {
+    c: bloody.base.Ctx
+    d: bloody.demo.Data
+    set: bloody.config.Settings
+    cfg: str
+    rail: bloody.rail.State = bloody.rail.State {}
+    inbox: bloody.inbox.State = bloody.inbox.State {}
+    footer: bloody.footer.State = bloody.footer.State {}
+    chat: bloody.chat.State = bloody.chat.State {}
+    pane: bloody.pane.State = bloody.pane.State {}
+    prefs: bloody.prefs.State = bloody.prefs.State {}
+    open: Option<u64> = .None
+    pane_open: bool = false
+    /// Pointer offset and width while an edge is dragged.
+    list_drag: Option<(f32, f32)> = .None
+    pane_drag: Option<(f32, f32)> = .None
+    /// The user asked for the list in a window too narrow to show it by itself.
+    peek: bool = false
+    toast: kit.Toast<Undo> = kit.Toast.new<Undo>()
+    probe: kit.Probe = kit.Probe {}
+    ns: u64 = 0
+    minute_at: u64 = 0
+    save_at: u64 = 0
+    theme_at: u64 = 0
+    theme_dir: str = ""
+    theme_fd: i32 = -1
+    peer_fd: i32 = -1
+    focus: str = ""
+    copy: Option<str> = .None
+    raise: bool = false
+    fonts: bool = false
+    zoomed: bool = true
+}
+
+/// Widths that the window, the settings and a drag give together.
+@derive(Copy) struct Frame { list: f32, full: f32, thin: bool, pane: f32, tight: bool }
+
+fn State.frame(s: State) -> Frame {
+    let w = s.c.w
+    let auto = std.num.clamp(w * 0.32, 340.0, 480.0)
+    let most = std.num.max(w * 0.5, bloody.base.LIST_MIN)
+    let full = std.num.clamp(if s.set.list_w > 0 { s.set.list_w.to_f32() } else { auto }, bloody.base.LIST_MIN, most)
+    let pane = std.num.clamp(if s.set.pane_w > 0 { s.set.pane_w.to_f32() } else { w * 0.29 }, bloody.base.PANE_MIN, std.num.max(w * 0.45, bloody.base.PANE_MIN))
+    let shown = if s.pane_open && s.open.is_some() { pane } else { 0.0 }
+    let tight = w - bloody.base.RAIL - full - shown < 420.0
+    let thin = if tight { !s.peek } else { s.set.list_thin }
+    if s.list_drag is .Some((_, x)) {
+        let folds = x < 190.0
+        let fw = std.num.clamp(x, bloody.base.LIST_MIN, most)
+        return Frame { list: if folds { bloody.base.LIST_THIN } else { fw }, full: if folds { full } else { fw }, thin: folds, pane: shown, tight }
+    }
+    if s.pane_drag is .Some((_, x)) { return Frame { list: if thin { bloody.base.LIST_THIN } else { full }, full, thin, pane: std.num.clamp(x, bloody.base.PANE_MIN, std.num.max(w * 0.45, bloody.base.PANE_MIN)), tight } }
+    Frame { list: if thin { bloody.base.LIST_THIN } else { full }, full, thin, pane: shown, tight }
+}
+
+fn State.title(s: State) -> str {
+    let n = s.d.waiting(.None)
+    let name = if s.open is .Some(i) { "${s.d.chats[i].name} - ${s.d.accounts[s.d.chats[i].account].name} - Bloody Chat" } else { "Bloody Chat" }
+    if n > 0 { "($n) $name" } else { name }
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let size = ui.app.Size { w: s.set.window_w.to_f32(), h: s.set.window_h.to_f32() }
+    sh.window_with(.Main, s.title(), ui.app.WindowSpec {
+        kind: .Standard { initial_size: size, min: .Some(ui.app.Size { w: 760.0, h: 480.0 }) }
+        theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full }
+    })
+    sh.on_change() { i => .Window(i) }
+    if s.theme_fd >= 0 { sh.fd(s.theme_fd, .Theme) }
+    if s.peer_fd >= 0 { sh.fd(s.peer_fd, .Peer) }
+    if s.theme_at > 0 { sh.at("theme", s.theme_at, .ThemeRead) }
+    if s.save_at > 0 { sh.at("save", s.save_at, .Save) }
+    if s.toast.until > 0 { sh.at("toast", s.toast.until, .ToastOff) }
+    if s.inbox.travel_until > 1 { sh.at("travel", s.inbox.travel_until, .Settled) }
+    if s.probe.due() is .Some(at) { sh.at("probe", at, .Probe) }
+    if s.minute_at > 0 { sh.at("minute", s.minute_at, .Tick) }
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.c.t
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        keys(s, mut v)
+        let f = s.frame()
+        let lw = v.spring("list", f.list, if s.list_drag.is_some() && !f.thin { kit.FOLLOW } else { kit.REFLOW })
+        let pw = v.spring("pane", f.pane, if s.pane_drag.is_some() { kit.FOLLOW } else { kit.REFLOW })
+        v.row("cols", ui.Box { h: .Fill }) { mut v =>
+            v.scope("rail", { move m => .Rail(m) }) { mut v => bloody.rail.draw(s.rail, s.c, s.d, mut v) }
+            v.stack("list", ui.Box { w: .Fixed(lw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
+            v.stack("main", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v =>
+                v.scope("chat", { move m => .Chat(move m) }) { mut v =>
+                    if s.open is .Some(i) {
+                        v.col("at-${s.d.chats[i].id}", ui.Box { h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v => bloody.chat.draw(s.chat, s.c, s.d, i, f.pane > 0.0, s.c.w - bloody.base.RAIL - lw - pw, mut v) }
+                    } else { bloody.chat.none(s.c, mut v) }
+                }
+            }
+            if pw > 1.0 { if s.open is .Some(i) {
+                let full = if f.pane > 0.0 { f.pane } else { std.num.max(pw, bloody.base.PANE_MIN) }
+                v.stack("pane", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    v.col("p", ui.Box { w: .Fixed(full), h: .Fill }) { mut v => v.scope("pane", { move m => .Pane(m) }) { mut v => bloody.pane.draw(s.pane, s.c, s.d, i, mut v) } }
+                }
+            } }
+        }
+        v.row("grip-list", ui.Box { h: .Fill, pad: ui.Insets { left: bloody.base.RAIL + lw - 5.0 } }) { mut v => kit.grip(mut v, t, "g", s.list_drag.is_some()) { g => .ListGrip(g) } }
+        if f.pane > 0.0 { v.row("grip-pane", ui.Box { h: .Fill, pad: ui.Insets { left: s.c.w - pw - 5.0 } }) { mut v => kit.grip(mut v, t, "g", s.pane_drag.is_some()) { g => .PaneGrip(g) } } }
+        layers(s, mut v)
+    }
+}
+
+fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
+    let q = bloody.inbox.opened(w)
+    let title = if s.rail.account is .Some(a) { s.d.accounts[a].name.clone() } else { "Inbox" }
+    v.col("c", ui.Box { h: .Fill }) { mut v =>
+        v.row("top", ui.Box { h: .Fill }) { mut v =>
+            v.scope("inbox", { move m => .Inbox(move m) }) { mut v =>
+                if s.rail.place == .Home { bloody.inbox.draw(s.inbox, s.c, s.d, s.open, w, full, title, mut v) }
+                else if q > 0.4 { if s.rail.account is .Some(a) { kit.empty(mut v, s.c.t, "place", s.rail.place.icon(), s.rail.place.name(s.c.l, s.d.accounts[a].net), s.c.l.t("Nothing here yet.", "Nada aqui ainda.")) { _v => {} } } }
+            }
+        }
+        let me: u64 = if s.open is .Some(i) { s.d.chats[i].account } else { s.rail.account ?? 0 }
+        v.scope("footer", { move m => .Footer(move m) }) { mut v => bloody.footer.draw(s.d.accounts[me], s.c, w, q, mut v) }
+    }
+}
+
+/// Everything that lies over the columns, lowest first.
+fn layers(s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.c.t
+    v.scope("prefs-l", { move m => .Prefs(move m) }) { mut v => bloody.prefs.layer(s.prefs, s.c, s.set, mut v) }
+    v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v =>
+        if s.probe.card() is .Some((id, at, side)) { if id.starts_with("chat:") { let i = std.num.parse_u64(id[5..id.len()]) ?? 0; if i < s.d.chats.len() { bloody.inbox.card(s.c, s.d, i, at, side, mut v) } } }
+        bloody.inbox.layer(s.inbox, s.c, mut v)
+    }
+    v.scope("footer-l", { move m => .Footer(move m) }) { mut v => bloody.footer.layer(s.footer, s.c, mut v) }
+    kit.toast(mut v, t, s.toast) { u => .Undo(u) }
+    s.probe.draw(t, mut v)
+}
+
+fn keys(s: State, mut v: ui.View<Msg>) {
+    let ctrl = ui.Mods { cmd: true }
+    let both = ui.Mods { cmd: true, shift: true }
+    v.key(.Escape, ui.Mods {}, .Esc)
+    v.key(ui.KeyIn.Char { ch: 'k' }, ctrl, .Search)
+    v.key(ui.KeyIn.Char { ch: 'n' }, ctrl, .Compose)
+    v.key(ui.KeyIn.Char { ch: 'd' }, both, .Fold)
+    v.key(ui.KeyIn.Char { ch: 'i' }, ctrl, .PaneFlip)
+    v.key(ui.KeyIn.Char { ch: ',' }, ctrl, .OpenPrefs)
+    v.key(ui.KeyIn.Char { ch: '=' }, ctrl, .Zoom(10))
+    v.key(ui.KeyIn.Char { ch: '+' }, ctrl, .Zoom(10))
+    v.key(ui.KeyIn.Char { ch: '-' }, ctrl, .Zoom(-10))
+    v.key(ui.KeyIn.Char { ch: '0' }, ctrl, .Zoom(0))
+    v.key(.Down, ui.Mods { opt: true }, .Inbox(.Step(1)))
+    v.key(.Up, ui.Mods { opt: true }, .Inbox(.Step(-1)))
+    let digits: Vec<u32> = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+    for i in 0..std.num.min(s.d.accounts.len() + 1, 9) { v.key(ui.KeyIn.Char { ch: digits[i] }, ctrl, .Account(i)) }
+    if s.c.demo { v.key(ui.KeyIn.Char { ch: 'j' }, ctrl, .Demo) }
+}
+
+fn State.save(mut s: State) { s.save_at = s.ns + 1200000000 }
+
+fn State.go(mut s: State, i: u64) {
+    if s.open != .Some(i) { s.chat.f.set(""); s.pane_open = false }
+    s.open = .Some(i)
+    s.d.chats[i].unread = 0
+    s.d.chats[i].mention = false
+    s.peek = false
+    s.focus = "composer"
+}
+
+fn State.travel(mut s: State, who: u64) { s.inbox.mover = .Some(who); s.inbox.travel_until = s.ns + 450000000; s.inbox.refresh(s.d, s.rail.account) }
+
+fn State.soon(mut s: State, what: str) { s.toast.say(s.ns, s.c.l.t("$what comes in the next slice.", "$what chega na próxima fatia.")) }
+
+fn State.fold(mut s: State) {
+    let f = s.frame()
+    if f.tight { s.peek = f.thin } else { s.set.list_thin = !s.set.list_thin; s.save() }
+}
+
+fn State.restyle(mut s: State) needs { std.sys.Env, std.sys.Clock } {
+    s.c.l = bloody.base.Lang.pick(s.set.lang)
+    s.c.now.l = s.c.l
+    s.c.now.clock24 = s.set.clock24
+    s.c.t.reduced = s.set.reduced
+    s.c.t.rev += 1
+    s.zoomed = true
+}
+
+fn State.wall(mut s: State) needs { std.sys.Clock, ui.WindowHost } {
+    let w = std.sys.Clock.wall()
+    s.c.now.s = w.ns / 1000000000
+    s.c.now.zone = try { std.sys.Clock.zone_offset(w)? } catch { _ => s.c.now.zone }
+    s.ns = ui.WindowHost.now_ns()
+    s.minute_at = s.ns + (60 - s.c.now.s % 60).to_u64() * 1000000000 + 20000000
+}
+
+fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, ui.WindowHost } {
+    match move msg {
+        .Rail(m) => match bloody.rail.on(mut s.rail, m) {
+            .Moved => s.inbox.refresh(s.d, s.rail.account)
+            .Settings => s.prefs.open = true
+            .Add => s.soon(s.c.l.t("Adding accounts", "Adicionar contas"))
+        }
+        .Account(i) => { let _ = bloody.rail.on(mut s.rail, if i == 0 { .Inbox } else { .Account(i - 1) }); s.inbox.refresh(s.d, s.rail.account) }
+        .Inbox(m) => {
+            let out = bloody.inbox.on(mut s.inbox, move m, mut s.d, s.open, s.c.l)
+            if s.inbox.travel_until == 1 { s.travel(s.inbox.mover ?? 0) }
+            if out is .Some(o) { match o {
+                .Open(i) => s.go(i)
+                .Search => c.send(.Search)
+                .Compose => c.send(.Compose)
+                .Unfold => s.fold()
+                .Archived(i) => { if s.open == .Some(i) { s.open = .None }; s.toast.say(s.ns, s.c.l.t("Conversation archived", "Conversa arquivada"), .Quiet, .Some((s.c.l.t("Undo", "Desfazer"), .Archive(i)))) }
+            } }
+        }
+        .Undo(u) => match u { .Archive(i) => { s.d.chats[i].archived = false; s.toast.hide(); s.travel(i) } }
+        .Footer(m) => {
+            let me: u64 = if s.open is .Some(i) { s.d.chats[i].account } else { s.rail.account ?? 0 }
+            if bloody.footer.on(mut s.footer, move m, s.d.accounts[me], s.c.l) is .Some(a) { match a {
+                .Away => s.d.accounts[me].presence = if s.d.accounts[me].presence == .Away { .Online } else { .Away }
+                .Pause(n) => { s.d.accounts[me].presence = .Busy; s.toast.say(s.ns, s.c.l.t("Notifications paused ${s.c.now.until(s.c.now.s + n.to_i64() * 60)}", "Notificações pausadas ${s.c.now.until(s.c.now.s + n.to_i64() * 60)}")) }
+                .Settings => s.prefs.open = true
+                .Profile => s.soon(s.c.l.t("Your profile", "Seu perfil"))
+                .Status => s.soon(s.c.l.t("Status", "Status"))
+            } }
+        }
+        .Chat(m) => if bloody.chat.on(mut s.chat, move m) is .Some(o) { match move o {
+            .Profile => s.pane_open = !s.pane_open
+            .Search => c.send(.Search)
+            .Close => s.open = .None
+            .Send(x) => if s.open is .Some(i) {
+                s.d.chats[i].log.push(bloody.demo.Bubble { who: "", text: x, at: s.c.now.s, mine: true, tick: .Sent })
+                s.d.chats[i].at = s.c.now.s
+                s.travel(i)
+                s.inbox.scroll_top()
+            }
+        } }
+        .Pane(m) => if bloody.pane.on(mut s.pane, m) is .Some(o) { match o {
+            .Close => s.pane_open = false
+            .Mute => if s.open is .Some(i) { s.d.chats[i].muted = !s.d.chats[i].muted }
+            .Copy => if s.open is .Some(i) { s.copy = .Some(s.d.chats[i].name.clone()); s.toast.say(s.ns, s.c.l.t("Name copied", "Nome copiado")) }
+        } }
+        .PaneFlip => if s.open.is_some() { s.pane_open = !s.pane_open }
+        .Prefs(m) => if bloody.prefs.on(mut s.prefs, move m, mut s.set, s.c.l) is .Some(o) { match o { .Changed => { s.restyle(); s.save() }, .Close => {} } }
+        .OpenPrefs => s.prefs.open = true
+        .ListGrip(g) => {
+            let f = s.frame()
+            match g {
+                .Start(x) => { s.list_drag = .Some((f.list - x, f.list)); s.probe.hush() }
+                .Move(x) => if s.list_drag is .Some((off, _)) { s.list_drag = .Some((off, x + off)) }
+                .End => {
+                    s.list_drag = .None
+                    if f.list != s.frame().list {
+                        if f.tight { s.peek = !f.thin } else { s.set.list_thin = f.thin }
+                        if !f.thin { s.set.list_w = f.full.to_u64() }
+                    }
+                    s.save()
+                }
+                .Twice => { s.list_drag = .None; s.fold() }
+            }
+        }
+        .PaneGrip(g) => {
+            let f = s.frame()
+            match g {
+                .Start(x) => s.pane_drag = .Some((f.pane + x, f.pane))
+                .Move(x) => if s.pane_drag is .Some((off, _)) { s.pane_drag = .Some((off, off - x)) }
+                .End => { s.set.pane_w = f.pane.to_u64(); s.pane_drag = .None; s.save() }
+                .Twice => { s.set.pane_w = 0; s.pane_drag = .None; s.save() }
+            }
+        }
+        .Fold => s.fold()
+        .Esc => if s.prefs.open { s.prefs.open = false } else if s.pane_open { s.pane_open = false } else if s.peek { s.peek = false } else { s.open = .None }
+        .Search => s.soon("Ctrl+K")
+        .Compose => s.soon(s.c.l.t("New conversation", "Nova conversa"))
+        .Zoom(by) => {
+            s.set.zoom = if by == 0 { 100 } else { std.num.clamp(s.set.zoom.to_i64() + by, 70, 180).to_u64() }
+            s.restyle()
+            s.save()
+            s.toast.say(s.ns, "Zoom ${s.set.zoom}%")
+        }
+        .Window(i) => if i.w > 0.0 {
+            if s.c.w != i.w || s.c.h != i.h {
+                s.c.w = i.w
+                s.c.h = i.h
+                let z = s.set.zoom.to_f32() / 100.0
+                s.set.window_w = (i.w * z).to_u64()
+                s.set.window_h = (i.h * z).to_u64()
+                s.save()
+            }
+        }
+        .Theme => { let _ = native.drain(s.theme_fd); s.theme_at = s.ns + 60000000 }
+        .ThemeRead => {
+            s.theme_at = 0
+            if omarchy.load(s.theme_dir) is .Some(p) { s.c.t = kit.Theme.from_palette(p, s.c.t.rev + 1, s.set.reduced); s.fonts = true }
+        }
+        .Peer => { let _ = native.accept_line(s.peer_fd); s.raise = true }
+        .Tick => s.wall()
+        .Save => { s.save_at = 0; let _ = s.set.save(s.cfg) }
+        .ToastOff => s.toast.hide()
+        .Settled => s.inbox.travel_until = 0
+        .Focus(id) => c.focus(id)
+        .Probe => {}
+        .Demo => {
+            let k = s.d.chats.len() - 1
+            let last = std.num.min(k, 9)
+            s.d.chats[last].log.push(bloody.demo.Bubble { who: s.d.chats[last].name.clone(), text: s.c.l.t("Are you there?", "Você está por aí?"), at: s.c.now.s })
+            s.d.chats[last].at = s.c.now.s
+            s.d.chats[last].unread += 1
+            s.travel(last)
+        }
+    }
+}
+
+fn runtime_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let d = "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/bloody-chat"
+    let _ = try { std.sys.Fs.create_dir(d)? } catch { _ => {} }
+    d
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, kit.Embed, std.sys.Host } {
+        let args = std.os.args()
+        let script = bloody.harness.Script.from_args()
+        let is_demo = args.contains("--demo") || script.headless
+        let peer: i32 = -1
+        if !is_demo {
+            match native.single_instance("${runtime_dir()}/app.sock", "show") { .First(fd) => peer = fd, .Second => return 0 }
+        }
+        let cfg = if is_demo { "" } else { bloody.config.dir() }
+        let set = bloody.config.load(cfg)
+        for a in args {
+            if a.starts_with("--lang=") { set.lang = a[7..a.len()].clone() }
+            if a.starts_with("--size=") { let z = a[7..a.len()].clone(); let p = z.split("x"); if p.len() == 2 { set.window_w = std.num.parse_u64(p[0]) ?? 1280; set.window_h = std.num.parse_u64(p[1]) ?? 820 } }
+            if a == "--thin" { set.list_thin = true }
+            if a == "--reduced" { set.reduced = true }
+        }
+        let dir = omarchy.current_dir()
+        let p = omarchy.load(dir) ?? omarchy.parse("", "")
+        let s = State { c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), demo: is_demo, w: set.window_w.to_f32(), h: set.window_h.to_f32() }, d: bloody.demo.Data { accounts: [], chats: [] }, set, cfg, theme_fd: native.watch_dir(dir), theme_dir: dir, peer_fd: peer }
+        s.wall()
+        s.restyle()
+        s.d = bloody.demo.make(s.c.now.s, if args.contains("--many") { 200 } else { 0 })
+        s.inbox.refresh(s.d, .None)
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        kit.fonts(mut r, omarchy.mono_font(), true)
+        let cursor = ui.PointerCursor.Default
+        let times: Vec<u64> = []
+        let keep = args.contains("--stats")
+        let was = ui.WindowHost.now_ns()
+        while r.next(mut s, shell, draw, on) {
+            s.ns = ui.WindowHost.now_ns()
+            if keep && s.ns - was > 100000 { times.push(s.ns - was) }
+            if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
+            if s.probe.cursor != cursor { cursor = s.probe.cursor; let _ = r.with_window(.Main) { mut w => let _ = w.set_cursor(cursor) } }
+            if s.zoomed { s.zoomed = false; let z = s.set.zoom * 10; let _ = r.with_window(.Main) { mut w => let _ = w.set_ui_scale(z) } }
+            if s.fonts { s.fonts = false; kit.fonts(mut r, omarchy.mono_font(), false); r.invalidate(.Main) }
+            if s.copy is .Some(x) { let _ = r.with_window(.Main) { mut w => let _ = w.clipboard_write(x) }; s.copy = .None }
+            if s.raise { s.raise = false; let _ = r.with_window(.Main) { mut w => let _ = w.set_visible(true) } }
+            if !s.focus.is_empty() && !s.probe.held {
+                if kit.find(mut r, .Main, s.focus) is .Some(f) {
+                    let _ = r.send(mut s, .Main, .Focus(f.id), on)
+                    s.focus = ""
+                    r.invalidate(.Main)
+                } else if s.open is .None { s.focus = "" }
+            }
+            if !script.step(mut r, .Main) { break }
+            was = ui.WindowHost.now_ns()
+        }
+        if keep && times.len() > 0 {
+            times.sort()
+            let n = times.len()
+            std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us")
+        }
+        if s.save_at > 0 { let _ = s.set.save(s.cfg) }
+        0
+    }
+}
