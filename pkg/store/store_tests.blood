@@ -485,3 +485,25 @@ test "an alias stays when the network says a name, and accounts keep the chosen 
     s.remove_account(w.sl)
     assert s.account_list() == [w.wa]
 }
+
+test "an answer in a control stays while an update shows the same control" {
+    let w = world()
+    let s = w.s
+    let env = model.Control { kind: .Radios, block: "b", action: "env", initial: .One("preview") }
+    let day = model.Control { kind: .Radios, block: "b", action: "day", initial: .One("mon") }
+    let m = msg(w.sl, "c1", 1, "ana")
+    m.body = [.Actions([env.clone(), day.clone()])]
+    s.tell(w.sl, .Message { msg: m.clone(), fresh: true })
+    let i = s.find_message(m.key) ?? 0
+    s.set_pick(i, env, .One("production"))
+    s.set_pick(i, day, .One("fri"))
+    let reset = day.clone()
+    reset.initial = .One("tue")
+    m.body = [.Text(model.Rich.plain("chose production")), .Section(model.Section { control: [env.clone()] }), .Actions([reset.clone()])]
+    m.edited = T0 + 1
+    s.tell(w.sl, .Message { msg: m.clone(), fresh: false })
+    assert s.pick(i, env) == .One("production")
+    assert s.pick(i, reset) == .One("tue")
+    s.tell(w.sl, .Patch { chat: "c1", ids: [m.key.id.clone()], field: .Body { body: [.Actions([reset.clone()])], plain: "", edited: T0 + 2 } })
+    assert s.pick(i, env) == .One("preview")
+}
