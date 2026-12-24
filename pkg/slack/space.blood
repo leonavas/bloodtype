@@ -100,7 +100,6 @@ struct Space {
     threads: Vec<model.FeedItem> = []
     threads_busy: bool = false
     threads_again: bool = false
-    graves: Vec<(u64, str)> = []
     scheduled: Vec<model.FeedItem> = []
     directory: Vec<model.FeedItem> = []
     commands: Vec<model.SlashCommand> = []
@@ -252,6 +251,7 @@ fn Space.send_call(mut w: Space, method: str, move args: str, pick: str, move jo
     let id = w.next
     w.next += 1
     w.seq += 1
+    if job.brings_page() { w.tell(.Asking(w.seq)) }
     let reads = is_read(method)
     w.mark("call $method")
     let line = Args.new().put("op", "call").int("id", id.to_i64()).put("method", method).raw("params", args)

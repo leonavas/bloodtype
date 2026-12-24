@@ -2,6 +2,11 @@
 /// as `settings.json.bad`.
 namespace bloody.config
 
+/// What this computer knows about an account. `key`: "slack/T123" or "wa/KEY". `away`: taken out of the app with
+/// its session kept, so it can come back without a sign-in; `was` is its name then.
+@derive(std.Json, Eq)
+pub struct AccountPref { pub key: str, pub name: str = "", pub away: bool = false, pub was: str = "" }
+
 @derive(std.Json, Eq)
 pub struct Settings {
     /// "", "pt" or "en"; empty follows the system.
@@ -16,6 +21,8 @@ pub struct Settings {
     pub list_thin: bool = false
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// In the order of the rail.
+    pub accounts: Vec<AccountPref> = []
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "relevant"
     /// Order of the channel browser: "az", "members" or "newest".
@@ -48,6 +55,13 @@ pub struct Settings {
     pub sound_file: str = ""
 
     pub update_check: bool = true
+}
+
+pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }
+pub fn account_of(k: str) -> Option<(model.Network, str)> {
+    if k.starts_with("slack/") { return .Some((.Slack, k[6..k.len()].clone())) }
+    if k.starts_with("wa/") { return .Some((.WhatsApp, k[3..k.len()].clone())) }
+    .None
 }
 
 pub fn dir() -> str needs { std.sys.Env } {

@@ -83,7 +83,7 @@ fn State.card(s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bl
         v.key(ui.KeyIn.Char { ch: 'j' }, ui.Mods {}, .Card(.Step(1)))
         v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods {}, .Card(.Step(-1)))
         v.col("c", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
-            v.row("me", ui.Box { h: .Fixed(64.0), gap: kit.S3, align: .Center, style: v.style(ui.Style { radius: kit.R, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(10.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.row("me", ui.Box { h: .Fixed(64.0), gap: kit.S3, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(10.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
                 kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, 44.0), kit.Portrait { size: 44.0, seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.raise) })
                 v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                     let name = st.person_name(id, a.info.me, "")
@@ -94,7 +94,7 @@ fn State.card(s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bl
             v.on_click(.Card(.Profile))
             if a.info.caps.status {
                 v.row("status", ui.Box { h: .Fixed(44.0), align: .Center, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
-                    v.row("f", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: kit.R, pad: ui.Insets { left: 10.0, right: 5.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+                    v.row("f", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: t.rad(kit.R), pad: ui.Insets { left: 10.0, right: 5.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
                         if status is .Some(x) {
                             if x.emoji is .Some(e) { face(mut v, "e", e, id, 20.0, st, c) } else { kit.icon(mut v, "e", .ChatCircle, 17.0, t.soft) }
                             kit.text(mut v, t, "s", if x.text.is_empty() { l.t("Status set", "Status definido") } else { x.text }, kit.Txt { w: .Fill })
@@ -114,7 +114,7 @@ fn State.card(s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bl
                 let x = lines[i]
                 let ink = match x.ink { 1 => t.green_ink, 2 => t.yellow_ink, 3 => t.red_ink, _ => t.ink }
                 if x.rule { v.col("r$i", ui.Box { h: .Fixed(9.0), justify: .Center }) { mut v => kit.rule(mut v, t, "r") } }
-                v.row_ix(i, ui.Box { h: .Fixed(ROW_H), gap: 10.0, align: .Center, style: v.style(ui.Style { radius: kit.R_SMALL, hover_bg: .Some(if x.ink == 3 { t.red_ink.with_alpha(0.12) } else { t.hover }), pressed_bg: .Some(t.press), pad: ui.Insets { left: 10.0, right: 10.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.row_ix(i, ui.Box { h: .Fixed(ROW_H), gap: 10.0, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_SMALL), hover_bg: .Some(if x.ink == 3 { t.red_ink.with_alpha(0.12) } else { t.hover }), pressed_bg: .Some(t.press), pad: ui.Insets { left: 10.0, right: 10.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
                     if x.busy { kit.spinner(mut v, "i", 17.0, t.soft) } else { kit.icon(mut v, "i", x.icon, 18.0, if x.ink == 0 { t.soft } else { ink }) }
                     kit.text(mut v, t, "l", x.label, kit.Txt { w: .Fill, color: .Some(ink) })
                     if !x.hint.is_empty() { kit.text(mut v, t, "h", x.hint, kit.Txt { size: .Small, color: .Some(t.soft) }) }
@@ -150,14 +150,6 @@ pub fn pause_items(id: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> 
     items
 }
 
-/// The question before an account leaves the app.
-pub fn sign_out(id: model.AccountId, st: store.Store, l: bloody.base.Lang) -> bloody.base.Ask {
-    let a = st.account(id).info
-    let text = if a.caps.sections { l.t("Drafts and what is saved of this workspace on this computer are deleted. The browser stays signed in.", "Os rascunhos e o que foi guardado deste workspace neste computador são apagados. O navegador continua conectado.") }
-        else { l.t("This computer leaves the linked devices of the phone, and the messages saved here are deleted. The phone keeps everything.", "Este computador sai dos aparelhos conectados do celular, e as mensagens guardadas aqui são apagadas. O celular continua com tudo.") }
-    .Dialog(.Confirm { title: l.t("Sign out of ${a.name}?", "Sair de ${a.name}?"), text, yes: l.t("Sign out", "Sair"), danger: true, msg: .None, asks: [.Forget { account: id, wipe: true }] })
-}
-
 fn State.card_do(mut s: State, x: CardDo, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Some(id) = s.account() else { return }
     let l = c.l
@@ -180,7 +172,7 @@ fn State.card_do(mut s: State, x: CardDo, st: store.Store, c: bloody.base.Ctx, m
         .Status => { out.push(.Dialog(.Status(id))); return }
         .Guide => { out.push(.Dialog(.Shortcuts)); return }
         .About => { out.push(.Dialog(.About)); return }
-        .SignOut => { out.push(sign_out(id, st, l)); return }
+        .SignOut => out.push(.SignOut(id))
         .Settings => out.push(.Settings(""))
         .SignIn => out.push(.SignIn(id))
         .Pause => return
@@ -336,7 +328,7 @@ fn offset(s: i32) -> str { let m = (if s < 0 { 0 - s } else { s }) / 60; "${if s
 fn fact(mut v: ui.View<Msg>, c: bloody.base.Ctx, key: str, i: kit.Icon, s: str, under: str, move msg: Option<Msg>) {
     let t = c.t
     let live = msg.is_some()
-    v.row(key, ui.Box { gap: kit.S3, align: .Center, style: v.style(ui.Style { radius: kit.R, pad: ui.Insets.xy(10.0, 6.0), hover_bg: if live { .Some(t.hover) } else { .None }, pressed_bg: if live { .Some(t.press) } else { .None }, caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row(key, ui.Box { gap: kit.S3, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R), pad: ui.Insets.xy(10.0, 6.0), hover_bg: if live { .Some(t.hover) } else { .None }, pressed_bg: if live { .Some(t.press) } else { .None }, caret_ink: .Some(t.accent) }) }) { mut v =>
         kit.icon(mut v, "i", i, 18.0, t.soft)
         v.col("w", ui.Box { w: .Fill }) { mut v => kit.text(mut v, t, "s", s, kit.Txt { w: .Fill }); kit.text(mut v, t, "u", under, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
     }
@@ -348,14 +340,14 @@ fn State.about(_s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Ms
     let l = c.l
     kit.modal(mut v, c.t, "about", sheet(c, l.t("About", "Sobre"), "", 460.0, 0.0), .Shut) { mut v =>
         v.row("top", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
-            v.row("mark", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.accent), radius: 18.0 }) }) { mut v => kit.icon(mut v, "i", .ChatCircle, 38.0, t.on_accent, .Fill) }
+            v.row("mark", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.accent), radius: t.rad(18.0) }) }) { mut v => kit.icon(mut v, "i", .ChatCircle, 38.0, t.on_accent, .Fill) }
             v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                 kit.text(mut v, t, "n", "Bloody Chat", kit.Txt { size: .Head, weight: .Semi })
                 kit.text(mut v, t, "v", l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), kit.Txt { size: .Small, color: .Some(t.soft) })
                 let x = update_line(c, false)
                 if x.busy { v.row("u", ui.Box { gap: 6.0, align: .Center }) { mut v => kit.spinner(mut v, "s", 13.0, t.soft); kit.text(mut v, t, "s2", x.label, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
                 else {
-                    v.row("u", ui.Box { w: .Hug, style: v.style(ui.Style { hover_opacity: .Some(0.8), radius: 4.0, caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if x.hint.is_empty() { x.label } else { "${x.label} · ${x.hint}" }, kit.Txt { size: .Small, weight: .Medium, color: .Some(if x.ink == 1 { t.green_ink } else { t.accent_ink }) }) }
+                    v.row("u", ui.Box { w: .Hug, style: v.style(ui.Style { hover_opacity: .Some(0.8), radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if x.hint.is_empty() { x.label } else { "${x.label} · ${x.hint}" }, kit.Txt { size: .Small, weight: .Medium, color: .Some(if x.ink == 1 { t.green_ink } else { t.accent_ink }) }) }
                     v.on_click(.Card(.Update))
                     kit.hand(mut v)
                 }

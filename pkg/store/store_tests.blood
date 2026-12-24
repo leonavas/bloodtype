@@ -453,3 +453,35 @@ test "older messages from the phone go before the start, and a failed send of th
     let _ = s.issue(w.wa, .Retry { msg: echo.key.clone() })
     std.test.assert_eq("pending again", s.message(i).delivery, .Pending)
 }
+
+fn late(a: model.AccountId, asked: u64) -> model.Event { .Page(model.Page { place: model.ChatKey.new(a, "c1").place(), msgs: [msg(a, "c1", i, "ana") for i in 0..5], asked }) }
+
+test "a page asked by the adapter does not undo what came while it was on its way" {
+    let w = world()
+    let s = w.s
+    s.tell(w.sl, page(w.sl, "c1", .Newest, 0, 5, false, false))
+    s.tell(w.sl, .Asking(7))
+    s.tell(w.sl, .Message { msg: msg(w.sl, "c1", 9, "ana"), fresh: true })
+    s.tell(w.sl, .Removed { chat: "c1", ids: ["m10002"], why: .Deleted })
+    s.tell(w.sl, late(w.sl, 7))
+    let l = s.main_line(w.sl, "c1")
+    let ids = if s.stretch(l) is .Some(x) { x.ids.clone() } else { [] }
+    std.test.assert_eq("the new one stays and the deleted one does not come back", [s.message(i).key.id.clone() for i in ids], ["m10000", "m10001", "m10003", "m10004", "m10009"])
+    s.tell(w.sl, late(w.sl, 0))
+    std.test.assert_eq("without it the page is the truth", if s.stretch(l) is .Some(x) { x.ids.len() } else { 0 }, 4)
+}
+
+test "an alias stays when the network says a name, and accounts keep the chosen order" {
+    let w = world()
+    let s = w.s
+    s.set_alias(w.sl, " Trabalho ")
+    s.tell(w.sl, .AccountInfo { name: "Acme", detail: "", pic: .None, me: "me", url: "", paid: false, admin: false, business: false })
+    assert s.account(w.sl).info.name == "Trabalho" && s.account(w.sl).own_name == "Acme"
+    s.set_alias(w.sl, "")
+    assert s.account(w.sl).info.name == "Acme"
+    assert s.account_list() == [w.wa, w.sl]
+    s.set_order([(model.Network.Slack, "T1"), (model.Network.WhatsApp, "gone")])
+    assert s.account_list() == [w.sl, w.wa]
+    s.remove_account(w.sl)
+    assert s.account_list() == [w.wa]
+}

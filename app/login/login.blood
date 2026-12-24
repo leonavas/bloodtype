@@ -1,4 +1,5 @@
-/// Adding an account, and signing in again: QR code, phone code, Slack in the browser.
+/// Accounts of both networks: the first one, one more, signing in again, and looking after them.
+/// `steps.blood` draws the ways in, `manage.blood` the list, `strip.blood` the notice over the inbox.
 namespace bloody.login
 
 pub enum Show {
@@ -7,35 +8,275 @@ pub enum Show {
     Account(model.AccountId)
     /// The accounts, or one of them.
     Manage(Option<model.AccountId>)
+    Leave(model.AccountId)
 }
 
-pub struct State { at: Option<Show> = .None }
-pub enum Msg { Shut, Add }
+@derive(Copy, Eq) enum Step { Choose, Phone, Slack, Linked, Manage, Drop }
+@derive(Copy, Eq) pub enum Act { Rename, Up, Down, Again, SignIn, SignOut, Drop, Settings }
 
-pub fn open(s: State) -> bool { s.at.is_some() }
-pub fn shut(mut s: State) { s.at = .None }
-pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { s.at = .Some(move x) }
+pub enum Msg {
+    Shut, Back, Add, WhatsApp, Slack, Bring(str), Manage
+    /// Both ways to link a phone.
+    Flip, Number(ui.FieldChange), Call, Retry
+    Space(ui.FieldChange), Web, Stop, Form, Token(ui.FieldChange), Cookie(ui.FieldChange), ToCookie, Paste
+    Fix(model.AccountId), Row(model.AccountId, ui.Rect), RowMenu(kit.MenuMsg), Move(model.AccountId, u64), Name(ui.FieldChange), Named, Unname, Wipe(bool), Drop
+}
 
-pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { match move m { .Shut => s.at = .None, .Add => s.at = .Some(.Choose) } }
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
+pub struct State {
+    shown: bool = false
+    step: Step = .Choose
+    /// Account of the step, when `has`.
+    id: model.AccountId
+    has: bool = false
+    /// This flow made the account, so it goes away if the phone never reads the code.
+    fresh: bool = false
+    /// The first account just came in: the welcome stays until the user goes on.
+    hold: bool = false
+    /// Saved accounts are not here yet.
+    looking: bool = true
+    since: u64 = 0
+    by_number: bool = false
+    calling: bool = false
+    number: ui.TextField
+    number_bad: str = ""
+    space: ui.TextField
+    form: bool = false
+    token: ui.TextField
+    cookie: ui.TextField
+    signing: slack.SignIn = .Idle
+    /// The last try was with a token, so its error stays by the form.
+    by_token: bool = false
+    editing: bool = false
+    name: ui.TextField
+    wipe: bool = true
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    at: u64 = 0
+    linked: u64 = 0
+    /// The first face is on its way to the rail.
+    flying: bool = false
+    landing: model.AccountId
+    lands: u64 = 0
+}
+
+fn field(s: str) -> ui.TextField { let f = ui.TextField {}; f.set(s); f }
+pub fn State.new() -> State { State { id: model.AccountId { n: 0 }, landing: model.AccountId { n: 0 }, number: field("+55 "), space: field(""), token: field(""), cookie: field(""), name: field("") } }
+
+pub fn open(s: State) -> bool { s.shown }
+
+/// Has been signed in, and nothing took it away since.
+fn known(a: store.AccountState) -> bool { !a.info.me.is_empty() && !(a.conn is .LoggedOut | .Pairing(_)) }
 
 /// The first account is not ready yet: `welcome` takes the place of the columns.
-pub fn first(_s: State, st: store.Store) -> bool { bloody.rail.accounts(st).is_empty() }
-pub fn welcome(_s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+pub fn first(s: State, st: store.Store) -> bool {
+    if s.hold { return true }
+    for a in st.accounts { if !a.gone && known(a) { return false } }
+    true
+}
+
+pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    s.shown = true
+    s.editing = false
+    match x {
+        .Choose => s.turn(.Choose)
+        .Leave(id) => { s.turn(.Drop); s.id = id; s.has = true }
+        .Manage(who) => { s.turn(.Manage); s.has = who.is_some(); if who is .Some(id) { s.id = id } }
+        .Account(id) => {
+            let a = st.account(id)
+            if a.info.network == .Slack { s.turn(.Slack); s.id = id; s.has = true; s.space = field(a.info.url.replace("https://", "").replace("/", "")); return }
+            if a.conn is .Replaced { s.shown = false; out.push(.Do { account: id, command: .Connect }); return }
+            s.turn(.Phone)
+            s.id = id
+            s.has = true
+            if !(a.conn is .Pairing(_)) { out.push(.Do { account: id, command: .Connect }) }
+        }
+    }
+    let _ = c
+}
+
+/// The menu of an account, from the rail and from the list.
+pub fn menu(mut s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bloody.base.Ctx) {
     let l = c.l
-    v.col("welcome", ui.Box { h: .Fill }) { mut v =>
-        kit.empty(mut v, c.t, "e", .ChatsCircle, l.t("Slack and WhatsApp in one place", "Slack e WhatsApp em um só lugar"), l.t("Add the first account to begin.", "Adicione a primeira conta para começar.")) { mut v =>
-            kit.button(mut v, c.t, "add", l.t("Add account", "Adicionar conta"), kit.Btn { kind: .Primary, icon: .Some(.Plus) }, .Add)
+    let a = st.account(id)
+    let all = st.account_list()
+    let k = all.find_index { x => x == id } ?? 0
+    let items: Vec<kit.Item<Act>> = [kit.item_title<Act>("${a.info.name} · ${bloody.base.net_name(bloody.base.net(st, id))}")]
+    if a.conn.needs_user() && !(a.conn is .Replaced) { items.push(kit.item<Act>(l.t("Sign in again", "Entrar de novo"), .SignIn).with_icon(.SignIn)) }
+    else { items.push(kit.item<Act>(l.t("Reconnect", "Reconectar"), .Again).with_icon(.ArrowsClockwise)) }
+    items.push(kit.item<Act>(l.t("Rename here", "Renomear aqui"), .Rename).with_icon(.PencilSimple))
+    if all.len() > 1 {
+        items.push(kit.item<Act>(l.t("Move up", "Mover para cima"), .Up).with_icon(.ArrowUp).off(k == 0))
+        items.push(kit.item<Act>(l.t("Move down", "Mover para baixo"), .Down).with_icon(.ArrowDown).off(k + 1 >= all.len()))
+    }
+    items.push(kit.item<Act>(l.t("Account settings", "Configurações da conta"), .Settings).with_icon(.GearSix))
+    items.push(kit.item_line<Act>())
+    if a.info.network == .WhatsApp && a.conn.is_live() { items.push(kit.item<Act>(l.t("Unlink from the phone", "Desconectar do celular"), .SignOut).with_icon(.SignOut)) }
+    items.push(kit.item<Act>(if a.info.network == .Slack { l.t("Sign out", "Sair") } else { l.t("Remove", "Remover") }, .Drop).with_icon(.Trash).red())
+    s.id = id
+    s.menu.show(at, move items, .Right)
+}
+
+fn State.turn(mut s: State, x: Step) {
+    s.step = x
+    s.has = false
+    s.fresh = false
+    s.by_number = false
+    s.calling = false
+    s.number_bad = ""
+    s.form = false
+    s.by_token = false
+    s.token = field("")
+    s.cookie = field("")
+    s.wipe = true
+}
+
+/// What a step leaves behind when the user walks away.
+fn State.drop_try(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if s.step == .Phone && s.fresh && s.has { if !st.account(s.id).gone && !known(st.account(s.id)) { out.push(.Forget { account: s.id, wipe: true }) } }
+    if s.step == .Slack && busy(s) { out.push(.Begin(.Cancel)) }
+    s.signing = .Idle
+}
+
+fn busy(s: State) -> bool { s.signing is .Starting | .Waiting(_) | .Checking }
+
+/// "https://acme.slack.com/messages" gives "acme".
+fn space_of(s: str) -> str {
+    let x = std.text.lower(s.trim())
+    let from = x.find("://") ?? 0
+    if from > 0 { x = x[from + 3..x.len()].clone() }
+    for cut in [".slack.com", "/"] { let k = x.find(cut) ?? x.len(); x = x[0..k].clone() }
+    x
+}
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    match move m {
+        .Shut => { if s.hold && s.step == .Linked && !c.t.reduced { s.flying = true; s.landing = s.id; s.lands = 0 }; s.drop_try(st, mut out); s.shown = false; s.hold = false; s.turn(.Choose) }
+        .Back => { s.drop_try(st, mut out); let to: Step = if s.step == .Drop { .Manage } else { .Choose }; s.turn(to) }
+        .Add => { s.shown = true; s.turn(.Choose) }
+        .Manage => { s.shown = true; s.turn(.Manage) }
+        .Slack => { s.turn(.Slack); s.signing = .Idle; out.push(.Focus("login-space")) }
+        .WhatsApp => {
+            s.turn(.Phone)
+            s.fresh = true
+            for a in st.accounts { if !a.gone && a.info.network == .WhatsApp && !known(a) { s.id = a.info.id; s.has = true; s.fresh = a.info.me.is_empty(); if !(a.conn is .Pairing(_) | .Preparing | .Starting) { out.push(.Do { account: s.id, command: .Connect }) }; return } }
+            out.push(.Begin(.WhatsApp))
+        }
+        .Bring(key) => { out.push(.BringBack(key)); s.shown = false }
+        .Flip => {
+            s.by_number = !s.by_number
+            s.number_bad = ""
+            s.calling = false
+            if s.by_number { out.push(.Focus("login-number")) }
+            if s.has { if st.account(s.id).conn is .Pairing(.Code { .. }) { out.push(.Do { account: s.id, command: .Connect }) } }
+        }
+        .Number(x) => { let _ = s.number.apply_change(x); s.number_bad = "" }
+        .Call => if s.has && !s.calling {
+            let digits = ""
+            for ch in s.number.value.chars() { if ch >= '0' && ch <= '9' { digits.push_char(ch) } }
+            if digits.len() < 8 { s.number_bad = "pair_phone_number"; return }
+            s.calling = true
+            s.number_bad = ""
+            out.push(.Want { from: .Login, tag: 1, account: s.id, command: .PairByPhone(digits) })
+        }
+        .Retry => if s.has { out.push(.Do { account: s.id, command: .Connect }) }
+        .Space(x) => { let _ = s.space.apply_change(x); if !busy(s) { s.signing = .Idle } }
+        .Web => if !busy(s) { s.by_token = false; s.signing = .Starting; out.push(.Begin(.SlackWeb(space_of(s.space.value)))) }
+        .Stop => { out.push(.Begin(.Cancel)); s.signing = .Idle }
+        .Form => { s.form = !s.form; s.token = field(""); s.cookie = field(""); if s.form { out.push(.Focus("login-token")) } }
+        .Token(x) => { let _ = s.token.apply_change(x); if !busy(s) { s.signing = .Idle } }
+        .Cookie(x) => { let _ = s.cookie.apply_change(x); if !busy(s) { s.signing = .Idle } }
+        .ToCookie => out.push(.Focus("login-cookie"))
+        .Paste => if !busy(s) && !s.token.value.trim().is_empty() {
+            s.by_token = true
+            s.signing = .Checking
+            out.push(.Begin(.SlackToken { token: s.token.value.trim().clone(), cookie: s.cookie.value.trim().clone() }))
+        }
+        .Fix(id) => fix(id, st, mut out)
+        .Row(id, at) => menu(mut s, id, at, st, c)
+        .RowMenu(x) => if s.menu.on(x) is .Some(act) { s.act(act, st, c, mut out) }
+        .Move(id, to) => out.push(.MoveAccount { account: id, to })
+        .Name(x) => { let _ = s.name.apply_change(x) }
+        .Named => { out.push(.NameAccount { account: s.id, name: s.name.value.trim().clone() }); s.editing = false }
+        .Unname => s.editing = false
+        .Wipe(x) => s.wipe = x
+        .Drop => {
+            let name = st.account(s.id).info.name.clone()
+            out.push(.Forget { account: s.id, wipe: s.wipe })
+            out.push(bloody.base.toast(if s.wipe { l.t("$name left this computer", "$name saiu deste computador") } else { l.t("$name is put away. Bring it back in Add account.", "$name está guardada. Traga de volta em Adicionar conta.") }))
+            s.turn(.Manage)
+            if st.account_list().len() <= 1 { s.shown = false; s.turn(.Choose) }
         }
     }
 }
-/// Over the list, when an account needs the user. Draws nothing when all is well.
-pub fn strip(_s: State, _st: store.Store, _c: bloody.base.Ctx, _w: f32, mut _v: ui.View<Msg>) {}
 
-pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    if s.at.is_none() { return }
-    kit.modal(mut v, c.t, "login", kit.Dialog { title: c.l.t("Add account", "Adicionar conta"), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
-        kit.para(mut v, c.t, "p", c.l.t("This part is on its way.", "Esta parte está a caminho."), kit.Txt { color: .Some(c.t.soft) })
+/// The way out of each bad state.
+fn fix(id: model.AccountId, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if st.account(id).conn is .Expired { .. } | .LoggedOut | .Pairing(_) { out.push(.SignIn(id)) } else { out.push(.Do { account: id, command: .Connect }) }
+}
+
+fn State.act(mut s: State, x: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let id = s.id
+    let a = st.account(id)
+    let k = st.account_list().find_index { x => x == id } ?? 0
+    match x {
+        .Rename => { s.shown = true; s.step = .Manage; s.has = true; s.editing = true; s.name = field(a.info.name); s.name.select_all(); out.push(.Focus("login-name")) }
+        .Up => if k > 0 { out.push(.MoveAccount { account: id, to: k - 1 }) }
+        .Down => out.push(.MoveAccount { account: id, to: k + 1 })
+        .Again => { out.push(.Do { account: id, command: .Connect }); out.push(bloody.base.toast(c.l.t("Reconnecting ${a.info.name}", "Reconectando ${a.info.name}"))) }
+        .SignIn => out.push(.SignIn(id))
+        .Settings => { s.shown = false; out.push(.Settings(a.info.key.clone())) }
+        .SignOut => out.push(.Dialog(.Confirm {
+            title: c.l.t("Unlink ${a.info.name}?", "Desconectar ${a.info.name}?")
+            text: c.l.t("The phone takes this computer off its linked devices, and the chats leave this app. They stay on the phone.", "O celular tira este computador dos dispositivos conectados, e as conversas saem do app. No celular elas continuam.")
+            yes: c.l.t("Unlink", "Desconectar"), danger: true, msg: .None, asks: [.Do { account: id, command: .SignOut }]
+        }))
+        .Drop => { s.shown = true; s.turn(.Drop); s.id = id; s.has = true }
     }
 }
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move h {
+        .Answer { tag, outcome } => if tag == 1 { s.calling = false; if outcome is .Problem(p) { s.number_bad = if p.code == "pair_phone_number" { p.code.clone() } else { "pair_phone" } } }
+        .SignIn { state, made } => {
+            s.signing = move state
+            if made is .Some(id) { s.id = id; s.has = true }
+            if s.signing is .Done(team) {
+                if made.is_none() { for a in st.accounts { if !a.gone && a.info.network == .Slack && a.info.key == team { s.id = a.info.id; s.has = true } } }
+                s.token = field("")
+                s.cookie = field("")
+                if s.has && s.step == .Slack { s.arrive(st) }
+            }
+        }
+        .Files { .. } => {}
+        .Due => {}
+    }
+    let _ = out
+}
+
+fn State.arrive(mut s: State, _st: store.Store) { s.step = .Linked; s.linked = 0; s.by_number = false; if !s.shown { s.hold = true } }
+
+/// After each change of the store.
+pub fn follow(mut s: State, st: store.Store, _c: bloody.base.Ctx, looking: bool, now: u64, mut _out: Vec<bloody.base.Ask>) {
+    s.at = 0
+    if s.since == 0 { s.since = now }
+    if s.looking != looking { s.looking = looking }
+    if s.flying { if s.lands == 0 { s.lands = now + 700000000 }; if now >= s.lands { s.flying = false } else { s.at = s.lands; return } }
+    if looking && now < s.since + LATE { s.at = s.since + LATE }
+    if !s.has || (s.step != .Phone && s.step != .Linked) { return }
+    let a = st.account(s.id)
+    if a.gone { s.turn(.Choose); return }
+    if s.step == .Phone {
+        if a.conn is .Connecting | .Syncing { .. } | .Ready { if !a.info.me.is_empty() { s.arrive(st) } }
+        else if a.conn is .Pairing(.Qr { .. }) { s.at = now + 1000000000 }
+    }
+    if s.step == .Linked && s.shown {
+        if a.conn is .Ready && s.linked == 0 { s.linked = now }
+        if s.linked > 0 { if now >= s.linked + STAY { s.shown = false; s.turn(.Choose) } else { s.at = s.linked + STAY } }
+    }
+}
+/// How long the keyring may take before the welcome says why it waits.
+const LATE: u64 = 700000000
+/// How long one more account shows that it came in.
+const STAY: u64 = 1800000000
+
+pub fn due(s: State) -> u64 { s.at }

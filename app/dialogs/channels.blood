@@ -60,7 +60,7 @@ fn State.browse(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
                 if wait { v.spacer("g", .Fixed(8.0), .Fixed(1.0)); kit.spinner(mut v, "w", 13.0, t.soft) }
             }
             kit.fill(mut v, "f")
-            v.row("sort", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, style: v.style(ui.Style { radius: kit.R_SMALL, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(7.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.row("sort", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_SMALL), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(7.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
                 kit.icon(mut v, "i", .SortAscending, 14.0, t.soft)
                 kit.text(mut v, t, "s", "${sort_name(s.word, l)}${if s.flag { l.t(" · with archived", " · com arquivados") } else { "" }}", kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft) })
                 kit.icon(mut v, "c", .CaretDown, 11.0, t.soft, .Bold)
@@ -161,7 +161,7 @@ fn State.start_section(mut s: State, a: model.AccountId, id: str, st: store.Stor
 }
 fn State.smile_button(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
-    v.row("smile", ui.Box { w: .Fixed(40.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), hover_bg: .Some(ui.Color.mix_srgb(t.well, t.ink, 0.05)), radius: kit.R, caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row("smile", ui.Box { w: .Fixed(40.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), hover_bg: .Some(ui.Color.mix_srgb(t.well, t.ink, 0.05)), radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v =>
         if s.emoji is .Some(e) { face(mut v, "e", e, a, 22.0, st, c) } else { kit.icon(mut v, "e", .Smiley, 20.0, t.soft) }
     }
     v.on_input() { move e => match e.kind {
@@ -196,7 +196,7 @@ fn State.add_emoji(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let l = c.l
     kit.modal(mut v, c.t, "add-emoji", sheet(c, l.t("Add emoji", "Adicionar emoji"), l.t("Everyone in the workspace can use it.", "Todos do workspace podem usar."), 460.0, 0.0), .Shut) { mut v =>
         v.row("pic", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
-            v.row("p", ui.Box { w: .Fixed(72.0), h: .Fixed(72.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: kit.R_CARD, border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
+            v.row("p", ui.Box { w: .Fixed(72.0), h: .Fixed(72.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(kit.R_CARD), border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
                 if s.path.is_empty() { kit.icon(mut v, "i", .Image, 26.0, t.faint) } else { kit.portrait(mut v, t, "i", kit.Who { id: "new", name: "", net: .Slack, path: s.path.clone(), image: c.pics.get(s.path, 48.0, 48.0), bare: true }, kit.Portrait { size: 48.0 }) }
             }
             v.col("w", ui.Box { w: .Fill, gap: kit.S2 }) { mut v =>
@@ -265,7 +265,7 @@ fn State.person_card(s: State, i: u64, p: u64, a: model.AccountId, st: store.Sto
     let t = c.t
     let x = st.people[p]
     let on = i == s.hot
-    v.col_ix(i, ui.Box { h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { radius: kit.R_CARD, border_w: 1.0, border: .Some(if on { t.accent } else { t.line }), bg: .Some(if on { t.hover } else { t.raise }), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets { left: 12.0, right: 12.0, top: 16.0, bottom: 12.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.col_ix(i, ui.Box { h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { radius: t.rad(kit.R_CARD), border_w: 1.0, border: .Some(if on { t.accent } else { t.line }), bg: .Some(if on { t.hover } else { t.raise }), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets { left: 12.0, right: 12.0, top: 16.0, bottom: 12.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
         let name = st.person_name(a, x.person.id, "")
         v.describe(ui.SELECTABLE, name)
         let near = on || v.hover_within(v.scope_id())

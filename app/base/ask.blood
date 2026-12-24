@@ -37,7 +37,15 @@ pub enum Ask {
     AddAccount
     /// Starts a sign-in; `Heard.SignIn` tells how it goes.
     Begin(Begin)
-    /// Takes an account out of the app. `wipe`: with its secret and its files.
+    /// The menu of an account, beside `at`.
+    AccountMenu { account: model.AccountId, at: ui.Rect }
+    /// A name only for this computer. Empty gives back the name of the network.
+    NameAccount { account: model.AccountId, name: str }
+    /// To this place in the rail, from 0.
+    MoveAccount { account: model.AccountId, to: u64 }
+    /// Brings back an account that left with its session kept: a key of `AccountPref`.
+    BringBack(str)
+    /// Takes an account out of the app. `wipe`: with its secret and its files; without it `BringBack` works.
     Forget { account: model.AccountId, wipe: bool }
     /// A notification of the desktop by the bridge of a WhatsApp account; nothing for Slack. A click runs `exec`.
     Notify { account: model.AccountId, title: str, body: str, icon: str, exec: Vec<str> }
@@ -45,6 +53,8 @@ pub enum Ask {
     Voice(Option<model.AccountId>)
     /// The accounts, or one of them.
     Accounts(Option<model.AccountId>)
+    /// Asks how an account leaves: signed out, or only put away.
+    SignOut(model.AccountId)
     /// An account that must sign in again.
     SignIn(model.AccountId)
     /// Settings, at the key of an account or the name of a section: see `bloody.prefs.show`.

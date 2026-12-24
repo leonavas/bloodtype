@@ -470,7 +470,7 @@ fn State.erase(s: State, k: model.ChatKey, ids: Vec<str>, st: store.Store, c: bl
 fn quoted(st: store.Store, c: bloody.base.Ctx, slot: u64, mut v: ui.View<Msg>) {
     let t = c.t
     let m = st.message(slot)
-    v.row("q", ui.Box { gap: 10.0, pad: ui.Insets.all(12.0), style: v.style(ui.Style { bg: .Some(t.well), radius: 10.0, border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
+    v.row("q", ui.Box { gap: 10.0, pad: ui.Insets.all(12.0), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(10.0), border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
         kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 28.0), kit.Portrait { size: 28.0, ground: .Some(t.well) })
         v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
             v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v =>
