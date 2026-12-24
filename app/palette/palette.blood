@@ -421,6 +421,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     if s.alone { return }
     let was = s.pre.seek.clone()
     bloody.chat.follow(mut s.pre, st, c, now)
+    s.pre.below = 0
     if !was.is_empty() && s.pre.seek.is_empty() { s.pre.flash_until = std.u64.MAX }
 }
 pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, mut out) } }
