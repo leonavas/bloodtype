@@ -116,7 +116,7 @@ fn actions(st: store.Store, c: bloody.base.Ctx) -> Vec<Act> {
         let x: view store.AccountState = st.account(a)
         let k = x.info.caps
         let who = Option<model.AccountId>.Some(a)
-        let note = x.info.name.clone()
+        let note = bloody.base.label(st, a)
         out.push(Act { title: l.t("Go to $note", "Ir para $note"), words: l.t("account switch", "conta trocar"), icon: .ArrowsLeftRight, account: who, note: bloody.base.net_name(bloody.base.net(st, a)), run: .Go(who, .Home) })
         if k.pause_on_server || k.presence {
             if x.pause.is_on(st.now) { out.push(Act { title: l.t("Turn notifications on", "Ligar notificações"), words: l.t("resume pause", "retomar pausa"), icon: .Bell, account: who, note: note.clone(), run: .Pause(a, 0) }) }
