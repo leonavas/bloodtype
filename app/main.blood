@@ -808,7 +808,9 @@ pub fn main() -> u8 {
                 let asks: Vec<bloody.base.Ask> = []
                 s.compose(mut r, mut asks)
                 if bloody.content.follow(mut s.x.blocks, s.st, s.c, mut asks) { r.invalidate(.Main) }
-                bloody.viewer.follow(mut s.x.viewer, s.st, s.c, mut asks)
+                let under: Option<ui.Rect> = .None
+                if bloody.viewer.seeks(s.x.viewer) { if kit.find(mut r, .Main, "media-${bloody.viewer.shown(s.x.viewer)}") is .Some(f) { under = .Some(f.rect) } }
+                if bloody.viewer.follow(mut s.x.viewer, under, s.ns, s.st, s.c, mut asks) { r.invalidate(.Main) }
                 bloody.content.hide(mut s.x.blocks, bloody.viewer.shown(s.x.viewer))
                 bloody.files.follow(mut s.x.files, if s.x.rail.place == .Files { s.x.rail.account } else { .None }, s.st, s.c, s.ns, mut asks)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)

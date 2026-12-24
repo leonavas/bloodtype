@@ -125,7 +125,7 @@ fn media(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, 
     let a = e.account
     let key = key_of(a, f.id)
     let round = f.kind == .VideoNote
-    if s.hidden == key { v.stack("hole", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { _v => {} }; return }
+    if s.hidden == key { v.stack("hole", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { _v => {} }; kit.tag(mut v, "media-$key"); return }
     let mine = c.films.is(key) && !c.films.clip.src.is_empty()
     let path = path_of(st, a, f)
     v.stack("m", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(frame_look(c, e, round)) }) { mut v =>
@@ -147,7 +147,7 @@ fn media(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, 
         v.on_click(if f.kind == .Image { .Look(f.id.clone()) } else { .Play(f.id.clone()) })
         if live && mine && !round { video_bar(mut v, f.id, z.w, false, c) }
     }
-    if s.hidden.is_empty() { v.shared("media-$key") }
+    kit.tag(mut v, "media-$key")
 }
 
 fn sticker(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) {
@@ -259,5 +259,5 @@ fn tile(mut v: ui.View<(u64, Msg)>, k: u64, f: model.File, slots: Vec<u64>, i: u
             kit.hand(mut v)
         }
     }
-    if s.hidden.is_empty() { v.shared("media-$key") }
+    kit.tag(mut v, "media-$key")
 }

@@ -2,7 +2,8 @@ namespace bloody.viewer
 
 const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
 const DIM: ui.Color = ui.Color { r: 0.72, g: 0.72, b: 0.75, a: 1.0 }
-const NIGHT: ui.Color = ui.Color { r: 0.012, g: 0.012, b: 0.016, a: 0.97 }
+/// The renderer mixes in linear light: this is 97% to the eye.
+const NIGHT: ui.Color = ui.Color { r: 0.012, g: 0.012, b: 0.016, a: 0.996 }
 
 fn caption(s: State, st: store.Store) -> str {
     let x: view Item = s.items[s.on]
@@ -28,37 +29,51 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
     let words = caption(s, st)
     let (_, _, mx, my) = s.room(c, caption_h(s, st))
     let zoomed = s.zoom > 0.0
-    v.stack("viewer", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, clip_children: true }) }) { mut v =>
-        v.describe_dialog()
-        keys(mut v, x)
-        v.rect("night", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(NIGHT), fade_enter: true, fade_exit: true, transition: .Curve(kit.ROUTINE.enter) }) })
-        v.on_click(.Shut)
+    let going = s.step == .Leave
+    v.stack("viewer", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, clip_children: true, blocks_input: !going }) }) { mut v =>
+        if s.step == .Ask { return }
+        let a = if t.reduced { if going { 0.0 } else { 1.0 } } else { v.spring("grow", if s.step == .Big { 1.0 } else { 0.0 }, FLY) }
+        if !going { v.describe_dialog(); keys(mut v, x) }
+        v.rect("night", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(NIGHT), opacity: a }) })
+        if !going { v.on_click(.Shut) }
         v.decorative()
         let z = s.size_of(st, c)
         let goal = if zoomed { s.zoom } else { s.fit(st, c) }
-        let hand = s.held.is_some()
-        let tok = if hand || t.reduced { kit.FOLLOW } else { kit.ROUTINE }
+        let tok = if s.held.is_some() || t.reduced { kit.FOLLOW } else { kit.ROUTINE }
         let k = v.spring("zoom", goal, tok)
         let px = v.spring("px", s.px, tok)
         let py = v.spring("py", s.py, tok)
         let big = ui.Size { w: std.f32.round(z.w * k), h: std.f32.round(z.h * k) }
-        around(mut v, "stage", c, mx + px, my + py) { mut v => stage(mut v, s, x, big, goal, mx, my, st, c) }
-        if !zoomed && s.items.len() > 1 {
-            v.row("sides", ui.Box { h: .Fixed(my * 2.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-                if s.on > 0 { side(mut v, t, "prev", .CaretLeft, l.t("Previous", "Anterior"), .Step(-1)) }
-                kit.fill(mut v, "f")
-                if s.on + 1 < s.items.len() { side(mut v, t, "next", .CaretRight, l.t("Next", "Próxima"), .Step(1)) }
-            }
+        let r = s.from ?? ui.Rect { x: mx - big.w * 0.47, y: my - big.h * 0.47, w: big.w * 0.94, h: big.h * 0.94 }
+        let box = ui.Size { w: std.f32.round(r.w + (big.w - r.w) * a), h: std.f32.round(r.h + (big.h - r.h) * a) }
+        let cx = r.x + r.w * 0.5 + (mx + px - r.x - r.w * 0.5) * a
+        let cy = r.y + r.h * 0.5 + (my + py - r.y - r.h * 0.5) * a
+        v.stack("fly", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: if s.from.is_some() { 1.0 } else { a } }) }) { mut v => around(mut v, "stage", c, cx, cy) { mut v => stage(mut v, s, x, big, box, a, mx, my, st, c) } }
+        v.stack("chrome", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: a }) }) { mut v => chrome(mut v, s, x, words, zoomed, goal, my, st, c) }
+    }
+}
+
+/// The time of the picture between its message and the window.
+const FLY: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.17, bounce: 0.0 } }
+
+fn chrome(mut v: ui.View<Msg>, s: State, x: Item, words: str, zoomed: bool, goal: f32, my: f32, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    if !zoomed && s.items.len() > 1 {
+        v.row("sides", ui.Box { h: .Fixed(my * 2.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+            if s.on > 0 { side(mut v, t, "prev", .CaretLeft, l.t("Previous", "Anterior"), .Step(-1)) }
+            kit.fill(mut v, "f")
+            if s.on + 1 < s.items.len() { side(mut v, t, "next", .CaretRight, l.t("Next", "Próxima"), .Step(1)) }
         }
-        top(mut v, s, x, goal, st, c)
-        v.col("under", ui.Box { h: .Fill, justify: .End, align: .Center }) { mut v =>
-            if !words.is_empty() && !zoomed { v.col("cap", ui.Box { w: .Fixed(std.num.min(c.w - 48.0, 720.0)), pad: ui.Insets { bottom: 10.0 } }) { mut v =>
-                let f = kit.font(.Body)
-                let lines = rich.layout(mut v, [rich.Span { text: words.clone(), font: f, color: WHITE }], std.num.min(c.w - 48.0, 720.0), kit.Size.Body.line(), 4)
-                v.row("mid", ui.Box { justify: .Center }) { mut v => v.stack("t", ui.Box { w: .Fixed(lines.w + 4.0), h: .Fixed(lines.h) }) { mut v => rich.paint(mut v, [rich.Span { text: words.clone(), font: f, color: WHITE }], lines, (0u32, 0u32), t.sel) } }
-            } }
-            if s.items.len() > 1 && !zoomed { strip(mut v, s, st, c) }
-        }
+    }
+    top(mut v, s, x, goal, st, c)
+    v.col("under", ui.Box { h: .Fill, justify: .End, align: .Center }) { mut v =>
+        if !words.is_empty() && !zoomed { v.col("cap", ui.Box { w: .Fixed(std.num.min(c.w - 48.0, 720.0)), pad: ui.Insets { bottom: 10.0 } }) { mut v =>
+            let f = kit.font(.Body)
+            let lines = rich.layout(mut v, [rich.Span { text: words.clone(), font: f, color: WHITE }], std.num.min(c.w - 48.0, 720.0), kit.Size.Body.line(), 4)
+            v.row("mid", ui.Box { justify: .Center }) { mut v => v.stack("t", ui.Box { w: .Fixed(lines.w + 4.0), h: .Fixed(lines.h) }) { mut v => rich.paint(mut v, [rich.Span { text: words.clone(), font: f, color: WHITE }], lines, (0u32, 0u32), t.sel) } }
+        } }
+        if s.items.len() > 1 && !zoomed { strip(mut v, s, st, c) }
     }
 }
 
@@ -92,32 +107,38 @@ fn keys(mut v: ui.View<Msg>, x: Item) {
     }
 }
 
-/// `mx`, `my`: the middle of the room, to know how far the pointer is from it.
-fn stage(mut v: ui.View<Msg>, s: State, x: Item, z: ui.Size, k: f32, mx: f32, my: f32, st: store.Store, c: bloody.base.Ctx) {
+/// The picture over a box of `z`, cut where the shape is another one: a tile of an album is a square.
+fn paint(mut v: ui.View<Msg>, id: ui.ImageId, full: ui.Size, z: ui.Size) {
+    let k = std.num.max(z.w / std.num.max(full.w, 1.0), z.h / std.num.max(full.h, 1.0))
+    v.row("cover", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: full.w * k, h: full.h * k }, id) }
+}
+
+/// `full`: the size it goes to; `z`: the size now, `a` of the way. `mx`, `my`: the middle of the room, to know how far the pointer is from it.
+fn stage(mut v: ui.View<Msg>, s: State, x: Item, full: ui.Size, z: ui.Size, a: f32, mx: f32, my: f32, st: store.Store, c: bloody.base.Ctx) {
     let t = c.t
     let l = c.l
     let id = x.id()
     let key = bloody.content.key_of(x.account, id)
     let path = path_of(st, x)
-    v.stack("pic", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { radius: if k * 1.0 > 0.0 && s.zoom > 0.0 { 0.0 } else { t.rad(8.0) }, clip_children: true, fade_exit: true }) }) { mut v =>
+    v.stack("pic", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { radius: if s.zoom > 0.0 { 0.0 } else { t.rad(10.0 - 2.0 * a) }, clip_children: true }) }) { mut v =>
         let live = false
         if x.moves() {
             let src = if c.films.is(key) { c.films.clip.src.clone() } else { "" }
             if !src.is_empty() {
                 let fw: f32 = std.num.min(s.size_of(st, c).w, 1280.0)
                 let fh: f32 = std.num.min(s.size_of(st, c).h, 1280.0)
-                if c.films.frame(.Clip, src, fw, fh) is .Some((img, _, _)) { live = true; v.image("f", z, img) }
+                if c.films.frame(.Clip, src, fw, fh) is .Some((img, _, _)) { live = true; paint(mut v, img, full, z) }
                 v.rect("w", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
                 bloody.film.wish(mut v, .Clip, src, fw, fh)
             }
         } else if path is .Some(p) {
             if x.loops() && !t.reduced {
-                if c.films.frame(.Loop, p, 640.0, 640.0) is .Some((img, _, _)) { live = true; v.image("f", z, img) }
+                if c.films.frame(.Loop, p, 640.0, 640.0) is .Some((img, _, _)) { live = true; paint(mut v, img, full, z) }
                 v.rect("w", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
                 bloody.film.wish(mut v, .Loop, p, 640.0, 640.0)
             }
             if !live {
-                if c.films.frame(.Full, p, 4096.0, 4096.0) is .Some((img, _, _)) { live = true; v.image("f", z, img) }
+                if c.films.frame(.Full, p, 4096.0, 4096.0) is .Some((img, _, _)) { live = true; paint(mut v, img, full, z) }
             }
             v.rect("w2", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
             bloody.film.wish(mut v, .Full, p, 4096.0, 4096.0)
@@ -125,13 +146,14 @@ fn stage(mut v: ui.View<Msg>, s: State, x: Item, z: ui.Size, k: f32, mx: f32, my
         if !live {
             let small = if x.file is .Some(f) { if x.moves() && f.poster.is_some() { f.poster.clone() } else { f.thumb.clone() } } else { x.pic.clone() }
             if bloody.base.picture(st, x.account, small) is .Some(p) {
-                let sw = std.num.min(z.w, 480.0)
-                let sh = sw * z.h / std.num.max(z.w, 1.0)
+                let sw = std.num.min(full.w, 480.0)
+                let sh = sw * full.h / std.num.max(full.w, 1.0)
                 let img = c.pics.get(p, sw, sh)
-                if !img.is_none() { v.stack("dim", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { opacity: if x.moves() { 1.0 } else { 0.6 } }) }) { mut v => v.image("i", z, img) } }
+                let sharp = if path is .Some(q) { c.pics.near(q, full.w, full.h) } else { ui.ImageId.none() }
+                if !sharp.is_none() || !img.is_none() { paint(mut v, if sharp.is_none() { img } else { sharp }, full, z) }
                 v.rect("w3", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) })
                 kit.wish(mut v, p, sw, sh)
-            } else { v.rect("blank", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(WHITE.with_alpha(0.05)) }) }) }
+            } else { v.rect("blank", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(WHITE.with_alpha(0.05)), radius: t.rad(8.0) }) }) }
         }
         v.rect("hit", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
         if x.moves() { v.on_click(.Block(.Play(id.clone()))) } else {
@@ -146,10 +168,10 @@ fn stage(mut v: ui.View<Msg>, s: State, x: Item, z: ui.Size, k: f32, mx: f32, my
             }
             v.on_drag() { e => match e.kind { .Cancel => .None, .Start => .None, k => .Some(.Pan { x: e.x - e.start_x, y: e.y - e.start_y, end: k is .End }) } }
         }
+        if a < 0.6 { return }
         if !live { waiting(mut v, s, x, z, st, c) }
         else if x.moves() { v.scope("bar", { move m => .Block(move m) }) { mut v => bloody.content.video_bar(mut v, id, z.w, true, c) } }
     }
-    v.shared("media-$key")
     v.describe(0, if x.title.is_empty() { l.t("Picture", "Imagem") } else { x.title.clone() })
 }
 
@@ -159,6 +181,7 @@ fn waiting(mut v: ui.View<Msg>, s: State, x: Item, z: ui.Size, st: store.Store, 
     let _ = s
     let f = if x.file is .Some(f) { st.fetch(x.account, f.id) } else if x.pic is .Remote(u) { st.fetch(x.account, u) } else { model.Fetch.Idle }
     let lost = f is .Failed(_)
+    if f is .Ready(_) && !x.moves() { return }
     v.col("mid", ui.Box { w: .Fixed(z.w), h: .Fill, align: .Center, justify: .Center }) { mut v =>
         v.row("p", ui.Box { w: .Hug, h: .Fixed(36.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.62 }), hover_bg: if lost { .Some(ui.Color { r: 0.1, g: 0.1, b: 0.1, a: 0.8 }) } else { .None }, caret_ink: .Some(WHITE) }) }) { mut v =>
             if lost { kit.icon(mut v, "i", .ArrowClockwise, 16.0, WHITE) } else { kit.spinner(mut v, "s", 15.0, WHITE) }

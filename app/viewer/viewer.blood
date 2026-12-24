@@ -19,6 +19,9 @@ fn Item.id(x: Item) -> str { if x.file is .Some(f) { f.id.clone() } else { match
 fn Item.moves(x: Item) -> bool { if x.file is .Some(f) { f.kind is .Video | .VideoNote } else { false } }
 fn Item.loops(x: Item) -> bool { if x.file is .Some(f) { f.kind == .Gif || f.animated } else { false } }
 
+/// `Ask`: where it comes from is not known yet. `Small`: one frame at that place. `Leave`: on its way back.
+@derive(Copy, Eq) enum Step { Ask, Small, Big, Leave }
+
 /// `zoom` 0 fits the picture to the window; else points for each pixel of the picture. `px`, `py`: how far
 /// the middle of the picture is from the middle of its room.
 pub struct State {
@@ -30,7 +33,9 @@ pub struct State {
     held: Option<(f32, f32)> = .None
     /// The slot and the key of what must be here, to close when it goes.
     place: Option<model.Place> = .None
-    play: bool = false
+    step: Step = .Ask
+    from: Option<ui.Rect> = .None
+    until: u64 = 0
 }
 
 pub enum Msg {
@@ -48,8 +53,10 @@ pub enum Msg {
     Star(bool), Forward, Save, Open, Link, Again
 }
 
-pub fn open(s: State) -> bool { !s.items.is_empty() }
-pub fn shut(mut s: State) { s.items = []; s.on = 0; s.place = .None; s.home() }
+pub fn open(s: State) -> bool { !s.items.is_empty() && s.step != .Leave }
+pub fn shut(mut s: State) { s.items = []; s.on = 0; s.place = .None; s.home(); s.step = .Ask; s.from = .None; s.until = 0 }
+/// True when `follow` needs the place of the picture under the viewer.
+pub fn seeks(s: State) -> bool { !s.items.is_empty() && (s.step == .Ask || (s.step == .Leave && s.until == 0)) }
 /// Name of the file on the screen, for the empty place in its message.
 pub fn shown(s: State) -> str { if s.on < s.items.len() { bloody.content.key_of(s.items[s.on].account, s.items[s.on].id()) } else { "" } }
 
@@ -164,12 +171,12 @@ fn State.scale(mut s: State, to: f32, x: f32, y: f32, st: store.Store, c: bloody
 }
 
 pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    if s.items.is_empty() { return }
+    if !open(s) { return }
     let x = s.items[s.on].clone()
     let l = c.l
     let now = if s.zoom > 0.0 { s.zoom } else { s.fit(st, c) }
     match move m {
-        .Shut => { if x.moves() && c.films.is(bloody.content.key_of(x.account, x.id())) && x.slot == NONE { out.push(.Film(.Stop)) }; shut(mut s) }
+        .Shut => { if x.moves() && c.films.is(bloody.content.key_of(x.account, x.id())) && x.slot == NONE { out.push(.Film(.Stop)) }; s.home(); s.step = .Leave; s.until = 0 }
         .Step(by) => { let to = s.on.to_i64() + by; if to >= 0 && to < s.items.len().to_i64() { s.on = to.to_u64(); s.arrive(st, c, mut out) } }
         .At(i) => if i < s.items.len() && i != s.on { s.on = i; s.arrive(st, c, mut out) }
         .Zoom { by, x: cx, y: cy } => s.scale(now * by, cx, cy, st, c)
@@ -201,11 +208,23 @@ fn State.jump(s: State, by: i64, c: bloody.base.Ctx, mut out: Vec<bloody.base.As
 }
 
 pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
+pub fn due(s: State) -> u64 { if s.step == .Leave { s.until } else { 0 } }
 
-/// Closes when the message goes. A video without a message plays when its file comes.
-pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    if s.on >= s.items.len() { return }
+/// Closes when the message goes. A video without a message plays when its file comes. `at`: where the picture
+/// is under the viewer, when `seeks`. True asks for a new frame.
+pub fn follow(mut s: State, at: Option<ui.Rect>, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool {
+    if s.on >= s.items.len() { return false }
+    let was = s.step
+    match s.step {
+        .Ask => { s.from = at; s.step = .Small }
+        .Small => s.step = .Big
+        .Leave => if s.until == 0 { s.from = at; s.until = now + (if c.t.reduced { 1 } else { 170000000 }); return true } else if now >= s.until { shut(mut s); return true } else { return false }
+        .Big => {}
+    }
+    s.tend(st, c, mut out)
+    was != s.step
+}
+fn State.tend(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let x: view Item = s.items[s.on]
     if x.slot == NONE {
         if x.moves() { if path_of(st, x) is .Some(p) {

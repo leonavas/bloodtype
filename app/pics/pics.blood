@@ -29,6 +29,21 @@ pub fn Pics.get(p: Pics, path: str, w: f32, h: f32, gray: bool = false) -> ui.Im
     if p.ready.get_view(kit.wish_key(path, w, h, gray)) is .Some(x) { x.id } else { ui.ImageId.none() }
 }
 
+/// The largest one here of a file, with the shape of `w` by `h`: something to show while the size asked comes.
+pub fn Pics.near(p: Pics, path: str, w: f32, h: f32) -> ui.ImageId {
+    let best = ui.ImageId.none()
+    let most: f32 = 0.0
+    for k in p.ready.keys_view() {
+        if !k.ends_with(path) { continue }
+        let part = k.split("\u{1}")
+        if part.len() < 4 || part[3] != path || part[2] == "1" { continue }
+        let a = (std.num.parse_u64(part[0]) ?? 1).to_f32()
+        let b = (std.num.parse_u64(part[1]) ?? 1).to_f32()
+        if a > most && std.f32.abs(a * h - b * w) < a * h * 0.04 { most = a; best = p.at(k) }
+    }
+    best
+}
+
 /// By the key of a wish.
 pub fn Pics.at(p: Pics, key: str) -> ui.ImageId { if p.ready.get_view(key) is .Some(x) { x.id } else { ui.ImageId.none() } }
 

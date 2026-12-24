@@ -225,7 +225,7 @@ fn title(mut v: ui.View<Msg>, t: kit.Theme, s: str, q: str, w: f32) {
 fn about(f: model.File, sort: model.Sort, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> str {
     let l = c.l
     let out = if f.owner.is_empty() { "" } else if f.owner == st.account(a).info.me { l.t("You", "Você") } else { st.person_name(a, f.owner, "") }
-    let by = if sort == .Viewed && f.viewed == 0 { if f.updated > f.created { model.Sort.Updated } else { .Created } } else { sort }
+    let by = if sort == .Viewed && f.viewed == 0 { if f.updated > f.created { model.Sort.Updated } else { model.Sort.Created } } else { sort }
     let at = match by { .Viewed => f.viewed, .Created => f.created, _ => std.num.max(f.updated, f.created) }
     let when = if at > 0 { c.now.at(at / model.SECOND, true) } else { "" }
     if !when.is_empty() {
@@ -305,6 +305,7 @@ fn row(mut v: ui.View<Msg>, p: Page, f: model.File, mark: bool, q: str, w: f32, 
         v.row("b", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(kit.row_style(t, false, mark)) }) { mut v =>
             if kind_of(f) == .Image && f.thumb.is_some() {
                 v.stack("th", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), style: v.style(ui.Style { radius: t.rad(9.0), clip_children: true, bg: .Some(t.ink.with_alpha(0.07)) }) }) { mut v => if !bloody.content.thumb(mut v, st, c, a, f.thumb, .None, 38.0) { bloody.content.type_icon(mut v, t, "i", f, 38.0) } }
+                kit.tag(mut v, "media-${bloody.content.key_of(a, f.id)}")
             } else { bloody.content.type_icon(mut v, t, "i", f, 38.0) }
             v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                 title(mut v, t, title_of(f), q, std.num.max(w - 70.0 - 116.0, 60.0))
