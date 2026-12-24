@@ -36,7 +36,7 @@ fn update_line(c: bloody.base.Ctx, rule: bool) -> Line {
         .Checking => { x.label = l.t("Checking for updates…", "Procurando atualizações…"); x.busy = true }
         .Latest => x.hint = l.t("Up to date", "Atualizado")
         .Ready(n) => { x.label = l.t("Update to $n", "Atualizar para $n"); x.icon = .DownloadSimple; x.ink = 1 }
-        .Running => { x.label = l.t("Updating…", "Atualizando…"); x.busy = true }
+        .Running(_) => { x.label = l.t("Updating…", "Atualizando…"); x.busy = true }
         .Restart(_) => { x.label = l.t("Restart to update", "Reiniciar para atualizar"); x.ink = 1 }
         .Manual(n) => { x.label = l.t("Version $n is out", "Saiu a versão $n"); x.hint = l.t("Update it in Omarchy", "Atualize no Omarchy"); x.ink = 1 }
         .Failed => x.hint = l.t("Could not check", "Sem resposta")

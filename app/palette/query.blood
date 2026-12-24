@@ -159,7 +159,7 @@ fn run_it(r: Run, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
         .PauseMore(a) => out.push(.Dialog(.Pause(a)))
         .Status(a) => out.push(.Dialog(.Status(a)))
         .Away(a, x) => out.push(.Do { account: a, command: .SetPresence { away: x } })
-        .ReadAll(a) => out.push(.Do { account: a, command: .ReadAll })
+        .ReadAll(a) => out.push(.ReadAll(.Some(a)))
         .Settings => out.push(.Settings(""))
         .Add => out.push(.AddAccount)
         .Keys => out.push(.Dialog(.Shortcuts))

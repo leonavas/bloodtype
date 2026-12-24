@@ -96,6 +96,24 @@ pub fn Rich.to_plain(r: Rich) -> str {
     out
 }
 
+/// The first words in one line, for a list. Empty when plain text says the same.
+pub fn Rich.line(r: Rich) -> Rich {
+    if !(r.paras.any { p => p.kind is .Code { .. } || p.spans.any({ s => s.marks.bits != 0 || s.atom is .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) }) }) { return Rich {} }
+    let spans: Vec<Span> = []
+    let room: u64 = 300
+    for p in r.paras {
+        if room == 0 { break }
+        if !spans.is_empty() { spans.push(Span.plain(" ")) }
+        for s in p.spans {
+            if room == 0 { break }
+            let words = if s.text.is_empty() { if s.atom is .Emoji(e) { e.glyph.clone() } else { "" } } else { s.text.replace("\n", " ") }
+            if words.len() > room { words = words[0..words.floor_char_boundary(room)].clone(); room = 0 } else { room -= words.len() }
+            spans.push(Span { text: words, marks: if p.kind is .Code { .. } { s.marks.with(CODE) } else { s.marks }, atom: s.atom.clone() })
+        }
+    }
+    Rich { paras: [Para { spans }] }
+}
+
 /// Every http(s) address in the text, once, in order.
 pub fn Rich.links(r: Rich) -> Vec<str> {
     let out: Vec<str> = []

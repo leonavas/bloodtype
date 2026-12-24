@@ -153,7 +153,7 @@ pub fn check(mut s: State, hand: bool, c: bloody.base.Ctx, mut out: Vec<bloody.b
         if hand { out.push(bloody.base.toast(c.l.t("Updates are off: this app has no address for new versions yet.", "Atualizações desligadas: o app ainda não tem um endereço para versões novas."))) }
         return
     }
-    if c.update == .Running { return }
+    if c.update is .Running(_) { return }
     if hand { out.push(.SetUpdate(.Checking)) }
     out.push(.Desk(.Check { source: c.set.update_source.clone(), hand }))
 }
@@ -164,7 +164,7 @@ pub fn update(mut s: State, look: bloody.os.Look, c: bloody.base.Ctx, mut out: V
         .Manual(v) => out.push(bloody.base.toast(manual(c.l, v)))
         .Ready(v) => {
             tell(look, c.l.t("Updating to $v… the app restarts once it's done", "Atualizando para $v… o app reinicia ao terminar"), mut out)
-            out.push(.SetUpdate(.Running))
+            out.push(.SetUpdate(.Running(v.clone())))
             out.push(.Desk(.Update(["bash", "${s.updater}/update.sh", "quiet", "--from=${bloody.base.VERSION}", "--to=$v", "--open=${look.mapped}", "--lang=${if c.l == .Pt { "pt" } else { "en" }}"])))
             out.push(.Desk(.Outcome { wait: true }))
         }
@@ -187,7 +187,7 @@ fn State.checked(mut s: State, version: str, hand: bool, why: str, c: bloody.bas
         if hand { tell(s.look, l.t("Bloody Chat is up to date (${bloody.base.VERSION})", "O Bloody Chat está atualizado (${bloody.base.VERSION})"), mut out) }
         return
     }
-    if c.update is .Running | .Restart(_) { return }
+    if c.update is .Running(_) | .Restart(_) { return }
     s.newer = v.clone()
     out.push(.SetUpdate(if s.updater.is_empty() { .Manual(v.clone()) } else { .Ready(v.clone()) }))
     if hand { tell(s.look, if s.updater.is_empty() { manual(l, v) } else { l.t("Bloody Chat $v is available", "Bloody Chat $v disponível") }, mut out) }

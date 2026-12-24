@@ -215,8 +215,13 @@ fn Space.read_all(mut w: Space, req: model.RequestId) {
         c.chat.unread = model.Unread { mentions: .Some(0), read_to: at_of(c.latest), latest: at_of(c.latest) }
         w.convs.insert(id.clone(), move c)
     }
-    let b = w.bundle(req, todo.len(), .None)
+    let threads: Vec<(str, str, str)> = []
+    for x in w.threads { if x.entry is .Thread { chat, root, unread, .. } { if unread > 0 { threads.push((chat.clone(), root.clone(), ts_of(x.at))) } } }
+    w.thread_sum = (false, 0)
+    let b = w.bundle(req, todo.len() + threads.len(), .None)
     for x in todo { w.call("conversations.mark", Args.new().put("channel", x.0).put("ts", x.1), .Part(b)) }
+    for x in threads { w.call("subscriptions.thread.mark", Args.new().put("channel", x.0).put("thread_ts", x.1).put("ts", x.2).int("read", 1), .Part(b)) }
+    if !threads.is_empty() { w.rearm(.Threads, 2 * SEC) }
     w.rearm(.Counts, 2 * SEC)
 }
 
