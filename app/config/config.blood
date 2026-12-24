@@ -18,6 +18,36 @@ pub struct Settings {
     pub activity_w: u64 = 0
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "relevant"
+    /// Order of the channel browser: "az", "members" or "newest".
+    pub browse_sort: str = "az"
+
+    pub theme_font: bool = true
+    /// "comfortable" or "compact".
+    pub spacing: str = "comfortable"
+    /// Draws the pictures of Slack's emoji; off uses those of the system font.
+    pub slack_emoji: bool = true
+    pub unread_bar: bool = true
+    pub unread_tint: bool = false
+    /// Photos, and not only presence, in the Slack lists: "" follows Slack, "on" or "off".
+    pub list_photos: str = ""
+    pub doodle: bool = true
+
+    pub enter_sends: bool = true
+    pub format_bar: bool = true
+    pub read_receipts: bool = true
+    pub auto_photos: bool = true
+    pub link_images: bool = true
+
+    pub notify: bool = true
+    pub notify_preview: bool = true
+    pub notify_reactions: bool = true
+    /// Names of `bloody.prefs.SOUNDS`; empty is silent.
+    pub sound_wa: str = ""
+    pub sound_slack: str = "chime"
+    /// Own file for the "system" sound. No screen changes it.
+    pub sound_file: str = ""
+
+    pub update_check: bool = true
 }
 
 pub fn dir() -> str needs { std.sys.Env } {

@@ -18,6 +18,7 @@ pub struct State {
     net: bloody.net.Net
     x: Views
     cfg: str
+    helpers: str = "helpers"
     /// Pointer offset and width while an edge is dragged.
     list_drag: Option<(f32, f32)> = .None
     pane_drag: Option<(f32, f32)> = .None
@@ -215,7 +216,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     if s.c.demo { v.key(ui.KeyIn.Char { ch: 'j' }, ctrl, .Poke) }
 }
 
-fn State.save(mut s: State) { s.save_at = s.ns + 1200000000 }
+fn State.save(mut s: State) { s.save_at = s.ns + 600000000 }
 
 fn State.visit(mut s: State, i: u64) needs { native.Sys, std.sys.Fs } {
     let key = s.st.chats[i].chat.key.clone()
@@ -301,13 +302,17 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
+                .Folder(p) => if s.c.demo { more.push(bloody.base.toast(p)) } else { bloody.os.open_folder(p) }
+                .Sound(name) => if !s.headless { bloody.os.play(s.helpers, name, s.c.set.sound_file) }
+                .CheckUpdate => {}
+                .DoUpdate => {}
                 .Link(url) => if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
                 .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
                 .Focus(name) => { s.focus = move name; s.focus_over = true }
                 .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
                 .Draft { place, text, reply } => s.st.set_draft(place, move text, reply)
                 .Filter(f) => { s.st.set_filter(s.x.inbox.list, f); bloody.inbox.renew(mut s.x.inbox) }
-                .Settle(set) => { s.c.set = move set; s.restyle(); s.save() }
+                .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; s.c.set = move set; s.restyle(); s.save() }
             }
         }
         todo = move more
@@ -468,6 +473,8 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
     s.pump()
 }
 
+fn family(set: bloody.config.Settings) -> str needs { std.sys.Process } { if set.theme_font { omarchy.mono_font() } else { "sans-serif" } }
+
 fn dir_of(name: str, fallback: str) -> str needs { std.sys.Env } {
     if std.sys.Env.var(name) is .Some(d) { if d.starts_with("/") { return d } }
     "${std.sys.Env.var("HOME") ?? "/tmp"}/$fallback"
@@ -514,18 +521,20 @@ pub fn main() -> u8 {
             let w1 = fork { bloody.pics.worker(jobs, done, waker) }
             let w2 = fork { bloody.pics.worker(jobs, done, waker) }
             let st = store.Store.new(std.sys.Clock.wall().ns / 1000)
+            let helpers = dirs.helpers.clone()
+            let (config, cache) = (dirs.config.clone(), dirs.cache.clone())
             let net = bloody.net.Net.new(dirs, mut st)
             let x = Views.new(mut st)
             let s = State {
-                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), demo: is_demo, set: set.clone(), w: set.window_w.to_f32(), h: set.window_h.to_f32() }
-                st: move st, net: move net, x: move x, cfg, picker: bloody.os.Picker.new(), waker, headless: script.headless
+                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
+                st: move st, net: move net, x: move x, cfg, helpers, picker: bloody.os.Picker.new(), waker, headless: script.headless
                 theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig")), peer_fd: peer
             }
             s.minute()
             s.restyle()
             s.pump()
             let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
-            kit.fonts(mut r, omarchy.mono_font(), true)
+            kit.fonts(mut r, family(s.c.set), true)
             let cursor = ui.PointerCursor.Default
             let times: Vec<u64> = []
             let keep = args.contains("--stats")
@@ -550,7 +559,7 @@ pub fn main() -> u8 {
                 if !asks.is_empty() { s.run(move asks); s.pump(); r.invalidate(.Main) }
                 if s.probe.cursor != cursor { cursor = s.probe.cursor; let _ = r.with_window(.Main) { mut w => let _ = w.set_cursor(cursor) } }
                 if s.zoomed { s.zoomed = false; let z = s.c.set.zoom * 10; let _ = r.with_window(.Main) { mut w => let _ = w.set_ui_scale(z) } }
-                if s.fonts { s.fonts = false; kit.fonts(mut r, omarchy.mono_font(), false); r.invalidate(.Main) }
+                if s.fonts { s.fonts = false; kit.fonts(mut r, family(s.c.set), false); r.invalidate(.Main) }
                 if s.copy is .Some(x) { let _ = r.with_window(.Main) { mut w => let _ = w.clipboard_write(x) }; s.copy = .None }
                 if s.raise { s.raise = false; let _ = r.with_window(.Main) { mut w => let _ = w.set_visible(true) } }
                 let over = s.x.over()

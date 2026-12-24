@@ -103,7 +103,7 @@ fn Views.over(x: Views) -> bool { bloody.palette.open(x.palette) || bloody.dialo
 /// Lowest first: settings, sign-in, search, dialogs, media, menus.
 fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<V>) {
     v.scope("system-l", { move m => .System(m) }) { mut v => bloody.system.layer(x.system, st, c, mut v) }
-    v.scope("prefs-l", { move m => .Prefs(move m) }) { mut v => bloody.prefs.layer(x.prefs, c, set, mut v) }
+    v.scope("prefs-l", { move m => .Prefs(move m) }) { mut v => bloody.prefs.layer(x.prefs, set, st, c, mut v) }
     v.scope("login-l", { move m => .Login(move m) }) { mut v => bloody.login.layer(x.login, st, c, mut v) }
     v.scope("palette-l", { move m => .Palette(move m) }) { mut v => bloody.palette.layer(x.palette, st, c, mut v) }
     v.scope("dialogs-l", { move m => .Dialogs(move m) }) { mut v => bloody.dialogs.layer(x.dialogs, st, c, mut v) }

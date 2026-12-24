@@ -26,7 +26,7 @@ pub fn on(mut s: State, move m: Msg, now: bloody.config.Settings, _st: store.Sto
 pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
 pub fn due(_s: State) -> u64 { 0 }
 
-pub fn layer(s: State, c: bloody.base.Ctx, set: bloody.config.Settings, mut v: ui.View<Msg>) {
+pub fn layer(s: State, set: bloody.config.Settings, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     if s.shown {
         kit.modal(mut v, t, "prefs", kit.Dialog { title: c.l.t("Settings", "Configurações"), w: 480.0, close: c.l.t("Close", "Fechar") }, .Close) { mut v =>
