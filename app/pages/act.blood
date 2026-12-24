@@ -1,0 +1,171 @@
+/// What a click, a button or a menu does to a row.
+namespace bloody.pages
+
+/// Nine in the morning of the day `ahead` days from today.
+fn morning(c: bloody.base.Ctx, ahead: i64) -> i64 { (bloody.base.civil(c.now.s, c.now.zone).number + ahead) * 86400 + 9 * 3600 - c.now.zone }
+
+fn remind_items(c: bloody.base.Ctx) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let now = c.now.s
+    let monday = 8 - bloody.base.civil(now, c.now.zone).weekday.to_i64()
+    let next = if monday > 7 { monday - 7 } else { monday }
+    [kit.item<Act>(l.t("In 20 minutes", "Em 20 minutos"), .Remind(now + 1200)), kit.item<Act>(l.t("In 1 hour", "Em 1 hora"), .Remind(now + 3600)), kit.item<Act>(l.t("In 3 hours", "Em 3 horas"), .Remind(now + 10800))
+        kit.item<Act>(l.t("Tomorrow", "Amanhã"), .Remind(morning(c, 1))).with_note(c.now.clock(morning(c, 1))), kit.item<Act>(l.t("Next week", "Na próxima semana"), .Remind(morning(c, next))).with_note(c.now.clock(morning(c, next)))]
+}
+
+fn State.items(s: State, r: Row, st: store.Store, c: bloody.base.Ctx) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let copy_link = kit.item<Act>(l.t("Copy link", "Copiar link"), .Link).with_icon(.Link)
+    let copy_text = kit.item<Act>(l.t("Copy text", "Copiar texto"), .Copy).with_icon(.Copy)
+    match r {
+        .Room(i) => {
+            let x = st.chats[i].chat
+            let can = st.chat_actions(i)
+            let out: Vec<kit.Item<Act>> = [kit.item<Act>(l.t("Open", "Abrir"), .Open).with_icon(.ChatCircle), kit.item<Act>(l.t("Mark as read", "Marcar como lida"), .Read).with_icon(.Check).off(!st.waits(i)), kit.item_line<Act>()]
+            if x.kind == .Direct { out.push(kit.item<Act>(l.t("View profile", "Ver perfil"), .Members).with_icon(.User)) }
+            else { out.push(kit.item<Act>(l.t("View members", "Ver membros"), .Members).with_icon(.UsersThree)) }
+            if can.favorite { out.push(kit.item<Act>(if x.favorite > 0 { l.t("Remove from favorites", "Remover dos favoritos") } else { l.t("Add to favorites", "Adicionar aos favoritos") }, .Favorite).with_icon(.Star)) }
+            if can.mute { out.push(kit.item<Act>(if x.is_muted(st.now) { l.t("Unmute", "Reativar som") } else { l.t("Mute", "Silenciar") }, .Mute).with_icon(if x.is_muted(st.now) { .Bell } else { .BellSlash })) }
+            if can.link { out.push(move copy_link) }
+            if can.close { out.push(kit.item_line<Act>()); out.push(kit.item<Act>(l.t("Close conversation", "Fechar conversa"), .Shut).with_icon(.X)) }
+            out
+        }
+        .Draft(_) => [kit.item<Act>(l.t("Edit message", "Editar mensagem"), .Open).with_icon(.PencilSimple), move copy_text, kit.item_line<Act>(), kit.item<Act>(l.t("Delete draft", "Excluir rascunho"), .Drop).with_icon(.Trash).red()]
+        .Item { account, kind, id } => {
+            let .Some(x) = own_item(st, account, kind, id) else { return [] }
+            let links = st.caps(account).message_link
+            match x.entry {
+                .Activity { kind, msg, unread, .. } => {
+                    let out: Vec<kit.Item<Act>> = [kit.item<Act>(l.t("Open", "Abrir"), .Open).with_icon(.ArrowSquareOut)]
+                    if kind == .Thread { out.push(kit.item<Act>(l.t("Open thread", "Abrir thread"), .Thread).with_icon(.ChatTeardropText)) }
+                    out.push(kit.item_line<Act>())
+                    out.push(if s.is_unread(account, id, unread) { kit.item<Act>(l.t("Mark as read", "Marcar como lida"), .Read).with_icon(.Check) } else { kit.item<Act>(l.t("Mark as unread", "Marcar como não lida"), .Unread).with_icon(.EnvelopeSimple) })
+                    if links { out.push((move copy_link).off(msg.is_none())) }
+                    out
+                }
+                .Later { msg, .. } => {
+                    let done = s.tabs[1] == 1
+                    let out: Vec<kit.Item<Act>> = [kit.item<Act>(l.t("Open", "Abrir"), .Open).with_icon(.ArrowSquareOut), if done { kit.item<Act>(l.t("Back to in progress", "Voltar para em andamento"), .Again).with_icon(.BookmarkSimple) } else { kit.item<Act>(l.t("Mark complete", "Marcar como concluída"), .Done).with_icon(.CheckCircle) }]
+                    if st.caps(account).remind { out.push(kit.item_line<Act>()); out.push(kit.item_sub<Act>(l.t("Remind me about this", "Lembrar-me disto"), remind_items(c)).with_icon(.Clock)) }
+                    out.push(kit.item_line<Act>())
+                    if links { out.push(move copy_link) }
+                    out.push(kit.item<Act>(l.t("Copy message", "Copiar mensagem"), .Copy).with_icon(.Copy).off(msg.is_none()))
+                    out
+                }
+                .Message { .. } => {
+                    let out: Vec<kit.Item<Act>> = [kit.item<Act>(l.t("Go to message", "Ir para a mensagem"), .Open).with_icon(.ArrowSquareOut), move copy_text]
+                    if links { out.push(move copy_link) }
+                    if s.place == .Starred { out.push(kit.item_line<Act>()); out.push(kit.item<Act>(l.t("Remove star", "Remover estrela"), .Unstar).with_icon(.Star)) }
+                    out
+                }
+                .Scheduled { .. } => [kit.item<Act>(l.t("Open conversation", "Abrir conversa"), .Open).with_icon(.ArrowSquareOut), move copy_text, kit.item_line<Act>(), kit.item<Act>(l.t("Do not send", "Não enviar"), .Drop).with_icon(.Trash).red()]
+                _ => []
+            }
+        }
+        _ => []
+    }
+}
+
+fn State.mark_as(mut s: State, a: model.AccountId, id: str, on: bool) {
+    let k = "${a.n}:$id"
+    s.marked.retain { x => x.0 != k }
+    s.marked.push((k, !on))
+}
+
+fn State.act(mut s: State, a: Act, r: Row, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    match r {
+        .Room(i) => {
+            let x = st.chats[i].chat
+            let key = x.key.clone()
+            let who = key.account
+            match a {
+                .Open => out.push(.Open(key))
+                .Read => if st.waits(i) { out.push(.Do { account: who, command: .Read { place: key.place(), to: std.num.max(x.last.at, x.at), how: .Tell } }) }
+                .Members => out.push(.Pane(.Chat(key)))
+                .Favorite => out.push(.Do { account: who, command: .FavoriteChat { chat: key.clone(), on: x.favorite == 0 } })
+                .Mute => out.push(.Do { account: who, command: .MuteChat { chat: key.clone(), until: if x.is_muted(st.now) { 0 } else { -1 } } })
+                .Link => out.push(.Want { from: .Pages, tag: LINK, account: who, command: .LinkTo(key.msg("")) })
+                .Shut => { out.push(.Do { account: who, command: .CloseChat(key.clone()) }); if st.front == i { out.push(.Leave) } }
+                _ => {}
+            }
+        }
+        .Draft(p) => match a {
+            .Open => out.push(if p.root.is_empty() { .Open(p.chat.clone()) } else { .Thread(p.clone()) })
+            .Copy => if st.draft(p) is .Some(d) { out.push(.Copy(d.text.to_plain())); out.push(bloody.base.toast(l.t("Copied", "Copiado"))) }
+            .Drop => if st.draft(p) is .Some(d) {
+                let undo: Vec<bloody.base.Ask> = [.Draft { place: p.clone(), text: d.text.clone(), reply: d.reply.clone() }]
+                out.push(.Draft { place: p.clone(), text: model.Rich {}, reply: "" })
+                out.push(.Toast { text: l.t("Draft deleted", "Rascunho excluído"), tone: .Quiet, undo: .Some((l.t("Undo", "Desfazer"), move undo)) })
+            }
+            _ => {}
+        }
+        .Item { account, kind, id } => {
+            let .Some(x) = own_item(st, account, kind, id) else { return }
+            if a == .Open { s.picked = key_of(r, st) }
+            match x.entry {
+                .Activity { chat, root, msg, raw, unread, .. } => {
+                    let hot = s.is_unread(account, id, unread)
+                    let on = a != .Unread
+                    if (a is .Open | .Thread | .Read && hot) || (a == .Unread && !hot) {
+                        s.mark_as(account, id, on)
+                        out.push(.Do { account, command: .ReadActivity { id: id.clone(), raw: raw.clone(), on } })
+                    }
+                    open_entry(a, account, chat, root, msg, mut out)
+                }
+                .Later { chat, root, msg, .. } => {
+                    let at = std.num.min(chat.len() + 1, x.id.len())
+                    let key = model.ChatKey.new(account, chat).msg(x.id[at..x.id.len()].clone())
+                    match a {
+                        .Done => { out.push(.Do { account, command: .SaveLater { msg: key.clone(), on: false } }); out.push(.Toast { text: l.t("Marked as complete", "Marcada como concluída"), tone: .Quiet, undo: .Some((l.t("Undo", "Desfazer"), [.Do { account, command: .SaveLater { msg: key.clone(), on: true } }])) }); s.again_at = c.ns + 600000000 }
+                        .Again => { out.push(.Do { account, command: .SaveLater { msg: key.clone(), on: true } }); s.again_at = c.ns + 600000000 }
+                        .Remind(when) => { out.push(.Do { account, command: .Remind { msg: key.clone(), at: when * 1000000 } }); let (d, _) = due_words(c, when * 1000000); out.push(bloody.base.toast(l.t("Reminder saved. $d", "Lembrete salvo. $d"))); s.again_at = c.ns + 600000000 }
+                        .Link => out.push(.Want { from: .Pages, tag: LINK, account, command: .LinkTo(key) })
+                        .Open => out.push(to_message(key, root))
+                        .Copy => if msg is .Some(m) { copy_words(m, st, l, mut out) }
+                        _ => {}
+                    }
+                }
+                .Message { msg, .. } => match a {
+                    .Open => out.push(to_message(msg.key, msg.root))
+                    .Copy => copy_words(msg, st, l, mut out)
+                    .Link => out.push(.Want { from: .Pages, tag: LINK, account, command: .LinkTo(msg.key.clone()) })
+                    .Unstar => { out.push(.Do { account, command: .Star { chat: msg.key.chat.clone(), ids: [msg.key.id.clone()], on: false } }); s.again_at = c.ns + 400000000 }
+                    _ => {}
+                }
+                .Scheduled { chat, root, text, .. } => {
+                    let k = model.ChatKey.new(account, chat)
+                    match a {
+                        .Open => out.push(if root.is_empty() { .Open(k) } else { .Thread(k.thread(root)) })
+                        .Copy => { out.push(.Copy(text.to_plain())); out.push(bloody.base.toast(l.t("Copied", "Copiado"))) }
+                        .Drop => { out.push(.Do { account, command: .Unschedule { chat: chat.clone(), id: x.id.clone() } }); s.again_at = c.ns + 600000000; out.push(bloody.base.toast(l.t("It will not be sent", "Ela não será enviada"))) }
+                        _ => {}
+                    }
+                }
+                .Thread { chat, root, .. } => if a == .Open { out.push(.Thread(model.ChatKey.new(account, chat).thread(root))) }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn copy_words(m: model.Message, st: store.Store, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) {
+    let x = now_of(st, m)
+    let s = ""
+    for b in x.body { if b is .Text(r) { if !s.is_empty() { s.push("\n") }; s.push(r.to_plain()) } }
+    out.push(.Copy(if s.is_empty() { x.plain.clone() } else { s }))
+    out.push(bloody.base.toast(l.t("Message copied", "Mensagem copiada")))
+}
+
+fn open_entry(a: Act, account: model.AccountId, chat: str, root: str, msg: Option<model.Message>, mut out: Vec<bloody.base.Ask>) {
+    let k = model.ChatKey.new(account, chat)
+    match a {
+        .Open => if msg is .Some(m) { out.push(to_message(m.key, if root.is_empty() { m.root.clone() } else { root.clone() })) } else if root.is_empty() { out.push(.Open(k)) } else { out.push(.Thread(k.thread(root))) }
+        .Thread => if !root.is_empty() { out.push(.Thread(k.thread(root))) } else if msg is .Some(m) { out.push(.Thread(k.thread(m.key.id))) }
+        .Link => if msg is .Some(m) { out.push(.Want { from: .Pages, tag: LINK, account, command: .LinkTo(m.key.clone()) }) }
+        _ => {}
+    }
+}
+
+fn own_item(st: store.Store, account: model.AccountId, kind: model.FeedKind, id: str) -> Option<model.FeedItem> { if find_item(st, account, kind, id) is .Some(x) { .Some(x.to_owned()) } else { .None } }
