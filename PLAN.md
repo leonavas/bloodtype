@@ -84,3 +84,5 @@ Juntar um branch por vez na main, build e PNG a cada junção; revisão independ
 - Um roteiro do composer gravou cerca de 2 s do microfone do dono (descartado). As rodadas do `tools/fuzz.py` das 17:00 provavelmente também o abriram; ficou um arquivo de 0 byte em `$XDG_RUNTIME_DIR/bloody-chat-composer`.
 - Desde 2329964, com `--script` o app usa um tom gerado, e não lê a área de transferência nem abre seletor, navegador ou mpv. Não remover essa trava.
 - slice/base, slice/composer e slice/contas estão na main. Faltam slice/conteudo e os últimos commits de slice/conversa.
+- d1c6292: slice/conversa e slice/palette na main. Só slice/conteudo falta. Revisão final começou (navegação e telas; depois conversa e mídia).
+- `resize` em roteiro sem janela não chega ao layout: usar `--size`.
