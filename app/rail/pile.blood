@@ -80,8 +80,6 @@ fn pile_row(s: State, st: store.Store, c: bloody.base.Ctx, id: model.AccountId, 
 }
 
 pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    v.key(.Left, ui.Mods { opt: true }, .Back)
-    v.key(.Right, ui.Mods { opt: true }, .Forward)
     if s.account is .Some(a) { peek_card(s, st, c, a, mut v) }
     if s.pile is .Some(at) { pile_card(s, st, c, at, mut v) }
     kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }

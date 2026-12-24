@@ -1,0 +1,381 @@
+/// The user in one account: the card, the status, the profile. And the app itself.
+namespace bloody.dialogs
+
+@derive(Copy, Eq) pub enum CardDo { Profile, Status, Clear, Presence(bool), Pause, Settings, Guide, Update, About, SignIn, SignOut, Edit, Step(i64) }
+
+struct Line { act: CardDo, icon: kit.Icon, label: str, hint: str = "", ink: u8 = 0, more: bool = false, busy: bool = false, rule: bool = false }
+
+fn my_status(a: model.AccountId, st: store.Store) -> Option<model.Status> {
+    if st.find_person(model.PersonKey.new(a, st.account(a).info.me)) is .Some(p) { let x = st.people[p].person.status; if x.is_set(st.now) { return .Some(x.clone()) } }
+    .None
+}
+
+fn State.lines_of(_s: State, id: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> Vec<Line> {
+    let l = c.l
+    let a = st.account(id)
+    let caps = a.info.caps
+    let out: Vec<Line> = []
+    if a.conn.needs_user() { out.push(Line { act: .SignIn, icon: .SignIn, label: l.t("Sign in again", "Entrar de novo"), ink: 1 }) }
+    if caps.set_presence { let away = a.presence == .Away; out.push(Line { act: .Presence(!away), icon: .CircleHalf, label: if away { l.t("Set yourself as active", "Ficar ativo") } else { l.t("Set yourself as away", "Ficar ausente") } }) }
+    let paused = a.pause.is_on(st.now)
+    out.push(Line { act: .Pause, icon: if paused { .BellSlash } else { .BellZ }, label: if paused { l.t("Paused", "Em pausa") } else { l.t("Pause notifications", "Pausar notificações") }, hint: if paused && a.pause.until > 0 { c.now.until(a.pause.until / US) } else { "" }, ink: if paused { 2 } else { 0 }, more: true })
+    out.push(Line { act: .Profile, icon: .UserCircle, label: l.t("Profile", "Perfil"), hint: "Ctrl+Alt+P", rule: true })
+    if caps.edit_name || caps.edit_about { out.push(Line { act: .Edit, icon: .PencilSimple, label: l.t("Edit profile", "Editar perfil") }) }
+    out.push(Line { act: .Settings, icon: .GearSix, label: l.t("Settings", "Configurações"), hint: "Ctrl+," })
+    out.push(Line { act: .Guide, icon: .Keyboard, label: l.t("Keyboard shortcuts", "Atalhos do teclado"), hint: "Ctrl+/" })
+    out.push(update_line(c, true))
+    out.push(Line { act: .About, icon: .Info, label: l.t("About Bloody Chat", "Sobre o Bloody Chat") })
+    out.push(Line { act: .SignOut, icon: .SignOut, label: l.t("Sign out of ${a.info.name}", "Sair de ${a.info.name}"), ink: 3, rule: true })
+    out
+}
+
+fn update_line(c: bloody.base.Ctx, rule: bool) -> Line {
+    let l = c.l
+    let x = Line { act: .Update, icon: .ArrowsClockwise, label: l.t("Check for updates", "Procurar atualizações"), rule }
+    match c.update {
+        .Checking => { x.label = l.t("Checking for updates…", "Procurando atualizações…"); x.busy = true }
+        .Latest => x.hint = l.t("Up to date", "Atualizado")
+        .Ready(n) => { x.label = l.t("Update to $n", "Atualizar para $n"); x.icon = .DownloadSimple; x.ink = 1 }
+        .Running => { x.label = l.t("Updating…", "Atualizando…"); x.busy = true }
+        .Restart(_) => { x.label = l.t("Restart to update", "Reiniciar para atualizar"); x.ink = 1 }
+        .Manual(n) => { x.label = l.t("Version $n is out", "Saiu a versão $n"); x.hint = l.t("Update it in Omarchy", "Atualize no Omarchy"); x.ink = 1 }
+        .Failed => x.hint = l.t("Did not answer", "Sem resposta")
+        .Idle => {}
+    }
+    x
+}
+
+const ROW_H: f32 = 34.0
+const CARD_W: f32 = 320.0
+
+/// What the account is doing now, in a few words. A pause comes after a problem.
+pub fn account_state(id: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> str {
+    let a = st.account(id)
+    let l = c.l
+    match a.conn {
+        .Off | .Preparing | .Starting | .Connecting => l.t("Connecting…", "Conectando…")
+        .Syncing { percent } => l.t("Syncing, $percent%", "Sincronizando, $percent%")
+        .Offline | .Degraded => l.t("No connection", "Sem conexão")
+        .Pairing(_) => l.t("Waiting for the phone", "Aguardando o celular")
+        .Expired { .. } | .LoggedOut => l.t("Signed out", "Desconectada")
+        .Replaced => l.t("Open in another place", "Aberta em outro lugar")
+        .Failed { .. } => l.t("Could not start", "Não foi possível iniciar")
+        .Ready => if a.pause.is_on(st.now) { if a.pause.until > 0 { l.t("Paused ${c.now.until(a.pause.until / US)}", "Pausada ${c.now.until(a.pause.until / US)}") } else { l.t("Notifications paused", "Notificações pausadas") } }
+            else if a.info.caps.set_presence { if a.presence == .Away { l.t("Away", "Ausente") } else { l.t("Active", "Ativo") } }
+            else { l.t("Connected", "Conectada") }
+    }
+}
+
+fn State.card(s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let a = st.account(id)
+    let lines = s.lines_of(id, st, c)
+    let status = my_status(id, st)
+    let h: f32 = 6.0 + 64.0 + 6.0
+    if a.info.caps.status { h += 44.0 }
+    for x in lines { h += ROW_H; if x.rule { h += 9.0 } }
+    kit.popover(mut v, t, "card", at, .Above, CARD_W, h, .Shut) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'p' }, ui.Mods { cmd: true }, .Shut)
+        v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { opt: true }, .Shut)
+        v.key(.Up, ui.Mods {}, .Card(.Step(-1)))
+        v.key(.Down, ui.Mods {}, .Card(.Step(1)))
+        v.key(.Tab, ui.Mods {}, .Card(.Step(1)))
+        v.key(.Tab, ui.Mods { shift: true }, .Card(.Step(-1)))
+        v.key(ui.KeyIn.Char { ch: 'j' }, ui.Mods {}, .Card(.Step(1)))
+        v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods {}, .Card(.Step(-1)))
+        v.col("c", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
+            v.row("me", ui.Box { h: .Fixed(64.0), gap: kit.S3, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(10.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, 44.0), kit.Portrait { size: 44.0, seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.raise) })
+                v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    let name = st.person_name(id, a.info.me, "")
+                    kit.text(mut v, t, "n", if name.is_empty() { a.info.name } else { name }, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                    kit.text(mut v, t, "s", "${a.info.name} · ${account_state(id, st, c)}", kit.Txt { size: .Small, color: .Some(if a.pause.is_on(st.now) { t.yellow_ink } else { t.soft }), w: .Fill })
+                }
+            }
+            v.on_click(.Card(.Profile))
+            if a.info.caps.status {
+                v.row("status", ui.Box { h: .Fixed(44.0), align: .Center, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+                    v.row("f", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: t.rad(kit.R), pad: ui.Insets { left: 10.0, right: 5.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+                        if status is .Some(x) {
+                            if x.emoji is .Some(e) { face(mut v, "e", e, id, 20.0, st, c) } else { kit.icon(mut v, "e", .ChatCircle, 17.0, t.soft) }
+                            kit.text(mut v, t, "s", if x.text.is_empty() { l.t("Status set", "Status definido") } else { x.text }, kit.Txt { w: .Fill })
+                            if x.until > 0 { kit.text(mut v, t, "u", c.now.until(x.until / US), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+                            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 26.0, icon: 13.0, round: true, tip: l.t("Clear status", "Limpar status") }, .Card(.Clear))
+                        } else {
+                            kit.icon(mut v, "e", .Smiley, 18.0, t.soft)
+                            kit.text(mut v, t, "s", l.t("Update your status", "Mudar o status"), kit.Txt { color: .Some(t.soft), w: .Fill })
+                        }
+                    }
+                    v.on_click(.Card(.Status))
+                    if status.is_some() { v.on_key(.Backspace, ui.Mods {}, .Card(.Clear)); v.on_key(.Delete, ui.Mods {}, .Card(.Clear)) }
+                    kit.tag(mut v, "card-status")
+                }
+            }
+            for i in 0..lines.len() {
+                let x = lines[i]
+                let ink = match x.ink { 1 => t.green_ink, 2 => t.yellow_ink, 3 => t.red_ink, _ => t.ink }
+                if x.rule { v.col("r$i", ui.Box { h: .Fixed(9.0), justify: .Center }) { mut v => kit.rule(mut v, t, "r") } }
+                v.row_ix(i, ui.Box { h: .Fixed(ROW_H), gap: 10.0, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_SMALL), hover_bg: .Some(if x.ink == 3 { t.red_ink.with_alpha(0.12) } else { t.hover }), pressed_bg: .Some(t.press), pad: ui.Insets { left: 10.0, right: 10.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+                    if x.busy { kit.spinner(mut v, "i", 17.0, t.soft) } else { kit.icon(mut v, "i", x.icon, 18.0, if x.ink == 0 { t.soft } else { ink }) }
+                    kit.text(mut v, t, "l", x.label, kit.Txt { w: .Fill, color: .Some(ink) })
+                    if !x.hint.is_empty() { kit.text(mut v, t, "h", x.hint, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+                    if x.more { kit.icon(mut v, "m", .CaretRight, 12.0, t.soft, .Bold) }
+                }
+                if x.act == .Pause {
+                    v.on_input() { move e => match e.kind { .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } | .Key { key: .Right, repeat: _ } => .Send(.PauseMenu(e.rect)), _ => .Pass } }
+                } else if !x.busy { v.on_click(.Card(x.act)) }
+                kit.tag(mut v, "card-$i")
+            }
+        }
+    }
+}
+
+fn State.pause_menu(mut s: State, at: ui.Rect, st: store.Store, c: bloody.base.Ctx) {
+    let .Some(id) = s.account() else { return }
+    s.menu.show(at, pause_items(id, st, c), .Right)
+}
+/// The pauses of an account as rows of a menu. `Act.Until`, `Act.Custom` and `Act.PausePrefs` say what was chosen.
+pub fn pause_items(id: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let p = st.account(id).pause
+    let items: Vec<kit.Item<Act>> = []
+    if p.is_on(st.now) {
+        items.push(kit.item_title<Act>(if p.until > 0 { l.t("Paused ${c.now.until(p.until / US)}", "Pausada ${c.now.until(p.until / US)}") } else { l.t("Paused", "Pausada") }))
+        items.push(kit.item<Act>(l.t("Resume notifications", "Retomar notificações"), .Until(0)).with_icon(.Bell))
+        items.push(kit.item_line<Act>())
+    }
+    for x in pauses(c) { items.push(kit.item<Act>(x.0, .Until(x.2)).with_keys(x.1)) }
+    items.push(kit.item<Act>(l.t("Custom…", "Personalizar…"), .Custom))
+    items.push(kit.item_line<Act>())
+    items.push(kit.item<Act>(l.t("Notification preferences", "Preferências de notificação"), .PausePrefs))
+    items
+}
+
+fn State.card_do(mut s: State, x: CardDo, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(id) = s.account() else { return }
+    let l = c.l
+    match x {
+        .Step(by) => {
+            let n = s.lines_of(id, st, c).len()
+            if n == 0 { return }
+            let first: i64 = if st.caps(id).status { -1 } else { 0 }
+            let at = (if s.hot == store.NONE { -1 } else { s.hot.to_i64() }) + by
+            if at < first { at = n.to_i64() - 1 } else if at >= n.to_i64() { at = first }
+            s.hot = if at < 0 { store.NONE } else { at.to_u64() }
+            out.push(.Focus(if at < 0 { "card-status" } else { "card-$at" }))
+            return
+        }
+        .Clear => { out.push(.Do { account: id, command: .SetStatus(model.Status {}) }); out.push(bloody.base.toast(l.t("Status cleared", "Status limpo"))); return }
+        .Update => { out.push(match c.update { .Ready(_) | .Restart(_) => .DoUpdate, _ => .CheckUpdate }); return }
+        .Presence(away) => { out.push(.Do { account: id, command: .SetPresence { away } }); out.push(bloody.base.toast(if away { l.t("You're set to away", "Você está ausente") } else { l.t("You're set to active", "Você está ativo") })) }
+        .Profile => out.push(.Pane(.Me(id)))
+        .Edit => { out.push(.Dialog(.EditMe(id))); return }
+        .Status => { out.push(.Dialog(.Status(id))); return }
+        .Guide => { out.push(.Dialog(.Shortcuts)); return }
+        .About => { out.push(.Dialog(.About)); return }
+        .SignOut => out.push(.SignOut(id))
+        .Settings => out.push(.Settings(""))
+        .SignIn => out.push(.SignIn(id))
+        .Pause => return
+    }
+    shut(mut s)
+}
+
+struct Ready { emoji: str, en: str, pt: str, after: u8 }
+const READY: [Ready; 5] = [
+    Ready { emoji: "date", en: "In a meeting", pt: "Em reunião", after: 3 }, Ready { emoji: "bus", en: "Commuting", pt: "No trajeto", after: 2 }, Ready { emoji: "face_with_thermometer", en: "Out sick", pt: "Doente", after: 5 }
+    Ready { emoji: "palm_tree", en: "Vacationing", pt: "De férias", after: 1 }, Ready { emoji: "house_with_garden", en: "Working remotely", pt: "Trabalhando de casa", after: 5 }
+]
+fn after_name(k: u8, l: bloody.base.Lang) -> str {
+    match k {
+        0 => l.t("Keep the present time", "Manter o horário atual"), 2 => l.t("In 30 minutes", "Em 30 minutos"), 3 => l.t("In 1 hour", "Em 1 hora"), 4 => l.t("In 4 hours", "Em 4 horas")
+        5 => l.t("Today", "Hoje"), 6 => l.t("This week", "Esta semana"), 7 => l.t("At a date and time", "Em data e horário"), _ => l.t("Don't clear", "Não limpar")
+    }
+}
+
+fn State.start_status(mut s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let x = my_status(a, st)
+    s.reset([if x is .Some(y) { y.text.clone() } else { "" }, ""], "d0", mut out)
+    s.soon(c)
+    s.f[1].set(c.now.clock(moment(c, s.day, s.mins)))
+    s.page = 1
+    if x is .Some(y) { s.emoji = y.emoji.clone(); if y.until > 0 { s.page = 0 } }
+}
+/// When the status ends, in microseconds. `.None`: the time typed is not valid.
+fn State.ends(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> Option<i64> {
+    let d = local(c)
+    match s.page {
+        0 => .Some(if my_status(a, st) is .Some(x) { x.until } else { 0 })
+        2 => .Some((c.now.s + 1800) * US), 3 => .Some((c.now.s + 3600) * US), 4 => .Some((c.now.s + 14400) * US)
+        5 => .Some((moment(c, d.number + 1, 0) - 1) * US)
+        6 => .Some((moment(c, d.number + (7 - d.weekday.to_i64()) % 7 + 1, 0) - 1) * US)
+        7 => { let m = parse_time(s.f[1].value) ?? return .None; let at = moment(c, s.day, m); if at > c.now.s { .Some(at * US) } else { .None } }
+        _ => .Some(0)
+    }
+}
+
+fn State.status(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let ends = s.ends(a, st, c)
+    let long = count(s.f[0].value) > 100
+    kit.modal(mut v, c.t, "status", sheet(c, l.t("Set a status", "Definir status"), st.account(a).info.name.clone(), 480.0, 0.0), .Shut) { mut v =>
+        clear_key(s, 0, mut v)
+        v.row("r", ui.Box { gap: kit.S2 }) { mut v =>
+            s.smile_button(a, st, c, mut v)
+            v.col("f", ui.Box { w: .Fill }) { mut v => s.field(0, mut v, c, kit.Field { placeholder: l.t("What's your status?", "Qual é o seu status?"), hint: s.left(0, 100, 80), error: if long { l.t("At most 100 characters.", "No máximo 100 caracteres.") } else { "" } }, true) }
+        }
+        if s.f[0].value.is_empty() && s.emoji.is_none() {
+            v.col("ready", ui.Box { gap: 2.0 }) { mut v =>
+                for i in 0..READY.len() {
+                    let x = READY[i]
+                    v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: kit.S3, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), ..kit.row_style(t, false) }) }) { mut v =>
+                        if slacktext.emoji_named(x.emoji) is .Some(g) { face(mut v, "e", g.emoji(0), a, 20.0, st, c) }
+                        kit.text(mut v, t, "n", l.t(x.en, x.pt), kit.Txt {})
+                        kit.text(mut v, t, "a", after_name(x.after, l), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                    }
+                    v.on_click(.Other(10 + i))
+                }
+            }
+        } else {
+            v.col("after", ui.Box { gap: kit.S2 }) { mut v =>
+                kit.select(mut v, t, "sel", after_name(s.page.to_u8(), l), kit.Field { label: l.t("Clear after", "Limpar depois de"), icon: .Some(.Clock), hint: if s.page == 0 || s.page > 4 { if ends is .Some(e) { if e > 0 { c.now.status_until(e / US) } else { "" } } else { "" } } else { "" } }) { r => .Open(1, r) }
+                if s.page == 7 {
+                    let bad = parse_time(s.f[1].value).is_none()
+                    v.row("own", ui.Box { gap: kit.S2 }) { mut v =>
+                        v.col("d", ui.Box { w: .Fill }) { mut v => kit.select(mut v, t, "day", "${day_name(c, s.day)}, ${short_day(c, s.day)}", kit.Field { icon: .Some(.CalendarBlank) }) { r => .Open(2, r) } }
+                        v.key(.Up, ui.Mods {}, .Slot(15))
+                        v.key(.Down, ui.Mods {}, .Slot(-15))
+                        v.col("t", ui.Box { w: .Fixed(190.0) }) { mut v => s.field(1, mut v, c, kit.Field { placeholder: "17:30", error: if bad { l.t("Not a valid time", "Horário inválido") } else if ends.is_none() { l.t("Pick a time in the future", "Escolha um horário no futuro") } else { "" } }) }
+                    }
+                }
+            }
+        }
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: l.t("Save", "Salvar"), off: long || ends.is_none(), busy: s.busy }) { mut v =>
+            if my_status(a, st).is_some() { kit.button(mut v, t, "clear", l.t("Clear status", "Limpar status"), kit.Btn { kind: .Ghost }, .Other(1)) }
+        }
+    }
+}
+
+fn State.start_me(mut s: State, a: model.AccountId, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let x = if st.find_person(model.PersonKey.new(a, st.account(a).info.me)) is .Some(p) { st.people[p].person.clone() } else { model.Person { id: "" } }
+    if st.caps(a).edit_title { s.reset([if x.real_name.is_empty() { x.name.clone() } else { x.real_name.clone() }, x.name.clone(), x.title.clone()], "d0", mut out) }
+    else {
+        let about = if st.profile(a, st.account(a).info.me, "") is .Some(p) { p.about.clone() } else { "" }
+        s.reset([if x.push_name.is_empty() { st.person_name(a, st.account(a).info.me, "") } else { x.push_name.clone() }, about.clone()], "d0", mut out)
+        s.start_note(139, 58.0, about)
+        out.push(s.want(LIST, a, .Profile { person: st.account(a).info.me.clone(), chat: "" }))
+    }
+    s.names = [s.text(i) for i in 0..s.f.len()]
+}
+fn State.changes(s: State, a: model.AccountId, st: store.Store) -> Vec<model.MyField> {
+    let title = st.caps(a).edit_title
+    let out: Vec<model.MyField> = []
+    for i in 0..s.f.len() {
+        let x = s.text(i)
+        if x == s.names[i] { continue }
+        out.push(if title { match i { 0 => .RealName(x), 1 => .DisplayName(x), _ => .Title(x) } } else if i == 0 { .Name(x) } else { .About(x) })
+    }
+    if !s.path.is_empty() { out.push(.Photo(s.path.clone())) }
+    out
+}
+fn State.new_photo(mut _s: State, _a: model.AccountId, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) { out.push(.Focus("d0")) }
+
+fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let info = st.account(a).info
+    let caps = info.caps
+    let who = bloody.base.person(st, c, a, info.me, "", 72.0)
+    let has_pic = !who.path.is_empty() || !who.remote.is_empty() || !who.image.is_none()
+    if !s.path.is_empty() { who.path = s.path.clone(); who.remote = ""; who.image = c.pics.get(s.path, 72.0, 72.0) }
+    let limits: [u64; 3] = if caps.edit_title { [80, 80, 120] } else { [25, 139, 0] }
+    let bad = s.f[0].value.trim().is_empty()
+    for i in 0..s.f.len() { if count(s.f[i].value) > limits[i] { bad = true } }
+    kit.modal(mut v, c.t, "me", sheet(c, l.t("Edit your profile", "Editar seu perfil"), "${bloody.base.net_name(bloody.base.net(st, a))} · ${info.name}", 480.0, 0.0), .Shut) { mut v =>
+        v.row("photo", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
+            kit.portrait(mut v, t, "p", who, kit.Portrait { size: 72.0, ground: .Some(t.raise), loading: s.busy && !s.path.is_empty() })
+            if caps.edit_photo {
+                v.col("w", ui.Box { w: .Fill, gap: kit.S2 }) { mut v =>
+                    v.row("b", ui.Box { gap: kit.S2 }) { mut v =>
+                        kit.button(mut v, t, "up", if has_pic { l.t("Change photo", "Trocar foto") } else { l.t("Add photo", "Adicionar foto") }, kit.Btn { small: true, icon: .Some(.Camera) }, .Other(0))
+                        if !s.path.is_empty() { kit.button(mut v, t, "keep", l.t("Keep the current photo", "Manter a foto atual"), kit.Btn { small: true, kind: .Ghost }, .Other(2)) }
+                        else if has_pic {
+                            kit.button(mut v, t, "see", l.t("View", "Ver"), kit.Btn { small: true, kind: .Ghost }, .Other(3))
+                            if caps.remove_photo { kit.button(mut v, t, "del", l.t("Remove", "Remover"), kit.Btn { small: true, kind: .Ghost }, .Other(4)) }
+                        }
+                    }
+                    kit.text(mut v, t, "h", if s.path.is_empty() { l.t("JPG, PNG or GIF", "JPG, PNG ou GIF") } else { file_name(s.path) }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                }
+            }
+        }
+        if caps.edit_title {
+            s.field(0, mut v, c, kit.Field { label: l.t("Full name", "Nome completo"), error: if s.f[0].value.trim().is_empty() { l.t("Your full name can't be empty.", "O nome completo não pode ficar vazio.") } else { s.over(0, limits[0], l) } })
+            s.field(1, mut v, c, kit.Field { label: l.t("Display name", "Nome de exibição"), hint: l.t("How people see and mention you.", "Como as pessoas veem e mencionam você."), error: s.over(1, limits[1], l) })
+            s.field(2, mut v, c, kit.Field { label: l.t("Title", "Cargo"), placeholder: l.t("What you do", "O que você faz"), error: s.over(2, limits[2], l) })
+            if st.find_person(model.PersonKey.new(a, info.me)) is .Some(p) { let x = st.people[p].person; if !x.tz_name.is_empty() { fact(mut v, c, "tz", .Clock, "${x.tz_name} · UTC${offset(x.tz_offset)}", l.t("Time zone", "Fuso horário"), .None) } }
+        } else {
+            s.field(0, mut v, c, kit.Field { label: if info.business { l.t("Business name", "Nome da empresa") } else { l.t("Name", "Nome") }, disabled: info.business, error: if s.f[0].value.trim().is_empty() { l.t("Your name can't be empty.", "O nome não pode ficar vazio.") } else { s.over(0, limits[0], l) }, hint: s.left(0, 25, 1) })
+            let p = st.profile(a, info.me, "")
+            let there = p.is_some() || !s.err.is_empty()
+            composer.area(mut v, t, "about", s.note, composer.AreaSpec { tag: "d1", label: l.t("About", "Recado"), placeholder: if there { l.t("A few words about you", "Algumas palavras sobre você") } else { l.t("Loading…", "Carregando…") }, disabled: !there }) { move m => .Note(move m) }
+            if !info.detail.is_empty() { fact(mut v, c, "tel", .Phone, number(info.detail), l.t("Your number. Click to copy it.", "Seu número. Clique para copiar."), .Some(.Other(5))) }
+        }
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: l.t("Save changes", "Salvar"), off: bad || s.changes(a, st).is_empty(), busy: s.busy }, only)
+    }
+}
+fn State.over(s: State, i: u64, max: u64, l: bloody.base.Lang) -> str { if count(s.f[i].value) > max { l.t("At most $max characters.", "No máximo $max caracteres.") } else { "" } }
+fn offset(s: i32) -> str { let m = (if s < 0 { 0 - s } else { s }) / 60; "${if s < 0 { "-" } else { "+" }}${m / 60}${if m % 60 == 0 { "" } else { ":${m % 60}" }}" }
+fn fact(mut v: ui.View<Msg>, c: bloody.base.Ctx, key: str, i: kit.Icon, s: str, under: str, move msg: Option<Msg>) {
+    let t = c.t
+    let live = msg.is_some()
+    v.row(key, ui.Box { gap: kit.S3, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R), pad: ui.Insets.xy(10.0, 6.0), hover_bg: if live { .Some(t.hover) } else { .None }, pressed_bg: if live { .Some(t.press) } else { .None }, caret_ink: .Some(t.accent) }) }) { mut v =>
+        kit.icon(mut v, "i", i, 18.0, t.soft)
+        v.col("w", ui.Box { w: .Fill }) { mut v => kit.text(mut v, t, "s", s, kit.Txt { w: .Fill }); kit.text(mut v, t, "u", under, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+    }
+    if msg is .Some(m) { v.on_click(m) }
+}
+
+fn State.about(_s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    kit.modal(mut v, c.t, "about", sheet(c, l.t("About", "Sobre"), "", 460.0, 0.0), .Shut) { mut v =>
+        v.row("top", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
+            v.row("mark", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.accent), radius: t.rad(18.0) }) }) { mut v => kit.icon(mut v, "i", .ChatCircle, 38.0, t.on_accent, .Fill) }
+            v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                kit.text(mut v, t, "n", "Bloody Chat", kit.Txt { size: .Head, weight: .Semi })
+                kit.text(mut v, t, "v", l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), kit.Txt { size: .Small, color: .Some(t.soft) })
+                let x = update_line(c, false)
+                if x.busy { v.row("u", ui.Box { gap: 6.0, align: .Center }) { mut v => kit.spinner(mut v, "s", 13.0, t.soft); kit.text(mut v, t, "s2", x.label, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+                else {
+                    v.row("u", ui.Box { w: .Hug, style: v.style(ui.Style { hover_opacity: .Some(0.8), radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if x.hint.is_empty() { x.label } else { "${x.label} · ${x.hint}" }, kit.Txt { size: .Small, weight: .Medium, color: .Some(if x.ink == 1 { t.green_ink } else { t.accent_ink }) }) }
+                    v.on_click(.Card(.Update))
+                    kit.hand(mut v)
+                }
+            }
+        }
+        kit.para(mut v, t, "p", l.t("A native client for WhatsApp and Slack on Omarchy. It is not made or endorsed by WhatsApp or Slack.", "Um cliente nativo de WhatsApp e Slack para o Omarchy. Não é feito nem apoiado pelo WhatsApp ou pelo Slack."), kit.Txt { size: .Small, color: .Some(t.soft) })
+        let all = bloody.rail.accounts(st)
+        if all.is_empty() { kit.text(mut v, t, "none", l.t("No account signed in yet.", "Nenhuma conta conectada ainda."), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        v.col("all", ui.Box { gap: 2.0 }) { mut v =>
+            for i in 0..std.num.min(all.len(), 7) {
+                let a = st.account(all[i])
+                v.row_ix(i, ui.Box { h: .Fixed(44.0), gap: kit.S3, align: .Center }) { mut v =>
+                    kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, all[i], a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, all[i]) }, 30.0), kit.Portrait { size: 30.0, ground: .Some(t.raise) })
+                    v.col("w", ui.Box { w: .Fill }) { mut v =>
+                        kit.text(mut v, t, "n", a.info.name, kit.Txt { weight: .Medium, w: .Fill })
+                        kit.text(mut v, t, "d", a.info.detail, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                    }
+                    let (words, ink) = if c.demo { (l.t("Demo account", "Conta de demonstração"), t.accent_ink) } else if a.conn is .Ready { (l.t("Connected", "Conectada"), t.green_ink) }
+                        else if a.conn is .Degraded | .Syncing { .. } { (l.t("Connected, catching up", "Conectada, se atualizando"), t.yellow_ink) } else if a.conn.needs_user() { (l.t("Session expired", "Sessão expirada"), t.red_ink) } else { (account_state(all[i], st, c), t.soft) }
+                    v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink) }) })
+                    kit.text(mut v, t, "st", words, kit.Txt { size: .Small, color: .Some(t.soft) })
+                }
+            }
+        }
+        foot(mut v, c, Yes { label: l.t("Close", "Fechar"), alone: true }) { mut v => kit.button(mut v, t, "keys", l.t("Keyboard shortcuts", "Atalhos do teclado"), kit.Btn { kind: .Ghost, icon: .Some(.Keyboard) }, .Other(0)) }
+    }
+}

@@ -174,7 +174,7 @@ fn answer(mut s: State, move a: composer.Ask) needs { native.Sys, std.sys.Stdio 
             if !out.text.to_plain().is_empty() { s.said.push(out.text.clone()) }
             for f in out.files { s.said.push(rich_of("[${if f.kind == .Voice { "voice ${f.millis / 1000}s" } else { f.name.clone() }}] ${f.caption}")) }
         }
-        .Schedule { out, when } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
+        .Schedule { out, when, said: _ } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
         .Edit { msg, text } => say(s, "edit $msg ${slacktext.to_markup(text)}")
         .Delete { msg } => say(s, "delete $msg")
         .EditLast => { say(s, "edit_last"); go(mut s, "edit") }
@@ -227,7 +227,7 @@ pub fn main() -> u8 {
         let script = Script.from_args()
         let p = omarchy.load(omarchy.current_dir()) ?? omarchy.parse("", "")
         let t = kit.Theme.from_palette(p, 1, std.os.args().contains("--reduced"))
-        let assets = arg("--assets", "/tmp/composer-assets")
+        let assets = arg("--assets", "/work/bloody-wt/.out/composer/composer-assets")
         let mic: Vec<str> = if std.os.args().contains("--tone") { ["-re", "-f", "lavfi", "-i", "sine=frequency=300,tremolo=f=2:d=0.9,volume=0.8"] } else { [] }
         let s = State { c: ctx(t, .Slack, std.os.args().contains("--pt"), 760.0), b: book(.Slack, assets), s: composer.State.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns(), mic), log: std.os.args().contains("--log"), assets }
         let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }

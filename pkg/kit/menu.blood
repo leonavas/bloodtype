@@ -153,7 +153,8 @@ fn Fit.add<A, Msg>(mut z: Fit, mut v: ui.View<Msg>, i: Entry<A>, more: bool) {
     z.w = std.num.max(z.w, x)
 }
 fn Fit.size(z: Fit, min_w: f32) -> (f32, f32) {
-    (std.num.clamp(z.w + 24.0 + PAD * 2.0 + (if z.lead { 26.0 } else { 0.0 }), std.num.max(min_w, 180.0), 420.0), z.h + PAD * 2.0)
+    let least = std.num.max(min_w, 180.0)
+    (std.num.clamp(z.w + 24.0 + PAD * 2.0 + (if z.lead { 26.0 } else { 0.0 }), least, std.num.max(least, 420.0)), z.h + PAD * 2.0)
 }
 
 fn card_style(t: Theme, dy: f32) -> ui.Style {
