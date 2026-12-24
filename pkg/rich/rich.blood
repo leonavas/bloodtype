@@ -227,7 +227,7 @@ pub fn paint<Msg>(mut v: ui.View<Msg>, spans: Vec<Span>, l: Layout, sel: (u32, u
         let text = s.text[f.from.to_u64()..f.to.to_u64()].clone()
         if tail { text.push("…") }
         let _ = v.paint_text(text, ui.PaintText {
-            at: ui.Rect { x: f.x + pad, y: y + (l.line_h - size * 1.32) * 0.5, w: f.w + 40.0, h: size * 1.6 }
+            at: ui.Rect { x: f.x + pad, y: y + (l.line_h - size * 1.32) * 0.5, w: f.w + 40.0, h: size * 1.32 }
             color: s.color
             font: s.font
         })

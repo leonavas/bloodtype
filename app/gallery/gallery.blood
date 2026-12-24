@@ -106,6 +106,16 @@ fn base(s: State, mut v: ui.View<Msg>) {
         kit.text(mut v, t, "bold", "Bold", kit.Txt { weight: .Bold }); kit.text(mut v, t, "it", "Italic", kit.Txt { weight: .Italic }); kit.text(mut v, t, "bi", "Bold italic", kit.Txt { weight: .BoldItalic })
         kit.text(mut v, t, "sm", "Small 12", kit.Txt { size: .Small, color: .Some(t.soft) }); kit.text(mut v, t, "ti", "Tiny 10.5  12:45", kit.Txt { size: .Tiny, color: .Some(t.soft) })
     }
+    line(mut v, "mix") { mut v =>
+        for z in [kit.Size.Small, .Body, .Title, .Huge] {
+            v.row("z${z.pt()}", ui.Box { w: .Hug }) { mut v =>
+                kit.text(mut v, t, "k", "Hxg", kit.Txt { size: z })
+                let one: Vec<rich.Span> = [rich.Span { text: "Hxg", font: kit.font(z), color: t.ink }]
+                let l = rich.layout(mut v, one, 200.0, z.line())
+                v.stack("r", ui.Box { w: .Fixed(l.w), h: .Fixed(l.h) }) { mut v => rich.paint(mut v, one, l, (0u32, 0u32), t.sel) }
+            }
+        }
+    }
     section(mut v, t, "Icons: line, fill, bold")
     let ics: Vec<kit.Icon> = [.Tray, .ChatCircle, .Hash, .Lock, .MagnifyingGlass, .PaperPlaneRight, .Smiley, .At, .Paperclip, .Microphone, .Bell, .BellSlash, .PushPin, .Star, .Archive, .GearSix, .DotsThreeVertical, .Checks, .Phone, .VideoCamera, .WhatsappLogo, .SlackLogo]
     for w in 0..3u64 {
