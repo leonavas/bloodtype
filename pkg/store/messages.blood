@@ -62,7 +62,7 @@ fn Store.put(mut s: Store, chat: u64, move m: model.Message, asked: u64, live: b
         if m.at != old.at {
             if !s.move_cell(i, m.at) { return .None }
         }
-        if m.body != s.message(i).body { s.forget_picks(chat, m.key.id) }
+        if m.body != s.message(i).body { let was = s.message(i).body.clone(); s.keep_picks(chat, m.key.id, was, m.body) }
         s.slab[i >> 6][i & 63].msg = move m
         if live { s.slab[i >> 6][i & 63].touched = seq }
         s.touch(i)
@@ -76,6 +76,30 @@ fn Store.put(mut s: Store, chat: u64, move m: model.Message, asked: u64, live: b
 
 fn Store.forget_picks(mut s: Store, chat: u64, id: str) {
     if !s.picks.is_empty() { s.picks.retain { k, _ => k.chat != chat || k.id != id } }
+}
+
+/// After an update, an answer stays while the app shows the same control with the same first value.
+fn Store.keep_picks(mut s: Store, chat: u64, id: str, was: Vec<model.Block>, now: Vec<model.Block>) {
+    if s.picks.is_empty() { return }
+    let old: Vec<model.Control> = []
+    let new: Vec<model.Control> = []
+    controls_in(was, mut old)
+    controls_in(now, mut new)
+    s.picks.retain { k, _ => k.chat != chat || k.id != id || new.any({ n => n.block == k.block && n.action == k.action && old.any({ o => o.block == n.block && o.action == n.action && o.initial == n.initial }) }) }
+}
+
+fn controls_in(body: Vec<model.Block>, mut out: Vec<model.Control>) {
+    for b in body {
+        match b {
+            .Section(x) => for c in x.control { out.push(c.clone()) }
+            .Actions(x) => for c in x { out.push(c.clone()) }
+            .Input(x) => out.push(x.control.clone())
+            .Attachment(x) => { for c in x.controls { out.push(c.clone()) }; controls_in(x.body, mut out) }
+            .Shared(x) => controls_in(x.body, mut out)
+            .Work(x) => { for c in x.primary { out.push(c.clone()) }; for c in x.more { out.push(c.clone()) } }
+            _ => {}
+        }
+    }
 }
 
 /// Changes the place of a cell in its lines. False when the new place is in a hole, and the cell is gone.
@@ -340,7 +364,7 @@ fn Store.patch(mut s: Store, c: u64, id: str, move f: model.MsgField) -> Option<
     let .Some(i) = s.cell_ix.lookup(key) else { return .None }
     let old = swap_field(mut s.slab[i >> 6][i & 63].msg, move f)
     s.slab[i >> 6][i & 63].touched = s.seq
-    if old is .Body { .. } { s.forget_picks(c, id); s.follow_last(c, i, false) }
+    if old is .Body { body, .. } { let now = s.message(i).body.clone(); s.keep_picks(c, id, body, now); s.follow_last(c, i, false) }
     s.touch(i)
     .Some(move old)
 }
