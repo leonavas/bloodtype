@@ -35,6 +35,10 @@ pub enum Ask {
     /// Ctrl+K, with these words already there.
     Find(str)
     AddAccount
+    /// Starts a sign-in; `Heard.SignIn` tells how it goes.
+    Begin(Begin)
+    /// Takes an account out of the app. `wipe`: with its secret and its files.
+    Forget { account: model.AccountId, wipe: bool }
     /// An account that must sign in again.
     SignIn(model.AccountId)
     /// Settings, at a section.
@@ -55,11 +59,16 @@ pub enum Ask {
     Settle(bloody.config.Settings)
 }
 
+/// Ways to add an account. A token goes straight to the adapter: the view empties its fields when it sends this.
+pub enum Begin { WhatsApp, SlackWeb(str), SlackToken { token: str, cookie: str }, Cancel }
+
 /// What comes to a view without the user.
 pub enum Heard {
     /// The answer of a `Want`.
     Answer { tag: u64, outcome: model.Outcome }
     Files { tag: u64, paths: Vec<str> }
+    /// Only for Login: where the sign-in in Slack is, and the account made by the last `Begin`.
+    SignIn { state: slack.SignIn, made: Option<model.AccountId> }
     /// The time that `due` gave has come.
     Due
 }

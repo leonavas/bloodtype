@@ -29,6 +29,9 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [ ] trocar app/demo por pkg/store, conversa virtualizada, resto da F00 (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 
+- [ ] F01 contas em app/login (agente slack, slice/contas)
+- [ ] F12, F13, F14 em app/system, app/bar e plugin/ (agente sistema, slice/sistema)
+
 ## Onda 2: fatias F02 a F15 em paralelo
 Cada fatia: implementar, tirar PNG no demo em tema escuro e claro, revisar com impeccable delight e polish, corrigir, marcar ok.
 

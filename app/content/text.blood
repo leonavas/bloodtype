@@ -32,7 +32,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
             match s.atom {
                 .Person(id) => { x.text = "@${st.person_name(e.account, id, if s.text.starts_with("@") { s.text[1..s.text.len()].clone() } else { s.text.clone() })}"; to = .Person(id.clone()) }
                 .Chat(id) => { let k = st.find_chat(model.ChatKey.new(e.account, id)); x.text = if k is .Some(i) { bloody.base.title(st, i) } else { s.text.clone() }; to = .Chat(id.clone()) }
-                .Emoji(m) => { x.text = if m.glyph.is_empty() { ":${m.name}:" } else { m.glyph.clone() }; if st.pic_path(e.account, m.pic) is .Some(path) { x.image = c.pics.get(path, size.pt() + 4.0, size.pt() + 4.0) } }
+                .Emoji(m) => { x.text = if m.glyph.is_empty() { ":${m.name}:" } else { m.glyph.clone() }; if bloody.base.picture(st, e.account, m.pic) is .Some(path) { x.image = c.pics.get(path, size.pt() + 4.0, size.pt() + 4.0) } }
                 _ => {}
             }
             if s.atom is .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) {
