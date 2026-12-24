@@ -714,6 +714,40 @@ static const struct wl_pointer_listener ptr_l = {
     .frame = ptr_frame, .axis_source = ptr_source, .axis_stop = ptr_stop, .axis_discrete = ptr_discrete,
 };
 
+// A pinch is a wheel turn for a view that asked for it: the wheel that zooms by exp(0.006 * points) follows the fingers.
+static bool g_want_pinch;
+void blood_linux_want_pinch(uint64_t on) { g_want_pinch = on != 0u; }
+static void pinch_begin(void *d, struct zwp_pointer_gesture_pinch_v1 *p, uint32_t ser, uint32_t t, struct wl_surface *sf, uint32_t fingers) {
+    (void)p; (void)ser; (void)t; (void)fingers;
+    LinuxShell *s = d;
+    s->pinch_on = g_want_pinch && sf == s->wl_surf;
+    s->pinch_scale = 1.0;
+    if (s->pinch_on) s->kin_on = false;
+}
+static void pinch_update(void *d, struct zwp_pointer_gesture_pinch_v1 *p, uint32_t t, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t scale, wl_fixed_t turn) {
+    (void)p; (void)t; (void)dx; (void)dy; (void)turn;
+    LinuxShell *s = d;
+    double k = wl_fixed_to_double(scale);
+    if (!s->pinch_on || k <= 0.0 || k == s->pinch_scale) return;
+    HostEvent ev = { .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st) | WHEEL_PRECISE | (3u << 16), .t_ns = mono_ns() };
+    ev.b = clamp_fp16(log(k / s->pinch_scale) / 0.006);
+    s->pinch_scale = k;
+    ui_linux_push(s, ev);
+}
+static void pinch_end(void *d, struct zwp_pointer_gesture_pinch_v1 *p, uint32_t ser, uint32_t t, int32_t cancelled) {
+    (void)p; (void)ser; (void)t; (void)cancelled;
+    LinuxShell *s = d;
+    if (!s->pinch_on) return;
+    s->pinch_on = false;
+    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st) | WHEEL_PRECISE | (5u << 16), .t_ns = mono_ns() });
+}
+static const struct zwp_pointer_gesture_pinch_v1_listener pinch_l = { .begin = pinch_begin, .update = pinch_update, .end = pinch_end };
+static void ensure_pinch(LinuxShell *s) {
+    if (!s->gest_mgr || !s->wl_ptr || s->pinch) return;
+    s->pinch = zwp_pointer_gestures_v1_get_pinch_gesture(s->gest_mgr, s->wl_ptr);
+    if (s->pinch) zwp_pointer_gesture_pinch_v1_add_listener(s->pinch, &pinch_l, s);
+}
+
 static void release_wl_keyboard(LinuxShell *s) {
     if (!s->wl_kbd) return;
     if (s->wl_seat_ver >= 3u) wl_keyboard_release(s->wl_kbd);
@@ -726,6 +760,8 @@ static void release_wl_pointer(LinuxShell *s) {
     // An unplugged mouse sends no leave.
     if (s->ptr_inside) pointer_left(s);
     if (s->cur_dev) { wp_cursor_shape_device_v1_destroy(s->cur_dev); s->cur_dev = NULL; }
+    if (s->pinch) { zwp_pointer_gesture_pinch_v1_destroy(s->pinch); s->pinch = NULL; }
+    s->pinch_on = false;
     if (!s->wl_ptr) return;
     if (s->wl_seat_ver >= 3u) wl_pointer_release(s->wl_ptr);
     else wl_pointer_destroy(s->wl_ptr);
@@ -746,6 +782,7 @@ static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
         if (!s->wl_ptr) {
             s->wl_ptr = wl_seat_get_pointer(seat);
             if (s->wl_ptr) wl_pointer_add_listener(s->wl_ptr, &ptr_l, s);
+            ensure_pinch(s);
         }
     } else if (s->wl_ptr) {
         release_wl_pointer(s);
@@ -1041,6 +1078,9 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
         s->deco_mgr = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1);
     } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0 && !s->cur_mgr) {
         s->cur_mgr = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
+    } else if (strcmp(iface, zwp_pointer_gestures_v1_interface.name) == 0 && !s->gest_mgr) {
+        s->gest_mgr = wl_registry_bind(reg, name, &zwp_pointer_gestures_v1_interface, 1);
+        ensure_pinch(s);
 #if UI_LINUX_HAS_TEXT_INPUT
     } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
         s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
@@ -1178,6 +1218,7 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
     release_wl_keyboard(s);
     release_wl_pointer(s);
     if (s->cur_mgr) { wp_cursor_shape_manager_v1_destroy(s->cur_mgr); s->cur_mgr = NULL; }
+    if (s->gest_mgr) { wl_proxy_destroy((struct wl_proxy *)s->gest_mgr); s->gest_mgr = NULL; }
     s->cur_kind = UI_CURSOR_DEFAULT;
     s->ptr_serial = 0u;
     if (s->wl_seat) {

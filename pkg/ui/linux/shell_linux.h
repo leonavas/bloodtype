@@ -11,6 +11,7 @@
 #include "third_party/xdg-shell-client-protocol.h"
 #include "third_party/xdg-decoration-unstable-v1-client-protocol.h"
 #include "third_party/cursor-shape-v1-client-protocol.h"
+#include "third_party/pointer-gestures-unstable-v1-client-protocol.h"
 #include "third_party/fractional-scale-v1-client-protocol.h"
 #include "third_party/viewporter-client-protocol.h"
 #if UI_LINUX_HAS_TEXT_INPUT
@@ -148,6 +149,10 @@ typedef struct LinuxShell {
     struct wl_keyboard   *wl_kbd;
     struct wl_pointer    *wl_ptr;
     struct wp_cursor_shape_manager_v1 *cur_mgr;
+    struct zwp_pointer_gestures_v1 *gest_mgr;
+    struct zwp_pointer_gesture_pinch_v1 *pinch;
+    double                pinch_scale;
+    bool                  pinch_on;
     struct wp_fractional_scale_manager_v1 *frac_mgr;
     struct wp_fractional_scale_v1 *frac;
     struct wp_viewporter  *vp_mgr;
