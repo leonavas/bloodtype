@@ -3,7 +3,7 @@
 namespace bloody.base
 
 /// Every view that can get an answer. A new view adds its name here and one line in each `match` of `views.blood`.
-@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Rail, Content, System, Bar }
+@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Rail, Content, Files, System, Bar }
 
 /// Lists of one account that take the place of the inbox, chosen in the rail.
 @derive(Copy, Eq, Show) pub enum Place { Home, Dms, Activity, Later, Threads, Drafts, Files, Starred, Archived }
@@ -61,6 +61,20 @@ pub enum Ask {
     Settings(str)
     Toast { text: str, tone: kit.Tone, undo: Option<(str, Vec<Ask>)> }
     Copy(str)
+    /// The answer in a control of a message, kept until the app reads it.
+    Pick { slot: u64, control: model.Control, pick: model.Pick }
+    /// The one clip of the app: play, pause, seek. It stops the voice notes of the bridges.
+    Film(bloody.film.Do)
+    /// Saves files of an account to Downloads, with a card that follows each.
+    Save { account: model.AccountId, files: Vec<bloody.files.Item> }
+    /// Opens a file in its program, after its download when it is not here.
+    OpenDoc { account: model.AccountId, file: bloody.files.Item }
+    /// A path on this computer: in its program when the type is safe, else in its folder.
+    OpenPath(str)
+    /// The folder of a path, with the file selected.
+    Reveal(str)
+    /// Deletes a download that was canceled. Only inside the Downloads folder.
+    Discard(str)
     /// Only http, https, mailto and tel are opened.
     Link(str)
     /// A folder of the app, in the file manager.

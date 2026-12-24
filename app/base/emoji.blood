@@ -4,7 +4,7 @@ namespace bloody.base
 
 /// `side`: the picture is square. `words` stand for it where there is no picture. `pic`: a picture is here
 /// or on its way.
-pub struct Smile { pub words: str, pub pic: bool = false, pub image: ui.ImageId = ui.ImageId.none(), pub path: str = "", pub animated: bool = false, remote: str = "", side: f32 = 0.0, account: u32 = 0 }
+pub struct Smile { pub words: str, pub pic: bool = false, pub image: ui.ImageId = ui.ImageId.none(), pub path: str = "", pub animated: bool = false, moves: bool = false, remote: str = "", side: f32 = 0.0, account: u32 = 0 }
 
 /// The emoji of the workspace with this name, through its aliases. The network does not send the picture
 /// with each use.
@@ -30,7 +30,7 @@ pub fn smile(st: store.Store, c: Ctx, account: model.AccountId, e: model.Emoji, 
     let x = if e.pic.is_some() { e.clone() } else { known(st, account, e) }
     if !x.glyph.is_empty() { return Smile { words: x.glyph.clone() } }
     let s = Smile { words: ":${e.name}:", side, account: account.n, animated: x.animated }
-    if picture(st, account, x.pic) is .Some(p) { s.pic = true; s.image = c.pics.get(p, side, side); s.path = p }
+    if picture(st, account, x.pic) is .Some(p) { s.pic = true; s.image = c.pics.get(p, side, side); s.path = p.clone(); s.moves = x.animated && !c.t.reduced; if s.moves { if c.films.frame(.Loop, p, side, side) is .Some((id, _, _)) { s.image = id } } }
     else if x.pic is .Remote(url) {
         let f = st.fetch(account, url)
         if f is .Idle { s.remote = url.clone() }
@@ -39,8 +39,10 @@ pub fn smile(st: store.Store, c: Ctx, account: model.AccountId, e: model.Emoji, 
     s
 }
 
-/// Asks for the picture. Call it on a node of the row that shows it.
-pub fn Smile.mark<M>(s: Smile, mut v: ui.View<M>) {
+/// Asks for the picture. Call it on a node of the row that shows it. `row`: the message around it, so that it is
+/// drawn again when the picture starts to move.
+pub fn Smile.mark<M>(s: Smile, mut v: ui.View<M>, row: u64 = bloody.film.NO_ROW) {
+    if s.moves { bloody.film.wish(mut v, .Loop, s.path, s.side, s.side, row) }
     if !s.path.is_empty() { kit.wish(mut v, s.path, s.side, s.side) }
     if !s.remote.is_empty() { kit.wish_remote(mut v, s.account, s.remote) }
 }

@@ -56,6 +56,9 @@ pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHo
 /// The name for `Ask.Focus`.
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
 
+/// The message being changed; empty when none is.
+pub fn editing(s: State) -> str { s.s.edit.clone() }
+
 /// How much more than a small box it takes from the bottom of the window: toasts go up by this.
 pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
 

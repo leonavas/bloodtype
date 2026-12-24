@@ -50,3 +50,8 @@ pub fn icon_live<Msg>(mut v: ui.View<Msg>, key: str, i: Icon, size: f32, color: 
     let st = v.style(ui.Style { font: icon_font(size, ink), color: .Some(color), hover_color: .Some(lit), inherit_hover: true, skip_text_measure: true })
     v.text_box(key, i.text(), .Fixed(size), .Fixed(size), st)
 }
+
+/// An icon painted on the open box, before its children: for a pattern of many.
+pub fn paint_icon<Msg>(mut v: ui.View<Msg>, i: Icon, x: f32, y: f32, size: f32, color: ui.Color) {
+    let _ = v.paint_text(i.text(), ui.PaintText { at: ui.Rect { x, y, w: size, h: size }, color, font: icon_font(size, .Line) })
+}

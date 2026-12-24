@@ -1,0 +1,386 @@
+/// Everything that moves or sounds and is not a motion of the interface: looping pictures, the one clip
+/// that plays, and pictures at full size. A view marks what it wants with `wish`, draws with `Films.frame`
+/// or `Films.still`, and asks with `Ask.Film`. What nobody marks in a frame stops and gives its memory back.
+namespace bloody.film
+
+/// `Loop`: a GIF or a sticker, without sound. `Clip`: frames of the clip that plays. `Full`: one picture as
+/// large as it is.
+@derive(Copy, Eq) pub enum Mode { Loop, Clip, Full }
+
+pub enum Do {
+    /// Plays `src`, a file or a loopback address. It takes the place of what was playing.
+    Play { key: str, slot: u64, src: str, video: bool, at: u64, total: u64 }
+    /// Shows that `key` was asked, while its address or its file comes.
+    Await { key: str, slot: u64, video: bool, total: u64 }
+    Flip
+    Pause
+    Stop
+    Seek(u64)
+    /// Percent of the normal speed.
+    Speed(u32)
+    Mute
+    Volume(i32)
+}
+
+/// What plays, or played last. Milliseconds.
+pub struct Clip {
+    pub key: str = ""
+    pub slot: u64 = 0
+    pub src: str = ""
+    pub video: bool = false
+    pub at: u64 = 0
+    pub total: u64 = 0
+    pub playing: bool = false
+    pub loading: bool = false
+    pub ended: bool = false
+    pub speed: u32 = 100
+}
+
+struct Shot {
+    key: str, mode: Mode, path: str, w: u64, h: u64
+    film: i32 = -1
+    image: ui.ImageId = ui.ImageId.none()
+    iw: u32 = 0
+    ih: u32 = 0
+    /// Clock of the first frame, and how many went by.
+    start: u64 = 0
+    from: u64 = 0
+    shown: u64 = 0
+    over: bool = false
+    seen: bool = false
+    /// Messages that show it: they are drawn again when its picture comes or goes.
+    rows: Vec<u64> = []
+}
+
+pub struct Films {
+    shots: Vec<Shot> = []
+    pub clip: Clip = Clip {}
+    pub muted: bool = false
+    pub volume: i32 = 100
+    /// Moves when a picture appears or goes, never for a new frame of it.
+    pub rev: u64 = 0
+    /// Messages to draw again. The loop takes them after each turn.
+    pub moved: Vec<u64> = []
+    /// Moves when what is shown about the clip changes.
+    pub beat: u64 = 0
+    /// Without sound: scripted runs.
+    pub quiet: bool = false
+    pub due: u64 = 0
+    /// Says it one time when a clip could not play.
+    pub problem: bool = false
+    sound: native.Child
+    base: u64 = 0
+    base_ns: u64 = 0
+    running: bool = false
+    deaf: bool = false
+    ask_at: u64 = 0
+    quit_at: u64 = 0
+    beat_at: u64 = 0
+    gone_at: u64 = 0
+    buf: Vec<u8> = []
+}
+
+pub const NO_ROW: u64 = 18446744073709551615
+const STEP: u64 = 33333333
+const LOOP_STEP: u64 = 40000000
+const MS: u64 = 1000000
+const LOOPS: u64 = 12
+
+pub fn Films.new(quiet: bool) -> Films { let c = native.Child.of_fd(-1); c.open = false; Films { quiet, sound: move c } }
+
+fn name_of(m: Mode, path: str, w: f32, h: f32) -> str { "${match m { .Loop => "l", .Clip => "c", .Full => "f" }}\u{1}${std.f32.ceil(w).to_u64()}\u{1}${std.f32.ceil(h).to_u64()}\u{1}$path" }
+
+/// Says that the node just closed shows this film: `w` by `h` points at most, never cut. `row`: the message
+/// around it, when a memo keeps its nodes.
+pub fn wish<M>(mut v: ui.View<M>, m: Mode, path: str, w: f32, h: f32, row: u64 = NO_ROW) { v.describe(0, "\u{1}F$row\u{2}${name_of(m, path, w, h)}") }
+
+/// The picture now, and its size in pixels; none while it is on its way.
+pub fn Films.frame(f: Films, m: Mode, path: str, w: f32, h: f32) -> Option<(ui.ImageId, u32, u32)> {
+    let k = name_of(m, path, w, h)
+    for s in f.shots { if s.key == k && !s.image.is_none() { return .Some((s.image, s.iw, s.ih)) } }
+    if m == .Clip { for s in f.shots { if s.mode == .Clip && s.path == path && !s.image.is_none() { return .Some((s.image, s.iw, s.ih)) } } }
+    .None
+}
+/// It was tried and it is not a picture that can be read.
+pub fn Films.failed(f: Films, m: Mode, path: str, w: f32, h: f32) -> bool { let k = name_of(m, path, w, h); for s in f.shots { if s.key == k { return s.over && s.image.is_none() } }; false }
+
+pub fn Films.is(f: Films, key: str) -> bool { f.clip.key == key }
+pub fn Films.sound_fd(f: Films) -> i32 { if f.sound.open { f.sound.fd } else { -1 } }
+
+fn Films.pos(f: Films, now: u64) -> u64 {
+    if !f.clip.playing || !f.running { return f.clip.at }
+    let p = f.base + (std.num.max(now, f.base_ns) - f.base_ns) / MS * f.clip.speed.to_u64() / 100
+    if f.clip.total > 0 { std.num.min(p, f.clip.total) } else { p }
+}
+fn Films.rebase(mut f: Films, at: u64, now: u64) { f.base = at; f.base_ns = now; f.clip.at = at }
+
+fn Films.tell(mut f: Films, line: str) needs { native.Sys } { if f.sound.open { f.sound.send(line) } }
+fn quoted(s: str) -> str { std.json.encode(s) }
+fn secs(ms: u64) -> str { let r = ms % 1000; "${ms / 1000}.${if r < 100 { "0" } else { "" }}${if r < 10 { "0" } else { "" }}$r" }
+
+fn Films.speaker(mut f: Films) needs { native.Sys } {
+    if f.sound.open { return }
+    let a: Vec<str> = ["mpv", "--no-config", "--idle=yes", "--no-video", "--no-terminal", "--audio-display=no", "--ytdl=no", "--load-unsafe-playlists=no", "--access-references=no", "--audio-client-name=Bloody Chat", "--input-ipc-client=fd://0"]
+    if f.quiet { a.push("--ao=null") }
+    f.sound = native.Child.spawn(a)
+    f.tell("{\"command\":[\"observe_property\",2,\"duration\"]}")
+}
+
+pub fn Films.run(mut f: Films, d: Do, now: u64) needs { native.Sys } {
+    let at = f.pos(now)
+    match d {
+        .Await { key, slot, video, total } => {
+            f.hush()
+            f.clip = Clip { key: key.clone(), slot, video, total, loading: true, speed: f.clip.speed }
+        }
+        .Play { key, slot, src, video, at: from, total } => {
+            let again = f.clip.key == key && f.clip.src == src
+            f.hush()
+            f.speaker()
+            f.clip = Clip { key: key.clone(), slot, src: src.clone(), video, at: from, total, playing: true, loading: !again, speed: f.clip.speed }
+            f.load(from)
+        }
+        .Flip => if f.clip.playing { f.rebase(at, now); f.clip.playing = false; f.tell("{\"command\":[\"set_property\",\"pause\",true]}") }
+            else if !f.clip.src.is_empty() {
+                f.clip.playing = true
+                if f.clip.ended || !f.sound.open { let from = if f.clip.ended { 0u64 } else { at }; f.clip.ended = false; f.clip.at = from; f.speaker(); f.load(from); f.cut(from) }
+                else { f.rebase(at, now); f.tell("{\"command\":[\"set_property\",\"pause\",false]}") }
+            }
+        .Pause => if f.clip.playing { f.rebase(at, now); f.clip.playing = false; f.tell("{\"command\":[\"set_property\",\"pause\",true]}") }
+        .Stop => { f.hush(); f.clip = Clip { speed: f.clip.speed } }
+        .Seek(to) => {
+            let x = if f.clip.total > 0 { std.num.min(to, f.clip.total) } else { to }
+            f.rebase(x, now)
+            if f.clip.ended { f.clip.ended = false; f.speaker(); f.load(x); if !f.clip.playing { f.tell("{\"command\":[\"set_property\",\"pause\",true]}") } }
+            else { f.tell("{\"command\":[\"seek\",${secs(x)},\"absolute+exact\"]}") }
+            f.cut(x)
+        }
+        .Speed(p) => { f.rebase(at, now); f.clip.speed = p; f.tell("{\"command\":[\"set_property\",\"speed\",${p / 100}.${if p % 100 < 10 { "0" } else { "" }}${p % 100}]}") }
+        .Mute => { f.muted = !f.muted; f.tell("{\"command\":[\"set_property\",\"mute\",${f.muted}]}") }
+        .Volume(by) => { f.volume = std.num.clamp(f.volume + by, 0, 100); f.muted = f.volume == 0; f.tell("{\"command\":[\"set_property\",\"volume\",${f.volume}]}"); f.tell("{\"command\":[\"set_property\",\"mute\",${f.muted}]}") }
+    }
+    f.beat += 1
+}
+
+fn Films.load(mut f: Films, from: u64) needs { native.Sys } {
+    f.running = false
+    f.deaf = false
+    f.quit_at = 0
+    f.tell("{\"command\":[\"set_property\",\"mute\",${f.muted}]}")
+    f.tell("{\"command\":[\"set_property\",\"volume\",${f.volume}]}")
+    f.tell("{\"command\":[\"set_property\",\"speed\",${f.clip.speed / 100}.${if f.clip.speed % 100 < 10 { "0" } else { "" }}${f.clip.speed % 100}]}")
+    f.tell("{\"command\":[\"loadfile\",${quoted(f.clip.src)},\"replace\",-1,\"start=${secs(from)},pause=no\"]}")
+}
+fn Films.hush(mut f: Films) needs { native.Sys } { f.running = false; f.tell("{\"command\":[\"stop\"]}") }
+/// The frames start again from another place.
+fn Films.cut(mut f: Films, from: u64) { for s in mut f.shots { if s.mode == .Clip { s.from = from; s.over = true; s.shown = 0; s.start = 0 } } }
+
+fn after(line: str, name: str) -> str {
+    let i = line.find(name) ?? return ""
+    let from = i + name.len()
+    let end = from
+    while end < line.len() && line.byte(end) != ',' && line.byte(end) != '}' { end += 1 }
+    line[from..end].clone()
+}
+fn millis(s: str) -> Option<u64> { let x = std.num.parse_f64(s) ?? return .None; .Some(std.num.max(x * 1000.0, 0.0).to_u64()) }
+
+/// What the sound said.
+pub fn Films.hear(mut f: Films, now: u64) needs { native.Sys } {
+    let ls = f.sound.lines()
+    for l in ls {
+        if l.contains("\"request_id\":7,") || l.contains("\"request_id\":7}") {
+            if millis(after(l, "\"data\":")) is .Some(at) { if f.clip.playing { f.rebase(at, now); f.running = true; if f.clip.loading && !f.clip.video { f.clip.loading = false; f.beat += 1 } } }
+        } else if l.contains("\"name\":\"duration\"") {
+            if millis(after(l, "\"data\":")) is .Some(t) { if t > 0 && !f.clip.src.is_empty() { f.clip.total = t; f.beat += 1 } }
+        } else if l.contains("\"event\":\"playback-restart\"") { f.ask_at = now }
+        else if l.contains("\"event\":\"end-file\"") {
+            if l.contains("\"reason\":\"eof\"") { if !f.clip.src.is_empty() { f.finish(now) } }
+            else if l.contains("\"reason\":\"error\"") {
+                f.deaf = true
+                if f.clip.video { f.rebase(f.clip.at, now); f.running = f.clip.playing } else if !f.clip.src.is_empty() { f.problem = true; f.clip = Clip { speed: f.clip.speed }; f.beat += 1 }
+            }
+        }
+    }
+    if !f.sound.open { f.sound.close(); let _ = native.Sys.reap(f.sound.pid); f.deaf = true }
+}
+fn Films.finish(mut f: Films, now: u64) { f.running = false; f.clip.playing = false; f.clip.loading = false; f.clip.ended = true; f.clip.at = 0; f.quit_at = now + 30000 * MS; f.beat += 1 }
+
+fn reel(s: Shot) -> Vec<str> {
+    let a: Vec<str> = ["ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "2", "-protocol_whitelist", "file,http,tcp,crypto,data"]
+    let fit = "scale=w='min(iw,${s.w * 2})':h='min(ih,${s.h * 2})':force_original_aspect_ratio=decrease:flags=bicubic"
+    match s.mode {
+        .Loop => {
+            let low = std.text.lower(s.path.clone())
+            if low.ends_with(".gif") || low.ends_with(".webp") { a.append_move(["-ignore_loop", "0"]) } else { a.append_move(["-stream_loop", "-1"]) }
+            a.append_move(["-i", s.path.clone(), "-an", "-vf", "fps=25,$fit"])
+        }
+        .Clip => { a.append_move(["-ss", secs(s.from), "-i", s.path.clone(), "-an", "-vf", "fps=30,$fit"]) }
+        .Full => a.append_move(["-i", s.path.clone(), "-frames:v", "1", "-vf", "scale=w='min(iw,4096)':h='min(ih,4096)':force_original_aspect_ratio=decrease:flags=lanczos"])
+    }
+    a.append_move(["-f", "image2pipe", "-c:v", "pam", "-pix_fmt", "rgba", "-"])
+    a
+}
+
+/// Films that the last frame drew inside the window.
+fn wanted<W: std.Copy + std.Eq, Msg>(mut r: ui.app.Runner<W, Msg>, win: W, h: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    if r.find_slot(win) is .Some(ix) { if r.take_slot(ix) is .Some(lw) {
+        {
+            let sc = lw.session.scene
+            let d: view ui.engine.Decl = sc.slab.v.decl
+            for m in d.marks {
+                if m.value_len < 6 { continue }
+                let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
+                if b[0] != 1 || b[1] != 'F' { continue }
+                let n = m.node.to_u64()
+                if n < sc.slab.shown.presented.len() { let at = sc.slab.shown.presented[n]; if at.y + at.h < 0.0 || at.y > h { continue } }
+                let s = std.text.from_utf8_lossy(b[2..b.len()])
+                if !out.contains(s) { out.push(move s) }
+            }
+        }
+        r.restore_slot(ix, move lw)
+    } }
+    out
+}
+
+fn shot_of(key: str) -> Option<Shot> {
+    let p = key.split("\u{1}")
+    if p.len() < 4 { return .None }
+    .Some(Shot { key: key.clone(), mode: match p[0] { "l" => .Loop, "c" => .Clip, _ => .Full }, w: std.num.parse_u64(p[1]) ?? 1, h: std.num.parse_u64(p[2]) ?? 1, path: p[3].clone() })
+}
+
+/// Call after each turn of the loop. True asks for a new frame. `focused`: loops run only then.
+pub fn Films.turn<W: std.Copy + std.Eq, Msg>(mut f: Films, mut r: ui.app.Runner<W, Msg>, win: W, now: u64, focused: bool, h: f32) -> bool needs { ui.WindowHost, native.Sys, film.Reel } {
+    let was = (f.beat, f.rev)
+    let keys: Vec<str> = []
+    let rows: Vec<Vec<u64>> = []
+    for x in wanted(mut r, win, h) {
+        let cut = x.find("\u{2}") ?? continue
+        let row = std.num.parse_u64(x[0..cut]) ?? NO_ROW
+        let key = x[cut + 1..x.len()].clone()
+        let at = keys.find_index { k => k == key }
+        let i = if at is .Some(n) { n } else { keys.push(key); rows.push([]); keys.len() - 1 }
+        if row != NO_ROW { rows[i].push(row) }
+    }
+    for s in mut f.shots {
+        let at = keys.find_index { k => k == s.key }
+        s.seen = at.is_some()
+        if at is .Some(n) { s.rows = rows[n].clone() }
+    }
+    for n in 0..keys.len() { let k = keys[n].clone(); if !f.shots.any({ s => s.key == k }) { if shot_of(k) is .Some(s) {
+        if s.mode == .Loop && f.shots.count({ x => x.mode == .Loop }) >= LOOPS { continue }
+        s.seen = true
+        s.from = f.pos(now)
+        s.rows = rows[n].clone()
+        f.shots.push(move s)
+    } } }
+    let live = false
+    for s in f.shots { if s.seen && s.mode == .Clip && s.path == f.clip.src { live = true } }
+    let i: u64 = 0
+    while i < f.shots.len() {
+        if !f.shots[i].seen && !(f.shots[i].mode == .Clip && live && f.shots[i].path == f.clip.src && !f.has_picture(i)) {
+            let s = try { f.shots.swap_remove(i)? } catch { _ => break }
+            if !s.image.is_none() { f.moved.append_copy(s.rows) }
+            if s.film >= 0 { film.Reel.close(s.film) }
+            if !s.image.is_none() { let _ = r.with_window(win) { mut w => w.release_image(s.image) } }
+            f.rev += 1
+        } else { i += 1 }
+    }
+    f.due = 0
+    if f.clip.playing && f.clip.video && !live && !f.clip.src.is_empty() {
+        if f.gone_at == 0 { f.gone_at = now + 400 * MS }
+        if now >= f.gone_at { f.gone_at = 0; f.run(.Pause, now) } else { f.wake(f.gone_at) }
+    } else { f.gone_at = 0 }
+    let pos = f.pos(now)
+    let drew = false
+    for k in 0..f.shots.len() { if f.advance(k, pos, now, focused, mut r, win) { drew = true } }
+    if f.clip.playing {
+        if f.ask_at > 0 && now >= f.ask_at { f.ask_at = now + 1000 * MS; f.tell("{\"command\":[\"get_property\",\"time-pos\"],\"request_id\":7}") }
+        if f.ask_at > 0 { f.wake(f.ask_at) }
+        if f.running {
+            f.clip.at = pos
+            if now >= f.beat_at { f.beat_at = now + 100 * MS; f.beat += 1 }
+            f.wake(f.beat_at)
+        }
+    } else if f.quit_at > 0 {
+        if now >= f.quit_at { f.quit_at = 0; f.tell("{\"command\":[\"quit\"]}") } else { f.wake(f.quit_at) }
+    }
+    drew || was != (f.beat, f.rev)
+}
+fn Films.has_picture(f: Films, but: u64) -> bool { for i in 0..f.shots.len() { if i != but && f.shots[i].mode == .Clip && f.shots[i].seen && !f.shots[i].image.is_none() { return true } }; false }
+fn Films.wake(mut f: Films, at: u64) { if f.due == 0 || at < f.due { f.due = at } }
+
+fn Films.advance<W: std.Copy + std.Eq, Msg>(mut f: Films, k: u64, pos: u64, now: u64, focused: bool, mut r: ui.app.Runner<W, Msg>, win: W) -> bool needs { ui.WindowHost, native.Sys, film.Reel } {
+    let mode = f.shots[k].mode
+    if mode == .Clip {
+        if f.shots[k].path != f.clip.src { return false }
+        if f.shots[k].over && f.shots[k].start == 0 {
+            if f.shots[k].film >= 0 { film.Reel.close(f.shots[k].film); f.shots[k].film = -1 }
+            f.shots[k].over = false
+        }
+    }
+    if f.shots[k].over || !f.shots[k].seen { return false }
+    if f.shots[k].film < 0 {
+        f.shots[k].film = film.open(reel(f.shots[k]))
+        if f.shots[k].film < 0 { f.shots[k].over = true; return false }
+    }
+    let step = if mode == .Clip { STEP } else { LOOP_STEP }
+    if mode == .Loop && !focused && f.shots[k].shown > 0 { f.shots[k].start = 0; return false }
+    let drew = false
+    for _ in 0..40u8 {
+        let n = f.shots[k].shown
+        let goal: u64 = match mode {
+            .Full => 0
+            .Loop => { if f.shots[k].start == 0 || now - f.shots[k].start > (n + 8) * step { f.shots[k].start = now - n * step }; (now - f.shots[k].start) / step }
+            .Clip => if pos > f.shots[k].from { (pos - f.shots[k].from) * MS / step } else { 0 }
+        }
+        if n > goal {
+            if mode == .Loop { f.wake(f.shots[k].start + n * step) }
+            if mode == .Clip && f.clip.playing && f.running { f.wake(now + ((n * step / MS + f.shots[k].from) - std.num.min(pos, n * step / MS + f.shots[k].from)) * MS * 100 / f.clip.speed.to_u64() + 500000) }
+            break
+        }
+        match film.next(f.shots[k].film) {
+            .Wait => break
+            .End => {
+                f.shots[k].over = true
+                f.shots[k].start = now
+                f.moved.append_copy(f.shots[k].rows)
+                film.Reel.close(f.shots[k].film)
+                f.shots[k].film = -1
+                f.rev += 1
+                if mode == .Clip {
+                    if n == 0 && f.shots[k].image.is_none() { if f.clip.playing { let c = native.Child.spawn(["setsid", "-f", "mpv", "--title=Bloody Chat", "--keep-open=no", "--ytdl=no", "--load-unsafe-playlists=no", "--access-references=no", "--", f.clip.src.clone()]); c.close() }; f.run(.Stop, now) }
+                    else if f.deaf || !f.sound.open { f.finish(now) }
+                }
+                break
+            }
+            .Frame { w, h } => {
+                f.shots[k].shown = n + 1
+                if n < goal && mode != .Full && film.next(f.shots[k].film) != .End && n > 0 { film.skip(f.shots[k].film); continue }
+                let size = w * h * 4
+                film.take(f.shots[k].film, mut f.buf, size)
+                let old = f.shots[k].image
+                let id = old
+                let _ = r.with_window(win) { mut wd => id = wd.replace_image(old, f.buf[0..size], w, h) }
+                if old != id { f.rev += 1; f.moved.append_copy(f.shots[k].rows) }
+                f.shots[k].image = id
+                f.shots[k].iw = w.to_u32()
+                f.shots[k].ih = h.to_u32()
+                drew = true
+                if mode == .Full { film.Reel.close(f.shots[k].film); f.shots[k].film = -1; f.shots[k].over = true; f.buf = []; break }
+                if mode == .Clip {
+                    if f.clip.loading { f.clip.loading = false; f.beat += 1 }
+                    if !f.running && f.deaf && f.clip.playing { f.rebase(f.clip.at, now); f.running = true }
+                }
+            }
+        }
+    }
+    drew
+}
+
+/// Before the end of the program.
+pub fn Films.close(mut f: Films) needs { native.Sys, film.Reel } {
+    for s in f.shots { if s.film >= 0 { film.Reel.close(s.film) } }
+    f.shots = []
+    if f.sound.open { f.tell("{\"command\":[\"quit\"]}"); native.Sys.kill(f.sound.pid, 15); f.sound.close() }
+}

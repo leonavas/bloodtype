@@ -1,0 +1,11 @@
+Package {
+    name: "film"
+    caps: []
+    deps: []
+    ffi: .Some { value: Ffi {
+        symbols: ["film_*"]
+        common: Link {}
+        linux: Link { c_sources: ["film.c"], include_dirs: ["."], c_flags: ["-std=gnu23", "-pthread"] }
+    } }
+    batches: [Batch { name: "source", include: ["pkg/film/*.blood"] }]
+}

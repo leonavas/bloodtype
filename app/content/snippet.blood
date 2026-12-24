@@ -1,0 +1,160 @@
+/// Code in a message: line numbers, colors by language, and the rest of the text on request.
+namespace bloody.content
+
+const SNIP_LINE: f32 = 19.0
+/// A longer text opens in its program.
+const SNIP_MOST: u64 = 600
+
+@derive(Copy, Eq) enum Ink { Plain, Word, Str, Num, Note, Call, Good, Bad }
+
+fn is_word(b: u8) -> bool { (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95 || b >= 128 }
+
+/// How a line comment starts in this language, or empty.
+fn note_mark(lang: str) -> str {
+    match lang {
+        "python" | "shell" | "bash" | "sh" | "yaml" | "ruby" | "dockerfile" | "toml" | "perl" | "r" | "powershell" => "#"
+        "sql" | "lua" | "haskell" => "--"
+        "text" | "auto" | "markdown" | "html" | "xml" | "json" | "diff" | "css" | "csv" | "" => ""
+        _ => "//"
+    }
+}
+fn key_words(lang: str) -> str {
+    match lang {
+        "text" | "auto" | "markdown" | "html" | "xml" | "csv" | "diff" | "css" | "" => ""
+        "sql" => " select from where insert into values update set delete create table index view drop alter join left right inner outer on as and or not null is in group by order having limit distinct union all case when then else end primary key foreign references default count sum avg min max with begin commit exists between like asc desc "
+        "python" => " def class return if elif else for while in not and or is None True False import from as try except finally raise with yield lambda pass break continue global nonlocal assert del async await self match case "
+        "shell" | "bash" | "sh" | "dockerfile" => " if then else elif fi for while do done in case esac function return export local echo exit set unset source sudo FROM RUN CMD COPY ADD ENV ARG WORKDIR EXPOSE ENTRYPOINT USER LABEL VOLUME "
+        "ruby" => " def class module end if elsif else unless while until do begin rescue ensure raise return yield self nil true false and or not in require include attr_accessor puts "
+        "json" | "yaml" | "toml" => " true false null yes no "
+        _ => " fn func function let const var mut pub struct enum impl trait type interface class extends implements import export from package namespace using return if else for while do switch match case break continue default new delete try catch finally throw throws async await yield static public private protected final abstract void int long float double bool boolean string str char byte true false null nil undefined None Some self this super in of is as where when loop use mod crate dyn move ref defer go chan map range guard protocol extension init override virtual typeof instanceof unsigned signed include define fun val object companion data sealed echo foreach "
+    }
+}
+
+/// Colors of a text. `state` of a block comment goes from line to line.
+fn code_runs(s: str, lang: str) -> Vec<(u64, u64, Ink)> {
+    let out: Vec<(u64, u64, Ink)> = []
+    let n = s.len()
+    if lang == "diff" {
+        let at: u64 = 0
+        for line in s.split("\n") {
+            let end = at + line.len()
+            out.push((at, std.num.min(end + 1, n), if line.starts_with("+") { .Good } else if line.starts_with("-") { .Bad } else if line.starts_with("@@") { .Note } else { .Plain }))
+            at = end + 1
+        }
+        return out
+    }
+    let note = note_mark(lang)
+    let keys = key_words(lang)
+    let plain = keys.is_empty()
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < n {
+        let b = s.byte(i)
+        let end = i
+        let ink: Ink = .Plain
+        if !note.is_empty() && s[i..n].starts_with(note) { while end < n && s.byte(end) != 10 { end += 1 }; ink = .Note }
+        else if note == "//" && s[i..n].starts_with("/*") { end = i + ((s[i..n].find("*/") ?? (n - i - 2)) + 2); ink = .Note }
+        else if !plain && (b == 34 || b == 39 || b == 96) {
+            end = i + 1
+            while end < n && s.byte(end) != b && (s.byte(end) != 10 || b == 96) { if s.byte(end) == 92 { end += 1 }; end += 1 }
+            end = std.num.min(end + 1, n)
+            if !s.is_char_boundary(end) { end = s.floor_char_boundary(end) }
+            ink = .Str
+        } else if b >= 48 && b <= 57 && !plain { while end < n && (is_word(s.byte(end)) || s.byte(end) == 46) { end += 1 }; ink = .Num }
+        else if is_word(b) {
+            while end < n && is_word(s.byte(end)) { end += 1 }
+            let w = s[i..end]
+            if !plain { if keys.contains(" $w ") || (lang == "sql" && keys.contains(" ${std.text.lower(w)} ")) { ink = .Word } else if end < n && s.byte(end) == 40 { ink = .Call } }
+        } else { end = i + 1 }
+        if ink != .Plain && end > i {
+            if from < i { out.push((from, i, .Plain)) }
+            out.push((i, end, ink))
+            from = end
+        }
+        i = std.num.max(end, i + 1)
+    }
+    if from < n { out.push((from, n, .Plain)) }
+    out
+}
+
+fn code_spans(s: str, lang: str, t: kit.Theme) -> Vec<rich.Span> {
+    let f = ui.Font.sized(kit.Size.Small.pt(), kit.FACE_MONO)
+    [rich.Span { text: s[r.0..r.1].clone(), font: f, color: match r.2 { .Plain => t.ink, .Word => t.accent_ink, .Str => t.green_ink, .Num => t.yellow_ink, .Note => t.soft, .Call => kit.readable(t.hues[4 % t.hues.len()], [t.bg, t.well], 4.5), .Good => t.green_ink, .Bad => t.red_ink } } for r in code_runs(s, lang) if r.1 > r.0]
+}
+
+fn lines_in(s: str) -> u64 { let n: u64 = 1; for b in std.bytes.of_str(s) { if b == 10 { n += 1 } }; n }
+fn head_lines(s: str, most: u64) -> str {
+    let n: u64 = 0
+    for i in 0..s.len() { if s.byte(i) == 10 { n += 1; if n == most { return s[0..i].clone() } } }
+    if s.ends_with("\n") { s[0..s.len() - 1].clone() } else { s.clone() }
+}
+
+fn snippet_w(e: Env) -> f32 { std.num.min(e.w, 720.0) }
+
+fn snippet(mut v: ui.View<Msg>, x: model.Snippet, e: Env, s: State, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let w = snippet_w(e)
+    let id = x.file.id.clone()
+    let whole = s.has(e.msg, "code/$id")
+    let key = key_of(e.account, id)
+    let waits = s.wants.any({ q => q.slot == e.msg && q.file == id })
+    let full: Option<str> = if whole { s.texts.lookup(key) } else { .None }
+    let long = full.is_some()
+    let shown = if full is .Some(f) { head_lines(f, SNIP_MOST) } else { head_lines(x.preview, 5) }
+    let total = std.num.max(x.lines.to_u64(), lines_in(shown))
+    let n = lines_in(shown)
+    let more = total - std.num.min(n, total)
+    let title = if x.file.title.is_empty() { x.file.name.clone() } else { x.file.title.clone() }
+    let digits = "$n".len().to_f32() * 8.0 + 26.0
+    v.stack("snip", ui.Box { w: .Fixed(w), style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, radius: t.rad(10.0), clip_children: true }) }) { mut v =>
+        v.col("c", ui.Box {}) { mut v =>
+            v.row("head", ui.Box { h: .Fixed(40.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                kit.icon(mut v, "i", .Code, 17.0, t.soft)
+                v.row("t", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", elide(mut v, title, w * 0.5, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi, lit: .Some(t.accent_ink) }) }
+                v.on_click(.Open(id.clone()))
+                kit.hand(mut v)
+                kit.text(mut v, t, "a", "${type_name(x.file, l)} · ${l.n(total, "line", "lines", "linha", "linhas")}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+            kit.rule(mut v, t, "r")
+            let spans = code_spans(shown, x.lang, t)
+            let lay = rich.layout(mut v, spans, 100000.0, SNIP_LINE)
+            let room = w - digits - 10.0
+            let far = std.num.max(lay.w - room, 0.0)
+            let off = std.num.min(s.slides.lookup("${e.msg}/$id") ?? 0.0, far)
+            v.stack("code", ui.Box { h: .Fixed(n.to_f32() * SNIP_LINE + 16.0) }) { mut v =>
+                kit.place(mut v, "at", digits, 8.0) { mut v =>
+                    v.stack("cut", ui.Box { w: .Fixed(room), h: .Fixed(n.to_f32() * SNIP_LINE), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                        for i in 0..lay.frags.len() { lay.frags[i].x -= off }
+                        rich.paint(mut v, spans, lay, (0u32, 0u32), t.sel)
+                    }
+                }
+                let f = ui.Font.sized(kit.Size.Small.pt(), kit.FACE_MONO)
+                for i in 0..n { let s = "${i + 1}"; let nw = v.measure_text(s, f); let _ = v.paint_text(s, ui.PaintText { at: ui.Rect { x: digits - 14.0 - nw, y: 8.0 + i.to_f32() * SNIP_LINE + 1.5, w: nw + 2.0, h: SNIP_LINE }, color: t.faint, font: f }) }
+                if more > 0 && !long {
+                    v.col("fade", ui.Box { h: .Fill, justify: .End }) { mut v => v.rect("g", ui.Box { h: .Fixed(44.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: t.well.with_alpha(0.0), to: t.well, vertical: true }) }) }) }
+                }
+            }
+            if far > 0.0 { slides(mut v, "$id") }
+            if more > 0 && !long || long {
+                v.row("foot", ui.Box { h: .Fixed(38.0), align: .Center, justify: .Center, pad: ui.Insets { bottom: 6.0 } }) { mut v =>
+                    let left = l.n(more, "line", "lines", "linha", "linhas")
+                    if long { kit.button(mut v, t, "less", l.t("Show less", "Mostrar menos"), kit.Btn { small: true, icon: .Some(.CaretUp) }, .Fold("code/$id")); if more > 0 { v.spacer("g", .Fixed(8.0), .Fixed(1.0)); kit.button(mut v, t, "rest", l.t("Open the other $left", "Abrir as outras $left"), kit.Btn { small: true, icon: .Some(.ArrowSquareOut) }, .Open(id.clone())) } }
+                    else { kit.button(mut v, t, "more", l.t("Show more ($left)", "Mostrar mais ($left)"), kit.Btn { small: true, icon: .Some(.CaretDown), loading: waits }, .Fold("code/$id")) }
+                }
+            }
+        }
+        v.row("tools", ui.Box { h: .Fixed(40.0), align: .Center, justify: .End, pad: ui.Insets { right: 6.0 }, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v => v.row("t", ui.Box { w: .Hug, gap: 2.0, style: v.style(ui.Style { bg: .Some(t.well) }) }) { mut v =>
+            kit.icon_button(mut v, t, "c", .Copy, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Copy snippet", "Copiar trecho"), side: .Above }, .CopyCode(id.clone()))
+            file_tools(mut v, t, x.file, l)
+        } }
+    }
+}
+
+/// Moves what is wider than its place with the wheel, sideways.
+fn slides(mut v: ui.View<Msg>, name: str) {
+    v.on_input() { move ev => match ev.kind {
+        .Wheel { dx, dy, precise } => { let by = if ev.mods.shift && dx == 0.0 { dy } else if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { 0.0 }; if by == 0.0 { .Pass } else { let _ = precise; .Send(.Slide(name.clone(), by)) } }
+        _ => .Pass
+    } }
+}

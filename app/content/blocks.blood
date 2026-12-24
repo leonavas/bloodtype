@@ -3,11 +3,18 @@
 namespace bloody.content
 
 /// Where a block is drawn. `w` is the most it can take; `ground` is the color behind it.
-@derive(Copy) pub struct Env { pub msg: u64, pub account: model.AccountId, pub mine: bool, pub lines: bool, pub w: f32, pub ground: ui.Color }
+/// `hand`: the words can be selected, and `block` is their place in the message. `whole`: a long text is
+/// not cut. `edited`: say so after the last word.
+@derive(Copy) pub struct Env {
+    pub msg: u64, pub account: model.AccountId, pub mine: bool, pub lines: bool, pub w: f32, pub ground: ui.Color
+    pub hand: bool = false, pub block: u32 = 0, pub reach: Reach = Reach {}, pub whole: bool = true, pub edited: bool = false
+    /// The words of "/me".
+    pub slant: bool = false
+}
 
 /// What a block takes. `h` 0 when only the layout knows it. `end`: where the last line of text ends, so
-/// that a bubble can put the time beside it.
-@derive(Copy) pub struct Extent { pub w: f32, pub h: f32 = 0.0, pub end: Option<f32> = .None }
+/// that a bubble can put the time beside it. `over`: a picture, so the time goes on it.
+@derive(Copy) pub struct Extent { pub w: f32, pub h: f32 = 0.0, pub end: Option<f32> = .None, pub over: bool = false }
 
 pub enum Msg {
     Link(str)
@@ -19,42 +26,114 @@ pub enum Msg {
     Do(model.Command)
     /// A download asked with a click.
     Get(str)
+    /// Play, pause, or stop the wait, by file. A GIF starts or stops.
+    Play(str)
+    /// A part from 0 to 1 of a sound or video.
+    Seek(str, f32)
+    Mute
+    Volume(i32)
+    Speed(u32)
+    Speeds(str, ui.Rect)
+    /// To the viewer, at the same moment.
+    Expand(str)
+    Open(str)
+    Save(str)
+    CopyLink(str)
+    /// These words, and what the toast says.
+    Copy(str, str)
+    More(str, ui.Rect)
+    /// Opens or closes a long part, by its name.
+    Fold(str)
+    Vote(u32)
+    Votes
+    Original(model.MsgKey)
+    Press(model.Control, ui.Rect)
+    Choose(model.Control, str)
+    Field(model.Control, ui.FieldChange)
+    Enter(model.Control)
+    Work(str, ui.Rect)
+    Refresh(str)
+    DropPreview(str)
+    CopyCode(str)
+    /// Moves a wide block sideways, by its name.
+    Slide(str, f32)
+    /// This message in the browser, for what cannot be answered here.
+    Browser
+    /// Shows the rest of a long text.
+    Rest
+    /// The pointer and the keyboard over the words. The conversation takes these.
+    Hand(Hand)
 }
 
+/// What the menus of the blocks do.
+enum Pop { Open(str), Save(str), Link(str), Speed(u32), Choice(model.Control, model.Choice), Url(str), Act(model.Control) }
+/// The text of a file on its way, to show it whole or to copy it.
+struct Want { slot: u64, file: str, copy: bool }
+/// A file or an address on its way to be played.
+struct Wait { tag: u64, slot: u64, file: str, stream: bool }
+
+/// The player of a bridge in the last turn; `at` in tenths of a second.
+@derive(Eq) struct Heard { msg: str = "", at: u64 = 0, playing: bool = false, ended: bool = false }
+
 /// What the blocks remember: opened texts, players, choices. Key it by message slot.
-pub struct State {}
+pub struct State {
+    revs: Map<u64, u64>
+    all: u64 = 0
+    touched: u64 = 0
+    folds: Set<str>
+    /// The file that the viewer shows: its place in the message stays empty.
+    hidden: str = ""
+    menu: kit.Menu<Pop>
+    menu_slot: u64 = 0
+    /// The poll whose votes are over the window.
+    votes: Option<u64> = .None
+    picker: Option<Picker> = .None
+    review: Option<Review> = .None
+    fields: Map<str, ui.TextField>
+    /// Work objects that load again: the tag of the request, the message, the object.
+    fresh: Vec<(u64, u64, str)> = []
+    speed: u32 = 100
+    wait: Option<Wait> = .None
+    wants: Vec<Want> = []
+    texts: Map<str, str>
+    slides: Map<str, f32>
+    tag: u64 = 0
+    /// Where the player of a bridge was in the last turn: message, quarter of a second, playing, ended.
+    was: Heard = Heard {}
+    beat: u64 = 0
+}
+pub fn State.new() -> State { State { revs: Map.new(), folds: Set.new(), menu: kit.Menu.new(), texts: Map.new(), slides: Map.new(), fields: Map.new() } }
+/// The row of this message is drawn again.
+pub fn touch(mut s: State, slot: u64) { s.revs.insert(slot, (s.revs.lookup(slot) ?? 0) + 1); s.touched += 1 }
+fn State.has(s: State, slot: u64, name: str) -> bool { s.folds.contains("$slot/$name") }
+fn State.flip(mut s: State, slot: u64, name: str) { let k = "$slot/$name"; if !s.folds.remove(k) { s.folds.insert(k) }; touch(mut s, slot) }
+
+/// Name of a file in the whole app: its film, and the shared element that grows into the viewer.
+pub fn key_of(a: model.AccountId, file: str) -> str { "${a.n}|$file" }
+/// The file that the viewer shows now, or empty.
+pub fn hide(mut s: State, key: str) { if s.hidden != key { s.hidden = key.clone(); s.all += 1 } }
+/// A menu or a dialog of the blocks is open.
+pub fn open(s: State) -> bool { s.votes.is_some() || s.review.is_some() || s.picker.is_some() }
 
 pub fn measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) -> Extent {
     match b {
         .Text(r) => text_measure(mut v, r, e, st, c)
-        .File(_) | .Snippet(_) | .Image(_) | .Video(_) => files_measure(mut v, b, e, s, st, c)
+        .File(f) => file_measure(f, e)
+        .Snippet(_) => Extent { w: snippet_w(e) }
         .Link(_) | .Location(_) | .Contacts(_) | .Poll(_) | .Event(_) | .Invite(_) | .Call(_) | .Card(_) | .ViewOnce(_) | .Waiting | .Unsupported(_) | .Deleted | .Huddle | .System(_) => cards_measure(mut v, b, e, s, st, c)
-        .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) => blockkit_measure(mut v, b, e, s, st, c)
+        .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) | .Image(_) | .Video(_) => blockkit_measure(mut v, b, e, s, st, c)
     }
 }
 
 pub fn draw(mut v: ui.View<Msg>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
     match b {
         .Text(r) => text_draw(mut v, r, e, st, c)
-        .File(_) | .Snippet(_) | .Image(_) | .Video(_) => files_draw(mut v, b, e, s, st, c)
+        .File(f) => file_draw(mut v, f, e, s, st, c)
+        .Snippet(x) => snippet(mut v, x, e, s, c)
         .Link(_) | .Location(_) | .Contacts(_) | .Poll(_) | .Event(_) | .Invite(_) | .Call(_) | .Card(_) | .ViewOnce(_) | .Waiting | .Unsupported(_) | .Deleted | .Huddle | .System(_) => cards_draw(mut v, b, e, s, st, c)
-        .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) => blockkit_draw(mut v, b, e, s, st, c)
+        .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) | .Image(_) | .Video(_) => blockkit_draw(mut v, b, e, s, st, c)
     }
 }
 
-pub fn on(mut _s: State, slot: u64, move m: Msg, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    let k = st.message(slot).key
-    let a = k.chat.account
-    match move m {
-        .Link(url) => out.push(.Link(url))
-        .Person(id) => out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: k.chat.id.clone() }))
-        .Chat(id) => out.push(.Open(model.ChatKey.new(a, id)))
-        .Look(file) => out.push(.Look(.Media { msg: k.clone(), file }))
-        .Do(cmd) => out.push(.Do { account: a, command: move cmd })
-        .Get(file) => out.push(.Do { account: a, command: .Fetch { id: file, msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } })
-    }
-}
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
 /// Changes when a row must be drawn again because of this state.
-pub fn rev(_s: State, _slot: u64) -> u64 { 0 }
+pub fn rev(s: State, slot: u64) -> u64 { (s.revs.lookup(slot) ?? 0) * 65536 + s.all }

@@ -1,0 +1,30 @@
+/// Frames that another program writes, read by a thread of its own. The program waits while nobody takes
+/// its frames, so a film that is paused costs nothing.
+namespace film
+
+pub extern service Reel {
+    /// Readable when a film has news. Drain it with `native.drain`.
+    fn news() -> i32 = "film_news"
+    priv fn start(argv: [u8]) -> i32 = "film_open"
+    priv fn next(at: i32) -> u64 = "film_next"
+    priv fn grab(at: i32, mut out: [u8]) = "film_take"
+    fn close(at: i32) = "film_close"
+}
+
+@derive(Copy, Eq) pub enum Next { Wait, Frame { w: u64, h: u64 }, End }
+
+/// Negative when it did not start.
+pub fn open(argv: Vec<str>) -> i32 needs { Reel } {
+    let b = std.bytes.Bytes.new()
+    for a in argv { b.push_str(a); b.push_byte(0) }
+    Reel.start(b.view_of())
+}
+pub fn next(at: i32) -> Next needs { Reel } {
+    let x = Reel.next(at)
+    if x == 0 { .Wait } else if x == 18446744073709551615 { .End } else { .Frame { w: x >> 32, h: x & 4294967295 } }
+}
+pub fn take(at: i32, mut out: Vec<u8>, size: u64) needs { Reel } {
+    while out.len() < size { out.push(0) }
+    Reel.grab(at, mut out)
+}
+pub fn skip(at: i32) needs { Reel } { let none: [u8; 1] = [0]; Reel.grab(at, mut none) }

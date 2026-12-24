@@ -17,6 +17,8 @@ pub struct Feed {
     aim_at: f32 = 0.0
     pub gliding: bool = false
     pub reduced: bool = false
+    /// Few rows hang from the top, as in a thread, and not over the composer.
+    pub hang: bool = false
     /// A list that starts at its first row and stays where it is, not a timeline.
     pub head: bool = false
     last_ns: u64 = 0
@@ -55,10 +57,12 @@ pub fn Feed.max_top(f: Feed) -> f32 { std.num.max(f.total - f.view, 0.0) }
 /// Points between the end of the view and the end of the content.
 pub fn Feed.below(f: Feed) -> f32 { std.num.max(f.max_top() - f.top(), 0.0) }
 
+fn Feed.slack(f: Feed) -> f32 { if f.hang || f.head { 0.0 } else { std.num.max(f.view - f.total, 0.0) } }
+
 /// The rows to draw. Few rows sit at the bottom.
 pub fn Feed.at(f: Feed) -> ui.ListAt {
     let a = f.list.shown()
-    if !f.head { a.top += std.num.max(f.view - f.total, 0.0) }
+    a.top += f.slack()
     a
 }
 
@@ -187,6 +191,31 @@ pub fn Feed.show_row(mut f: Feed, row: u64, glide: bool = true) {
     if far > f.view * 1.5 { let _ = f.list.scroll_to(ui.engine.units(to - f.view * 0.6)) }
     if far < 0.0 - f.view * 1.5 { let _ = f.list.scroll_to(ui.engine.units(to + f.view * 0.6)) }
     f.glide_to(to)
+}
+
+/// The row that `show_row` goes to stops at the top of the view.
+pub fn Feed.aim_top(mut f: Feed) { f.aim_at = 8.0 }
+
+/// Top of a row in the view, in points.
+pub fn Feed.y_of(f: Feed, row: u64) -> f32 { f.sum(row) - f.top() + f.slack() }
+/// The row at `y` points of the view.
+pub fn Feed.row_at(f: Feed, y: f32) -> u64 {
+    let a = f.at()
+    let k = a.first
+    let top = f.y_of(k)
+    while k + 1 < f.heights.len() && top + f.heights[k] <= y { top += f.heights[k]; k += 1 }
+    k
+}
+
+/// Moves only as much as it takes to see the whole row, with this room over and under it.
+pub fn Feed.reveal(mut f: Feed, row: u64, over: f32, under: f32) {
+    if row >= f.heights.len() { return }
+    let y = f.y_of(row)
+    let h = f.heights[row]
+    let to = if y < over { f.top() + y - over } else if y + h > f.view - under { f.top() + std.num.min(y + h - f.view + under, y - over) } else { return }
+    f.aim = .None
+    f.stick = to >= f.max_top() - 2.0
+    if f.reduced { let _ = f.list.scroll_to(ui.engine.units(std.num.clamp(to, 0.0, f.max_top()))) } else { f.glide_to(to) }
 }
 
 /// Drag of a scrollbar: `p` from 0 to 1.
