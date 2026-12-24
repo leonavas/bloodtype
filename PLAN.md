@@ -79,3 +79,8 @@ Juntar um branch por vez na main, build e PNG a cada junção; revisão independ
 - Na main: contas, Ctrl+K, inbox, sistema, diálogos, conversa, mídia (parte), páginas e perfil. Matriz: 1.563 done, 13 na, 265 todo.
 - Ainda com agentes: slice/conteudo (F04 e F09; a maior parte já está na main, as linhas da matriz não), slice/composer (final do F05), slice/base (quadros lentos, regra de cantos), slice/conversa (teclas de mensagem, preferências, W-198).
 - Depois: revisão final pelos 8 pontos do DESIGN.md (claro, escuro, largo, estreito, menus e diálogos todos), tempos com a máquina livre, decidir F15, teste real com o dono (docs/teste-real.md).
+
+## Segurança dos testes (24/12)
+- Um roteiro do composer gravou cerca de 2 s do microfone do dono (descartado). As rodadas do `tools/fuzz.py` das 17:00 provavelmente também o abriram; ficou um arquivo de 0 byte em `$XDG_RUNTIME_DIR/bloody-chat-composer`.
+- Desde 2329964, com `--script` o app usa um tom gerado, e não lê a área de transferência nem abre seletor, navegador ou mpv. Não remover essa trava.
+- slice/base, slice/composer e slice/contas estão na main. Faltam slice/conteudo e os últimos commits de slice/conversa.

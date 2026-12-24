@@ -431,7 +431,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Folder(p) => if s.c.demo { more.push(bloody.base.toast(p)) } else { bloody.os.open_folder(p) }
                 .Sound(name) => if !s.headless { bloody.os.play(s.helpers, name, s.c.set.sound_file) }
                 .Link(url) => if bloody.system.ours(url, s.st) { more.push(.Visit(move url)) } else if s.headless { more.push(bloody.base.toast(url)) } else if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
-                .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
+                .PickFiles { from, tag, title, many, exts } => if s.headless && std.sys.Env.var("BLOODY_PICK").is_none() { more.push(bloody.base.toast(title)) } else { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
                 .Focus(name) => { s.focus = move name; s.focus_over = true; s.focus_until = 0 }
                 .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else if s.x.pages.answers(place) { s.x.pages.write(move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
                 .Draft { place, text, reply } => { s.st.set_draft(place, move text, reply); s.save() }

@@ -24,6 +24,8 @@ pub struct Desk {
     gone: Vec<u32> = []
     n: u64 = 0
     id: u64
+    /// A scripted run never opens the microphone, the clipboard or a chooser of the user.
+    scripted: bool = false
 }
 
 const CHOOSER: str = "command -v omarchy-file-select >/dev/null 2>&1 || PATH=$$PATH:$${OMARCHY_PATH:-/usr/share/omarchy}/bin\nrun() {\nif command -v omarchy-file-select >/dev/null 2>&1; then\n omarchy-file-select --title \"$$1\" $${2:+--multiple} $${3:+--extensions \"$$3\"}; rc=$$?\n [ \"$$rc\" -eq 2 ] && command -v zenity >/dev/null 2>&1 || return \"$$rc\"\nfi\ncommand -v zenity >/dev/null 2>&1 || return 127\ntitle=$$1 multiple=$$2 exts=$$3\nset -- --file-selection --title=\"$$title\"\n[ -z \"$$multiple\" ] || set -- \"$$@\" --multiple --separator='\n'\nif [ -n \"$$exts\" ]; then f=; for e in $$exts; do f=\"$$f *.$$e\"; done; set -- \"$$@\" --file-filter=\"$$exts |$$f\"; fi\nzenity \"$$@\"\n}\nrun \"$$@\" 2>/dev/null\necho \"rc:$$?\""
@@ -33,7 +35,8 @@ const CLIPBOARD: str = "umask 077\nmkdir -p \"$$1\"\nall=$$(wl-paste --list-type
 /// `id` is a number that another run of the app does not have, as the time.
 pub fn Desk.new(id: u64, mic: Vec<str> = []) -> Desk needs { std.sys.Env } {
     let base = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
-    Desk { id, dir: "${if base.is_empty() { "/tmp".clone() } else { base }}/bloody-chat-composer", mic: if mic.is_empty() { ["-f", "pulse", "-i", "default"] } else { mic.clone() } }
+    let scripted = std.os.args().contains("--script")
+    Desk { id, dir: "${if base.is_empty() { "/tmp".clone() } else { base }}/bloody-chat-composer", scripted, mic: if !mic.is_empty() { mic.clone() } else if scripted { ["-re", "-f", "lavfi", "-i", "sine=frequency=330"] } else { ["-f", "pulse", "-i", "default"] } }
 }
 
 fn add_fd(mut out: Vec<i32>, c: native.Child) { if c.open && c.fd >= 0 { out.push(c.fd) } }
@@ -56,7 +59,7 @@ pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
         .Choose { title, many, exts, what, for_place } => if d.pick.is_none() {
             d.pick = .Some(Run { c: native.Child.spawn(["sh", "-c", CHOOSER, "pick", title.clone(), if many { "1" } else { "" }, exts.clone()]), place: for_place.clone(), what })
         }
-        .ReadClipboard { for_place } => if d.clip.is_none() {
+        .ReadClipboard { for_place } => if d.clip.is_none() && !d.scripted {
             d.n += 1
             d.clip = .Some(Run { c: native.Child.spawn(["sh", "-c", CLIPBOARD, "paste", d.dir.clone(), "image-${d.id}-${d.n}"]), place: for_place.clone() })
         }
