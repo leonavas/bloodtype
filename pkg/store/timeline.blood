@@ -374,7 +374,10 @@ fn Store.merge(mut s: Store, line: u64, page: Vec<u64>, lo: Spot, hi: Spot, firs
     for k in hit {
         let p = s.lines[line].spans[k]
         let real = s.reals(line, k)
-        if !p.cached && (p.end || real > 0) { start = start || p.start; end = end || p.end }
+        if !p.cached && (p.end || real > 0) {
+            if real == 0 { start = start || (p.start && page.is_empty()) } else if !first && ((p.ids[0] == anchor && s.spot(anchor) == lo) || spot_before(s.spot(p.ids[0]), lo)) { start = p.start }
+            end = end || p.end
+        }
         let from = if p.cached { 0 } else { s.seat(p.ids, lo.order, lo.id) }
         let to = if p.cached { real } else { std.num.min(s.seat(p.ids, hi.order, hi.id), real) }
         if !p.cached {

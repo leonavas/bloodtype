@@ -1,0 +1,10 @@
+Package {
+    name: "wa.probe"
+    entry: "wa.probe.main"
+    deps: [
+        Dep { name: "model" }
+        Dep { name: "store" }
+        Dep { name: "wa", allow_ffi: true }
+        Dep { name: "native", allow_ffi: true }
+    ]
+}

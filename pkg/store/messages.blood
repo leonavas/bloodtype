@@ -130,7 +130,7 @@ fn Store.on_message(mut s: Store, a: u64, move m: model.Message, fresh: bool) {
 /// The network's copy of a local message, when it comes before the answer to the send.
 fn Store.adopt_echo(mut s: Store, c: u64, m: model.Message) {
     if !m.mine || s.cell_ix.contains(CellKey { chat: c, id: m.key.id.clone() }) { return }
-    if !m.local.is_empty() { s.confirm(c, m.local, m.key.id, m.at); return }
+    if !m.local.is_empty() { s.confirm(c, m.local, m.key.id, m.at, if m.delivery is .None { .Sent } else { m.delivery.clone() }); return }
     let line = if m.root.is_empty() { s.chats[c].line } else {
         if s.thread_ix.lookup(CellKey { chat: c, id: m.root.clone() }) is .Some(t) { s.threads[t].line } else { NONE }
     }
@@ -144,11 +144,11 @@ fn Store.adopt_echo(mut s: Store, c: u64, m: model.Message) {
             if y.local && y.msg.delivery is .Unsure && y.msg.plain == plain && found.is_empty() { found = y.msg.key.id.clone() }
         }
     }
-    if !found.is_empty() { s.confirm(c, found, m.key.id, m.at) }
+    if !found.is_empty() { s.confirm(c, found, m.key.id, m.at, .Sent) }
 }
 
 /// A local message is now a real one. When the real one is already here, the local one goes.
-fn Store.confirm(mut s: Store, c: u64, local: str, id: str, at: i64) {
+fn Store.confirm(mut s: Store, c: u64, local: str, id: str, at: i64, state: model.Delivery) {
     let from = CellKey { chat: c, id: local.clone() }
     let .Some(i) = s.cell_ix.lookup(from) else { return }
     let to = CellKey { chat: c, id: id.clone() }
@@ -156,10 +156,10 @@ fn Store.confirm(mut s: Store, c: u64, local: str, id: str, at: i64) {
     if s.cell_ix.contains(to) || (s.orphans.lookup(to) is .Some(o) && o.gone) {
         for l in s.lines_of(i) { s.unplace(l, i) }
         s.fix_last(c, local)
-        s.on_delivery(c, [id.clone()], .Sent)
+        s.on_delivery(c, [id.clone()], state)
         return
     }
-    let late: model.Delivery = .Sent
+    let late = state.clone()
     if s.orphans.lookup(to) is .Some(o) { late = raise(late, o.delivery) }
     let lines: Vec<u64> = []
     s.slab[i >> 6][i & 63].refs += 1

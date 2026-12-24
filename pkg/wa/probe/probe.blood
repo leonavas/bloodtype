@@ -1,0 +1,380 @@
+/// Runs the demo accounts without a window, plays steps, checks the answers and prints the store.
+/// `wa.probe HELPERS TMP all|fail|pair [arguments for the fake bridge]`
+namespace wa.probe
+
+struct World {
+    hub: wa.Hub
+    s: store.Store
+    settled: Vec<model.Settled> = []
+    bad: u32 = 0
+    good: u32 = 0
+    notices: Vec<str> = []
+    conns: Vec<str> = []
+    fresh: u32 = 0
+}
+
+fn clock() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1000 }
+
+fn conn_word(c: model.Conn) -> str {
+    match c {
+        .Pairing(.Qr { rows, .. }) => "qr${rows.len()}"
+        .Pairing(.Code { code, .. }) => "code:$code"
+        .Pairing(.Waiting) => "pairing"
+        .Pairing(.TimedOut) => "qr_timeout"
+        .Failed { code } => "failed:$code"
+        .Ready => "ready"
+        .Syncing { .. } => "sync"
+        .Starting => "starting"
+        .Connecting => "connecting"
+        .Preparing => "preparing"
+        .Offline => "offline"
+        .Replaced => "replaced"
+        .LoggedOut => "logged_out"
+        _ => "other"
+    }
+}
+
+fn World.pump(mut w: World, ms: u64) needs { std.sys.Clock, native.Sys, std.sys.Fs } {
+    let end = std.sys.Clock.now() + ms * 1000000
+    while true {
+        for fd in w.hub.fds() { w.hub.ready(fd, clock(), std.sys.Clock.now()) }
+        let due = w.hub.deadline()
+        if due != 0 && due <= std.sys.Clock.now() { w.hub.tick(clock(), std.sys.Clock.now()) }
+        let batch = w.hub.take()
+        for e in move batch {
+            if e.event is .Notice(p) { w.notices.push(p.code.clone()) }
+            if e.event is .Conn(c) { let x = "${e.account.n}:${conn_word(c)}"; if !x.contains("sync") { w.conns.push(x) } }
+            if e.event is .Message { fresh, .. } { if fresh { w.fresh += 1 } }
+            if w.s.apply(e) is .Some(x) { w.settled.push(move x) }
+        }
+        if std.sys.Clock.now() >= end { return }
+        std.time.sleep(std.time.millis(3))
+    }
+}
+
+fn World.check(mut w: World, name: str, ok: bool, got: str) needs { std.sys.Stdio } {
+    if ok { w.good += 1 } else { w.bad += 1 }
+    std.sys.Stdio.eprintln("${if ok { "ok  " } else { "BAD " }} $name  ${got[0..got.floor_char_boundary(200)]}")
+}
+
+/// Issues a command and waits for its end.
+fn World.run(mut w: World, a: u32, c: model.Command) -> model.Outcome needs { std.sys.Clock, native.Sys, std.sys.Fs } {
+    let r = w.s.issue(model.AccountId { n: a }, c.clone())
+    let id = r.id
+    w.hub.send(r, clock(), std.sys.Clock.now())
+    for _ in 0..1200 {
+        w.pump(5)
+        let k = w.settled.find_index { x => x.request == id } ?? 18446744073709551615
+        if k != 18446744073709551615 { if w.settled.try_remove(k) is .Some(x) { return x.outcome.clone() } }
+    }
+    .Problem(model.Problem { code: "probe_timeout" })
+}
+
+fn word(o: model.Outcome) -> str {
+    match o {
+        .Done => "done"
+        .Problem(p) => "problem:${p.code}"
+        .Reply(r) => "reply:$r"
+        .Progress { .. } => "progress"
+    }
+}
+
+fn World.done(mut w: World, a: u32, name: str, c: model.Command) needs { std.sys.Clock, native.Sys, std.sys.Fs, std.sys.Stdio } {
+    let o = w.run(a, c)
+    w.check(name, o is .Done, word(o))
+}
+
+fn World.says(mut w: World, a: u32, name: str, c: model.Command, part: str) needs { std.sys.Clock, native.Sys, std.sys.Fs, std.sys.Stdio } {
+    let x = word(w.run(a, c))
+    w.check(name, x.contains(part), x)
+}
+
+fn key(a: u32, id: str) -> model.ChatKey { model.ChatKey.new(model.AccountId { n: a }, id) }
+
+fn World.print_inbox(w: World) needs { std.sys.Stdio } {
+    for slot in w.s.inbox(0) {
+        let c = w.s.chats[slot].chat
+        let u = c.unread
+        std.sys.Stdio.eprintln("  ${c.key.account.n} ${if c.pin != 0 { "^" } else { " " }}${if c.mute != 0 { "m" } else { " " }}${if u.marked { "*" } else { " " }} ${u.count} ${w.s.chat_name(slot)} | ${c.last.kind} ${c.last.delivery} ${c.last.author_name}: ${c.last.text}")
+    }
+    for n in 0..w.s.accounts.len() { let id = model.AccountId { n: n.to_u32() }; std.sys.Stdio.eprintln("  account $n ${w.s.account(id).info.name} ${w.s.account(id).info.detail} badge ${w.s.badge(id)}") }
+    std.sys.Stdio.eprintln("  all ${w.s.badge_all()}")
+}
+
+fn World.ids_of(w: World, chat: model.ChatKey) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if w.s.line(chat.place()) is .Some(l) { if w.s.stretch(l) is .Some(x) { out = x.ids.clone() } }
+    out
+}
+
+fn World.print_line(w: World, chat: model.ChatKey) needs { std.sys.Stdio } {
+    for i in w.ids_of(chat) {
+        let m = w.s.message(i)
+        let blocks = ""
+        for b in m.body { match b { .Text(_) => {}, .File(f) => blocks.push(" [${f.kind} ${f.name} ${f.w}x${f.h} ${f.millis}ms wave${f.wave.len()} poster:${f.poster is .Path(_) | .Remote(_)}]"), .Poll(p) => blocks.push(" [poll ${[o.count for o in p.options]}]"), .System(x) => blocks.push(" [${x.kind} who:${x.who} n:${x.people.len()} ${x.text} ${x.secs}]"), _ => blocks.push(" [+]") } }
+        std.sys.Stdio.eprintln("  ${if m.mine { ">" } else { "<" }} ${m.kind} ${m.delivery} ${m.author.name}: ${m.plain.replace("\n", " / ")}$blocks${if m.quote.is_some() { " (reply)" } else { "" }}${if m.reactions.is_empty() { "" } else { " +${m.reactions.len()}" }}")
+    }
+}
+
+fn World.newest(w: World, chat: model.ChatKey) -> model.Message {
+    let ids = w.ids_of(chat)
+    if ids.is_empty() { model.Message { key: chat.msg(""), at: 0, kind: .Text, author: model.Author { id: "", name: "" } } } else { w.s.message(ids[ids.len() - 1]).to_owned() }
+}
+
+fn World.newest_mine(w: World, chat: model.ChatKey) -> model.Message {
+    let out = w.newest(chat)
+    for i in w.ids_of(chat) { if w.s.message(i).mine { out = w.s.message(i).to_owned() } }
+    out
+}
+
+fn World.where(w: World, chat: model.ChatKey, part: str) -> model.MsgKey {
+    for i in w.ids_of(chat) { if w.s.message(i).plain.contains(part) { return w.s.message(i).key.clone() } }
+    chat.msg("missing")
+}
+
+fn World.kind_of(w: World, chat: model.ChatKey, kind: model.Kind) -> model.MsgKey {
+    for i in w.ids_of(chat) { if w.s.message(i).kind == kind { return w.s.message(i).key.clone() } }
+    chat.msg("missing")
+}
+
+fn World.at(w: World, k: model.MsgKey) -> model.Message { w.s.message(w.s.find_message(k) ?? 0).to_owned() }
+
+const RAFA: str = "5520900000101@s.whatsapp.net"
+const PAI: str = "5520900000103@s.whatsapp.net"
+const BIA: str = "5520900000104@s.whatsapp.net"
+const CAIO: str = "5520900000105@s.whatsapp.net"
+const ENZO: str = "5520900000107@s.whatsapp.net"
+const DORA: str = "5520900000106@s.whatsapp.net"
+const PADARIA: str = "5520900000120@s.whatsapp.net"
+const FAMILIA: str = "120363000000000001@g.us"
+const TRILHA: str = "120363000000000002@g.us"
+const AVISOS: str = "120363000000000003@g.us"
+
+fn World.scenario(mut w: World, tmp: str, media: str) needs { std.sys.Clock, native.Sys, std.sys.Fs, std.sys.Stdio } {
+    w.print_inbox()
+    let rafa = key(0, RAFA)
+    let fam = key(0, FAMILIA)
+    w.done(0, "open direct", .Open(rafa.place()))
+    w.done(0, "open group", .Open(fam.place()))
+    w.done(0, "open trail", .Open(key(0, TRILHA).place()))
+    w.done(0, "open Bia", .Open(key(0, BIA).place()))
+    w.done(0, "open Caio", .Open(key(0, CAIO).place()))
+    w.done(0, "open bakery", .Open(key(0, PADARIA).place()))
+    w.print_line(fam)
+    w.print_line(key(0, TRILHA))
+
+    w.done(0, "send text", .Send { out: model.Outgoing { place: rafa.place(), text: model.Rich.plain("chego já"), reply: w.where(rafa, "Bora").id }, local: "" })
+    w.pump(400)
+    let m = w.newest(rafa)
+    w.check("sent text", m.plain == "chego já" && m.mine && m.quote.is_some() && m.delivery is .Sent | .Delivered | .Read, "${m.key.id} ${m.delivery} ${w.ids_of(rafa).len()}")
+    let same = 0u32
+    for _ in 0..3 { let r = w.s.issue(rafa.account, .Send { out: model.Outgoing { place: rafa.place(), text: model.Rich.plain("igual") }, local: "" }); w.hub.send(r, clock(), std.sys.Clock.now()) }
+    w.pump(1500)
+    for i in w.ids_of(rafa) { if w.s.message(i).plain == "igual" && !(w.s.message(i).delivery is .Pending) { same += 1 } }
+    w.check("three equal texts make three messages", same == 3, "$same")
+    w.done(0, "send files", .Send { out: model.Outgoing { place: rafa.place(), text: model.Rich.plain("legenda"), files: [model.Upload { path: "$media/cafe.jpg" }, model.Upload { path: "$media/gastos.csv", name: "conta.csv" }] }, local: "" })
+    w.pump(500)
+    w.print_line(rafa)
+    let photo = w.where(rafa, "legenda")
+    w.check("caption on the first file", w.at(photo).kind == .Image && w.newest(rafa).kind == .Document, "${w.newest(rafa).kind}")
+
+    let bike = w.where(rafa, "Quadro")
+    w.done(0, "react", .React { msg: bike.clone(), emoji: model.Emoji { name: "👍", glyph: "👍" }, on: true })
+    w.check("reaction is mine", w.at(bike).reactions.any({ r => r.mine && r.emoji.glyph == "👍" }), "${w.at(bike).reactions.len()}")
+    w.done(0, "take back", .React { msg: bike.clone(), emoji: model.Emoji { name: "👍", glyph: "👍" }, on: false })
+    w.done(0, "star", .Star { chat: rafa.clone(), ids: [bike.id.clone()], on: true })
+    let poll = w.kind_of(key(0, TRILHA), .Poll)
+    w.done(0, "vote", .Vote { msg: poll.clone(), options: [1, 3] })
+    for b in w.at(poll).body { if b is .Poll(p) { w.check("my votes", p.options[1].mine && p.options[3].mine && !p.options[0].mine, "${[o.count for o in p.options]}") } }
+    let mine = w.where(rafa, "chego já")
+    w.done(0, "edit", .Edit { msg: mine.clone(), text: model.Rich.plain("chego em 5 min") })
+    w.check("edited", w.at(mine).plain == "chego em 5 min" && w.at(mine).edited != 0, w.at(mine).plain)
+    w.done(0, "delete for all", .Delete { chat: rafa.clone(), ids: [mine.id.clone()], for_all: true })
+    w.check("deleted", w.at(mine).kind == .Deleted, "${w.at(mine).kind}")
+    let count = w.ids_of(rafa).len()
+    w.done(0, "delete for me", .Delete { chat: rafa.clone(), ids: [photo.id.clone()], for_all: false })
+    w.check("gone", w.ids_of(rafa).len() == count - 1, "$count")
+    w.done(0, "forward", .Forward { chat: rafa.clone(), ids: [bike.id.clone()], to: [key(0, BIA), key(0, DORA)], note: model.Rich {} })
+    w.pump(300)
+    w.check("forwarded", w.newest(key(0, BIA)).forwarded > 0, w.newest(key(0, BIA)).plain)
+    w.says(0, "message info", .MessageInfo(w.where(fam, "Levo o bolo")), "MessageInfo")
+    w.says(0, "find far message", .FindMessage(bike.clone()), "Reply.Message {")
+    w.says(0, "find nothing", .FindMessage(rafa.msg("NOPE")), "problem:not_found")
+    w.done(0, "around", .Load { place: fam.place(), range: .Around(w.where(fam, "Voto na massa").id) })
+    w.done(0, "after", .Load { place: fam.place(), range: .After(w.where(fam, "Voto na massa").id) })
+    w.done(0, "before", .Load { place: fam.place(), range: .Before(w.where(fam, "Voto na massa").id) })
+    w.says(0, "peek", .Peek { chat: key(0, TRILHA), limit: 5 }, "Reply.Messages {")
+    w.says(0, "ask the phone", .AskOlder(rafa.clone()), "Asked { 0: true")
+    w.pump(1500)
+    w.check("older arrived", w.ids_of(rafa).len() > count, "${w.ids_of(rafa).len()}")
+
+    w.done(0, "archive", .ShelveChat { chat: key(0, CAIO), on: true })
+    w.done(0, "unarchive", .ShelveChat { chat: key(0, CAIO), on: false })
+    w.done(0, "pin third", .PinChat { chat: key(0, CAIO), on: true })
+    w.says(0, "pin fourth", .PinChat { chat: key(0, ENZO), on: true }, "problem:pin_limit")
+    w.check("pin undone", w.s.chats[w.s.find_chat(key(0, ENZO)) ?? 0].chat.pin == 0, "")
+    w.done(0, "unpin", .PinChat { chat: key(0, CAIO), on: false })
+    w.done(0, "mute 8 h", .MuteChat { chat: rafa.clone(), until: clock() + 8 * 3600 * 1000000 })
+    w.done(0, "unmute", .MuteChat { chat: rafa.clone(), until: 0 })
+    w.done(0, "favorite", .FavoriteChat { chat: key(0, CAIO), on: true })
+    w.done(0, "mark unread", .MarkUnread(key(0, CAIO)))
+    w.done(0, "read", .Read { place: fam.place(), to: 0, how: .Quiet })
+    w.pump(500)
+    w.check("group is read", w.s.chats[w.s.find_chat(fam) ?? 0].chat.unread.count == 0, "")
+    w.done(0, "clear", .ClearChat(key(0, DORA)))
+    w.done(0, "clear an empty chat", .ClearChat(key(0, DORA)))
+    w.done(0, "delete chat", .DeleteChat(key(0, DORA)))
+    w.done(0, "typing", .Typing { place: rafa.place(), state: .Writing })
+    w.done(0, "watch", .Watch(rafa.clone()))
+    w.done(0, "presence", .SetPresence { away: false })
+    w.says(0, "new chat", .OpenWith { people: ["5520900000201@s.whatsapp.net"] }, "Reply.Chat {")
+    w.done(0, "first message there", .Send { out: model.Outgoing { place: key(0, "5520900000201@s.whatsapp.net").place(), text: model.Rich.plain("oi Bruno") }, local: "" })
+
+    w.done(0, "avatar", .Fetch { id: "avatar:$RAFA", msg: "", chat: "", by_hand: false })
+    w.check("avatar on disk", w.s.fetch(rafa.account, "avatar:$RAFA") is .Ready(_), "")
+    w.done(0, "no avatar", .Fetch { id: "avatar:$DORA", msg: "", chat: "", by_hand: false })
+    w.done(0, "big photo", .Fetch { id: "photo:$RAFA", msg: "", chat: "", by_hand: true })
+    let mirante = w.where(rafa, "Achei esse mirante")
+    let file = "${rafa.id}|${mirante.id}"
+    w.done(0, "download", .Fetch { id: file.clone(), msg: mirante.id.clone(), chat: rafa.id.clone(), by_hand: true })
+    w.check("file on disk", w.s.fetch(rafa.account, file) is .Ready(_), "")
+    w.says(0, "save", .SaveFile { id: file.clone(), to: "$tmp/saved.jpg" }, "Saved")
+    w.check("saved", std.sys.Fs.exists("$tmp/saved.jpg") ?? false, "")
+    let voice = w.kind_of(rafa, .Voice)
+    w.done(0, "play", .Play { msg: voice.clone(), millis: 0, percent: 150 })
+    w.pump(600)
+    w.check("plays", w.s.player.playing && w.s.player.msg == voice.id && w.s.player.at > 0, "${w.s.player}")
+    w.done(1, "open project", .Open(key(1, "120363000000000101@g.us").place()))
+    let other = w.kind_of(key(1, "120363000000000101@g.us"), .Voice)
+    w.done(1, "play in the other account", .Play { msg: other.clone(), millis: 0, percent: 100 })
+    w.pump(600)
+    w.check("one sound", w.s.player.playing && w.s.player.msg == other.id, "${w.s.player}")
+    w.done(1, "seek", .Player(.Seek { millis: 1000 }))
+    w.done(1, "speed", .Player(.Speed { percent: 200 }))
+    w.done(1, "pause", .Player(.Pause))
+    w.pump(200)
+    w.check("paused", !w.s.player.playing, "${w.s.player}")
+    w.done(1, "stop", .Player(.Stop))
+
+    w.done(0, "profile of a person", .Profile { person: RAFA, chat: "" })
+    if w.s.profile(rafa.account, RAFA, "") is .Some(p) { w.check("about", !p.about.is_empty() && p.common_known, "${p.about} ${p.common.len()} ${p.counts}") } else { w.check("about", false, "") }
+    w.done(0, "profile of a group", .Profile { person: "", chat: FAMILIA })
+    if w.s.profile(rafa.account, "", FAMILIA) is .Some(p) { w.check("members", p.members.len() == 6, "${p.members.len()} ${p.owner}") } else { w.check("members", false, "") }
+    w.done(0, "profile of a business", .Profile { person: PADARIA, chat: "" })
+    if w.s.profile(rafa.account, PADARIA, "") is .Some(p) { w.check("hours", (p.business.clone() ?? model.Business {}).hours.len() == 7, "") } else { w.check("hours", false, "") }
+    w.done(0, "name", .SetMe(.Name("Marina D.")))
+    w.check("my name", w.s.account(rafa.account).info.name == "Marina D.", w.s.account(rafa.account).info.name)
+    w.done(0, "about", .SetMe(.About("oi")))
+    w.done(0, "photo", .SetMe(.Photo("$media/cafe.jpg")))
+    w.done(0, "no photo", .SetMe(.NoPhoto))
+    let kinds: Vec<model.FeedKind> = [.Contacts, .Starred, .Stickers, .Media { chat: FAMILIA, tab: .Media }, .Media { chat: TRILHA, tab: .Docs }, .Media { chat: FAMILIA, tab: .Links }]
+    for f in kinds {
+        w.done(0, "feed $f", .Feed { kind: f.clone(), more: false })
+        if w.s.feed(rafa.account, f) is .Some(x) { w.check("has items", !x.items.is_empty(), "${x.items.len()}") }
+    }
+    let sticker = w.kind_of(fam, .Sticker)
+    w.says(0, "is it a favorite", .StickerState(sticker.clone()), "StickerFavorite")
+    w.says(0, "favorite sticker", .FavoriteSticker { msg: sticker.clone(), on: true }, "StickerFavorite { 0: true")
+    w.done(0, "send sticker", .SendSticker { place: rafa.place(), reply: "", sticker: .Recent { chat: FAMILIA, msg: sticker.id.clone() }, local: "" })
+    w.says(0, "search", .Search { text: "mirante", chat: "", files: false, sort: .Newest, next: "" }, "Reply.Search {")
+    w.says(0, "search number", .Search { text: "5520900000301", chat: "", files: false, sort: .Newest, next: "" }, "NumberCheck")
+    w.says(0, "lines", .ChatLines, "ChatLines")
+    w.says(0, "link preview", .PreviewLink("https://receitas.example/massa-da-vo"), "LinkPreview")
+    w.says(0, "bad link", .PreviewLink("file:///etc/passwd"), "LinkPreview { 0: Option.None")
+    w.says(0, "read only", .Send { out: model.Outgoing { place: key(0, AVISOS).place(), text: model.Rich.plain("x") }, local: "" }, "problem:read_only_admins")
+    w.says(0, "not here", .Pin { msg: bike.clone(), on: true }, "unsupported")
+    w.done(0, "reload", .Reload)
+    w.done(0, "read all", .ReadAll)
+    w.pump(600)
+    w.check("no badge", w.s.badge(rafa.account).number == 0, "${w.s.badge(rafa.account)}")
+    w.done(1, "sign out", .SignOut)
+    w.pump(800)
+    w.check("signed out", w.s.account(model.AccountId { n: 1 }).conn is .LoggedOut, "")
+    w.done(1, "connect again", .Connect)
+    w.pump(1500)
+    w.check("asks for a phone", w.s.account(model.AccountId { n: 1 }).conn is .Pairing(_), "${w.conns}")
+    w.hub.remove(model.AccountId { n: 1 }, true)
+    w.pump(3500)
+    w.check("files are gone", !(std.sys.Fs.exists("$tmp/data/wa/work") ?? true) && !(std.sys.Fs.exists("$tmp/cache/wa/work") ?? true), "")
+}
+
+fn World.failures(mut w: World) needs { std.sys.Clock, native.Sys, std.sys.Fs, std.sys.Stdio } {
+    let rafa = key(0, RAFA)
+    w.done(0, "open", .Open(rafa.place()))
+    w.says(0, "refused", .Send { out: model.Outgoing { place: rafa.place(), text: model.Rich.plain("falha") }, local: "" }, "problem:send")
+    let bad = w.where(rafa, "falha")
+    w.check("failed", w.at(bad).delivery is .Failed(_), "${w.at(bad).delivery} ${bad.id}")
+    w.done(0, "retry", .Retry { msg: bad.clone() })
+    w.pump(1000)
+    let n = 0u32
+    for i in w.ids_of(rafa) { if w.s.message(i).plain == "falha" { n += 1 } }
+    w.check("one message after the retry", n == 1 && w.newest(rafa).delivery is .Sent | .Delivered | .Read, "$n ${w.newest(rafa).delivery} ${w.newest(rafa).key.id}")
+    w.says(0, "retry an old one", .Open(key(0, CAIO).place()), "done")
+    let old = w.where(key(0, CAIO), "não saiu")
+    w.done(0, "discard the old one", .Discard { msg: old.clone() })
+    w.check("no error was told twice", w.notices.is_empty(), "${w.notices}")
+    let r = w.s.issue(rafa.account, .Open(rafa.place()))
+    w.hub.send(r, clock(), std.sys.Clock.now())
+    w.pump(6000)
+    std.sys.Stdio.eprintln("  ${w.conns}")
+    let before = w.fresh
+    let r = w.s.issue(rafa.account, .Send { out: model.Outgoing { place: rafa.place(), text: model.Rich.plain("sem rede") }, local: "" })
+    w.hub.send(r, clock(), std.sys.Clock.now())
+    w.pump(500)
+    let held = w.newest(rafa)
+    w.check("held while offline", held.plain == "sem rede" && held.delivery is .Pending, "${held.delivery}")
+    w.pump(7000)
+    w.check("came after", w.newest_mine(rafa).plain == "sem rede" && w.newest_mine(rafa).delivery is .Sent | .Delivered | .Read, "${w.conns}")
+    w.check("lost messages came", w.fresh >= before + 3, "${w.fresh - before}")
+    w.print_line(rafa)
+    w.pump(5000)
+    w.check("notice", w.notices.contains("archive"), "${w.notices}")
+    w.pump(6000)
+    w.check("replaced", w.s.account(rafa.account).conn is .Replaced, "${w.conns}")
+    w.done(0, "take it back", .Connect)
+    w.pump(4000)
+    w.check("back", w.s.account(rafa.account).conn is .Ready, "${w.conns}")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.Sys } {
+        let args = std.os.args()
+        if args.len() < 3 { std.sys.Stdio.eprintln("wa.probe HELPERS TMP all|fail|pair [args]"); return 2 }
+        let helpers = args[0].clone()
+        let tmp = args[1].clone()
+        let mode = args[2].clone()
+        let setup = wa.Setup { demo: mode != "real", config: "$tmp/config", data: "$tmp/data", cache: "$tmp/cache", runtime: tmp.clone(), helpers: helpers.clone(), lang: "pt-BR", demo_args: args.slice(3, args.len()) }
+        let w = World { hub: wa.Hub.new(setup), s: store.Store.new(clock()) }
+        let _ = w.s.open_inbox(store.Filter {})
+        w.hub.focus(true, 0)
+        let found = w.hub.found()
+        if mode == "pair" || (mode == "real" && found.is_empty()) { found = [(w.hub.create(), "")] }
+        if mode == "fail" { found = [found[0].clone()] }
+        for (k, _) in found { w.hub.add(w.s.add_account(.WhatsApp, k, model.Caps.whatsapp()), k) }
+        if mode == "pair" {
+            w.pump(3000)
+            w.check("a code to scan", w.s.account(model.AccountId { n: 0 }).conn is .Pairing(.Qr { .. }), "${w.conns}")
+            w.says(0, "by number", .PairByPhone("5520900000101"), "done")
+            w.check("a code to type", w.s.account(model.AccountId { n: 0 }).conn is .Pairing(.Code { .. }), "${w.conns}")
+            w.done(0, "back to the QR", .Connect)
+            w.check("the QR again", w.s.account(model.AccountId { n: 0 }).conn is .Pairing(_), "${w.conns}")
+            w.pump(12000)
+            w.check("paired", w.s.account(model.AccountId { n: 0 }).conn.is_live(), "${w.conns}")
+        } else {
+            w.pump(4000)
+            w.check("ready", w.s.accounts.len() == found.len() && w.s.account(model.AccountId { n: 0 }).conn.is_live(), "${w.conns}")
+            if mode == "all" { w.scenario(tmp, "$helpers/demo/media") }
+            if mode == "live" {
+                for c in [RAFA, FAMILIA, TRILHA, BIA] { w.done(0, "open", .Open(key(0, c).place())) }
+                for _ in 0..30 { w.pump(1500); if w.s.notes.len() > 0 { for n in w.s.notes { std.sys.Stdio.eprintln("  note $n") }; w.s.notes = [] } }
+                for c in [RAFA, FAMILIA, TRILHA, BIA] { std.sys.Stdio.eprintln(" "); w.print_line(key(0, c)) }
+                w.check("sound", w.fresh > 0, "${w.fresh}")
+            }
+            if mode == "fail" { w.failures() }
+        }
+        w.print_inbox()
+        std.sys.Stdio.eprintln("${w.good} ok, ${w.bad} bad; conns ${w.conns}; notices ${w.notices}")
+        w.hub.close()
+        if w.bad == 0 { 0 } else { 1 }
+    }
+}

@@ -429,3 +429,27 @@ test "random events keep lists, counts and rows sound" (seed: u64) {
     assert w.s.unsound() == ""
     assert w.s.inbox(box).len() <= 4
 }
+
+test "older messages from the phone go before the start, and a failed send of the network can go again" {
+    let w = world()
+    let s = w.s
+    s.tell(w.wa, .Chats { chats: [direct(w.wa, "c1", "p")], full: true })
+    s.tell(w.wa, page(w.wa, "c1", .Newest, 100, 110, false, false))
+    let l = s.main_line(w.wa, "c1")
+    let first = msg(w.wa, "c1", 100, "p").key.id.clone()
+    s.tell(w.wa, page(w.wa, "c1", .Before(first.clone()), 90, 100, true, false))
+    if s.stretch(l) is .Some(x) { std.test.assert_eq("older ones are known now", x.start, false) }
+    let r = s.issue(w.wa, say(w.wa, "oi"))
+    let local = if r.command is .Send { local, .. } { local.clone() } else { "" }
+    let echo = msg(w.wa, "c1", 200, "me")
+    echo.mine = true
+    echo.local = local.clone()
+    echo.delivery = .Pending
+    s.tell(w.wa, .Message { msg: echo.clone(), fresh: true })
+    s.tell(w.wa, .Delivery { chat: "c1", ids: [echo.key.id.clone()], state: .Failed("send") })
+    let i = s.find_message(echo.key) ?? NONE
+    std.test.assert_eq("failed after its id", s.message(i).delivery, .Failed("send"))
+    std.test.assert_eq("retry", s.message_actions(i, false).retry, true)
+    let _ = s.issue(w.wa, .Retry { msg: echo.key.clone() })
+    std.test.assert_eq("pending again", s.message(i).delivery, .Pending)
+}

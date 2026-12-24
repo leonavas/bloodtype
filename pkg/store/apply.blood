@@ -60,7 +60,7 @@ fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
         .ReactedToMe { chat, id: msg, root, emoji, person, text, at } => if s.chat_slot(id, chat) is .Some(c) { s.notify_reaction(c, move msg, move root, move emoji, move person, move text, at) }
         .Removed { chat, ids, why: _ } => if s.chat_slot(id, chat) is .Some(c) { s.on_removed(c, ids) }
         .Delivery { chat, ids, state } => if s.chat_slot(id, chat) is .Some(c) { s.on_delivery(c, ids, state) }
-        .Sent { chat, local, id: msg, at } => if s.chat_slot(id, chat) is .Some(c) { s.confirm(c, local, msg, at) }
+        .Sent { chat, local, id: msg, at } => if s.chat_slot(id, chat) is .Some(c) { s.confirm(c, local, msg, at, .Sent) }
         .ThreadState { chat, root, followed, read_to, unread, mentions } => if s.chat_slot(id, chat) is .Some(c) {
             let t = s.thread_for(c, root)
             s.threads[t].followed = followed
@@ -86,7 +86,11 @@ fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
             let key = s.feed_key(a, move kind)
             if s.feeds.remove(key) is .Some(f) { f.stale = true; f.rev = s.bump(); s.feeds.insert(move key, move f) }
         }
-        .Fetch { id: asset, state } => { s.fetches.insert(model.AssetKey { account: id, id: move asset }, move state); s.fetch_rev = s.bump() }
+        .Fetch { id: asset, state } => {
+            if state is .Ready(_) { let rev = s.rev + 1; s.asset_revs.insert(model.AssetKey { account: id, id: asset.clone() }, rev) }
+            s.fetches.insert(model.AssetKey { account: id, id: move asset }, move state)
+            s.fetch_rev = s.bump()
+        }
         .Upload { local, file, got, total } => s.on_upload(local, file.to_u64(), got, total)
         .Profile(p) => { s.profiles.insert((id, p.person.clone(), p.chat.clone()), move p); s.people_rev = s.bump() }
         .Emoji(v) => { s.accounts[a].emoji = move v; s.accounts[a].emoji_rev = s.bump() }

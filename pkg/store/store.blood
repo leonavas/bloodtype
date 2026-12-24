@@ -139,6 +139,7 @@ pub struct Store {
     typing: Vec<TypingState> = []
     drafts: Map<model.Place, Draft>
     fetches: Map<model.AssetKey, model.Fetch>
+    asset_revs: Map<model.AssetKey, u64>
     uploads: Map<str, Vec<(u64, u64)>>
     picks: Map<PickKey, model.Pick>
     feeds: Map<model.FeedKey, FeedState>
@@ -154,7 +155,7 @@ pub fn Store.new(now: i64) -> Store {
         now, front: NONE
         chat_ix: Map.with_capacity(1024), person_ix: Map.with_capacity(4096), waiting: Map.new()
         cell_ix: Map.with_capacity(65536), thread_ix: Map.new()
-        pending: Map.new(), orphans: Map.new(), saved: Set.new(), drafts: Map.new(), fetches: Map.new()
+        pending: Map.new(), orphans: Map.new(), saved: Set.new(), drafts: Map.new(), fetches: Map.new(), asset_revs: Map.new()
         uploads: Map.new(), picks: Map.new(), feeds: Map.new(), profiles: Map.new()
     }
 }
@@ -228,6 +229,12 @@ pub fn Store.author_name(s: Store, m: model.Message) -> str {
 
 pub fn Store.fetch(s: Store, account: model.AccountId, id: str) -> model.Fetch {
     s.fetches.lookup(model.AssetKey { account, id: id.clone() }) ?? .Idle
+}
+
+/// Moves each time an asset is ready again. A path can stay the same with a new picture in it:
+/// a cache of textures needs both.
+pub fn Store.asset_rev(s: Store, account: model.AccountId, id: str) -> u64 {
+    s.asset_revs.lookup(model.AssetKey { account, id: id.clone() }) ?? 0
 }
 
 /// Path of a picture when it is on disk.

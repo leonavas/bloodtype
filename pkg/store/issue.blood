@@ -33,7 +33,7 @@ fn Store.finish(mut s: Store, r: model.RequestId) {
         match u {
             .Loading { line, range } => s.loaded(line, range)
             .Local { chat, id } => if s.cell_ix.lookup(CellKey { chat, id: id.clone() }) is .Some(i) {
-                if s.cell(i).local { s.set_delivery(i, .Unsure) }
+                if s.cell(i).local || s.message(i).delivery is .Pending { s.set_delivery(i, .Unsure) }
             }
             _ => {}
         }
@@ -60,7 +60,7 @@ fn Store.fail(mut s: Store, r: model.RequestId, why: model.Problem) {
                 s.on_message(s.chats[chat].account, move msg, false)
             }
             .Local { chat, id } => if s.cell_ix.lookup(CellKey { chat, id }) is .Some(i) {
-                if s.cell(i).local { s.set_delivery(i, if why.kind == .Unknown { .Unsure } else { .Failed(why.code.clone()) }) }
+                if s.cell(i).local || s.message(i).delivery is .Pending { s.set_delivery(i, if why.kind == .Unknown { .Unsure } else { .Failed(why.code.clone()) }) }
             }
             .Vip { person, on } => { s.people[person].vip = on; s.people[person].rev = s.bump() }
             .MyPresence { account, presence } => { s.accounts[account].presence = presence; s.accounts[account].rev = s.bump() }

@@ -1,0 +1,348 @@
+namespace wa
+
+const NONE: u64 = 18446744073709551615
+const PAGE: u32 = 60
+const WIRE_MAX: u64 = 500
+
+/// What to do with a file when its download ends.
+enum Then { Nothing, Play { millis: u64, percent: u32 }, Save { to: str } }
+
+/// What a command waits for. The bridge has no request ids, so an answer is known by its content.
+enum Want {
+    Chats
+    PairCode
+    SignOut
+    Older(str)
+    Preview(str)
+    Echo { chat: str, ids: Vec<str>, code: str }
+    Revoke { chat: str, ids: Vec<str> }
+    Gone { chat: str, ids: Vec<str> }
+    Row { chat: str, code: str }
+    Forward { to: Vec<str> }
+    Info { chat: str, id: str }
+    Profile { jid: str, person: str, chat: str }
+    Me(str)
+    Feed(model.FeedKind)
+    Search { query: str, chat: str }
+    Lines
+    Media { key: str, then: Then }
+    Avatar(str)
+    Photo(str)
+    Play(str)
+    StickerFav(str)
+    Peek(str)
+}
+
+/// `soft`: silence means that it went well, because the bridge says nothing when no row changed.
+/// `count`: answers of the ones it needs. `some`: a part was left out, or a download asked by hand.
+struct Wait { req: model.RequestId, want: Want, until: i64, soft: bool = false, count: u32 = 0, some: bool = false }
+
+enum Goal {
+    Newest
+    Before(str)
+    /// `span`: seconds after the message that this try looks at.
+    After { id: str, at: i64, span: i64 }
+    /// The older half of a page around a message.
+    Upto { id: str, at: i64 }
+    /// The message was never seen here: walk back from the newest until it shows.
+    Hunt { id: str }
+}
+
+/// History asks go one at a time for each chat, because the answer does not say which ask it is for.
+struct Ask {
+    req: model.RequestId = model.RequestId {}
+    chat: str
+    goal: Goal
+    limit: u32 = PAGE
+    before: i64 = 0
+    before_id: str = ""
+    sent: bool = false
+    until: i64 = 0
+    tries: u32 = 0
+    /// Set for `Around`: the message in the middle, and the older half that is here already.
+    around: str = ""
+    kept: Vec<model.Message> = []
+    older: bool = false
+    /// Answer with the message itself and not with a page.
+    only: bool = false
+}
+
+/// One command of a send: a text, or one file. The bridge gives its real id in the first echo.
+struct Step { line: str, kind: str, text: str = "", sent: bool = false, id: str = "" }
+
+struct Out {
+    req: model.RequestId
+    chat: str
+    local: str
+    steps: Vec<Step>
+    at: u64 = 0
+    until: i64
+    first: str = ""
+    code: str = ""
+    why: str = ""
+    kind: model.ProblemKind = .Refused
+    /// A message that failed before, to delete when this one is out.
+    old: str = ""
+}
+
+struct RowInfo { unread: bool, marked: bool, ro: str }
+
+struct Copy { req: model.RequestId, from: str, to: str }
+
+/// The protocol of one account, without IO: lines in, events and lines out.
+struct Link {
+    id: model.AccountId
+    /// Folders that a path of the bridge may point to.
+    data: str = ""
+    cache: str = ""
+    me: str = ""
+    my_name: str = ""
+    my_phone: str = ""
+    business: bool = false
+    /// Moves when what the account list keeps on disk changed.
+    me_rev: u64 = 0
+    conn: model.Conn = .Off
+    live: bool = false
+    was_live: bool = false
+    /// No process and none will come: requests fail at once.
+    down: bool = true
+    /// The process is alive and will not connect again by itself.
+    restart: bool = false
+    logged_out: bool = false
+    online: bool = false
+    qr: model.Conn = .Pairing(.Waiting)
+    code_shown: bool = false
+    people: Map<str, model.Person>
+    changed: Vec<str> = []
+    rows: Map<str, RowInfo>
+    made: Vec<model.Chat> = []
+    times: Map<str, i64>
+    files: Map<str, str>
+    polls: Map<str, Vec<str>>
+    floors: Map<str, str>
+    open: str = ""
+    waits: Vec<Wait> = []
+    asks: Vec<Ask> = []
+    sends: Vec<Out> = []
+    failed: Map<str, Vec<Step>>
+    /// An error that only repeats a status already told.
+    swallow: str = ""
+    swallow_until: i64 = 0
+    playing: str = ""
+    next_play: str = ""
+    next_play_at: i64 = 0
+    out: Vec<model.Envelope> = []
+    wire: Vec<str> = []
+    copies: Vec<Copy> = []
+    /// The word for yourself in a list of names.
+    you: str = "you"
+}
+
+fn Link.new(id: model.AccountId, data: str, cache: str) -> Link {
+    Link { id, data: data.clone(), cache: cache.clone(), people: Map.new(), rows: Map.new(), times: Map.new(), files: Map.new(), polls: Map.new(), floors: Map.new(), failed: Map.new() }
+}
+
+fn key_of(chat: str, id: str) -> str { "$chat|$id" }
+
+fn Link.flush_people(mut l: Link) {
+    if l.changed.is_empty() { return }
+    let ids = std.mem.replace(mut l.changed, [])
+    let list: Vec<model.Person> = []
+    for j in ids { if l.people.lookup(j) is .Some(p) { list.push(p) } }
+    l.out.push(model.Envelope.of(l.id, .People(move list)))
+}
+
+fn Link.up(mut l: Link, move e: model.Event) { l.flush_people(); l.out.push(model.Envelope.of(l.id, move e)) }
+
+fn Link.answer(mut l: Link, req: model.RequestId, move e: model.Event) {
+    l.flush_people()
+    if req.is_some() || !(e is .Done | .Reply(_) | .Problem(_)) { l.out.push(model.Envelope.answer(l.id, req, move e)) }
+}
+
+fn Link.refuse(mut l: Link, req: model.RequestId, kind: model.ProblemKind, code: str) { l.answer(req, .Problem(model.Problem { kind, code: code.clone() })) }
+
+fn Link.set_conn(mut l: Link, move c: model.Conn) {
+    if l.conn == c { return }
+    l.conn = c.clone()
+    l.up(.Conn(move c))
+}
+
+fn Link.put(mut l: Link, move line: str) { if l.wire.len() < WIRE_MAX { l.wire.push(move line) } }
+
+fn Link.wait(mut l: Link, req: model.RequestId, move want: Want, until: i64) { l.waits.push(Wait { req, want: move want, until }) }
+fn Link.hope(mut l: Link, req: model.RequestId, move want: Want, until: i64) { l.waits.push(Wait { req, want: move want, until, soft: true }) }
+
+/// Ends every wait that matches.
+fn Link.settle(mut l: Link, is: |Want| -> bool, e: model.Event) {
+    let k: u64 = 0
+    while k < l.waits.len() {
+        if !is(l.waits[k].want) { k += 1; continue }
+        let req = l.waits[k].req
+        let _ = l.waits.try_remove(k)
+        l.answer(req, e.clone())
+    }
+}
+
+fn Link.first(l: Link, is: |Want| -> bool) -> u64 {
+    for k in 0..l.waits.len() { if is(l.waits[k].want) { return k } }
+    NONE
+}
+
+/// When `tick` has something to do, or 0.
+fn Link.due(l: Link) -> i64 {
+    let best = std.i64.MAX
+    for w in l.waits { best = std.num.min(best, w.until) }
+    for a in l.asks { if a.sent { best = std.num.min(best, a.until) } }
+    for o in l.sends { best = std.num.min(best, o.until) }
+    if !l.next_play.is_empty() { best = std.num.min(best, l.next_play_at) }
+    if best == std.i64.MAX { 0 } else { best }
+}
+
+fn Link.tick(mut l: Link, now: i64) {
+    if !l.next_play.is_empty() && l.next_play_at <= now { l.start_next() }
+    let k: u64 = 0
+    while k < l.waits.len() {
+        if l.waits[k].until > now { k += 1; continue }
+        let .Some(w) = l.waits.try_remove(k) else { break }
+        l.expire(w)
+    }
+    k = 0
+    while k < l.asks.len() {
+        if !l.asks[k].sent || l.asks[k].until > now { k += 1; continue }
+        let req = l.asks[k].req
+        let _ = l.asks.try_remove(k)
+        l.refuse(req, .Unknown, "timeout")
+    }
+    k = 0
+    while k < l.sends.len() {
+        if l.sends[k].until > now { k += 1; continue }
+        l.lose_send(k, if l.sends[k].steps[l.sends[k].at].sent { .Unknown } else { .Offline }, "timeout")
+    }
+    l.pump(now)
+}
+
+fn Link.expire(mut l: Link, w: Wait) {
+    let req = w.req
+    match w.want {
+        .Avatar(j) => l.up(.Fetch { id: "avatar:$j", state: .Failed("network") })
+        .Photo(j) => l.up(.Fetch { id: "photo:$j", state: .Failed("network") })
+        .Media { key, .. } => l.up(.Fetch { id: key.clone(), state: .Failed("network") })
+        .Forward { .. } => {
+            if w.count > 0 { if w.some { l.up(.Notice(model.Problem { code: "forward_some" })) }; l.answer(req, .Done); return }
+            if w.some { l.refuse(req, .Refused, "forward_some"); return }
+        }
+        .Revoke { .. } => if w.count > 0 { l.answer(req, .Done); return }
+        _ => {}
+    }
+    if w.soft { l.answer(req, .Done) } else { l.refuse(req, .Unknown, "timeout") }
+}
+
+fn Link.asked_before(l: Link, k: u64) -> bool { for j in 0..k { if l.asks[j].chat == l.asks[k].chat { return true } }; false }
+fn Link.sent_before(l: Link, k: u64) -> bool { for j in 0..k { if l.sends[j].chat == l.sends[k].chat { return true } }; false }
+
+/// Sends what may go now: the first ask and the first send of each chat.
+fn Link.pump(mut l: Link, now: i64) {
+    for k in 0..l.asks.len() {
+        if l.asks[k].sent || l.asked_before(k) { continue }
+        let a = l.asks[k]
+        let c = cmd("history")
+        c.s("chat", a.chat)
+        c.i("limit", a.limit.to_i64())
+        if a.before > 0 { c.i("before", a.before); c.s("before_id", a.before_id) }
+        l.asks[k].sent = true
+        l.asks[k].until = now + 20 * model.SECOND
+        l.put(c.end())
+    }
+    if !l.live { return }
+    for k in 0..l.sends.len() {
+        let at = l.sends[k].at
+        if l.sends[k].steps[at].sent || l.sent_before(k) { continue }
+        l.sends[k].steps[at].sent = true
+        l.sends[k].until = now + (if l.sends[k].steps[at].kind == "text" { 45 } else { 1200 }) * model.SECOND
+        l.put(l.sends[k].steps[at].line.clone())
+    }
+}
+
+/// A step has its answer. `code` empty when the network took it.
+fn Link.step_done(mut l: Link, k: u64, code: str, why: str, kind: model.ProblemKind) {
+    let at = l.sends[k].at
+    let chat = l.sends[k].chat.clone()
+    if !code.is_empty() {
+        let id = l.sends[k].steps[at].id.clone()
+        if id.is_empty() {
+            if at == 0 {
+                let again = l.sends[k].steps[0].clone()
+                again.sent = false
+                l.keep_failed(key_of(chat, l.sends[k].local), [move again])
+            } else { l.up(.Notice(model.Problem { kind, code: code.clone(), text: why.clone() })) }
+        }
+        if at == 0 { l.sends[k].code = code.clone(); l.sends[k].why = why.clone(); l.sends[k].kind = kind }
+    }
+    if code.is_empty() { let _ = l.failed.remove(key_of(chat, l.sends[k].steps[at].id)) }
+    if code.is_empty() && at == 0 && !l.sends[k].old.is_empty() {
+        let c = cmd("delete_msgs")
+        c.s("chat", chat)
+        c.list("ids", [l.sends[k].old.clone()])
+        c.b("everyone", false)
+        l.put(c.end())
+    }
+    l.sends[k].at += 1
+    if l.sends[k].at < l.sends[k].steps.len() { l.sends[k].until = std.i64.MAX; return }
+    let .Some(o) = l.sends.try_remove(k) else { return }
+    if !o.code.is_empty() { l.answer(o.req, .Problem(model.Problem { kind: o.kind, code: o.code.clone(), text: o.why.clone() })); return }
+    let when = micros(l.times.lookup(key_of(chat, o.first)) ?? 0)
+    l.answer(o.req, .Sent { chat: move chat, local: o.local.clone(), id: o.first.clone(), at: when })
+    l.answer(o.req, .Done)
+}
+
+/// The answer to a send is lost: nothing after it goes out by itself.
+fn Link.lose_send(mut l: Link, k: u64, kind: model.ProblemKind, code: str) {
+    let .Some(o) = l.sends.try_remove(k) else { return }
+    let s = o.steps[o.at]
+    if s.id.is_empty() {
+        let rest = o.steps.slice(o.at, o.steps.len())
+        for x in mut rest { x.sent = false }
+        l.keep_failed(key_of(o.chat, o.local), move rest)
+    } else { l.up(.Delivery { chat: o.chat.clone(), ids: [s.id.clone()], state: if kind == .Unknown { .Unsure } else { .Failed(code.clone()) } }) }
+    l.refuse(o.req, kind, code)
+}
+
+fn Link.keep_failed(mut l: Link, move key: str, move steps: Vec<Step>) {
+    if l.failed.len() >= 500 { l.failed.clear() }
+    l.failed.insert(move key, move steps)
+}
+
+/// The process ended. What it did not answer is unknown; asks for history go again to the next one.
+fn Link.died(mut l: Link) {
+    l.live = false
+    let waits = std.mem.replace(mut l.waits, [])
+    for w in waits { l.expire(w) }
+    for a in mut l.asks { a.sent = false }
+    let k: u64 = 0
+    while k < l.sends.len() {
+        if l.sends[k].steps[l.sends[k].at].sent { l.lose_send(k, .Unknown, "process") } else { k += 1 }
+    }
+    l.next_play = ""
+    if !l.playing.is_empty() { l.playing = ""; l.up(.Player(model.Player {})) }
+}
+
+/// No process and none to come: nothing can wait.
+fn Link.give_up(mut l: Link) {
+    l.died()
+    l.down = true
+    l.wire = []
+    let asks = std.mem.replace(mut l.asks, [])
+    for a in asks { l.refuse(a.req, .Offline, "offline") }
+    while !l.sends.is_empty() { l.lose_send(0, .Offline, "offline") }
+}
+
+/// Stops the sound of this account.
+fn Link.hush(mut l: Link) {
+    l.next_play = ""
+    if !l.playing.is_empty() { l.put(cmd("stop").end()) }
+}
+
+fn Link.start_next(mut l: Link) {
+    let line = std.mem.replace(mut l.next_play, "")
+    if !line.is_empty() { l.put(move line) }
+}

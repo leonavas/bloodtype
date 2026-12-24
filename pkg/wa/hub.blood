@@ -1,0 +1,457 @@
+/// WhatsApp accounts, one process of the bridge for each. No call here waits for anything.
+namespace wa
+
+const MS: u64 = 1000000
+const LINE_MAX: u64 = 33554432
+
+/// Folders as in ARCHITECTURE.md. With `demo`, `helpers/demo/whatsapp.py` takes the place of the
+/// bridge and nothing is written outside `data` and `cache`.
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub demo_args: Vec<str> = [] }
+
+struct Saved { key: str, name: str = "", number: str = "", me: str = "" }
+
+struct Acct {
+    id: model.AccountId
+    key: str
+    link: Link
+    /// None or one.
+    child: Vec<native.Child> = []
+    /// 0: waits for the user.
+    start_at: u64 = 0
+    tries: u32 = 0
+    me_rev: u64 = 0
+    busy: bool = false
+}
+
+/// A process on its way out, or a helper that runs one time.
+struct Leaving { child: native.Child, key: str, step: u32, next: u64, wipe: Vec<str> = [] }
+
+struct Copying { child: native.Child, account: model.AccountId, req: model.RequestId, to: str }
+
+enum Tool { Wanted, Building, Ready(str), Failed(str) }
+
+pub struct Hub {
+    setup: Setup
+    accts: Vec<Acct> = []
+    leaving: Vec<Leaving> = []
+    copying: Vec<Copying> = []
+    saved: Vec<Saved> = []
+    tool: Tool = .Wanted
+    builder: Vec<native.Child> = []
+    /// Clocks of the last call: the protocol counts in UTC microseconds, the window in monotonic ns.
+    now: i64 = 0
+    mono: u64 = 0
+    online: bool = false
+    choked: bool = false
+    out: Vec<model.Envelope> = []
+}
+
+/// The lock lives in the process itself, so it ends with it and not with the app.
+const START: str = r#"umask 077; data=$1; cache=$2; shift 2
+mkdir -p "$data" "$cache" && chmod 700 "$data" "$cache"
+log="$data/bridge.log"
+[ -f "$log" ] && [ "$(stat -c%s "$log")" -gt 5000000 ] && mv -f "$log" "$log.1"
+exec 2>>"$log"
+exec 9>"$data/lock"
+flock -n 9 || { echo '{"t":"locked"}'; exit 4; }
+exec "$@""#
+
+/// Builds the bridge one time for all the accounts, as its own run.sh does for one.
+const BUILD: str = r#"umask 077; here=$1; bindir=$2; go=$3
+mkdir -p "$bindir" "$go"
+exec 2>>"$bindir/build.log"
+exec 9>"$bindir/lock"
+hash=$(cat "$here"/*.go "$here/go.mod" "$here/go.sum" | sha256sum | cut -c1-16)
+bin="$bindir/omawhats-bridge-$hash"
+done_() { printf '{"t":"bin","path":"%s"}\n' "$bin"; exit 0; }
+[ -x "$bin" ] && done_
+flock 9
+[ -x "$bin" ] && done_
+echo '{"t":"build","state":"start"}'
+if command -v mise >/dev/null 2>&1; then set -- mise exec go@1.27.2 -- go
+elif command -v go >/dev/null 2>&1; then set -- go
+else echo '{"t":"build","state":"failed","error":"no_go"}'; exit 3; fi
+if ! (cd "$here" && CGO_ENABLED=0 GOTOOLCHAIN=local GOMODCACHE="$go/mod" GOCACHE="$go/build" GOFLAGS=-modcacherw "$@" build -trimpath -ldflags "-s -w" -o "$bin.tmp" .) >&2; then
+rm -f "$bin.tmp"; echo '{"t":"build","state":"failed","error":"build"}'; exit 3; fi
+mv "$bin.tmp" "$bin"
+find "$bindir" -maxdepth 1 -name 'omawhats-bridge-*' ! -name "${bin##*/}" -delete
+echo '{"t":"build","state":"done"}'
+done_"#
+
+fn good_key(key: str) -> bool {
+    if key.is_empty() || key.len() > 64 { return false }
+    for i in 0..key.len() { let b = key.byte(i); if !(std.text.is_ascii_alnum(b) || b == 45) { return false } }
+    true
+}
+
+fn Hub.data_of(h: Hub, key: str) -> str { "${h.setup.data}/wa/$key" }
+fn Hub.cache_of(h: Hub, key: str) -> str { "${h.setup.cache}/wa/$key" }
+
+pub fn Hub.new(s: Setup) -> Hub needs { std.sys.Fs } {
+    let h = Hub { setup: s.clone() }
+    if s.demo {
+        h.tool = .Ready("")
+        h.saved = [Saved { key: "personal", name: "Marina Duarte" }, Saved { key: "work", name: "Estúdio Lume" }]
+        return h
+    }
+    let raw = try { std.sys.Fs.read_text("${s.config}/whatsapp.json")? } catch { _ => "" }
+    if raw.is_empty() { return h }
+    let doc = try { std.json.Doc.parse_with(raw, std.json.ParseOptions { max_depth: 8 })? } catch { _ => return h }
+    let n = doc.root()
+    if n.get("accounts") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(a) {
+            let key = text(a, "key", 64)
+            if good_key(key) && h.saved.len() < 64 { h.saved.push(Saved { key, name: text(a, "name", NAME_MAX), number: text(a, "number", 40), me: text(a, "me", NAME_MAX) }) }
+        }
+    }
+    h
+}
+
+/// The accounts kept from the last run: key and name.
+pub fn Hub.found(h: Hub) -> Vec<(str, str)> { [(s.key.clone(), if s.name.is_empty() { s.number.clone() } else { s.name.clone() }) for s in h.saved] }
+
+fn Hub.keep(mut h: Hub) needs { std.sys.Fs } {
+    if h.setup.demo { return }
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"accounts\":[")
+    for i in 0..h.saved.len() {
+        let s = h.saved[i]
+        out.push_str(if i > 0 { ",\n{\"key\":" } else { "\n{\"key\":" })
+        std.json.push_str(mut out, s.key)
+        let c = Cmd { b: std.mem.replace(mut out, std.bytes.Bytes.new()) }
+        c.s("name", s.name)
+        c.s("number", s.number)
+        c.s("me", s.me)
+        c.b.push_byte(125)
+        out = c.b
+    }
+    out.push_str("\n]}\n")
+    try {
+        std.sys.Fs.make_dir_all(h.setup.config)?
+        std.sys.Fs.write("${h.setup.config}/whatsapp.json", out.view_of().to_vec())?
+    } catch { _ => h.out.push(model.Envelope.of(model.AccountId { n: 0 }, .Notice(model.Problem { code: "save_accounts" }))) }
+}
+
+/// Makes the key of a new account, to `add` next. Its QR comes as `Event.Conn`.
+pub fn Hub.create(mut h: Hub) -> str needs { std.sys.Fs } {
+    let id = try { std.sys.Fs.read_text("/proc/sys/kernel/random/uuid")? } catch { _ => "" }
+    let key = id.trim()
+    if !good_key(key) { key = "a${h.now}" }
+    h.saved.push(Saved { key: key.clone() })
+    h.keep()
+    key
+}
+
+pub fn Hub.add(mut h: Hub, id: model.AccountId, key: str) {
+    if !good_key(key) || h.accts.any({ a => a.id == id || a.key == key }) { return }
+    let link = Link.new(id, h.data_of(key), h.cache_of(key))
+    link.down = false
+    link.online = h.online
+    link.you = if h.setup.lang.starts_with("pt") { "você" } else { "you" }
+    link.up(.Caps(model.Caps.whatsapp()))
+    let k = h.saved.find_index { s => s.key == key } ?? NONE
+    if k != NONE {
+        let s = h.saved[k]
+        if !s.name.is_empty() || !s.number.is_empty() {
+            link.up(.AccountInfo { name: s.name.clone(), detail: phone(s.number), pic: if s.me.is_empty() { .None } else { .Remote("avatar:${s.me}") }, me: s.me.clone(), url: "", paid: false, admin: false, business: false })
+        }
+    }
+    link.set_conn(.Starting)
+    h.accts.push(Acct { id, key: key.clone(), link: move link, start_at: 1 })
+}
+
+/// Stops an account. With `wipe` it also leaves the phone's list of devices, when it can, and its files go.
+pub fn Hub.remove(mut h: Hub, id: model.AccountId, wipe: bool) needs { native.Sys, std.sys.Fs } {
+    let k = h.accts.find_index { a => a.id == id } ?? NONE
+    if k == NONE { return }
+    let .Some(a) = h.accts.try_remove(k) else { return }
+    let dirs: Vec<str> = if wipe && good_key(a.key) { [h.data_of(a.key), h.cache_of(a.key)] } else { [] }
+    a.link.give_up()
+    h.out.append_move(std.mem.replace(mut a.link.out, []))
+    if wipe {
+        h.saved.retain { s => s.key != a.key }
+        h.keep()
+    }
+    let live = a.link.conn.is_live()
+    if a.child.try_pop() is .Some(c) {
+        let c = move c
+        if wipe && live { c.send(cmd("logout").end()) }
+        h.leaving.push(Leaving { child: move c, key: a.key.clone(), step: 0, next: h.mono + (if wipe && live { 10000 * MS } else { 0 }), wipe: dirs })
+    } else if !dirs.is_empty() { h.erase(move dirs) }
+}
+
+fn Hub.erase(mut h: Hub, move dirs: Vec<str>) needs { native.Sys } {
+    let argv: Vec<str> = ["rm", "-rf", "--"]
+    argv.append_move(move dirs)
+    h.leaving.push(Leaving { child: native.Child.spawn(argv), key: "", step: 9, next: h.mono + 100 * MS })
+}
+
+fn Hub.dismiss(mut h: Hub, k: u64) needs { native.Sys } {
+    if h.accts[k].child.try_pop() is .Some(c) { h.leaving.push(Leaving { child: move c, key: h.accts[k].key.clone(), step: 0, next: h.mono }) }
+}
+
+/// Every descriptor to wait on. It changes after any other call.
+pub fn Hub.fds(h: Hub) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for a in h.accts { for c in a.child { if c.open { out.push(c.fd) } } }
+    for x in h.leaving { if x.child.open { out.push(x.child.fd) } }
+    for x in h.copying { if x.child.open { out.push(x.child.fd) } }
+    for c in h.builder { if c.open { out.push(c.fd) } }
+    out
+}
+
+pub fn Hub.ready(mut h: Hub, fd: i32, now: i64, mono: u64) needs { native.Sys, std.sys.Fs } {
+    h.now = now
+    h.mono = mono
+    for x in mut h.leaving { if x.child.fd == fd { let _ = x.child.lines() } }
+    for x in mut h.copying { if x.child.fd == fd { let _ = x.child.lines() } }
+    h.hear_builder(fd)
+    for k in 0..h.accts.len() {
+        let lines: Vec<str> = []
+        let mine = false
+        for c in mut h.accts[k].child { if c.fd == fd { mine = true; lines = c.lines() } }
+        if !mine { continue }
+        for line in lines {
+            if line.len() > LINE_MAX { continue }
+            if line.starts_with("{\"t\":\"locked\"") {
+                h.accts[k].busy = true
+                h.accts[k].link.set_conn(.Failed { code: "locked" })
+            } else { h.accts[k].link.hear(line, now) }
+        }
+        if h.accts[k].link.conn is .Ready { h.accts[k].tries = 0 }
+        h.after_link(k)
+        break
+    }
+    h.work()
+}
+
+fn Hub.hear_builder(mut h: Hub, fd: i32) needs { native.Sys } {
+    let lines: Vec<str> = []
+    let ended = false
+    for c in mut h.builder { if c.fd == fd { lines = c.lines(); ended = !c.open } }
+    for line in lines {
+        let doc = try { std.json.Doc.parse_with(line, std.json.ParseOptions { max_depth: 4 })? } catch { _ => continue }
+        let n = doc.root()
+        if text(n, "t", 16) == "bin" { h.tool = .Ready(text(n, "path", PATH_MAX)) }
+        if text(n, "state", 16) == "failed" { h.tool = .Failed(text(n, "error", 32)) }
+        for a in mut h.accts { if a.child.is_empty() { a.link.hear(line, h.now) } }
+    }
+    if !ended { return }
+    if h.builder.try_pop() is .Some(c) { h.leaving.push(Leaving { child: move c, key: "", step: 9, next: h.mono }) }
+    if h.tool is .Building {
+        h.tool = .Failed("build")
+        for a in mut h.accts { a.link.set_conn(.Failed { code: "build" }) }
+    }
+    if h.tool is .Failed(_) { for a in mut h.accts { a.start_at = 0; a.link.give_up() } }
+}
+
+/// What a line or a request left to do outside of the protocol.
+fn Hub.after_link(mut h: Hub, k: u64) needs { native.Sys, std.sys.Fs } {
+    if h.accts[k].me_rev != h.accts[k].link.me_rev {
+        h.accts[k].me_rev = h.accts[k].link.me_rev
+        let at = h.saved.find_index { s => s.key == h.accts[k].key } ?? NONE
+        let changed = false
+        if at != NONE {
+            let new = Saved { key: h.accts[k].key.clone(), name: h.accts[k].link.my_name.clone(), number: h.accts[k].link.my_phone.clone(), me: h.accts[k].link.me.clone() }
+            let old = h.saved[at]
+            changed = old.name != new.name || old.number != new.number || old.me != new.me
+            if changed { h.saved[at] = move new }
+        }
+        if changed { h.keep() }
+    }
+    let gone = h.accts[k].child.any { c => !c.open }
+    if gone || h.accts[k].link.restart {
+        let again = h.accts[k].link.restart
+        h.accts[k].link.restart = false
+        h.dismiss(k)
+        h.accts[k].link.died()
+        if h.accts[k].link.logged_out && !again {
+            h.accts[k].start_at = 0
+            h.accts[k].link.give_up()
+        } else {
+            let n = std.num.min(h.accts[k].tries + 1, 5)
+            h.accts[k].tries = n
+            h.accts[k].start_at = h.mono + std.num.min(1000 << n.to_u64(), 30000) * MS
+            if h.accts[k].busy { h.accts[k].busy = false } else if !(h.accts[k].link.conn is .Replaced) { h.accts[k].link.set_conn(if n >= 4 { .Failed { code: "process" } } else { .Offline }) }
+        }
+    }
+    let copies = std.mem.replace(mut h.accts[k].link.copies, [])
+    for c in copies {
+        h.copying.push(Copying { child: native.Child.spawn(["cp", "--reflink=auto", "--no-preserve=mode", "--", c.from.clone(), c.to.clone()]), account: h.accts[k].id, req: c.req, to: c.to.clone() })
+    }
+}
+
+fn Hub.start(mut h: Hub, k: u64) needs { native.Sys } {
+    let key = h.accts[k].key.clone()
+    if h.leaving.any({ x => x.key == key }) { h.accts[k].start_at = h.mono + 100 * MS; return }
+    if h.tool is .Wanted {
+        h.tool = .Building
+        h.builder.push(native.Child.spawn(["sh", "-c", BUILD, "sh", "${h.setup.helpers}/whatsapp/bridge", "${h.setup.data}/bin", "${h.setup.cache}/go"]))
+    }
+    if h.tool is .Building { h.accts[k].start_at = h.mono + 200 * MS; return }
+    let .Ready(bin) = h.tool.clone() else { h.accts[k].start_at = 0; return }
+    let data = h.data_of(key)
+    let cache = h.cache_of(key)
+    let argv: Vec<str> = ["sh", "-c", START, "sh", data.clone(), cache.clone()]
+    if h.setup.demo {
+        argv.append_move(["python3", "-u", "-I", "${h.setup.helpers}/demo/whatsapp.py", "--account", if key == "work" { "work" } else { "personal" }])
+        if key != "work" && key != "personal" { argv.append_move(["--pairing", "--pair-after", "8"]) }
+        argv.append_move(h.setup.demo_args.clone())
+    } else { argv.push(bin) }
+    argv.push(data)
+    argv.push(cache)
+    h.accts[k].start_at = 0
+    let c = native.Child.spawn(argv)
+    if !c.open {
+        h.accts[k].tries = std.num.min(h.accts[k].tries + 1, 5)
+        h.accts[k].start_at = h.mono + 5000 * MS
+        h.accts[k].link.set_conn(.Failed { code: "process" })
+        return
+    }
+    h.accts[k].child.push(move c)
+    h.accts[k].link.down = false
+    if !(h.accts[k].link.conn is .Replaced) { h.accts[k].link.set_conn(.Starting) }
+    h.accts[k].link.tell_presence()
+}
+
+/// Starts what is due and sends what waits.
+fn Hub.work(mut h: Hub) needs { native.Sys, std.sys.Fs } {
+    h.choked = false
+    for k in 0..h.accts.len() {
+        if h.accts[k].child.is_empty() && h.accts[k].start_at != 0 && h.accts[k].start_at <= h.mono { h.start(k) }
+        let has = !h.accts[k].child.is_empty()
+        if !has { continue }
+        let wire = std.mem.replace(mut h.accts[k].link.wire, [])
+        let gone = false
+        for c in mut h.accts[k].child {
+            for line in wire { c.send(line) }
+            if c.flush() { h.choked = true }
+            gone = !c.open
+        }
+        if gone { h.after_link(k) }
+    }
+    let k: u64 = 0
+    while k < h.copying.len() {
+        let r = native.Sys.reap(h.copying[k].child.pid)
+        if r < 0 && h.copying[k].child.pid != 0 { k += 1; continue }
+        let .Some(c) = h.copying.try_remove(k) else { break }
+        c.child.close()
+        h.out.push(model.Envelope.answer(c.account, c.req, if r == 0 { .Reply(.Saved { path: c.to.clone() }) } else { .Problem(model.Problem { code: "save" }) }))
+    }
+    k = 0
+    while k < h.leaving.len() {
+        if h.leaving[k].child.pid == 0 || native.Sys.reap(h.leaving[k].child.pid) >= 0 {
+            let .Some(x) = h.leaving.try_remove(k) else { break }
+            x.child.close()
+            if !x.wipe.is_empty() { h.erase(move x.wipe) }
+            continue
+        }
+        let _ = h.leaving[k].child.flush()
+        if h.leaving[k].next <= h.mono {
+            let step = h.leaving[k].step
+            // First its input ends, so it can stop the player and leave; then it is told; then it is made to.
+            if step == 0 { native.Sys.finish_write(h.leaving[k].child.fd) } else if step == 1 { native.Sys.kill(h.leaving[k].child.pid, 15) } else if step == 2 { native.Sys.kill(h.leaving[k].child.pid, 9) }
+            if step < 3 { h.leaving[k].step += 1; h.leaving[k].next = h.mono + 2000 * MS } else { h.leaving[k].next = h.mono + 100 * MS }
+        }
+        k += 1
+    }
+}
+
+pub fn Hub.tick(mut h: Hub, now: i64, mono: u64) needs { native.Sys, std.sys.Fs } {
+    h.now = now
+    h.mono = mono
+    for k in 0..h.accts.len() {
+        h.accts[k].link.tick(now)
+        h.after_link(k)
+    }
+    h.work()
+}
+
+/// When to call `tick`, in monotonic ns. 0 for no need.
+pub fn Hub.deadline(h: Hub) -> u64 {
+    let best = std.u64.MAX
+    for a in h.accts {
+        if a.child.is_empty() && a.start_at != 0 { best = std.num.min(best, a.start_at) }
+        let due = a.link.due()
+        if due != 0 { best = std.num.min(best, h.mono + std.num.clamp(due - h.now, 0, 86400000000).to_u64() * 1000) }
+    }
+    if h.choked { best = std.num.min(best, h.mono + 10 * MS) }
+    if !h.copying.is_empty() { best = std.num.min(best, h.mono + 50 * MS) }
+    if !h.leaving.is_empty() { best = std.num.min(best, h.mono + 100 * MS) }
+    if best == std.u64.MAX { 0 } else { std.num.max(best, 1) }
+}
+
+pub fn Hub.send(mut h: Hub, move r: model.Request, now: i64, mono: u64) needs { native.Sys, std.sys.Fs } {
+    h.now = now
+    h.mono = mono
+    let k = h.accts.find_index { a => a.id == r.account } ?? NONE
+    if k == NONE {
+        h.out.push(model.Envelope.answer(r.account, r.id, .Problem(model.Problem { kind: .Offline, code: "no_account" })))
+        return
+    }
+    if r.command is .Connect {
+        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced
+        if stuck {
+            if h.tool is .Failed(_) { h.tool = .Wanted }
+            h.dismiss(k)
+            h.accts[k].link.down = false
+            h.accts[k].link.logged_out = false
+            h.accts[k].tries = 0
+            h.accts[k].start_at = 1
+            h.accts[k].link.set_conn(.Starting)
+        }
+    }
+    if r.command is .Play { .. } { h.silence(.Some(r.account)) }
+    h.accts[k].link.ask(r, now)
+    h.after_link(k)
+    h.work()
+}
+
+/// Stops the sound of every account but one. Call it when another network starts to play.
+pub fn Hub.silence(mut h: Hub, except: Option<model.AccountId>) {
+    for a in mut h.accts { if except != .Some(a.id) { a.link.hush() } }
+}
+
+/// What came up since the last call, in order for each account.
+pub fn Hub.take(mut h: Hub) -> Vec<model.Envelope> {
+    let out = std.mem.replace(mut h.out, [])
+    for a in mut h.accts { a.link.flush_people(); out.append_move(std.mem.replace(mut a.link.out, [])) }
+    out
+}
+
+/// People see you online while the window has the focus. Idle time does not count, as in omawhats.
+pub fn Hub.focus(mut h: Hub, on: bool, _idle_secs: u64) {
+    let online = on
+    if online == h.online { return }
+    h.online = online
+    for a in mut h.accts { a.link.online = online; if !a.child.is_empty() { a.link.tell_presence() } }
+}
+
+/// Shows a notification of the desktop through an account's process. `exec` runs on a click.
+pub fn Hub.notify(mut h: Hub, id: model.AccountId, title: str, body: str, icon: str, exec: Vec<str>) {
+    for a in mut h.accts {
+        if a.id != id { continue }
+        let argv = std.bytes.Bytes.new()
+        argv.push_byte(91)
+        for i in 0..exec.len() { if i > 0 { argv.push_byte(44) }; std.json.push_str(mut argv, exec[i]) }
+        argv.push_byte(93)
+        let c = cmd("notify")
+        c.s("app", "WhatsApp")
+        c.s("title", title)
+        c.s("text", body)
+        c.s("icon", icon)
+        if !exec.is_empty() { c.s("exec", argv.into_str_lossy()) }
+        a.link.put(c.end())
+    }
+}
+
+/// For the end of the app. The processes see their input end, and leave by themselves.
+pub fn Hub.close(mut h: Hub) needs { native.Sys } {
+    for a in mut h.accts { for c in mut a.child { let _ = c.flush(); native.Sys.finish_write(c.fd); c.close() } }
+    for x in mut h.leaving { if x.child.fd >= 0 { native.Sys.finish_write(x.child.fd) }; x.child.close() }
+    for c in mut h.builder { c.close() }
+    h.accts = []
+    h.leaving = []
+    h.builder = []
+}
