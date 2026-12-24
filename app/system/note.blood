@@ -46,7 +46,7 @@ pub fn said(m: model.Message, l: bloody.base.Lang, most: u64) -> str {
 pub fn clip(s: str, most: u64) -> str { if s.len() <= most { s.replace("\n", " ") } else { "${s[0..s.floor_char_boundary(most)].clone().replace("\n", " ")}…" } }
 
 /// Several accounts of the same network: a notification must say which one.
-fn whose(st: store.Store, a: model.AccountId) -> str { if bloody.base.twins(st, a) { " · ${st.account(a).info.name}" } else { "" } }
+fn whose(st: store.Store, a: model.AccountId) -> str { if bloody.base.twins(st, a) { " · ${bloody.base.label(st, a)}" } else { "" } }
 
 fn face(st: store.Store, c: bloody.base.Ctx, slot: u64, person: str, name: str) -> bloody.os.Face {
     let a = st.chats[slot].chat.key.account

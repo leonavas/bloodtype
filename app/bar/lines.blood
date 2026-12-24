@@ -47,7 +47,7 @@ fn state(_s: State, st: store.Store, c: bloody.base.Ctx, look: bloody.os.Look) -
         if !(on && a.pause.by_user) { all = false }
         let j = bloody.os.Json.object()
         j.s("key", a.info.key)
-        j.s("name", if a.info.name.is_empty() { bloody.base.net_name(bloody.base.net(st, a.info.id)) } else { a.info.name.clone() })
+        j.s("name", if a.info.name.is_empty() { bloody.base.net_name(bloody.base.net(st, a.info.id)) } else { bloody.base.label(st, a.info.id) })
         j.s("net", net_word(a.info.network))
         j.b("live", a.conn.is_live())
         j.b("needsYou", a.conn.needs_user())
@@ -86,7 +86,7 @@ fn status(s: State, st: store.Store, c: bloody.base.Ctx) -> str {
         if a.gone { continue }
         if !(a.pause.by_user && a.pause.is_on(st.now)) { all = false }
         let k = bloody.os.Json.object()
-        k.s("key", a.info.key); k.s("name", a.info.name); k.s("net", net_word(a.info.network)); k.b("live", a.conn.is_live())
+        k.s("key", a.info.key); k.s("name", bloody.base.label(st, a.info.id)); k.s("net", net_word(a.info.network)); k.b("live", a.conn.is_live())
         accounts.push(k.end())
     }
     j.b("signedIn", !accounts.is_empty())
@@ -167,7 +167,7 @@ fn put_face(mut j: bloody.os.Json, st: store.Store, c: bloody.base.Ctx, slot: u6
     let i = kit.pick(w.id, c.t.plates.len())
     j.s("plate", bloody.system.web(c.t.plates[i]))
     j.s("ink", bloody.system.web(c.t.plate_inks[i]))
-    if bloody.base.twins(st, x.key.account) { j.s("account", st.account(x.key.account).info.name) }
+    if bloody.base.twins(st, x.key.account) { j.s("account", bloody.base.label(st, x.key.account)) }
 }
 
 /// The messages with their author, only where it changes and never in a chat with that person.

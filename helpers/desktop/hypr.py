@@ -160,7 +160,7 @@ class Window:
         if op == "toggle":
             if not mapped:
                 return self.launch(self.o["foreground"])
-            if self.active() if self.h.on else focused:
+            if (self.told and self.told[1] and self.active()) if self.h.on else focused:
                 if not self.o["hide"]:
                     return self.do("show", mapped, focused)
                 if not self.h.on:
@@ -294,7 +294,7 @@ class Window:
     # ---- what Hyprland says
     def heard(self, name, data):
         if name == "activewindowv2":
-            if ("0x" + data.strip() == self.address) != self.active_told:
+            if ("0x" + data.strip() == self.address and self.told and self.told[1]) != self.active_told:
                 name = "focus"
             a = "0x" + data.strip()
             if len(a) > 2 and a != self.address:
@@ -333,7 +333,7 @@ class Window:
                     shown = shown or at in ((m.get("activeWorkspace") or {}).get("name"), (m.get("specialWorkspace") or {}).get("name"))
             except (OSError, ValueError):
                 shown = True
-        self.active_told = bool(c) and self.active()
+        self.active_told = bool(c) and shown and self.active()
         now = (parked, shown, self.active_told)
         if now != self.told:
             self.told = now
