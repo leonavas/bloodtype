@@ -1,6 +1,6 @@
 # Plano e estado
 
-Retomada: leia PRODUCT.md, DESIGN.md, este arquivo e depois só os docs da fatia atual.
+Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só os docs da fatia atual.
 
 ## Onda 0: reconhecimento (em andamento)
 - [x] docs/features/whatsapp.md (690 linhas) e whatsapp-bridge.md (42 comandos)
@@ -8,7 +8,7 @@ Retomada: leia PRODUCT.md, DESIGN.md, este arquivo e depois só os docs da fatia
 - [ ] helpers/demo: bridge e transport falsos, com dados inventados
 - [x] docs/features/slack.md (1112 linhas)
 - [x] docs/features/slack-core.md (101 métodos, 55 eventos)
-- [ ] docs/blood/cookbook.md e capabilities.md (spike/)
+- [x] docs/blood/cookbook.md e capabilities.md; workspace Blood na raiz, spike/ com exemplos
 - [x] PRODUCT.md e DESIGN.md v1
 
 - [x] helpers/slack: transport e login próprios, testados offline
@@ -16,9 +16,14 @@ Retomada: leia PRODUCT.md, DESIGN.md, este arquivo e depois só os docs da fatia
 ## Matriz
 `docs/features/status.tsv` liga cada linha dos inventários a uma fatia. `tools/matrix.py report|list|set`. Uma fatia fecha quando não sobra `todo` nem `done`, só `ok` (validado no demo) ou `na` com nota.
 
-## Próximo
-1. Contrato de módulos em Blood, a partir do cookbook.
-2. F00-base sozinha. Depois fatias em paralelo, cada agente com seus arquivos.
+## Onda 1: base (em andamento)
+- [ ] pkg/model e pkg/store, depois pkg/wa (agente dados)
+- [ ] pkg/slack (depois que pkg/model existir)
+- [ ] pkg/kit, app/shell, i18n, lista colapsável, rodapé (agente kit)
+- [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
+
+## Onda 2: fatias F02 a F15 em paralelo
+Cada fatia: implementar, tirar PNG no demo em tema escuro e claro, revisar com impeccable delight e polish, corrigir, marcar ok.
 
 ## Decisões
 - Defeitos do omaslack que corrigimos: aba Arquivadas do Later vazia, "Convidar pessoas" que ignora o workspace escolhido, menção a grupo que mostra o id cru.

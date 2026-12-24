@@ -1,0 +1,53 @@
+# Arquitetura
+
+## Fluxo
+```
+helpers (Go, Python) --JSON lines--> adapter --model.Event--> store --> views (draw puro)
+views --Msg--> app.on --model.Command--> adapter --JSON lines--> helper
+```
+A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: pergunta `caps`. A rede só decide forma do portrait, selo e estilo da conversa (balão ou linha).
+
+## Pacotes
+| Pacote | Dono de | Pode depender de |
+|---|---|---|
+| pkg/ui, pkg/abi | cópia do Blood v0.0.22 com patches; mudanças só via patches/ | - |
+| pkg/native | shim C: processos, watch, instância única | - |
+| pkg/rich, pkg/feed | texto misto; lista de conversa | ui |
+| pkg/omarchy | paleta, fonte, pasta do tema | ui |
+| pkg/model | tipos e nada mais: Account, Chat, Person, Message, conteúdo, Caps, Event, Command, chaves | - |
+| pkg/store | estado em memória, redutor de Event, seletores (inbox, badges, busca local), sem IO | model |
+| pkg/wa | adapter do bridge | model, native |
+| pkg/slack | adapter do transport: API, socket, mrkdwn, Block Kit, rascunhos | model, native |
+| pkg/kit | tokens de tema, ícones, portrait, botão, menu, modal, tooltip, campo, toast, scroll, motion | ui, rich, omarchy |
+| app | main, shell, uma pasta por view, i18n, configurações | todos |
+| helpers/ | processos de rede e os falsos de demo | - |
+
+## Regras de dados
+- Chave de conversa: (conta, id nativo). Chave de mensagem: (conversa, id nativo). Nunca só o id nativo.
+- Conteúdo de mensagem é uma lista de blocos tipados, comum às duas redes. O que só uma rede tem é uma variante a mais, não um campo solto em JSON.
+- Texto é uma árvore de spans tipados. Offsets em bytes UTF-8; a conversão de UTF-16 fica no adapter.
+- Histórico por conversa é uma lista de spans contíguos, para buraco nunca parecer histórico completo.
+- Envio otimista: id local, estados pendente, enviado, entregue, lido, falhou. Escrita com resposta perdida vira "incerto" e não repete sozinha.
+- Uma fila de envio por conversa ou thread.
+- Todo dado da rede tem limite de tamanho e profundidade no adapter. Link só abre http, https, mailto e tel.
+- Credencial nunca entra em log, argv, estado da UI nem pacote que não seja o adapter.
+
+## Regras de UI
+- `draw` puro; efeito só no laço ou em `on`.
+- Cada view é um módulo com State, Msg, draw e on próprios. O app só embrulha as mensagens.
+- Cor, raio, espaço, fonte e duração só de `kit.Theme`. Nenhum hex fora de pkg/kit e pkg/omarchy.
+- Todo texto de tela passa pelo i18n, em pt-BR e en.
+- Linha de lista usa `row_rev`; rev inclui tema, hover e seleção.
+- Parado custa zero CPU.
+
+## Demo
+`bloody-chat --demo` usa helpers/demo e pastas temporárias, e nunca toca em config, cache ou keyring reais. `--script` roda sem janela e tira PNG (ver docs/blood/cookbook.md).
+
+## Dados do app
+`$XDG_CONFIG_HOME/bloody-chat` (contas sem segredo, preferências), `$XDG_DATA_HOME/bloody-chat/wa/<conta>`, `$XDG_CACHE_HOME/bloody-chat/<rede>/<conta>`, `$XDG_RUNTIME_DIR/bloody-chat` (socket, perfil do login).
+
+## Trabalho em paralelo
+- Cada agente só escreve nas pastas da sua fatia. Mudança em pkg/model ou pkg/kit de outro dono é pedida, não feita.
+- Só o coordenador commita e altera PLAN.md. O agente marca `tools/matrix.py set done` nas linhas que fez; `ok` só depois da validação.
+- Use `blood --db /tmp/bloody-db-<fatia>` para não disputar o banco do compilador.
+- Verificações independentes rodam ao mesmo tempo, e cada script de checagem termina em cerca de um minuto.
