@@ -582,7 +582,7 @@ W-580	F12-sistema	done
 W-581	F12-sistema	done	
 W-582	F12-sistema	done	
 W-583	F12-sistema	done	
-W-584	F12-sistema	done	
+W-584	F12-sistema	done	a pausa local é salva em settings.json; a volta dela após reiniciar não foi testada com conta real
 W-585	F12-sistema	done	
 W-586	F12-sistema	done	
 W-587	F12-sistema	done	
@@ -1612,7 +1612,7 @@ S-920	F12-sistema	done
 S-921	F12-sistema	done	
 S-922	F12-sistema	done	
 S-923	F12-sistema	na	o ajuste antigo de som do omaslack nunca existiu neste app
-S-924	F12-sistema	todo	
+S-924	F12-sistema	na	este app não tem modo só de leitura
 S-925	F12-sistema	done	
 S-926	F13-barra	done	
 S-927	F13-barra	done	
