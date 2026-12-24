@@ -1,18 +1,37 @@
 /// Adding an account, and signing in again: QR code, phone code, Slack in the browser.
 namespace bloody.login
 
-pub enum Show { Choose, Account(model.AccountId) }
+pub enum Show {
+    Choose
+    /// This account must sign in again.
+    Account(model.AccountId)
+    /// The accounts, or one of them.
+    Manage(Option<model.AccountId>)
+}
 
 pub struct State { at: Option<Show> = .None }
-pub enum Msg { Shut }
+pub enum Msg { Shut, Add }
 
 pub fn open(s: State) -> bool { s.at.is_some() }
 pub fn shut(mut s: State) { s.at = .None }
 pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { s.at = .Some(move x) }
 
-pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { match move m { .Shut => s.at = .None } }
+pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { match move m { .Shut => s.at = .None, .Add => s.at = .Some(.Choose) } }
 pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
 pub fn due(_s: State) -> u64 { 0 }
+
+/// The first account is not ready yet: `welcome` takes the place of the columns.
+pub fn first(_s: State, st: store.Store) -> bool { bloody.rail.accounts(st).is_empty() }
+pub fn welcome(_s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    v.col("welcome", ui.Box { h: .Fill }) { mut v =>
+        kit.empty(mut v, c.t, "e", .ChatsCircle, l.t("Slack and WhatsApp in one place", "Slack e WhatsApp em um só lugar"), l.t("Add the first account to begin.", "Adicione a primeira conta para começar.")) { mut v =>
+            kit.button(mut v, c.t, "add", l.t("Add account", "Adicionar conta"), kit.Btn { kind: .Primary, icon: .Some(.Plus) }, .Add)
+        }
+    }
+}
+/// Over the list, when an account needs the user. Draws nothing when all is well.
+pub fn strip(_s: State, _st: store.Store, _c: bloody.base.Ctx, _w: f32, mut _v: ui.View<Msg>) {}
 
 pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     if s.at.is_none() { return }
