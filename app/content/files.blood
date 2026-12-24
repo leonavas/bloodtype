@@ -1,5 +1,36 @@
 /// Photos, videos, voice notes, stickers, documents and snippets.
 namespace bloody.content
 
-fn files_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) -> Extent { plain_measure(mut v, b, e, c) }
-fn files_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) { plain_draw(mut v, b, e, c) }
+/// Loops on its own: a GIF of the phone, which is a video without sound, or a sticker that moves.
+fn loops(f: model.File) -> bool { f.kind == .Gif || (f.kind is .Sticker | .Image) && f.animated }
+
+fn loop_size(f: model.File, e: Env) -> ui.Size {
+    if f.kind == .Sticker { return ui.Size { w: 160.0, h: 160.0 } }
+    if f.w == 0 || f.h == 0 { return ui.Size { w: std.num.min(e.w, 320.0), h: 220.0 } }
+    let k = std.num.min(std.num.min(e.w, 330.0) / f.w.to_f32(), 360.0 / f.h.to_f32())
+    ui.Size { w: std.f32.round(f.w.to_f32() * k), h: std.f32.round(f.h.to_f32() * k) }
+}
+
+fn looping<M>(mut v: ui.View<M>, f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let z = loop_size(f, e)
+    let ready: Option<str> = if st.fetch(e.account, f.id) is .Ready(p) { .Some(p) } else { .None }
+    v.stack("loop", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: if f.kind == .Sticker { .None } else { .Some(ui.Color.mix_srgb(e.ground, c.t.ink, 0.07)) }, radius: 10.0, clip_children: true }) }) { mut v =>
+        if ready is .Some(p) {
+            if c.films.frame(.Loop, p, z.w, z.h) is .Some((id, _, _)) { v.image("f", z, id) }
+            v.rect("w", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
+            if !c.t.reduced { bloody.film.wish(mut v, .Loop, p, z.w, z.h, e.msg) }
+        } else if st.fetch(e.account, f.id) is .Idle {
+            v.rect("auto", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) })
+            kit.wish_remote(mut v, e.account.n, f.id)
+        }
+    }
+}
+
+fn files_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) -> Extent {
+    if b is .File(f) { if loops(f) { let z = loop_size(f, e); return Extent { w: z.w, h: z.h } } }
+    plain_measure(mut v, b, e, c)
+}
+fn files_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, _s: State, st: store.Store, c: bloody.base.Ctx) {
+    if b is .File(f) { if loops(f) { looping(mut v, f, e, st, c); return } }
+    plain_draw(mut v, b, e, c)
+}
