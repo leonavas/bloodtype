@@ -18,12 +18,13 @@ fn latest(st: store.Store, move slots: Vec<u64>) -> Vec<u64> {
     slots
 }
 
-fn State.fill_forward(mut s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) {
+fn State.fill_forward(mut s: State, from: model.ChatKey, st: store.Store, c: bloody.base.Ctx) {
     let l = c.l
+    let a = from.account
     let q = s.text(0)
     s.rows = []
     if q.is_empty() {
-        let all = latest(st, [i for i in 0..st.chats.len() if takes(st, i, a)])
+        let all = latest(st, [i for i in 0..st.chats.len() if takes(st, i, a) && st.chats[i].chat.key != from])
         for k in 0..std.num.min(all.len(), 200) {
             if k == 0 { s.rows.push(.Title(l.t("Recent", "Recentes"))) }
             if k == 5 { s.rows.push(.Title(l.t("Conversations", "Conversas"))) }
@@ -131,7 +132,7 @@ fn row_name(r: Row, st: store.Store, chans: Vec<model.Chat>) -> str {
         .Person(p) => st.person_name(st.accounts[st.people[p].account].info.id, st.people[p].person.id, "")
         .Chat(i) => bloody.base.title(st, i)
         .Known(i) => "#${chans[i].name}"
-        .Number(n) => bloody.base.phone(n)
+        .Number(n) => number(n)
         .Title(s) => s.clone()
         .Choice(_) => ""
     }
@@ -147,7 +148,7 @@ fn State.row_line(s: State, r: Row, st: store.Store, c: bloody.base.Ctx) -> str 
             let a = st.accounts[x.account].info.id
             let name = st.person_name(a, x.person.id, "")
             let real = if x.person.real_name != name { x.person.real_name.clone() } else { "" }
-            (a, if !x.person.title.is_empty() { if real.is_empty() { x.person.title.clone() } else { "$real · ${x.person.title}" } } else if !real.is_empty() { real } else if !x.person.phone.is_empty() { bloody.base.phone(x.person.phone) } else { "" })
+            (a, if !x.person.title.is_empty() { if real.is_empty() { x.person.title.clone() } else { "$real · ${x.person.title}" } } else if !real.is_empty() { real } else if !x.person.phone.is_empty() { number(x.person.phone) } else { "" })
         }
         .Chat(i) => {
             let x = st.chats[i].chat
@@ -411,3 +412,6 @@ fn State.drop(mut s: State, i: u64, st: store.Store, c: bloody.base.Ctx, mut out
     s.err = ""
     s.fill(st, c)
 }
+
+/// A phone in groups, from digits or from words that have groups already.
+fn number(s: str) -> str { let d = ""; for x in s.chars() { if x >= '0' && x <= '9' { d.push_char(x) } }; bloody.base.phone(d) }

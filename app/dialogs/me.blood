@@ -18,7 +18,7 @@ fn State.lines_of(_s: State, id: model.AccountId, st: store.Store, c: bloody.bas
     if a.conn.needs_user() { out.push(Line { act: .SignIn, icon: .SignIn, label: l.t("Sign in again", "Entrar de novo"), ink: 1 }) }
     if caps.set_presence { let away = a.presence == .Away; out.push(Line { act: .Presence(!away), icon: .CircleHalf, label: if away { l.t("Set yourself as active", "Ficar ativo") } else { l.t("Set yourself as away", "Ficar ausente") } }) }
     let paused = a.pause.is_on(st.now)
-    out.push(Line { act: .Pause, icon: if paused { .BellSlash } else { .BellZ }, label: if paused { l.t("Notifications paused", "Notificações pausadas") } else { l.t("Pause notifications", "Pausar notificações") }, hint: if paused && a.pause.until > 0 { c.now.until(a.pause.until / US) } else { "" }, ink: if paused { 2 } else { 0 }, more: true })
+    out.push(Line { act: .Pause, icon: if paused { .BellSlash } else { .BellZ }, label: if paused { l.t("Paused", "Em pausa") } else { l.t("Pause notifications", "Pausar notificações") }, hint: if paused && a.pause.until > 0 { c.now.until(a.pause.until / US) } else { "" }, ink: if paused { 2 } else { 0 }, more: true })
     out.push(Line { act: .Profile, icon: .UserCircle, label: l.t("Profile", "Perfil"), hint: "Ctrl+Alt+P", rule: true })
     if caps.edit_name || caps.edit_about { out.push(Line { act: .Edit, icon: .PencilSimple, label: l.t("Edit profile", "Editar perfil") }) }
     out.push(Line { act: .Settings, icon: .GearSix, label: l.t("Settings", "Configurações"), hint: "Ctrl+," })
@@ -317,7 +317,7 @@ fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.C
             s.field(0, mut v, c, kit.Field { label: if info.business { l.t("Business name", "Nome da empresa") } else { l.t("Name", "Nome") }, disabled: info.business, error: if s.f[0].value.trim().is_empty() { l.t("Your name can't be empty.", "O nome não pode ficar vazio.") } else { s.over(0, limits[0], l) }, hint: s.left(0, 25, 1) })
             let p = st.profile(a, info.me, "")
             s.field(1, mut v, c, kit.Field { label: l.t("About", "Recado"), loading: p.is_none() && s.err.is_empty(), placeholder: if p.is_none() { l.t("Loading…", "Carregando…") } else { l.t("A few words about you", "Algumas palavras sobre você") }, error: s.over(1, limits[1], l), hint: s.left(1, 139, 1) })
-            if !info.detail.is_empty() { fact(mut v, c, "tel", .Phone, bloody.base.phone(info.detail), l.t("Your number. Click to copy it.", "Seu número. Clique para copiar."), .Some(.Other(5))) }
+            if !info.detail.is_empty() { fact(mut v, c, "tel", .Phone, number(info.detail), l.t("Your number. Click to copy it.", "Seu número. Clique para copiar."), .Some(.Other(5))) }
         }
         oops(s, c, mut v)
         foot(mut v, c, Yes { label: l.t("Save changes", "Salvar"), off: bad || s.changes(a, st).is_empty(), busy: s.busy }, only)

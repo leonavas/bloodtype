@@ -183,7 +183,7 @@ fn State.fill(mut s: State, st: store.Store, c: bloody.base.Ctx) {
     s.seen = st.rev
     let .Some(x) = s.at else { return }
     match x {
-        .Forward { chat, .. } => s.fill_forward(chat.account, st, c)
+        .Forward { chat, .. } => s.fill_forward(chat, st, c)
         .NewChat => s.fill_new(st, c)
         .AddPeople(k) => s.fill_people(k.account, st)
         .Browse(a) => s.fill_browse(a, st)
@@ -344,11 +344,11 @@ fn trouble(l: bloody.base.Lang, p: model.Problem) -> str {
 }
 
 fn count(s: str) -> u64 { let n: u64 = 0; for _c in s.chars() { n += 1 }; n }
-/// The first `max` letters.
+/// The first `max` letters, and a mark when there are more.
 fn cut(s: str, max: u64) -> str {
     let out = ""
     let n: u64 = 0
-    for x in s.chars() { if n == max { break }; out.push_char(x); n += 1 }
+    for x in s.chars() { if n == max { out.push("…"); break }; out.push_char(x); n += 1 }
     out
 }
 

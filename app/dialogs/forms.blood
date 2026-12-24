@@ -129,7 +129,7 @@ fn State.other(mut s: State, k: u64, st: store.Store, c: bloody.base.Ctx, mut ou
                 2 => s.path = ""
                 3 => if st.find_person(model.PersonKey.new(a, info.me)) is .Some(p) { let q = st.people[p].person; out.push(.Look(.Photo { account: a, pic: if q.photo.is_some() { q.photo.clone() } else { q.pic.clone() }, title: st.person_name(a, info.me, "") })) }
                 4 => out.push(.Dialog(.Confirm { title: l.t("Remove your photo?", "Remover sua foto?"), text: l.t("People see your initials in its place.", "As pessoas passam a ver suas iniciais."), yes: l.t("Remove", "Remover"), danger: true, msg: .None, asks: [.Do { account: a, command: .SetMe(.NoPhoto) }, bloody.base.toast(l.t("Profile photo removed", "Foto do perfil removida"))] }))
-                5 => { out.push(.Copy(bloody.base.phone(info.detail))); out.push(bloody.base.toast(l.t("Number copied", "Número copiado"))) }
+                5 => { out.push(.Copy(number(info.detail))); out.push(bloody.base.toast(l.t("Number copied", "Número copiado"))) }
                 _ => {}
             }
         }
@@ -209,7 +209,7 @@ fn State.finished(mut s: State, k: u64, move r: Option<model.Reply>, st: store.S
         .EditChat(_) | .EditMe(_) => { if s.page > 0 { return }; if !s.err.is_empty() { s.busy = false; return }; out.push(bloody.base.toast(if x is .EditMe(_) { l.t("Profile updated", "Perfil atualizado") } else { l.t("Channel updated", "Canal atualizado") })) }
         .Status(_) => out.push(bloody.base.toast(if s.text(0).is_empty() && s.emoji.is_none() { l.t("Status cleared", "Status limpo") } else { l.t("Status updated", "Status atualizado") }))
         .AddPeople(k) => out.push(bloody.base.toast(if s.picks.len() == 1 { l.t("${row_name(s.picks[0], st, s.chans)} was added", "${row_name(s.picks[0], st, s.chans)} entrou") } else { l.t("${s.picks.len()} people were added", "${s.picks.len()} pessoas entraram") }))
-        .Remind(_) => out.push(bloody.base.toast(l.t("Reminder set for ${day_name(c, s.day)}, ${c.now.clock(moment(c, s.day, s.mins))}", "Lembrete criado: ${std.text.lower(day_name(c, s.day))}, ${c.now.clock(moment(c, s.day, s.mins))}")))
+        .Remind(_) => out.push(bloody.base.toast(l.t("Reminder set for ${mid(c, s.day)}, ${c.now.clock(moment(c, s.day, s.mins))}", "Lembrete criado: ${mid(c, s.day)}, ${c.now.clock(moment(c, s.day, s.mins))}")))
         .Schedule(o) => {
             out.push(.Draft { place: o.place.clone(), text: model.Rich {}, reply: "" })
             out.push(.Toast { text: l.t("Message scheduled", "Mensagem agendada"), tone: .Quiet, undo: .Some((l.t("See", "Ver"), [.Go { account: .Some(o.place.chat.account), place: .Drafts }])) })

@@ -33,6 +33,8 @@ fn day_name(c: bloody.base.Ctx, day: i64) -> str {
     let w = bloody.base.civil(day * 86400, 0).weekday
     match w { 0 => c.l.t("Sunday", "Domingo"), 1 => c.l.t("Monday", "Segunda"), 2 => c.l.t("Tuesday", "Terça"), 3 => c.l.t("Wednesday", "Quarta"), 4 => c.l.t("Thursday", "Quinta"), 5 => c.l.t("Friday", "Sexta"), _ => c.l.t("Saturday", "Sábado") }
 }
+/// The day inside a sentence.
+fn mid(c: bloody.base.Ctx, day: i64) -> str { let n = day_name(c, day); if c.l == .Pt || day - local(c).number < 2 { std.text.lower(n) } else { n } }
 fn month_name(c: bloody.base.Ctx, month: u64) -> str {
     let en = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
     let pt = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
@@ -121,12 +123,12 @@ fn State.when(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.
         if !(x is .Pause(_)) {
             v.row("ready", ui.Box { gap: 6.0 }) { mut v =>
                 if x is .Remind(_) {
-                    kit.chip(mut v, t, "a", kit.Chip { label: l.t("In 20 minutes", "Em 20 minutos") }, .Do(.Until((c.now.s + 1200) * US)))
-                    kit.chip(mut v, t, "b", kit.Chip { label: l.t("In 1 hour", "Em 1 hora") }, .Do(.Until((c.now.s + 3600) * US)))
-                    kit.chip(mut v, t, "c", kit.Chip { label: l.t("In 3 hours", "Em 3 horas") }, .Do(.Until((c.now.s + 10800) * US)))
+                    kit.chip(mut v, t, "a", kit.Chip { label: l.t("In 20 min", "Em 20 min") }, .Do(.Until((c.now.s + 1200) * US)))
+                    kit.chip(mut v, t, "b", kit.Chip { label: l.t("In 1 h", "Em 1 h") }, .Do(.Until((c.now.s + 3600) * US)))
+                    kit.chip(mut v, t, "c", kit.Chip { label: l.t("In 3 h", "Em 3 h") }, .Do(.Until((c.now.s + 10800) * US)))
                 }
-                kit.chip(mut v, t, "d", kit.Chip { label: l.t("Tomorrow, ${c.now.clock(tomorrow(c))}", "Amanhã, ${c.now.clock(tomorrow(c))}") }, .Do(.Until(tomorrow(c) * US)))
-                kit.chip(mut v, t, "e", kit.Chip { label: l.t("Monday, ${c.now.clock(monday(c))}", "Segunda, ${c.now.clock(monday(c))}") }, .Do(.Until(monday(c) * US)))
+                kit.chip(mut v, t, "d", kit.Chip { label: l.t("Tomorrow ${c.now.clock(tomorrow(c))}", "Amanhã ${c.now.clock(tomorrow(c))}") }, .Do(.Until(tomorrow(c) * US)))
+                kit.chip(mut v, t, "e", kit.Chip { label: l.t("Mon ${c.now.clock(monday(c))}", "Seg ${c.now.clock(monday(c))}") }, .Do(.Until(monday(c) * US)))
             }
         }
         s.days(c, mut v)
@@ -136,8 +138,8 @@ fn State.when(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.
             let low = "${std.text.lower(u[0..1].clone())}${u[1..u.len()]}"
             match x {
                 .Pause(_) => l.t("Notifications paused $low, for ${span(at - c.now.s, l)}", "Notificações pausadas $low, por ${span(at - c.now.s, l)}")
-                .Remind(_) => l.t("You get a reminder ${day_name(c, s.day)}, ${c.now.clock(at)}", "O lembrete chega ${std.text.lower(day_name(c, s.day))}, ${c.now.clock(at)}")
-                _ => l.t("Sent ${day_name(c, s.day)}, ${c.now.clock(at)}", "Envio ${std.text.lower(day_name(c, s.day))}, ${c.now.clock(at)}")
+                .Remind(_) => l.t("You get a reminder ${mid(c, s.day)}, ${c.now.clock(at)}", "O lembrete chega ${mid(c, s.day)}, ${c.now.clock(at)}")
+                _ => l.t("Sent ${mid(c, s.day)}, ${c.now.clock(at)}", "Envio ${mid(c, s.day)}, ${c.now.clock(at)}")
             }
         }
         kit.notice(mut v, t, "sum", if ok { .Warn } else { .Alert }, if x is .Pause(_) { .BellZ } else { .Clock }, words, only)
