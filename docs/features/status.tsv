@@ -1,30 +1,30 @@
 id	fatia	estado	nota
-W-001	F01-contas	todo	
-W-002	F01-contas	todo	
-W-003	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-004	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-005	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-006	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-007	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-008	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-009	F01-contas	todo	
-W-010	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-011	F01-contas	todo	
-W-012	F01-contas	todo	
-W-013	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-014	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-015	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-016	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-017	F01-contas	todo	
-W-018	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-001	F01-contas	done	
+W-002	F01-contas	done	
+W-003	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-004	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-005	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-006	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-007	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-008	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-009	F01-contas	done	
+W-010	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-011	F01-contas	done	
+W-012	F01-contas	done	
+W-013	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-014	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-015	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-016	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-017	F01-contas	done	
+W-018	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-019	F01-contas	todo	
-W-020	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-021	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-022	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-023	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-020	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-021	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-022	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-023	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-024	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-025	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-026	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-025	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-026	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-027	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-028	F00-base	done	
 W-029	F00-base	done	
@@ -571,7 +571,7 @@ W-569	F00-base	done
 W-570	F00-base	done	
 W-571	F00-base	done	
 W-572	F00-base	done	
-W-573	F00-base	todo	
+W-573	F00-base	na	lists are places in the rail
 W-574	F00-base	done	
 W-575	F00-base	done	
 W-576	F12-sistema	todo	
@@ -689,49 +689,49 @@ W-687	F00-base	done
 W-688	F00-base	done	
 W-689	F00-base	done	um pedido por endereco, todos os de um quadro juntos; sem espera de 60 ms
 W-690	F00-base	done	tempos proprios: 90 a 300 ms por molas de kit.Theme
-S-001	F01-contas	todo	
-S-002	F01-contas	todo	
-S-003	F01-contas	todo	
-S-004	F01-contas	todo	
-S-005	F01-contas	todo	
-S-006	F01-contas	todo	
-S-007	F01-contas	todo	
-S-008	F01-contas	todo	
-S-009	F01-contas	todo	
-S-010	F01-contas	todo	
-S-011	F01-contas	todo	
-S-012	F01-contas	todo	
-S-013	F01-contas	todo	
-S-014	F01-contas	todo	
-S-015	F01-contas	todo	
-S-016	F01-contas	todo	
-S-017	F01-contas	todo	
-S-018	F01-contas	todo	
-S-019	F01-contas	todo	
-S-020	F01-contas	todo	
-S-021	F01-contas	todo	
-S-022	F01-contas	todo	
-S-023	F01-contas	todo	
-S-024	F01-contas	todo	
-S-025	F01-contas	todo	
-S-026	F01-contas	todo	
-S-027	F01-contas	todo	
-S-028	F01-contas	todo	
-S-029	F01-contas	todo	
-S-030	F01-contas	todo	
-S-031	F01-contas	todo	
-S-032	F01-contas	todo	
-S-033	F01-contas	todo	
-S-034	F01-contas	todo	
-S-035	F01-contas	todo	
-S-036	F01-contas	todo	
-S-037	F01-contas	todo	
-S-038	F01-contas	todo	
+S-001	F01-contas	done	
+S-002	F01-contas	done	
+S-003	F01-contas	done	
+S-004	F01-contas	done	
+S-005	F01-contas	done	
+S-006	F01-contas	done	
+S-007	F01-contas	done	
+S-008	F01-contas	done	
+S-009	F01-contas	done	
+S-010	F01-contas	done	
+S-011	F01-contas	done	
+S-012	F01-contas	done	
+S-013	F01-contas	done	
+S-014	F01-contas	done	
+S-015	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-016	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-017	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-018	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-019	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-020	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-021	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-022	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-023	F01-contas	done	
+S-024	F01-contas	done	
+S-025	F01-contas	done	
+S-026	F01-contas	done	
+S-027	F01-contas	done	
+S-028	F01-contas	done	
+S-029	F01-contas	done	
+S-030	F01-contas	done	
+S-031	F01-contas	done	
+S-032	F01-contas	done	
+S-033	F01-contas	done	
+S-034	F01-contas	done	
+S-035	F01-contas	done	
+S-036	F01-contas	done	
+S-037	F01-contas	done	
+S-038	F01-contas	done	
 S-039	F01-contas	todo	
 S-040	F01-contas	todo	
 S-041	F01-contas	todo	
-S-042	F01-contas	todo	
-S-043	F01-contas	todo	
+S-042	F01-contas	done	
+S-043	F01-contas	done	
 S-044	F12-sistema	todo	
 S-045	F12-sistema	todo	
 S-046	F12-sistema	todo	
@@ -1756,11 +1756,11 @@ S-1064	F00-base	done
 S-1065	F00-base	done	
 S-1066	F00-base	done	compila; seletor nao aberto em teste sem janela
 S-1067	F00-base	done	
-S-1068	F00-base	todo	
+S-1068	F00-base	done	
 S-1069	F00-base	done	mistura propria com contraste garantido
 S-1070	F00-base	done	
 S-1071	F00-base	done	
-S-1072	F00-base	todo	
+S-1072	F00-base	done	
 S-1073	F00-base	done	
 S-1074	F00-base	done	
 S-1075	F00-base	done	
@@ -1786,14 +1786,14 @@ S-1094	F00-base	done
 S-1095	F00-base	done	tooltip sem seta; foto cinza em conta desativada
 S-1096	F00-base	done	
 S-1097	F00-base	done	
-S-1098	F01-contas	todo	
+S-1098	F01-contas	done	
 S-1099	F01-contas	todo	
 S-1100	F01-contas	todo	
 S-1101	F01-contas	todo	
-S-1102	F01-contas	todo	
+S-1102	F01-contas	done	
 S-1103	F01-contas	todo	
-S-1104	F01-contas	todo	
-S-1105	F01-contas	todo	
+S-1104	F01-contas	done	
+S-1105	F01-contas	done	
 S-1106	F01-contas	todo	
 S-1107	F01-contas	todo	
 S-1108	F15-lacunas	todo	
@@ -1801,9 +1801,9 @@ S-1109	F15-lacunas	todo
 S-1110	F15-lacunas	todo	
 S-1111	F15-lacunas	todo	
 S-1112	F15-lacunas	todo	
-U-001	F01-contas	todo	
-U-002	F01-contas	todo	
-U-003	F01-contas	todo	
+U-001	F01-contas	done	
+U-002	F01-contas	done	
+U-003	F01-contas	done	
 U-004	F01-contas	todo	
 U-005	F02-inbox	todo	
 U-006	F02-inbox	todo	

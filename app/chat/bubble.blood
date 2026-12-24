@@ -44,7 +44,7 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
 fn quote(x: Row, q: model.Quote, ground: ui.Color, mut v: ui.View<Msg>) {
     let t = x.c.t
     let hue = if q.mine { t.accent_ink } else { t.hue(q.author) }
-    v.row("q", ui.Box { h: .Fixed(44.0), gap: 9.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.06)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.11)), radius: 7.0, clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row("q", ui.Box { h: .Fixed(44.0), gap: 9.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.06)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.11)), radius: t.rad(7.0), clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
         v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hue) }) })
         v.col("w", ui.Box { w: .Fill }) { mut v =>
             kit.text(mut v, t, "n", if q.mine { x.c.l.t("You", "Você") } else { q.name.clone() }, kit.Txt { size: .Small, weight: .Semi, color: .Some(hue), w: .Fill })

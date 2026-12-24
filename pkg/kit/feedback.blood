@@ -40,7 +40,7 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, n: u32, tone: Tone = 
 /// A short word in a tint: "APP", "admin", "novo".
 pub fn label<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, s: str, tone: Tone = .Quiet) {
     let ink = match tone { .Accent => t.accent_ink, .Quiet => t.soft, .Alert => t.red_ink, .Good => t.green_ink, .Warn => t.yellow_ink }
-    let st = v.style(ui.Style { bg: .Some(ink.with_alpha(0.13)), radius: 4.0, pad: ui.Insets.xy(5.0, 1.0) })
+    let st = v.style(ui.Style { bg: .Some(ink.with_alpha(0.13)), radius: t.rad(4.0), pad: ui.Insets.xy(5.0, 1.0) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(17.0), align: .Center, style: st }) { mut v =>
         text(mut v, t, "s", s, Txt { size: .Tiny, weight: .Medium, color: .Some(ink) })
     }
@@ -101,7 +101,7 @@ pub fn empty<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, i: Icon, title: str, 
 @inline
 pub fn notice<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, i: Icon, s: str, body: |mut ui.View<Msg>| -> ()) {
     let ink = match tone { .Accent => t.accent_ink, .Quiet => t.soft, .Alert => t.red_ink, .Good => t.green_ink, .Warn => t.yellow_ink }
-    let st = v.style(ui.Style { bg: .Some(ink.with_alpha(0.11)), radius: R, pad: ui.Insets.xy(S3, S2), fade_enter: true, fade_exit: true })
+    let st = v.style(ui.Style { bg: .Some(ink.with_alpha(0.11)), radius: t.rad(R), pad: ui.Insets.xy(S3, S2), fade_enter: true, fade_exit: true })
     v.row(key, ui.Box { gap: S2, align: .Center, style: st }) { mut v =>
         icon(mut v, "i", i, 17.0, ink)
         para(mut v, t, "s", s, Txt { size: .Small })
@@ -125,14 +125,14 @@ pub fn Toast.hide<A>(mut x: Toast<A>) { x.until = 0; x.act = .None }
 pub fn toast<A: std.Clone, Msg>(mut v: ui.View<Msg>, t: Theme, x: Toast<A>, run: |A| -> Msg) {
     if x.until == 0 { return }
     v.col("kit-toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 84.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        let st = v.style(ui.Style { overlay: true, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.08) } else { t.ink }), radius: 10.0, pad: ui.Insets { left: 14.0, right: if x.act.is_some() { 6.0 } else { 14.0 }, top: 6.0, bottom: 6.0 }, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 10.0 } })
+        let st = v.style(ui.Style { overlay: true, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.08) } else { t.ink }), radius: t.rad(10.0), pad: ui.Insets { left: 14.0, right: if x.act.is_some() { 6.0 } else { 14.0 }, top: 6.0, bottom: 6.0 }, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 10.0 } })
         let ink = if t.dark { t.ink } else { t.bg }
         let mark: Option<(Icon, ui.Color)> = match x.tone { .Alert => .Some((.WarningCircle, if t.dark { t.red_ink } else { t.red })), .Good => .Some((.CheckCircle, t.green)), .Warn => .Some((.Warning, t.yellow)), _ => .None }
         v.row("t${x.n}", ui.Box { w: .Hug, h: .Fixed(40.0), max_w: 560.0, gap: 10.0, align: .Center, style: st }) { mut v =>
             if mark is .Some(m) { icon(mut v, "i", m.0, 18.0, m.1, .Fill) }
             text(mut v, t, "s", x.text, Txt { weight: .Medium, color: .Some(ink) })
             if x.act is .Some(a) {
-                let b = v.style(ui.Style { radius: R_SMALL, hover_bg: .Some(ink.with_alpha(0.12)), pressed_bg: .Some(ink.with_alpha(0.2)), pad: ui.Insets.xy(10.0, 0.0) })
+                let b = v.style(ui.Style { radius: t.rad(R_SMALL), hover_bg: .Some(ink.with_alpha(0.12)), pressed_bg: .Some(ink.with_alpha(0.2)), pad: ui.Insets.xy(10.0, 0.0) })
                 v.row("a", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: b }) { mut v =>
                     text(mut v, t, "s", a.0, Txt { weight: .Semi, color: .Some(if t.dark { t.accent_ink } else { t.accent }) })
                 }

@@ -9,7 +9,7 @@ pub struct Choice {
 }
 
 fn choice_row_style(t: Theme, off: bool) -> ui.Style {
-    ui.Style { radius: R, hover_bg: if off { .None } else { .Some(t.hover) }, pressed_bg: if off { .None } else { .Some(t.press) }, opacity: if off { OFF } else { 1.0 }, pad: ui.Insets.xy(10.0, 8.0), caret_ink: .Some(t.accent) }
+    ui.Style { radius: t.rad(R), hover_bg: if off { .None } else { .Some(t.hover) }, pressed_bg: if off { .None } else { .Some(t.press) }, opacity: if off { OFF } else { 1.0 }, pad: ui.Insets.xy(10.0, 8.0), caret_ink: .Some(t.accent) }
 }
 
 fn choice_words<Msg>(mut v: ui.View<Msg>, t: Theme, c: Choice) {
@@ -82,7 +82,7 @@ pub fn select<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, value: str, x: Field
     v.col(key, ui.Box { gap: 6.0 }) { mut v =>
         if !x.label.is_empty() { text(mut v, t, "label", x.label, Txt { size: .Small, weight: .Medium, color: .Some(t.soft), w: .Fill }) }
         let bad = !x.error.is_empty()
-        let st = v.style(ui.Style { bg: .Some(t.well), hover_bg: .Some(ui.Color.mix_srgb(t.well, t.ink, 0.05)), border_w: 1.0, border: .Some(if bad { t.red } else { t.line }), hover_border: .Some(t.line_strong), radius: R, opacity: if x.disabled { OFF } else { 1.0 }, pad: ui.Insets { left: 12.0, right: 10.0 }, caret_ink: .Some(t.accent) })
+        let st = v.style(ui.Style { bg: .Some(t.well), hover_bg: .Some(ui.Color.mix_srgb(t.well, t.ink, 0.05)), border_w: 1.0, border: .Some(if bad { t.red } else { t.line }), hover_border: .Some(t.line_strong), radius: t.rad(R), opacity: if x.disabled { OFF } else { 1.0 }, pad: ui.Insets { left: 12.0, right: 10.0 }, caret_ink: .Some(t.accent) })
         v.row("box", ui.Box { h: .Fixed(x.h), gap: S2, align: .Center, style: st }) { mut v =>
             if x.icon is .Some(i) { icon(mut v, "i", i, 17.0, t.soft) }
             text(mut v, t, "s", if value.is_empty() { x.placeholder.clone() } else { value.clone() }, Txt { w: .Fill, color: .Some(if value.is_empty() { t.soft } else { t.ink }) })
@@ -112,11 +112,11 @@ pub fn slider<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, name: str
     let knob: f32 = 16.0
     let x = (r.w - knob) * part
     let by = if r.step > 0.0 { r.step } else { (r.max - r.min) * 0.02 }
-    v.stack(key, ui.Box { w: .Fixed(r.w), h: .Fixed(28.0), style: v.style(ui.Style { opacity: if r.disabled { OFF } else { 1.0 }, radius: R_SMALL }) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(r.w), h: .Fixed(28.0), style: v.style(ui.Style { opacity: if r.disabled { OFF } else { 1.0 }, radius: t.rad(R_SMALL) }) }) { mut v =>
         place(mut v, "t", 0.0, 12.0) { mut v => v.rect("r", ui.Box { w: .Fixed(r.w), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.16)), corners: .Capsule }) }) }
         place(mut v, "f", 0.0, 12.0) { mut v => v.rect("r", ui.Box { w: .Fixed(x + knob * 0.5), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Capsule }) }) }
         if !r.disabled {
-            v.button_box("hit", name, .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0), pad: ui.Insets.zero(), radius: R_SMALL, caret_ink: .Some(t.accent) }), send(value))
+            v.button_box("hit", name, .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0), pad: ui.Insets.zero(), radius: t.rad(R_SMALL), caret_ink: .Some(t.accent) }), send(value))
             v.on_drag() { e =>
                 if e.kind == .Cancel { .None } else {
                     let q = std.num.clamp((e.x - e.rect.x - knob * 0.5) / (e.rect.w - knob), 0.0, 1.0)
@@ -149,7 +149,7 @@ pub fn tabs<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, names: Vec<
         v.row("tabs", ui.Box { h: .Fixed(37.0), align: .Center }) { mut v =>
             for i in 0..names.len() {
                 let on = i == at
-                v.row_ix(i, ui.Box { w: .Fixed(widths[i]), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: R_SMALL, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.row_ix(i, ui.Box { w: .Fixed(widths[i]), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(R_SMALL), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
                     v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, names[i])
                     text(mut v, t, "s", names[i], Txt { weight: if on { .Semi } else { .Medium }, color: .Some(if on { t.ink } else { t.soft }), lit: .Some(t.ink) })
                 }

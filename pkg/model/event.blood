@@ -21,6 +21,8 @@ pub fn Envelope.answer(account: AccountId, request: RequestId, move event: Event
     pub newer: bool = false
     /// From our own cache: shown until the first real page takes its place.
     pub cached: bool = false
+    /// The `Event.Asking` sent when this page was asked from the network; 0 when `request` says it, or for a page made now.
+    pub asked: u64 = 0
 }
 
 @derive(Copy, Eq, Show) pub enum Typing { Writing, Recording, Stopped }
@@ -65,6 +67,9 @@ pub fn Envelope.answer(account: AccountId, request: RequestId, move event: Event
     Vips(Vec<str>)
     Typing { chat: str, root: str, person: str, name: str, state: Typing }
 
+    /// A page that no command asked for is on its way: send it with the network call, and the same number
+    /// (not 0, one for each page of the account) in `Page.asked`. What events say after this wins over the page.
+    Asking(u64)
     Page(Page)
     /// New, or changed as a whole. `fresh` only when it was written now: it counts as unread and can notify.
     /// A change to a message that is not loaded is not added.
