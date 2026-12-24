@@ -301,8 +301,8 @@ fn row(mut v: ui.View<Msg>, p: Page, f: model.File, mark: bool, q: str, w: f32, 
     let l = c.l
     let id = f.id
     let star = p.starred(st, a, f)
-    v.stack("r", ui.Box { h: .Fill }) { mut v =>
-        v.row("b", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(kit.row_style(t, false, mark)) }) { mut v =>
+    v.stack("r", ui.Box { h: .Fill, style: v.style(kit.row_style(t, false, mark)) }) { mut v =>
+        v.row("b", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { radius: t.rad(10.0), caret_ink: .Some(t.accent) }) }) { mut v =>
             if kind_of(f) == .Image && f.thumb.is_some() {
                 v.stack("th", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), style: v.style(ui.Style { radius: t.rad(9.0), clip_children: true, bg: .Some(t.ink.with_alpha(0.07)) }) }) { mut v => if !bloody.content.thumb(mut v, st, c, a, f.thumb, .None, 38.0) { bloody.content.type_icon(mut v, t, "i", f, 38.0) } }
                 kit.tag(mut v, "media-${bloody.content.key_of(a, f.id)}")
