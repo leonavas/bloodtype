@@ -17,6 +17,10 @@ Leia: ARCHITECTURE.md, DESIGN.md, docs/views.md, docs/blood/cookbook.md, pkg/kit
 - Todos os estados: vazio, carregando, erro, desabilitado, foco por teclado, texto longo. pt-BR e en.
 - Rolagem e digitação abaixo de um quadro de 100 Hz com o modo de volume do demo.
 
+**Máquina** (dividida por todos)
+- `/tmp` é RAM. Bancos do compilador vão em `/work/bloody-wt/.db/<fatia>` (`blood --db`), um por fatia; saídas de build e PNG de rascunho em `/work/bloody-wt/.out/<fatia>`.
+- No máximo dois builds por agente ao mesmo tempo. Apague o que não usa mais.
+
 **Limites**
 - Só contas demo. Nada de contas, config, cache, keyring ou tema reais, nem rede. Janela só headless ou em tools/nested.sh. Pare só os processos que você abriu.
 - Rode também um `build`, não só `check`. Checagens de cerca de um minuto, as independentes em paralelo. Testes só para função pura difícil.
