@@ -1,0 +1,205 @@
+/// What the account and the chat offer to the composer, made from the store. Each part is made again only when
+/// what it came from changed.
+namespace bloody.write
+
+/// Commands that every workspace has, for the time before Slack says its own.
+const USUAL: [(str, str, str, str, str, bool); 9] = [
+    ("away", "", "", "Switch between away and active", "Alternar entre ausente e ativo", true)
+    ("dm", "@someone message", "@alguém mensagem", "Send a direct message", "Enviar mensagem direta", true)
+    ("dnd", "for how long", "por quanto tempo", "Pause notifications", "Pausar notificações", true)
+    ("join", "#channel", "#canal", "Open or join a channel", "Abrir ou entrar em um canal", true)
+    ("me", "what you did", "o que você fez", "Tell what you are doing", "Contar o que está fazendo", false)
+    ("msg", "@someone message", "@alguém mensagem", "Send a direct message", "Enviar mensagem direta", true)
+    ("shrug", "message", "mensagem", "Put ¯\\_(ツ)_/¯ after the message", "Pôr ¯\\_(ツ)_/¯ depois da mensagem", true)
+    ("status", ":emoji: text", ":emoji: texto", "Set or clear your status", "Definir ou limpar o seu status", true)
+    ("topic", "text", "texto", "Set the topic of the channel", "Definir o tópico do canal", true)
+]
+
+/// True when something that is drawn changed.
+fn State.book(mut s: State, st: store.Store, c: bloody.base.Ctx, k: composer.Ctx, kept: Kept, buried: bool) -> bool {
+    let a = k.place.chat.account
+    let acc = st.account(a)
+    let was = s.seen
+    let did = false
+    let other = was.account != a.n
+    if other || was.acc != acc.rev || (s.b.commands_wait && s.ns >= s.slash_until) {
+        let waits = k.caps.slash_commands && acc.slash.is_empty()
+        let list: Vec<model.SlashCommand> = []
+        for x in acc.slash { let y = x.clone(); if y.name.starts_with("/") { y.name = y.name[1..y.name.len()].clone() }; list.push(move y) }
+        if waits { for x in USUAL { list.push(model.SlashCommand { name: x.0.clone(), usage: c.l.t(x.1, x.2), about: c.l.t(x.3, x.4), threads: x.5, local: true }) } }
+        list.sort_by { x, y => x.name.cmp(y.name) }
+        s.b.commands_wait = waits && s.ns < s.slash_until
+        if s.b.commands != list { s.b.commands = move list; s.s.look_again(k, s.b); did = true }
+        s.b.may_add_emoji = k.caps.add_emoji && acc.prefs.may_add_emoji
+        s.seen.acc = acc.rev
+    }
+    if other || was.emoji != acc.emoji_rev || was.used != kept.rev || was.acc != acc.rev {
+        if other || was.emoji != acc.emoji_rev { s.b.custom = if k.caps.custom_emoji { acc.emoji.clone() } else { [] } }
+        let used = kept.used(acc.prefs.emoji_use)
+        if other || s.b.used != used || was.emoji != acc.emoji_rev { s.b.used = move used; s.s.refill(k, s.b); did = true }
+        s.seen.emoji = acc.emoji_rev
+        s.seen.used = kept.rev
+    }
+    let feed_rev: u64 = 0
+    if k.caps.stickers { if st.feed(a, .Stickers) is .Some(f) {
+        feed_rev = f.rev
+        if other || was.stickers != f.rev {
+            s.b.stickers = if f.loaded || f.problem.is_some() { .Some([sticker_of(x.entry) for x in f.items]) } else { .None }
+            did = true
+        }
+    } }
+    if other && feed_rev == 0 { s.b.stickers = .None }
+    s.seen.stickers = feed_rev
+    s.seen.account = a.n
+    let members: u64 = if k.caps.rich_compose || k.kind != .Group { 0 } else if st.profile(a, "", k.place.chat.id) is .Some(p) { p.members.len() } else { 0 }
+    if s.named != s.s.place || was.people != st.people.len() || was.chats != st.chats.len() || was.members != members {
+        if s.ns >= s.names_at || s.s.asks_names() {
+            s.names(st, k, other)
+            s.named = s.s.place.clone()
+            s.seen.members = members
+            s.seen.people = st.people.len()
+            s.seen.chats = st.chats.len()
+            if s.s.asks_names() { s.s.look_again(k, s.b); did = true }
+        }
+    }
+    for i in s.s.people_shown() {
+        let id = s.b.people[i].id.clone()
+        let who = bloody.base.person(st, c, a, id, s.b.people[i].name, 28.0)
+        if who.image != s.b.people[i].who.image || who.path != s.b.people[i].who.path || who.remote != s.b.people[i].who.remote { did = true }
+        s.b.people[i].who = move who
+        s.b.people[i].presence = if k.caps.rich_compose { bloody.base.presence_of(st, a, id) } else { .None }
+    }
+    if s.quote(st, c, k) { did = true }
+    let going: Vec<composer.Going> = if buried && k.caps.cancel_upload { going_of(st, c, k.place) } else { [] }
+    if !same_going(going, s.b.going) { s.b.going = move going; did = true }
+    did
+}
+
+fn sticker_of(e: model.Entry) -> model.Sticker { if e is .Sticker(x) { x.clone() } else { model.Sticker { pic: .None } } }
+
+fn same_going(a: Vec<composer.Going>, b: Vec<composer.Going>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].local != b[i].local || a[i].part != b[i].part || a[i].problem != b[i].problem { return false } }
+    true
+}
+
+/// People and channels, with who writes here and who you talk to first.
+fn State.names(mut s: State, st: store.Store, k: composer.Ctx, other: bool) {
+    let a = k.place.chat.account
+    let n = a.n.to_u64()
+    if k.caps.rich_compose {
+        if other || s.seen.people != st.people.len() || s.seen.chats != st.chats.len() || s.b.people.is_empty() {
+            s.b.people = []
+            s.b.channels = []
+            s.b.names = slacktext.Names.new()
+            for p in st.people {
+                if p.account != n || p.person.deleted { continue }
+                let name = p.person.shown()
+                let line = if !p.person.real_name.is_empty() && p.person.real_name != name { p.person.real_name.clone() } else { p.person.title.clone() }
+                let one = composer.Person.new(p.person.id, name, line, kit.Who { id: p.person.id.clone(), name: name.clone(), net: .Slack, account: a.n }, 0)
+                one.app = p.person.kind == .App
+                s.b.names.set_person(p.person.id, name)
+                s.b.people.push(move one)
+            }
+            for x in st.chats {
+                if x.account != n || x.gone || !x.chat.kind.is_channel() || x.chat.shelf == .Retired { continue }
+                s.b.names.set_chat(x.chat.key.id, x.chat.name)
+                s.b.channels.push(composer.Channel.new(x.chat.key.id, x.chat.name, x.chat.kind == .PrivateChannel, (if x.chat.membership == .Member { 1000u32 } else { 0 }) + lately(st, x.chat.at)))
+            }
+        }
+        let near = authors(st, k.place)
+        for i in 0..s.b.people.len() {
+            let rank: u32 = 0
+            if near.find_index({ x => x == s.b.people[i].id }) is .Some(j) { rank = 2000 - std.num.min(j, 900).to_u32() }
+            else if st.find_person(model.PersonKey.new(a, s.b.people[i].id)) is .Some(p) { let d = st.people[p].direct; if d != store.NONE && d < st.chats.len() { rank = lately(st, st.chats[d].chat.at) } }
+            s.b.people[i].rank = rank
+        }
+        return
+    }
+    s.b.channels = []
+    s.b.names = slacktext.Names.new()
+    s.b.people = []
+    if k.kind != .Group { return }
+    let near = authors(st, k.place)
+    let ids: Vec<str> = if st.profile(a, "", k.place.chat.id) is .Some(p) { [m.person.clone() for m in p.members] } else { [] }
+    if ids.is_empty() {
+        ids = near.clone()
+        if s.named != s.s.place { s.ask_members = true }
+    }
+    let me = st.account(a).info.me.clone()
+    for id in ids {
+        if id == me { continue }
+        let name = st.person_name(a, id, "")
+        let line = if st.find_person(model.PersonKey.new(a, id)) is .Some(p) { bloody.base.phone(st.people[p].person.phone) } else { "" }
+        let rank = if near.find_index({ x => x == id }) is .Some(j) { 2000 - std.num.min(j, 900).to_u32() } else { 0 }
+        s.b.people.push(composer.Person.new(id, name, if line == name { "" } else { line }, kit.Who { id: id.clone(), name: name.clone(), net: .WhatsApp, account: a.n }, rank))
+    }
+}
+
+/// Who wrote here, the last one first.
+fn authors(st: store.Store, p: model.Place) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(l) = st.line(p) else { return out }
+    let .Some(x) = st.stretch(l) else { return out }
+    let i = x.ids.len()
+    let left: u64 = 200
+    while i > 0 && left > 0 {
+        i -= 1
+        left -= 1
+        let m = st.message(x.ids[i])
+        if !m.mine && !m.author.id.is_empty() && !out.contains(m.author.id) { out.push(m.author.id.clone()) }
+    }
+    out
+}
+
+/// 0 to 900: more for a chat of the last days.
+fn lately(st: store.Store, at: i64) -> u32 {
+    if at == 0 { return 0 }
+    let hours = std.num.max(st.now - at, 0) / (3600 * model.SECOND)
+    if hours > 899 { 1 } else { (900 - hours).to_u32() }
+}
+
+fn State.quote(mut s: State, st: store.Store, c: bloody.base.Ctx, k: composer.Ctx) -> bool {
+    if s.s.reply.is_empty() { let had = s.b.quote.is_some(); s.b.quote = .None; return had }
+    if s.b.quote is .Some(q) { if q.id == s.s.reply { return false } }
+    let .Some(i) = st.find_message(k.place.chat.msg(s.s.reply)) else { return false }
+    let m = st.message(i)
+    let thumb = ""
+    for b in m.body { if b is .File(f) { if f.kind is .Image | .Video | .Sticker && thumb.is_empty() { thumb = st.pic_path(k.place.chat.account, f.thumb) ?? "" } } }
+    let text = if m.plain.is_empty() { kind_words(c.l, m.kind) } else { m.plain.replace("\n", " ") }
+    s.b.quote = .Some(composer.Quote { id: s.s.reply.clone(), name: if m.mine { c.l.t("You", "Você") } else { st.author_name(m) }, text, key: m.author.id.clone(), thumb })
+    true
+}
+
+fn kind_words(l: bloody.base.Lang, k: model.Kind) -> str {
+    match k {
+        .Image => l.t("Photo", "Foto"), .Video | .VideoNote => l.t("Video", "Vídeo"), .Gif => "GIF", .Audio => l.t("Audio", "Áudio"), .Voice => l.t("Voice message", "Mensagem de voz")
+        .Sticker => l.t("Sticker", "Figurinha"), .Document => l.t("Document", "Documento"), .Poll => l.t("Poll", "Enquete"), _ => l.t("Message", "Mensagem")
+    }
+}
+
+/// Files of the user on their way in this place, or that did not go.
+fn going_of(st: store.Store, c: bloody.base.Ctx, p: model.Place) -> Vec<composer.Going> {
+    let out: Vec<composer.Going> = []
+    let .Some(l) = st.line(p) else { return out }
+    let .Some(x) = st.stretch(l) else { return out }
+    let i = x.ids.len()
+    let left: u64 = 12
+    while i > 0 && left > 0 {
+        i -= 1
+        left -= 1
+        let m = st.message(x.ids[i])
+        if m.local.is_empty() || !(m.delivery is .Pending | .Failed(_)) { continue }
+        let name = ""
+        let files: u64 = 0
+        for b in m.body { if b is .File(f) { files += 1; if name.is_empty() { name = f.name.clone() } } }
+        if files == 0 { continue }
+        if files > 1 { name = c.l.t("$name and ${files - 1} more", "$name e mais ${files - 1}") }
+        let got: u64 = 0
+        let total: u64 = 0
+        for u in st.upload(m.local) { got += u.0; total += u.1 }
+        out.push(composer.Going { local: m.local.clone(), name, part: if total == 0 { 0.0 } else { got.to_f32() / total.to_f32() }, problem: if m.delivery is .Failed(_) { c.l.t("not sent", "não enviado") } else { "" } })
+    }
+    out.reverse()
+    out
+}

@@ -4,7 +4,7 @@ namespace bloody
 
 pub enum V {
     Inbox(bloody.inbox.Msg), Rail(bloody.rail.Msg), Footer(bloody.footer.Msg), Pages(bloody.pages.Msg)
-    Chat(bloody.chat.Msg), Thread(bloody.chat.Msg), Write(bloody.write.Msg), Reply(bloody.write.Msg)
+    Chat(bloody.chat.Msg), Thread(bloody.chat.Msg), Write(composer.Msg), Reply(composer.Msg)
     Profile(bloody.profile.Msg), Palette(bloody.palette.Msg), Dialogs(bloody.dialogs.Msg), Viewer(bloody.viewer.Msg)
     Login(bloody.login.Msg), Prefs(bloody.prefs.Msg), System(bloody.system.Msg), Bar(bloody.bar.Msg)
 }
@@ -16,8 +16,8 @@ pub struct Views {
     pages: bloody.pages.State = bloody.pages.State {}
     chat: bloody.chat.State
     thread: bloody.chat.State
-    write: bloody.write.State = bloody.write.State {}
-    reply: bloody.write.State = bloody.write.State {}
+    write: bloody.write.State
+    reply: bloody.write.State
     blocks: bloody.content.State = bloody.content.State {}
     profile: bloody.profile.State = bloody.profile.State {}
     palette: bloody.palette.State = bloody.palette.State {}
@@ -29,10 +29,10 @@ pub struct Views {
     bar: bloody.bar.State = bloody.bar.State {}
 }
 
-pub fn Views.new(mut st: store.Store) -> Views { Views { inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
+pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
 
 /// Runs the message of a view. True asks the frame to fold or unfold the list.
-fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool {
+fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost } {
     match move m {
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
         .Rail(m) => bloody.rail.on(x.rail, m, mut out)

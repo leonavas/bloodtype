@@ -86,20 +86,37 @@ const QUIET_NS: u64 = 4000000000
 
 fn State.key_of(s: State) -> str { if s.place is .Some(p) { tag(p) } else { "" } }
 
+/// Rows of `Book.people` in the open list, to bring their photos up to date.
+pub fn State.people_shown(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let from = (s.sug.roll.to / s.sug.row_h()).to_u64()
+    for i in from..std.num.min(s.sug.rows.len(), from + 10) { if s.sug.rows[i] is .Person(k) { out.push(k) } }
+    out
+}
+/// The user is at a name, a channel or a command: `Book` must be ready.
+pub fn State.asks_names(s: State) -> bool { if s.pad.focused { s.pad.ed.token().is_some() } else { false } }
+/// The list was made from an older `Book`.
+pub fn State.look_again(mut s: State, c: Ctx, b: Book) { if s.pad.focused { s.sug.token = .None; s.sug.rows = []; s.sug.update(s.pad.ed, c, b) } }
+/// What the picker shows changed.
+pub fn State.refill(mut s: State, c: Ctx, b: Book) { if s.pick.open && s.pick.f.value.is_empty() && s.pick.roll.to == 0.0 { s.pick.fill(c, b) } }
+
 /// Is something open that takes Esc before the app does?
 pub fn State.busy_with(s: State) -> bool { s.pick.open || s.menu.open || !(s.dlg is .None) }
 
 /// Another chat or thread. The draft of the old one is saved, its recording and reply end.
-pub fn open(mut s: State, c: Ctx, draft: Option<(model.Rich, str)>, mut out: Vec<Ask>) {
-    if s.place == .Some(c.place.clone()) { return }
+pub fn open(mut s: State, c: Ctx, draft: Option<(model.Rich, str)>, mut out: Vec<Ask>) { turn(mut s, .Some(c.place.clone()), c.dialect(), c.ns, draft, mut out) }
+
+/// The same, before there is a `Ctx`. No place empties the box.
+pub fn turn(mut s: State, place: Option<model.Place>, dialect: slacktext.Dialect, ns: u64, draft: Option<(model.Rich, str)>, mut out: Vec<Ask>) {
+    if s.place == place { return }
     s.leave(mut out)
-    s.place = .Some(c.place.clone())
+    s.place = place.clone()
     let focused = s.pad.focused
-    s.pad = Pad.new(c.dialect())
+    s.pad = Pad.new(dialect)
     s.pad.focused = focused
     s.note = Pad.new(.Slack)
     if draft is .Some(d) { s.pad.ed.load(d.0); s.reply = d.1.clone() }
-    s.wake(c)
+    s.pad.wake(ns)
 }
 
 fn State.leave(mut s: State, mut out: Vec<Ask>) {
