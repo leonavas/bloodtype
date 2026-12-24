@@ -128,3 +128,19 @@ test "the sign-in takes only what looks like a token and a team" {
     assert after("qml: SLACKQS-STATUS hello", "SLACKQS-STATUS ") == "hello"
     assert after("nothing", "SLACKQS-STATUS ") == ""
 }
+
+test "a canceled save stops its own transfer and ends once" {
+    let w = ready_space()
+    let id = "https://files.slack.com/a.png"
+    ask(mut w, 1, .SaveFile { id: id.clone(), to: "/d/a.png" })
+    ask(mut w, 2, .SaveFile { id: id.clone(), to: "/d/a (1).png" })
+    let both = calls_of(w, "download")
+    w.out.clear()
+    ask(mut w, 3, .CancelSave { id: id.clone(), to: "/d/a (1).png" })
+    assert w.out == ["{\"op\":\"cancel\",\"target\":${both[1]}}"]
+    assert answers(w, 3) == ["done"] && answers(w, 2).is_empty()
+    say_back(mut w, both[1], "\"ok\":false,\"error\":\"cancelled\",\"cancelled\":true")
+    assert answers(w, 2) == ["ProblemKind.Canceled"]
+    say_back(mut w, both[0], "\"ok\":true,\"path\":\"/d/a.png\"")
+    assert answers(w, 1) == ["reply"]
+}

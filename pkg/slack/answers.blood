@@ -108,7 +108,7 @@ fn Space.answer(mut w: Space, move job: Job, seq: u64, move fault: Option<Fault>
         .UploadDone { key } => w.on_upload_done(key, fault)
         .Got { id } => w.on_got(id, fault, b)
         .Cover { id } => w.on_got(id, fault, b)
-        .SavedTo { req } => if failed { w.finish(req, fault) } else { w.reply(req, .Saved { path: txt(b, "path") }) }
+        .SavedTo { req, .. } => if failed { w.finish(req, fault) } else { w.reply(req, .Saved { path: txt(b, "path") }) }
         .Stream { req } => if failed { w.finish(req, fault) } else { w.reply(req, .Text(txt(b, "url"))) }
     }
 }

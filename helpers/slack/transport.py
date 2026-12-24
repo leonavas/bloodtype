@@ -151,12 +151,13 @@ def drop_conn(host):
             pass
 
 
-def request(method, url, body=None, headers=None, stream_to=None, progress=None, limit=0, once=False):
+def request(method, url, body=None, headers=None, stream_to=None, progress=None, limit=0, once=False, rid=None):
     """One request on this thread's kept-alive connection; a stale one is
     reopened once. Returns (status, headers, bytes or None). `progress`
     (with `stream_to`): called with (bytes so far, total or 0) as it goes.
     `limit`: at most that much of a body is read (the rest is dropped with
-    the connection), for a Range a server may answer with the whole file."""
+    the connection), for a Range a server may answer with the whole file.
+    `rid`: the op's id; a cancel of it raises Cancelled, a stalled read too."""
     u = urllib.parse.urlsplit(url)
     host = u.hostname
     path = u.path or "/"
@@ -171,6 +172,7 @@ def request(method, url, body=None, headers=None, stream_to=None, progress=None,
         c = conn_for(host)
         try:
             c.request(method, path, body=body, headers=hdrs)
+            watch(rid, c.sock)
             r = c.getresponse()
             rh = {k.lower(): v for k, v in r.getheaders()}
             if stream_to is not None and r.status == 200:
@@ -189,6 +191,8 @@ def request(method, url, body=None, headers=None, stream_to=None, progress=None,
                     done = 0
                     while True:
                         chunk = r.read(1 << 16)
+                        if rid in cancelled:
+                            raise Cancelled()
                         if not chunk:
                             break
                         stream_to.write(chunk)
@@ -206,16 +210,52 @@ def request(method, url, body=None, headers=None, stream_to=None, progress=None,
             if rh.get("connection", "").lower() == "close":
                 drop_conn(host)
             return r.status, rh, data
+        except Cancelled:
+            drop_conn(host)
+            raise
         except (HTTPException, OSError):
             drop_conn(host)
+            if rid in cancelled:
+                raise Cancelled()
             if attempt == 1 or once:
                 raise
+        finally:
+            unwatch(rid)
     raise OSError("unreachable")
 
 
-# post_file ids called off ({"op": "cancel", "target": id}): their next
-# slice stops the upload.
+# post_file and download ids called off ({"op": "cancel", "target": id}):
+# their next slice stops them, and a download's socket is shut at once.
 cancelled = set()
+sockets = {}
+sockets_lock = threading.Lock()
+
+
+def watch(rid, sock):
+    if rid is None:
+        return
+    with sockets_lock:
+        sockets[rid] = sock
+    if rid in cancelled:
+        raise Cancelled()
+
+
+def unwatch(rid):
+    with sockets_lock:
+        sockets.pop(rid, None)
+
+
+def cancel(rid):
+    cancelled.add(rid)
+    with sockets_lock:
+        sock = sockets.get(rid)
+        if sock is not None:
+            try:
+                # The plain socket's: SSLSocket.shutdown would pull the TLS
+                # state from under the thread that reads.
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 class Cancelled(Exception):
@@ -326,6 +366,18 @@ def release(path):
 
 
 def op_download(msg):
+    try:
+        return download(msg)
+    except Cancelled:
+        return {"ok": False, "error": "cancelled", "cancelled": True}
+    finally:
+        cancelled.discard(msg.get("id"))
+
+
+def download(msg):
+    rid = msg.get("id")
+    if rid in cancelled:
+        raise Cancelled()
     url = msg["url"]
     dest = msg["dest"]
     cache = not msg.get("no_clobber")
@@ -363,7 +415,7 @@ def op_download(msg):
             for _ in range(6):
                 host = download_host(url, slack_images_only)
                 headers = auth_headers() if is_slack(host) else {}
-                status, rh, data = request("GET", url, None, headers, stream_to=f, progress=report)
+                status, rh, data = request("GET", url, None, headers, stream_to=f, progress=report, rid=rid)
                 if status in (301, 302, 303, 307, 308) and rh.get("location"):
                     url = urllib.parse.urljoin(url, rh["location"])
                     continue
@@ -375,12 +427,16 @@ def op_download(msg):
                 break
             else:
                 return {"ok": False, "error": "redirects"}
+        if rid in cancelled:
+            raise Cancelled()
         if not cache:
             dest = free_name(dest)
         os.replace(tmp, dest)
         if cache:
             hold(dest)
         return {"ok": True, "path": dest, "mime": mime}
+    except Cancelled:
+        raise
     except Exception as e:
         return {"ok": False, "error": str(e)}
     finally:
@@ -1144,7 +1200,7 @@ def main():
         elif op == "ws_close":
             op_ws_close(msg)
         elif op == "cancel":
-            cancelled.add(msg.get("target"))
+            cancel(msg.get("target"))
         elif op == "write_private":
             # Here, in order: two saves in a row land in that order.
             try:

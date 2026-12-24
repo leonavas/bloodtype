@@ -1639,9 +1639,18 @@ class Transport:
         if not msg.get("progress"):
             return finish()
         steps, pace = max(1, min(12, len(data) // 16000)), self.pace()
-        for i in range(1, steps + 1):
-            self.loop.at(i * pace, lambda i=i: emit({"id": msg.get("id"), "progress": len(data) * i // steps, "total": len(data)}))
-        self.loop.at(steps * pace + 0.01, lambda: self.answer(msg.get("id"), finish))
+        rid = msg.get("id")
+        def step(i):
+            if rid in self.cancelled:
+                self.cancelled.discard(rid)
+                emit({"ok": False, "error": "cancelled", "cancelled": True, "id": rid})
+                return
+            if i > steps:
+                self.answer(rid, finish)
+                return
+            emit({"id": rid, "progress": len(data) * i // steps, "total": len(data)})
+            self.loop.at(pace if i < steps else 0.01, lambda: step(i + 1))
+        self.loop.at(pace, lambda: step(1))
         return None
 
     def op_video_frame(self, msg):

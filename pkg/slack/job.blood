@@ -81,7 +81,7 @@ enum Job {
     UploadPut { key: str, file: u32, id: str }
     UploadDone { key: str }
     Got { id: str }
-    SavedTo { req: model.RequestId }
+    SavedTo { req: model.RequestId, id: str, to: str }
     Stream { req: model.RequestId }
     Cover { id: str }
     Swept

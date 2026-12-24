@@ -359,6 +359,7 @@ fn Link.ask(mut l: Link, r: model.Request, now: i64) {
         .SaveFile { id, to } => {
             if l.files.lookup(id) is .Some(path) { l.copies.push(Copy { req: q, from: path, to: to.clone() }) } else { l.download(q, id, true, .Save { to: to.clone() }, now) }
         }
+        .CancelSave { .. } => l.answer(q, .Done)
         .Play { msg, millis, percent } => {
             let key = key_of(msg.chat.id, msg.id)
             if l.files.lookup(key) is .Some(path) { l.play(q, msg.chat.id, msg.id, path, millis, percent, now) } else { l.download(q, key, true, .Play { millis, percent }, now) }
