@@ -16,6 +16,28 @@
 - Linha do inbox: portrait na forma da rede, selo pequeno da rede, nome, prévia, hora, badge. Com mais de uma conta da mesma rede, o nome da conta aparece discreto.
 - WhatsApp mantém balões e papel de parede; Slack mantém linhas planas, threads e hover actions. Cabeçalho, composer, menus, painel, reações e estados são os mesmos componentes.
 
+## Ctrl+K
+Um só campo para todas as contas das duas redes.
+- Vazio: não lidas primeiro, depois recentes. Ctrl+K e Enter leva à conversa anterior.
+- Busca pessoas, conversas, canais, mensagens, arquivos e ações (pausar, status, trocar conta, preferências).
+- Resultado local a cada tecla, no mesmo quadro. Resultado do servidor entra abaixo, sem mover a seleção.
+- Ranking: qualidade do match, frequência e recência de uso, não lidas. Ignora acentos, aceita iniciais e erro de digitação.
+- Cada resultado mostra a forma da rede, a conta quando há ambiguidade e o trecho que casou.
+- Escopos por prefixo (`@` pessoa, `#` canal, `>` ação) e os modificadores do Slack (`in:`, `from:`, `has:`, `before:`, `after:`), mostrados como pílulas.
+- Prévia da conversa ao lado. Do próprio resultado: abrir, abrir perfil, marcar como lida, silenciar, responder.
+- Meta: abrir em até 1 quadro, busca local abaixo de 5 ms com 10 mil itens.
+
+## Lista colapsável
+| Estado | Mostra |
+|---|---|
+| Completa | Portrait, nome, prévia, hora, badge |
+| Só portraits | Portrait na forma da rede, com badge e presença |
+
+- Arrastar a borda ajusta a largura e encaixa em só portraits abaixo do mínimo. Duplo clique na borda ou o atalho alternam. O estado é salvo.
+- O portrait não troca de elemento: fica no lugar enquanto o texto some, e a borda segue o ponteiro.
+- Em só portraits, o hover mostra nome, prévia e hora em um cartão; canais do Slack usam o ícone do canal em quadrado; o rodapé vira só o portrait da conta.
+- Janela estreita colapsa sozinha e volta quando há espaço, sem apagar a escolha do usuário.
+
 ## Cor
 Tudo derivado do tema: fundo, segunda camada neutra (rail e lista), texto, texto suave, borda, acento. Acento só para seleção, ação primária e não lidas. Texto normal com contraste mínimo de 4.5:1, corrigido em runtime quando o tema não chega.
 

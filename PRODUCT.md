@@ -19,6 +19,8 @@ Ver o que chegou, de qualquer rede, e responder sem trocar de app. Modo: Operate
 - Configurações das duas redes no mesmo lugar.
 - N contas de cada rede ao mesmo tempo.
 - Tema, fonte e cores vêm do tema atual do Omarchy e mudam ao vivo.
+- Ctrl+K excelente: é um dos pontos centrais do app.
+- A lista lateral colapsa até sobrar só a coluna de portraits.
 - Refinado, animado e rápido.
 
 ## Stack
