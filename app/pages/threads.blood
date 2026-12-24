@@ -139,11 +139,11 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
     let inner = w - 28.0
     let ground = t.raise
     v.col("card", ui.Box { pad: ui.Insets { left: 14.0, right: 14.0, bottom: 14.0 } }) { mut v =>
-        v.col("c", ui.Box { style: v.style(ui.Style { bg: .Some(ground), border: .Some(t.line), border_w: 1.0, radius: kit.R_CARD, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 10.0 } }) }) { mut v =>
+        v.col("c", ui.Box { style: v.style(ui.Style { bg: .Some(ground), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R_CARD), pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 10.0 } }) }) { mut v =>
             v.row("h", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
                 v.col("w", ui.Box { w: .Fill }) { mut v =>
                     v.row("n", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
-                        v.row("open", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 5.0, align: .Center, style: v.style(ui.Style { radius: 4.0, hover_opacity: .Some(0.8), caret_ink: .Some(t.accent) }) }) { mut v =>
+                        v.row("open", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 5.0, align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), hover_opacity: .Some(0.8), caret_ink: .Some(t.accent) }) }) { mut v =>
                             if room != store.NONE { if bloody.base.chat_icon(st.chats[room].chat.kind) is .Some(i) { kit.icon(mut v, "i", i, 15.0, t.soft) } }
                             kit.text(mut v, t, "t", if room == store.NONE { l.t("Conversation", "Conversa") } else { st.chat_name(room) }, kit.Txt { weight: .Semi })
                         }
@@ -178,7 +178,7 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
             if room != store.NONE { if st.chat_actions(room).write {
                 if s.reply.place == .Some(p.clone()) { v.scope("reply", { move m => .Write(move m) }) { mut v => v.col("r", ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => bloody.write.draw(s.reply, st, c, inner, mut v) } } }
                 else { v.row("ask", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 4.0 } }) { mut v =>
-                    v.row("b", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: kit.R, caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if st.draft(p) is .Some(d) { d.text.to_plain() } else { l.t("Reply…", "Responder…") }, kit.Txt { color: .Some(t.soft), w: .Fill }) }
+                    v.row("b", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if st.draft(p) is .Some(d) { d.text.to_plain() } else { l.t("Reply…", "Responder…") }, kit.Txt { color: .Some(t.soft), w: .Fill }) }
                     v.on_click(.Answer(k))
                 } }
             } }
@@ -242,7 +242,7 @@ pub fn thread_head(_s: State, st: store.Store, c: bloody.base.Ctx, p: model.Plac
     v.row("h", ui.Box { h: .Fixed(kit.HEADER), gap: 4.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
         v.col("w", ui.Box { w: .Fill, align: .Start }) { mut v =>
             kit.text(mut v, t, "t", "Thread", kit.Txt { size: .Lead, weight: .Semi })
-            v.row("c", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { radius: 4.0, caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", bloody.base.title(st, i), kit.Txt { size: .Small, color: .Some(t.soft), lit: .Some(t.ink) }) }
+            v.row("c", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", bloody.base.title(st, i), kit.Txt { size: .Small, color: .Some(t.soft), lit: .Some(t.ink) }) }
             v.on_click(.HeadOpen(p.clone()))
             kit.hand(mut v)
         }

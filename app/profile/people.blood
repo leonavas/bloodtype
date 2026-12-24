@@ -135,8 +135,8 @@ fn State.member(s: State, x: Subject, id: str, inside: bool, k: u64, st: store.S
     if s.sure == .Some(.Kick(id.clone())) { s.ask(c, "kick-q", l.t("Remove $name from ${name_of(st, x)}?", "Remover $name de ${name_of(st, x)}?"), l.t("Remove", "Remover"), .Kick(id.clone()), s.roll_w(c), mut v); return }
     let tag = ""
     if facts(st, x) is .Some(p) { for m in p.members { if m.person == id { tag = if m.manager { l.t("Manager", "Gerente") } else if m.admin && !st.caps(a).people_directory { l.t("Group admin", "Admin do grupo") } else { "" } } } }
-    let mood = ""
-    if st.find_person(model.PersonKey.new(a, id)) is .Some(i) { let q = st.people[i].person.status; if q.is_set(st.now) { if q.emoji is .Some(e) { mood = e.glyph.clone() } } }
+    let mood: Option<model.Emoji> = .None
+    if st.find_person(model.PersonKey.new(a, id)) is .Some(i) { let q = st.people[i].person.status; if q.is_set(st.now) { if q.emoji is .Some(e) { mood = .Some(e.clone()) } } }
     let going = s.busy == .Some(.Kick(id.clone()))
     let coming = s.invited.contains(id)
     let opens = st.caps(a).contacts && !me
@@ -148,8 +148,8 @@ fn State.member(s: State, x: Subject, id: str, inside: bool, k: u64, st: store.S
             kit.portrait_button(mut v, t, "p", bloody.base.person(st, c, a, id, "", 36.0), kit.Portrait { size: 36.0, presence: if me { bloody.base.my_presence(st, a) } else { bloody.base.presence_of(st, a, id) }, ground: .Some(t.side) }, l.t("Open profile", "Abrir perfil"), .Who(id.clone()))
             v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                 v.row("n", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
-                    kit.text(mut v, t, "s", if me { "$name ${l.t("(you)", "(você)")}" } else { name }, kit.Txt { weight: .Medium, w: if mood.is_empty() { .Fill } else { .Hug } })
-                    if !mood.is_empty() { kit.text(mut v, t, "e", mood, kit.Txt { size: .Small }) }
+                    kit.text(mut v, t, "s", if me { "$name ${l.t("(you)", "(você)")}" } else { name }, kit.Txt { weight: .Medium, w: if mood.is_none() { .Fill } else { .Hug } })
+                    if mood is .Some(e) { bloody.base.emoji(mut v, st, c, "e", a, e, .Small) }
                 }
                 let line = if going { l.t("Removing…", "Removendo…") } else if coming { l.t("Adding…", "Adicionando…") } else { line_of(st, a, id) }
                 if !line.is_empty() { kit.text(mut v, t, "l", line, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }

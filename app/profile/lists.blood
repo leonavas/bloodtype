@@ -81,7 +81,8 @@ fn State.hit(s: State, i: u64, k: u64, x: Subject, st: store.Store, c: bloody.ba
                     kit.text(mut v, t, "n", who, kit.Txt { size: .Small, weight: .Semi, w: .Fill })
                     kit.text(mut v, t, "t", c.now.at(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
                 }
-                let spans = found(bloody.pages.brief(m, st, c, .Body, t.ink), s.asked, t)
+                let spans = bloody.pages.brief(m, st, c, .Body, t.ink)
+                spans.spans = found(spans.spans, s.asked, t)
                 bloody.pages.lines(mut v, "l", spans, w - 40.0 - (if crowd { 44.0 } else { 0.0 }), .Body, 2)
             }
         }
@@ -118,7 +119,7 @@ fn State.tiles(s: State, row: u64, st: store.Store, c: bloody.base.Ctx, w: f32, 
             let .Some(m) = s.entry(st, s.pics[i].0) else { continue }
             let .File(f) = m.body[s.pics[i].1] else { continue }
             let film = f.kind is .Video | .VideoNote | .Gif
-            v.stack_ix(i, ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { bg: .Some(t.well), radius: 4.0, clip_children: true, hover_opacity: .Some(0.86), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.stack_ix(i, ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(4.0), clip_children: true, hover_opacity: .Some(0.86), caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, if film { c.l.t("Video", "Vídeo") } else { c.l.t("Photo", "Foto") })
                 tile_picture(mut v, st, c, m.key.chat.account, f, z)
                 if film { v.row("over", ui.Box { h: .Fill, align: .End, pad: ui.Insets.all(6.0) }) { mut v => v.row("b", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 1.0).with_alpha(0.62)), corners: .Capsule }) }) { mut v => kit.icon(mut v, "i", .Play, 11.0, ui.Color.srgb(255, 255, 255, 1.0), .Fill); if f.millis > 0 { kit.text(mut v, t, "t", "${f.millis / 60000}:${two(((f.millis / 1000) % 60).to_u32())}", kit.Txt { size: .Tiny, color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }) } } } }
@@ -149,7 +150,7 @@ fn State.doc(s: State, i: u64, st: store.Store, c: bloody.base.Ctx, mut v: ui.Vi
         let kind = if f.type_label.is_empty() { let p = f.name.split("."); if p.len() > 1 { std.text.upper(p[p.len() - 1]) } else { c.l.t("File", "Arquivo") } } else { f.type_label.clone() }
         v.col_ix(j, ui.Box { pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
             v.row("r", ui.Box { h: .Fixed(60.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(kit.row_style(t, false)) }) { mut v =>
-                v.row("i", ui.Box { w: .Fixed(38.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: 6.0 }) }) { mut v => kit.icon(mut v, "i", if kind == "PDF" { .FilePdf } else { .File }, 22.0, t.soft) }
+                v.row("i", ui.Box { w: .Fixed(38.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(6.0) }) }) { mut v => kit.icon(mut v, "i", if kind == "PDF" { .FilePdf } else { .File }, 22.0, t.soft) }
                 v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                     kit.text(mut v, t, "n", if f.title.is_empty() { f.name } else { f.title }, kit.Txt { weight: .Medium, w: .Fill })
                     kit.text(mut v, t, "l", "$kind · ${bloody.base.size(f.size, c.l)} · ${c.now.short(m.at / 1000000)}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
@@ -174,7 +175,7 @@ fn State.url(s: State, i: u64, st: store.Store, c: bloody.base.Ctx, w: f32, mut 
     let host = url.replace("https://", "").replace("http://", "").split("/")[0].clone()
     v.col("url", ui.Box { pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
         v.row("r", ui.Box { gap: 14.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 11.0 }, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 11.0 }, ..kit.row_style(t, false) }) }) { mut v =>
-            v.row("i", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: 6.0 }) }) { mut v => kit.icon(mut v, "i", .LinkSimple, 19.0, t.soft) }
+            v.row("i", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(6.0) }) }) { mut v => kit.icon(mut v, "i", .LinkSimple, 19.0, t.soft) }
             v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                 v.row("a", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     kit.text(mut v, t, "n", if name.is_empty() { host } else { name }, kit.Txt { weight: .Medium, w: .Fill })
@@ -209,7 +210,7 @@ fn State.kept(s: State, x: Show, i: u64, st: store.Store, c: bloody.base.Ctx, w:
         }
         v.on_click(.To(m.key.clone()))
         v.row("over", ui.Box { justify: .End, pad: ui.Insets { top: 5.0, right: 6.0 } }) { mut v =>
-            v.row("q", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: kit.R, opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, pad: ui.Insets.all(2.0) }) }) { mut v =>
+            v.row("q", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, pad: ui.Insets.all(2.0) }) }) { mut v =>
                 kit.icon_button(mut v, t, "off", if star { .Star } else { .PushPinSlash }, kit.IconBtn { size: 28.0, icon: 16.0, ink: if star { .Fill } else { .Line }, tip: if star { l.t("Remove star", "Remover estrela") } else { l.t("Unpin", "Desafixar") } }, .Run(if star { .Unstar(m.key.clone()) } else { .Unpin(m.key.clone()) }))
             }
         }
@@ -249,7 +250,7 @@ fn State.bubble(s: State, k: model.MsgKey, st: store.Store, c: bloody.base.Ctx, 
     for b in m.body { let e = bloody.content.measure(mut v, b, env, s.blocks, st, c); wide = std.num.max(wide, e.w) }
     wide = std.num.min(wide + 25.0, most)
     v.row("copy", ui.Box { justify: .End, pad: ui.Insets.all(20.0), style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
-        v.col("b", ui.Box { w: .Fixed(wide), gap: 4.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 }, style: v.style(ui.Style { bg: .Some(ground), radius: 14.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 } }) }) { mut v =>
+        v.col("b", ui.Box { w: .Fixed(wide), gap: 4.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 }, style: v.style(ui.Style { bg: .Some(ground), radius: t.rad(14.0), pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 } }) }) { mut v =>
             for j in 0..m.body.len() { let key = k.clone(); v.col_at("k", j, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[j], env, s.blocks, st, c) } } }
             v.row("t", ui.Box { justify: .End, gap: 4.0, align: .Center }) { mut v =>
                 kit.text(mut v, t, "c", c.now.clock(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })

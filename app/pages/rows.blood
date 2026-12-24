@@ -9,7 +9,7 @@ struct Look {
     chat: str = ""
     account: model.AccountId
     room: u64
-    emoji: str = ""
+    emoji: Option<model.Emoji> = .None
     name: str
     hot: bool = false
     time: str = ""
@@ -23,7 +23,7 @@ struct Look {
 const SIDE: f32 = 6.0
 
 /// The common look: portrait, name and time, where, and the words. `quick` shows under the pointer.
-fn cell(s: State, c: bloody.base.Ctx, k: u64, x: Look, spans: Vec<rich.Span>, most: u32, quick: Vec<(kit.Icon, str, Act)>, w: f32, mut v: ui.View<Msg>) {
+fn cell(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, x: Look, spans: Brief, most: u32, quick: Vec<(kit.Icon, str, Act)>, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let on = !s.picked.is_empty() && k < s.roll.keys.len() && s.roll.keys[k] == s.picked
     let mark = s.mark == k
@@ -33,8 +33,8 @@ fn cell(s: State, c: bloody.base.Ctx, k: u64, x: Look, spans: Vec<rich.Span>, mo
             v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, x.name)
             v.stack("face", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
                 kit.portrait_button(mut v, t, "p", x.who, kit.Portrait { size: 40.0, presence: x.presence, ground: .Some(t.side) }, c.l.t("Open profile", "Abrir perfil"), if x.person.is_empty() && x.room != store.NONE { .Room(x.room) } else { .Who { account: x.account, id: x.person.clone(), chat: x.chat.clone() } })
-                if !x.emoji.is_empty() {
-                    kit.place(mut v, "e", 23.0, 23.0) { mut v => v.row("c", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.side), border_w: 2.0, corners: .Circle }) }) { mut v => kit.text(mut v, t, "g", x.emoji, kit.Txt { size: .Tiny }) } }
+                if x.emoji is .Some(e) {
+                    kit.place(mut v, "e", 23.0, 23.0) { mut v => v.row("c", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.side), border_w: 2.0, corners: .Circle }) }) { mut v => bloody.base.emoji(mut v, st, c, "g", x.account, e, .Tiny) } }
                 }
             }
             v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
@@ -50,13 +50,13 @@ fn cell(s: State, c: bloody.base.Ctx, k: u64, x: Look, spans: Vec<rich.Span>, mo
                         if !x.note.is_empty() { kit.text(mut v, t, "d", x.note, kit.Txt { size: .Small, weight: .Medium, color: .Some(match x.note_ink { .Alert => t.red_ink, .Warn => t.yellow_ink, _ => t.soft }), w: .Fill }) }
                     }
                 }
-                if !spans.is_empty() { v.col("m", ui.Box { pad: ui.Insets { top: 2.0 } }) { mut v => lines(mut v, "l", spans, inner, .Body, most) } }
+                if !spans.spans.is_empty() { v.col("m", ui.Box { pad: ui.Insets { top: 2.0 } }) { mut v => lines(mut v, "l", spans, inner, .Body, most) } }
             }
         }
         v.on_click(.Hit(k))
         if !quick.is_empty() {
             v.row("over", ui.Box { justify: .End, pad: ui.Insets { top: 6.0, right: 8.0 } }) { mut v =>
-                let st = v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: kit.R, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.18, opacity: if mark { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, pad: ui.Insets.all(2.0) })
+                let st = v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R), shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.18, opacity: if mark { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, pad: ui.Insets.all(2.0) })
                 v.row("q", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets.all(2.0), style: st }) { mut v =>
                     for i in 0..quick.len() { let q = quick[i]; kit.icon_button(mut v, t, "b$i", q.0, kit.IconBtn { size: 28.0, icon: 16.0, tip: q.1, danger: q.2 == .Drop, side: .Above }, .Quick(k, q.2)) }
                     kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { size: 28.0, icon: 18.0, tip: c.l.t("More actions", "Mais ações"), side: .Above }) { r => .RowMenu(k, r) }
@@ -76,9 +76,7 @@ fn place_name(st: store.Store, a: model.AccountId, chat: str, l: bloody.base.Lan
 }
 fn slot_of(st: store.Store, a: model.AccountId, chat: str) -> u64 { st.find_chat(model.ChatKey.new(a, chat)) ?? store.NONE }
 /// The account, when the list joins more than one.
-fn State.where_from(s: State, st: store.Store, a: model.AccountId, words: str) -> str { if s.account.is_some() || s.homes(st).len() < 2 { words.clone() } else { "$words · ${st.account(a).info.name}" } }
-
-fn glyph(e: model.Emoji) -> str { if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() } }
+fn State.where_from(s: State, st: store.Store, a: model.AccountId, words: str) -> str { if s.account.is_some() || s.homes(st).len() < 2 { words.clone() } else { "$words · ${bloody.base.label(st, a)}" } }
 
 /// "just now", "45 mins", "3 hours", then the short date.
 fn lately(c: bloody.base.Ctx, at: i64) -> str {
@@ -172,15 +170,15 @@ fn activity_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.
     }
     let look = Look {
         who: bloody.base.person(st, c, a, person, "", 40.0), person: person.clone(), chat: chat.clone(), account: a, room, name: st.person_name(a, person, if msg is .Some(m) { m.author.name.clone() } else { "" }), hot, time: lately(c, x.at)
-        icon: .Some(ic), place: s.where_from(st, a, place), emoji: if emoji is .Some(e) { glyph(e) } else { "" }
+        icon: .Some(ic), place: s.where_from(st, a, place), emoji: emoji.clone()
         note: if kind == .Thread && fresh > 0 && hot { l.t("· $fresh new", if fresh == 1 { "· 1 nova" } else { "· $fresh novas" }) } else { "" }, count: if hot && fresh > 1 && kind != .Thread { fresh } else { 0 }
     }
     if person.is_empty() && room != store.NONE { look.who = bloody.base.chat(st, c, room, 40.0); look.name = bloody.base.title(st, room) }
     let _ = root
-    let spans: Vec<rich.Span> = []
+    let spans = Brief {}
     if msg is .Some(m) { spans = brief(now_of(st, m), st, c, .Body, if hot { c.t.ink } else { ui.Color.mix_srgb(c.t.side, c.t.ink, 0.86) }) }
     let tick = if hot { (kit.Icon.Check, l.t("Mark as read", "Marcar como lida"), Act.Read) } else { (kit.Icon.EnvelopeSimple, l.t("Mark as unread", "Marcar como não lida"), Act.Unread) }
-    cell(s, c, k, look, spans, 3, [tick], w, mut v)
+    cell(s, st, c, k, look, spans, 3, [tick], w, mut v)
 }
 
 fn recent_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, i: u64, w: f32, mut v: ui.View<Msg>) {
@@ -190,7 +188,7 @@ fn recent_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, i: u64, w: 
     let look = Look { who: bloody.base.chat(st, c, i, 40.0), chat: x.key.id.clone(), account: x.key.account, room: i, name: bloody.base.title(st, i), hot, time: lately(c, x.at), count: st.mentions(i) }
     let said = if x.last.text.is_empty() { "" } else { "$who: ${x.last.text}" }
     let quick: Vec<(kit.Icon, str, Act)> = if hot { [(kit.Icon.Check, c.l.t("Mark as read", "Marcar como lida"), Act.Read)] } else { [] }
-    cell(s, c, k, look, if said.is_empty() { [] } else { [rich.Span { text: said.replace("\n", " "), font: kit.font(.Body), color: if hot { c.t.ink } else { c.t.soft } }] }, 2, quick, w, mut v)
+    cell(s, st, c, k, look, Brief { spans: if said.is_empty() { let e: Vec<rich.Span> = []; e } else { [rich.Span { text: said.replace("\n", " "), font: kit.font(.Body), color: if hot { c.t.ink } else { c.t.soft } }] } }, 2, quick, w, mut v)
 }
 
 // Later
@@ -216,8 +214,8 @@ fn later_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.Acc
         else if room != store.NONE { Look { who: bloody.base.chat(st, c, room, 40.0), chat: chat.clone(), account: a, room, name: bloody.base.title(st, room), time: c.now.short(x.at / 1000000), place } }
         else { Look { who: kit.Who { id: chat.clone(), name: "", net: bloody.base.net(st, a) }, account: a, room, name: l.t("Conversation", "Conversa"), time: c.now.short(x.at / 1000000) } }
     if due > 0 && !done { let (d, tone) = due_words(c, due); look.note = "· $d"; look.note_ink = tone }
-    let spans: Vec<rich.Span> = if msg is .Some(m) { brief(now_of(st, m), st, c, .Body, c.t.ink) } else { [rich.Span { text: if gone { l.t("This message is no longer available.", "Esta mensagem não está mais disponível.") } else { l.t("Loading…", "Carregando…") }, font: kit.font(.Body, .Italic), color: c.t.soft }] }
-    cell(s, c, k, look, spans, 3, if done { [(kit.Icon.BookmarkSimple, l.t("Back to in progress", "Voltar para em andamento"), Act.Again)] } else { [(kit.Icon.CheckCircle, l.t("Mark complete", "Marcar como concluída"), Act.Done), (kit.Icon.ArrowSquareOut, l.t("Open", "Abrir"), Act.Open)] }, w, mut v)
+    let spans = if msg is .Some(m) { brief(now_of(st, m), st, c, .Body, c.t.ink) } else { Brief { spans: [rich.Span { text: if gone { l.t("This message is no longer available.", "Esta mensagem não está mais disponível.") } else { l.t("Loading…", "Carregando…") }, font: kit.font(.Body, .Italic), color: c.t.soft }] } }
+    cell(s, st, c, k, look, spans, 3, if done { [(kit.Icon.BookmarkSimple, l.t("Back to in progress", "Voltar para em andamento"), Act.Again)] } else { [(kit.Icon.CheckCircle, l.t("Mark complete", "Marcar como concluída"), Act.Done), (kit.Icon.ArrowSquareOut, l.t("Open", "Abrir"), Act.Open)] }, w, mut v)
 }
 
 // Starred, sent, scheduled and drafts
@@ -244,8 +242,8 @@ fn starred_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, was: model
                 kit.text(mut v, t, "t", c.now.short(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
             }
             v.row("b", ui.Box { justify: if m.mine && bubbles { .End } else { .Start } }) { mut v =>
-                let lay = rich.layout(mut v, spans, most - 24.0, kit.Size.Body.line(), 6)
-                v.col("bubble", ui.Box { w: .Fixed(std.num.min(lay.w + 25.0, most)), style: v.style(ui.Style { bg: .Some(ground), radius: 12.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 7.0, bottom: 8.0 } }) }) { mut v =>
+                let lay = rich.layout(mut v, spans.spans, most - 24.0, kit.Size.Body.line(), 6)
+                v.col("bubble", ui.Box { w: .Fixed(std.num.min(lay.w + 25.0, most)), style: v.style(ui.Style { bg: .Some(ground), radius: t.rad(12.0), pad: ui.Insets { left: 12.0, right: 12.0, top: 7.0, bottom: 8.0 } }) }) { mut v =>
                     lines(mut v, "l", spans, most - 24.0, .Body, 6)
                 }
             }
@@ -266,7 +264,7 @@ fn to_place(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, c
 fn sent_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, was: model.Message, w: f32, mut v: ui.View<Msg>) {
     let m = now_of(st, was)
     let l = c.l
-    cell(s, c, k, to_place(s, st, c, m.key.chat.account, m.key.chat.id, if m.root == m.key.id { "" } else { m.root.clone() }, c.now.short(m.at / 1000000)), brief(m, st, c, .Body, c.t.ink), 2, [(kit.Icon.ArrowSquareOut, l.t("Go to message", "Ir para a mensagem"), Act.Open), (kit.Icon.Copy, l.t("Copy text", "Copiar texto"), Act.Copy)], w, mut v)
+    cell(s, st, c, k, to_place(s, st, c, m.key.chat.account, m.key.chat.id, if m.root == m.key.id { "" } else { m.root.clone() }, c.now.short(m.at / 1000000)), brief(m, st, c, .Body, c.t.ink), 2, [(kit.Icon.ArrowSquareOut, l.t("Go to message", "Ir para a mensagem"), Act.Open), (kit.Icon.Copy, l.t("Copy text", "Copiar texto"), Act.Copy)], w, mut v)
 }
 
 fn scheduled_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountId, chat: str, root: str, text: model.Rich, when: i64, w: f32, mut v: ui.View<Msg>) {
@@ -277,16 +275,16 @@ fn scheduled_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model
     look.icon = .Some(.Clock)
     look.note = if ahead == 0 { c.l.t("Today at $clock", "Hoje às $clock") } else if ahead == 1 { c.l.t("Tomorrow at $clock", "Amanhã às $clock") } else { c.now.at(when / 1000000) }
     look.note_ink = .Warn
-    let spans: Vec<rich.Span> = []
-    push_rich(mut spans, text, a, st, c, .Body, c.t.ink)
-    cell(s, c, k, look, spans, 2, [(kit.Icon.Trash, c.l.t("Do not send", "Não enviar"), Act.Drop)], w, mut v)
+    let spans = Brief {}
+    push_rich(mut spans.spans, mut spans.smiles, text, a, st, c, .Body, c.t.ink)
+    cell(s, st, c, k, look, spans, 2, [(kit.Icon.Trash, c.l.t("Do not send", "Não enviar"), Act.Drop)], w, mut v)
 }
 
 fn draft_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, p: model.Place, w: f32, mut v: ui.View<Msg>) {
     let .Some(d) = st.draft(p) else { return }
-    let spans: Vec<rich.Span> = []
-    push_rich(mut spans, d.text, p.chat.account, st, c, .Body, c.t.ink)
-    cell(s, c, k, to_place(s, st, c, p.chat.account, p.chat.id, p.root, if d.at > 0 { c.now.short(d.at / 1000000) } else { "" }), spans, 2, [(kit.Icon.PencilSimple, c.l.t("Edit message", "Editar mensagem"), Act.Open), (kit.Icon.Trash, c.l.t("Delete draft", "Excluir rascunho"), Act.Drop)], w, mut v)
+    let spans = Brief {}
+    push_rich(mut spans.spans, mut spans.smiles, d.text, p.chat.account, st, c, .Body, c.t.ink)
+    cell(s, st, c, k, to_place(s, st, c, p.chat.account, p.chat.id, p.root, if d.at > 0 { c.now.short(d.at / 1000000) } else { "" }), spans, 2, [(kit.Icon.PencilSimple, c.l.t("Edit message", "Editar mensagem"), Act.Open), (kit.Icon.Trash, c.l.t("Delete draft", "Excluir rascunho"), Act.Drop)], w, mut v)
 }
 
 // Direct messages

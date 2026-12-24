@@ -215,7 +215,7 @@ fn State.ask(s: State, c: bloody.base.Ctx, key: str, text: str, yes: str, move d
     let t = c.t
     let hard = d == .Destroy
     v.col(key, ui.Box { pad: ui.Insets.xy(12.0, 4.0) }) { mut v =>
-        v.col("c", ui.Box { gap: 12.0, pad: ui.Insets.all(14.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.side, t.red, 0.1)), radius: kit.R_CARD, pad: ui.Insets.all(14.0), fade_enter: true }) }) { mut v =>
+        v.col("c", ui.Box { gap: 12.0, pad: ui.Insets.all(14.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.side, t.red, 0.1)), radius: t.rad(kit.R_CARD), pad: ui.Insets.all(14.0), fade_enter: true }) }) { mut v =>
             kit.para(mut v, t, "s", text, kit.Txt { w: .Fixed(w - 52.0) })
             if hard { kit.checkbox(mut v, t, "ok", kit.Choice { label: c.l.t("Yes, permanently delete the channel", "Sim, excluir o canal para sempre"), on: s.agreed }, .Agree) }
             v.row("b", ui.Box { gap: 8.0 }) { mut v =>
@@ -302,10 +302,20 @@ fn State.here(_s: State, x: Subject, i: u64, st: store.Store, c: bloody.base.Ctx
     let q = p.person
     if q.status.is_set(st.now) {
         let words = ""
-        if q.status.emoji is .Some(e) { words.push(if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() }); words.push(" ") }
         words.push(q.status.text)
         if q.status.until > 0 { words.push(" · ${c.now.status_until(q.status.until / 1000000)}") }
-        v.col("st", ui.Box { align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v => kit.centered(mut v, t, "s", words, inner, kit.Txt {}) }
+        if q.status.emoji is .Some(e) {
+            let side = bloody.base.smile_side(.Body)
+            if v.measure_text(words, kit.font(.Body)) + side + 6.0 <= inner {
+                v.row("st", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 6.0, align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                    bloody.base.emoji(mut v, st, c, "e", x.account, e)
+                    kit.text(mut v, t, "s", words, kit.Txt {})
+                }
+            } else { v.col("st", ui.Box { align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                bloody.base.emoji(mut v, st, c, "e", x.account, e)
+                kit.centered(mut v, t, "s", words, inner, kit.Txt {})
+            } }
+        } else { v.col("st", ui.Box { align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v => kit.centered(mut v, t, "s", words, inner, kit.Txt {}) } }
     }
     if !q.tz_name.is_empty() {
         let gap = q.tz_offset.to_i64() - c.now.zone
