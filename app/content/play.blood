@@ -64,6 +64,19 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
         .Press(x, at) => press(mut s, slot, x, at, st, c, mut out)
         .Choose(x, value) => choose(slot, x, value, st, l, mut out)
         .Field(x, ch) => typed(mut s, slot, x, move ch, st, mut out)
+        .Begin(x) => {
+            let id = "$slot/${slot_of(x)}"
+            if s.sheet(id).is_none() {
+                let a = composer.Area.new(x.max_len.to_u64(), false)
+                a.h = SHEET_H
+                a.grow = 180.0
+                if st.pick(slot, x) is .Text(z) { a.set(z) }
+                s.sheets.push(Sheet { id: id.clone(), slot, control: x.clone(), a: move a })
+                touch(mut s, slot)
+            }
+            out.push(.Focus("block-area:$id"))
+        }
+        .Pad(x, p) => s.strokes.push(("$slot/${slot_of(x)}", move p))
         .Enter(x) => if x.sends { answer(slot, x, st.pick(slot, x), st, l, mut out) }
         .Original(to) => out.push(.Jump(to))
         .DropPreview(id) => out.push(.Dialog(.Confirm { title: l.t("Remove preview?", "Remover a prévia?"), text: l.t("The link stays in the message. Everybody stops seeing its preview.", "O link continua na mensagem. Ninguém mais vê a prévia."), yes: l.t("Remove", "Remover"), danger: true, msg: .None, asks: [.Do { account: a, command: .RemovePreview { msg: k.clone(), attachment: id } }] }))
@@ -223,7 +236,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
         _ => {}
     }
 }
-pub fn due(_s: State) -> u64 { 0 }
+pub fn due(s: State) -> u64 { let at: u64 = 0; for x in s.sheets { let d = x.a.due(); if d > 0 && (at == 0 || d < at) { at = d } }; at }
 
 /// After each turn: downloads that a click waits for, players that moved, messages that went away. True asks for a new frame.
 pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool needs { std.sys.Fs } {

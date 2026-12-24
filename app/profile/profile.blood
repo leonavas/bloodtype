@@ -36,7 +36,7 @@ pub enum Msg {
     Edit(Field), Words(ui.FieldChange), Lines(composer.PadMsg), SaveWords, DropWords
     Find(ui.FieldChange), FindClear, FindEnter, Step(i64)
     Who(str), Room(u64), Add(str), Adding(bool), Toggle(str), AddAll, DropLast
-    Media(u64), Look { msg: model.MsgKey, file: str }, To(model.MsgKey), Block(model.MsgKey, bloody.content.Msg), Link(bloody.content.Msg), Again
+    Media(u64), Look { msg: model.MsgKey, file: str }, To(model.MsgKey), Block(model.MsgKey, bloody.content.Msg), Prose(u32, model.Rich, bloody.content.Msg), Again
 }
 
 struct Fly { from: ui.Rect, start: u64, p: f32 = 0.0, w: f32 }
@@ -48,6 +48,7 @@ pub struct State {
     back: Vec<Show> = []
     /// The next `Pane` comes from this pane: it goes on top of what is open.
     inside: bool = false
+    words_on: bloody.content.Choice = bloody.content.Choice {}
     roll: bloody.pages.Roll = bloody.pages.Roll.new("profile")
     parts: Vec<Part> = []
     stamp: u64 = 0
@@ -286,6 +287,7 @@ pub fn State.step(mut s: State, now: u64) {
 }
 pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, t: kit.Theme) -> bool needs { ui.WindowHost } {
     if s.at.is_none() || s.parts.is_empty() { return false }
+    s.words_on.settle(mut r, win)
     if s.edit is .Some(.Topic) | .Some(.Purpose) { if !s.area.is_empty() { s.area[0].settle(mut r, win, t, "profile:edit") } }
     s.roll.feed.sync(mut r, win)
 }

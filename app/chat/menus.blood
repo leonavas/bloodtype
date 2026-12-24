@@ -2,7 +2,7 @@
 namespace bloody.chat
 
 enum Act {
-    React(model.Emoji), MoreEmoji, Info, Reply, Thread, Copy, Forward, Star, Save, Edit, Select, Delete, Unread, Remind(i64), Follow, Pin, Link, Retry, Discard, Rewrite, Download, Sticker
+    React(model.Emoji), MoreEmoji, Info, Reply, Thread, Copy, CopyPicture, Forward, Star, Save, Edit, Select, Delete, Unread, Remind(i64), Follow, Pin, Link, Retry, Discard, Rewrite, Download, Sticker
     Profile, Choose, Mute(i64), Level(model.NotifyLevel), Favorite, CloseChat, Clear, DeleteChat, Read, ChatLink, Browser, Leave, Join, Restore, Topic, People
 }
 
@@ -58,6 +58,7 @@ fn message_items(s: State, st: store.Store, c: bloody.base.Ctx, slot: u64) -> Ve
     if a.quote { out.push(kit.item(l.t("Reply", "Responder"), Act.Reply).with_icon(.ArrowBendUpLeft)) }
     if a.thread { out.push(kit.item(l.t("Reply in thread", "Responder na thread"), Act.Thread).with_icon(.ChatCircleText).with_keys("T")) }
     if a.copy && round { out.push(kit.item(l.t("Copy", "Copiar"), Act.Copy).with_icon(.Copy)) }
+    if picture_of(st, m) is .Some(_) { out.push(kit.item(l.t("Copy image", "Copiar imagem"), Act.CopyPicture).with_icon(.ImageSquare)) }
     if a.forward { out.push(kit.item(if round { l.t("Forward", "Encaminhar") } else { l.t("Forward message…", "Encaminhar mensagem…") }, Act.Forward).with_icon(.ArrowBendUpRight).with_keys((if round { "" } else { "F" }))) }
     if a.star { out.push(kit.item(if m.starred { l.t("Unstar", "Desfavoritar") } else { l.t("Star", "Favoritar") }, Act.Star).with_icon(if m.starred { .StarHalf } else { .Star })) }
     if a.save { out.push(kit.item(if m.saved { l.t("Remove from Later", "Remover de Depois") } else { l.t("Save for later", "Salvar para depois") }, Act.Save).with_icon(.BookmarkSimple).with_keys("A")) }
@@ -150,6 +151,7 @@ fn State.act(mut s: State, move a: Act, slot: u64, st: store.Store, c: bloody.ba
         .Reply => out.push(.Write { place, show: .Reply(k.id) })
         .Thread => out.push(.Thread(k.chat.thread(if m.root.is_empty() { k.id.clone() } else { m.root.clone() })))
         .Copy => { let x = message_words(st, c, slot); if !x.is_empty() { out.push(.Copy(x)); out.push(say(l.t("Message copied", "Mensagem copiada"))) } }
+        .CopyPicture => if picture_of(st, m) is .Some(path) { out.push(.CopyPicture(path)) }
         .Forward => out.push(.Dialog(.Forward { chat: k.chat.clone(), ids: s.ids_of(st, slot) }))
         .Star => out.push(.Do { account: id, command: .Star { chat: k.chat.clone(), ids: s.ids_of(st, slot), on: !m.starred } })
         .Save => { out.push(.Do { account: id, command: .SaveLater { msg: k, on: !m.saved } }); out.push(say(if m.saved { l.t("Removed from Later", "Removida de Depois") } else { l.t("Saved for later", "Salva para depois") })) }
@@ -232,6 +234,14 @@ fn copy_line(st: store.Store, c: bloody.base.Ctx, slot: u64, words: str) -> str 
     let m = st.message(slot)
     let d = bloody.base.civil(m.at / 1000000, c.now.zone)
     "[${c.now.clock(m.at / 1000000)}, ${c.l.t("${bloody.base.two(d.month)}/${bloody.base.two(d.day)}", "${bloody.base.two(d.day)}/${bloody.base.two(d.month)}")}/${d.year}] ${if m.mine { c.l.t("You", "Você") } else { st.author_name(m) }}: $words"
+}
+
+/// The photo or sticker of a message, when its file is here.
+fn picture_of(st: store.Store, m: model.Message) -> Option<str> {
+    if m.kind is .ViewOnce | .Deleted { return .None }
+    let .Some(f) = file_of(m) else { return .None }
+    if !(f.kind is .Image | .Sticker) { return .None }
+    if st.fetch(m.key.chat.account, f.id) is .Ready(path) { .Some(path.clone()) } else { .None }
 }
 
 fn file_of(m: model.Message) -> Option<model.File> { for b in m.body { if b is .File(f) { return .Some(f.clone()) } }; .None }

@@ -144,6 +144,7 @@ fn control(mut v: ui.View<Msg>, x: model.Control, w: f32, e: Env, s: State, st: 
             v.col("m", ui.Box { gap: 2.0 }) { mut v => for i in 0..x.choices.len() { let o = x.choices[i]; mark_row(mut v, t, i, o, on.contains(o.value), true, .Choose(x.clone(), o.value.clone())) } }
         }
         .Radios => v.col("m", ui.Box { gap: 2.0 }) { mut v => for i in 0..x.choices.len() { let o = x.choices[i]; mark_row(mut v, t, i, o, pick is .One(p) && p == o.value, false, .Choose(x.clone(), o.value.clone())) } }
+        .Field(.Text) if x.multiline => sheet_box(mut v, x, pick, e, s, c)
         .Field(k) => {
             let id = "${e.msg}/${slot_of(x)}"
             let f = if s.fields.lookup(id) is .Some(f) { f } else { ui.TextField { value: if pick is .Text(z) { z.clone() } else { "" } } }
@@ -153,6 +154,47 @@ fn control(mut v: ui.View<Msg>, x: model.Control, w: f32, e: Env, s: State, st: 
         _ => kit.select(mut v, t, "s", pick_words(x, pick, e.account, st, c), kit.Field { placeholder: hint_of(x, l), icon: control_icon(x.kind) }) { at => .Press(x.clone(), at) }
     }
     let _ = w
+}
+
+const SHEET_H: f32 = 72.0
+
+/// A text of several lines in a message.
+struct Sheet { id: str, slot: u64, control: model.Control, a: composer.Area }
+fn State.sheet(s: State, id: str) -> Option<u64> { s.sheets.find_index({ x => x.id == id }) }
+
+fn sheet_box(mut v: ui.View<Msg>, x: model.Control, pick: model.Pick, e: Env, s: State, c: bloody.base.Ctx) {
+    let t = c.t
+    let id = "${e.msg}/${slot_of(x)}"
+    if s.sheet(id) is .Some(i) { composer.area(mut v, t, "a", s.sheets[i].a, composer.AreaSpec { tag: "block-area:$id", placeholder: hint_of(x, c.l) }) { move m => .Pad(x.clone(), move m) }; return }
+    let words = if pick is .Text(z) { z.clone() } else { "" }
+    let empty = words.is_empty()
+    v.col("still", ui.Box { h: .Fixed(SHEET_H), pad: ui.Insets { left: 12.0, right: 8.0, top: 9.0, bottom: 9.0 }, style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(kit.R), border_w: 1.0, border: .Some(t.line), hover_border: .Some(t.line_strong), clip_children: true }) }) { mut v =>
+        v.describe(0, hint_of(x, c.l))
+        kit.para(mut v, t, "s", if empty { hint_of(x, c.l) } else { words }, kit.Txt { color: if empty { .Some(t.soft) } else { .None } })
+    }
+    v.on_click(.Begin(x.clone()))
+}
+
+/// After each `Runner.next`: what was typed goes in, and what changed is kept as the answer.
+pub fn write<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
+    if s.sheets.is_empty() { return }
+    let strokes = std.mem.replace(mut s.strokes, [])
+    let sends: Vec<u64> = []
+    let marks: Vec<(u64, u64)> = [(x.a.stamp(), x.a.text().len()) for x in s.sheets]
+    let old: Vec<str> = if strokes.is_empty() { [] } else { [x.a.text() for x in s.sheets] }
+    for q in move strokes {
+        let (id, m) = move q
+        if s.sheet(id) is .Some(i) { if s.sheets[i].a.on(move m) { sends.push(i) } }
+    }
+    for i in 0..s.sheets.len() {
+        let tag = "block-area:${s.sheets[i].id}"
+        if s.sheets[i].a.focused() || kit.find(mut r, win, tag).is_some() { s.sheets[i].a.settle(mut r, win, c.t, tag) }
+        let slot = s.sheets[i].slot
+        if s.sheets[i].a.stamp() != marks[i].0 { touch(mut s, slot); r.invalidate(win) }
+        let text = s.sheets[i].a.text()
+        if (!old.is_empty() && old[i] != text) || marks[i].1 != text.len() { out.push(.Pick { slot, control: s.sheets[i].control.clone(), pick: .Text(text) }) }
+    }
+    for i in sends { let x = s.sheets[i].control.clone(); if x.sends { answer(s.sheets[i].slot, x, .Text(s.sheets[i].a.text()), st, c.l, mut out) } }
 }
 
 fn wrong(k: model.FieldKind, s: str, l: bloody.base.Lang) -> str {

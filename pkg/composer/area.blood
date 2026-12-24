@@ -46,6 +46,8 @@ pub fn Area.new(most: u64 = 0, enter_sends: bool = false) -> Area {
 }
 
 pub fn Area.text(a: Area) -> str { a.pad.ed.doc.to_plain() }
+/// As a message: each line is a paragraph.
+pub fn Area.words(a: Area) -> model.Rich { if a.pad.ed.is_blank() { model.Rich {} } else { a.pad.ed.doc.clone() } }
 pub fn Area.focused(a: Area) -> bool { a.pad.focused }
 
 /// Puts other words, with the caret at the end and nothing to undo.
@@ -95,6 +97,9 @@ fn Area.take(mut a: Area, move m: PadMsg) -> bool needs { ui.WindowHost } {
     a.pad.on(move m, now, ns, a.host)
     false
 }
+
+/// Changes with anything that is drawn.
+pub fn Area.stamp(a: Area) -> u64 { ((a.laid * 31 + (a.pad.roll.to * 8.0).to_u64()) * 31 + a.pad.page.h.to_u64()) * 4 + (if a.pad.lit { 1 } else { 0 }) + (if a.pad.focused { 2 } else { 0 }) }
 
 /// When the caret blinks next; 0 is never.
 pub fn Area.due(a: Area) -> u64 { a.pad.due() }

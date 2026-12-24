@@ -1,8 +1,8 @@
-/// The programs behind the composer: file chooser, clipboard, recorder, moving pictures. Nothing here waits:
+/// The programs behind the composer: clipboard, recorder, moving pictures. Nothing here waits:
 /// declare each of `fds` with `Shell.fd`, and call `poll` in each turn of the loop.
 namespace composer
 
-struct Run { c: native.Child, lines: Vec<str> = [], place: str = "", what: Choice = .Any }
+struct Run { c: native.Child, lines: Vec<str> = [], place: str = "" }
 struct Tape { c: native.Child, path: str, place: str, raw: std.bytes.Bytes, all: Vec<u8> = [], samples: u64 = 0, send: bool = false, ending: bool = false }
 struct Roller { c: native.Child, path: str, px: std.bytes.Bytes }
 
@@ -11,7 +11,6 @@ pub struct Desk {
     dir: str
     /// Input arguments of ffmpeg: the default microphone. A test gives a tone.
     mic: Vec<str>
-    pick: Option<Run> = .None
     clip: Option<Run> = .None
     tape: Option<Tape> = .None
     roller: Option<Roller> = .None
@@ -24,11 +23,9 @@ pub struct Desk {
     gone: Vec<u32> = []
     n: u64 = 0
     id: u64
-    /// A scripted run never opens the microphone, the clipboard or a chooser of the user.
+    /// A scripted run never opens the microphone or the clipboard of the user.
     scripted: bool = false
 }
-
-const CHOOSER: str = "command -v omarchy-file-select >/dev/null 2>&1 || PATH=$$PATH:$${OMARCHY_PATH:-/usr/share/omarchy}/bin\nrun() {\nif command -v omarchy-file-select >/dev/null 2>&1; then\n omarchy-file-select --title \"$$1\" $${2:+--multiple} $${3:+--extensions \"$$3\"}; rc=$$?\n [ \"$$rc\" -eq 2 ] && command -v zenity >/dev/null 2>&1 || return \"$$rc\"\nfi\ncommand -v zenity >/dev/null 2>&1 || return 127\ntitle=$$1 multiple=$$2 exts=$$3\nset -- --file-selection --title=\"$$title\"\n[ -z \"$$multiple\" ] || set -- \"$$@\" --multiple --separator='\n'\nif [ -n \"$$exts\" ]; then f=; for e in $$exts; do f=\"$$f *.$$e\"; done; set -- \"$$@\" --file-filter=\"$$exts |$$f\"; fi\nzenity \"$$@\"\n}\nrun \"$$@\" 2>/dev/null\necho \"rc:$$?\""
 
 const CLIPBOARD: str = "umask 077\nmkdir -p \"$$1\"\nall=$$(wl-paste --list-types 2>/dev/null)\nfor k in png jpeg gif webp; do\n if printf '%s\n' \"$$all\" | grep -qx \"image/$$k\"; then\n  x=$$k; [ $$k = jpeg ] && x=jpg\n  f=$$1/$$2.$$x\n  wl-paste -n -t \"image/$$k\" 2>/dev/null | head -c 104857600 > \"$$f\"\n  [ -s \"$$f\" ] && echo \"file:$$f\"\n  exit\n fi\ndone\nif printf '%s\n' \"$$all\" | grep -qx text/uri-list; then wl-paste -n -t text/uri-list 2>/dev/null | head -c 1000000 | sed 's/^/uri:/'; echo; exit; fi\nwl-paste -n -t text 2>/dev/null | head -c 1000000 | sed 's/^/txt:/'; echo"
 
@@ -42,7 +39,6 @@ pub fn Desk.new(id: u64, mic: Vec<str> = []) -> Desk needs { std.sys.Env } {
 fn add_fd(mut out: Vec<i32>, c: native.Child) { if c.open && c.fd >= 0 { out.push(c.fd) } }
 pub fn Desk.fds(d: Desk) -> Vec<i32> {
     let out: Vec<i32> = []
-    if d.pick is .Some(x) { add_fd(mut out, x.c) }
     if d.clip is .Some(x) { add_fd(mut out, x.c) }
     if d.tape is .Some(x) { add_fd(mut out, x.c) }
     if d.roller is .Some(x) { add_fd(mut out, x.c) }
@@ -56,9 +52,7 @@ pub fn Desk.watch_drop(mut d: Desk) needs { ui.WaylandHost } { let fd = ui.Wayla
 
 pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
     match j {
-        .Choose { title, many, exts, what, for_place } => if d.pick.is_none() {
-            d.pick = .Some(Run { c: native.Child.spawn(["sh", "-c", CHOOSER, "pick", title.clone(), if many { "1" } else { "" }, exts.clone()]), place: for_place.clone(), what })
-        }
+        .Choose { .. } => {}
         .ReadClipboard { for_place } => if d.clip.is_none() && !d.scripted {
             d.n += 1
             d.clip = .Some(Run { c: native.Child.spawn(["sh", "-c", CLIPBOARD, "paste", d.dir.clone(), "image-${d.id}-${d.n}"]), place: for_place.clone() })
@@ -84,6 +78,13 @@ pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
         .Measure(path) => d.rules.push(Run { place: path.clone(), c: native.Child.spawn(["ffprobe", "-v", "quiet", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", "file:$path"]) })
         .Forget(path) => if path.starts_with("${d.dir}/") && !path.contains("/../") { let c = native.Child.spawn(["rm", "-f", "--", path.clone()]); d.gone.push(c.pid); c.close() }
     }
+}
+
+/// Deletes what was left by a run that ended badly. `find` follows no link, and looks only at the files of this folder.
+pub fn Desk.sweep(d: Desk) needs { native.Sys } {
+    if d.scripted { return }
+    let c = native.Child.spawn(["setsid", "-f", "find", "-P", d.dir.clone(), "-maxdepth", "1", "-type", "f", "(", "-name", "voice-*.ogg", "-o", "-name", "image-*", ")", "-mmin", "+1440", "-delete"])
+    c.close()
 }
 
 /// At the end of the program: nothing stays recording. Files of messages on their way stay for the adapter.
@@ -134,19 +135,6 @@ pub fn Desk.poll(mut d: Desk, pt: bool) -> Vec<What> needs { native.Sys } {
     let left: Vec<u32> = []
     for p in d.gone { if native.Sys.reap(p) == -1 { left.push(p) } }
     d.gone = move left
-    if std.mem.replace(mut d.pick, .None) is .Some(x0) {
-        let x = move x0
-        for l in move x.c.lines() { if !l.is_empty() { x.lines.push(move l) } }
-        let n = x.lines.len()
-        if (n > 0 && x.lines[n - 1].starts_with("rc:")) || !x.c.open {
-            x.c.close()
-            d.gone.push(x.c.pid)
-            if n > 0 && x.lines[n - 1] == "rc:127" { out.push(.Trouble(if pt { "Falta um seletor de arquivos: instale o zenity" } else { "There is no file chooser: install zenity" })) }
-            let some: Vec<str> = []
-            for l in x.lines { if l.starts_with("/") { some.push(l.clone()) } }
-            if !some.is_empty() { out.push(.Files { paths: some, what: x.what, temp: false, for_place: x.place.clone() }) }
-        } else { d.pick = .Some(move x) }
-    }
     if std.mem.replace(mut d.clip, .None) is .Some(x0) {
         let x = move x0
         for l in move x.c.lines() { x.lines.push(move l) }

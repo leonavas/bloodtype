@@ -103,7 +103,14 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
             out.push(if root.is_empty() || root == k.id { .Jump(k) } else { .JumpIn { place: k.chat.thread(root), id: k.id.clone() } })
         }
         .Block(k, b) => if st.find_message(k) is .Some(slot) { bloody.content.on(mut blocks, slot, move b, st, c, mut out) }
-        .Link(b) => block(key.msg(""), move b, mut out)
+        .Prose(n, r, b) => match move b {
+            .Hand(h) => match s.words_on.on(move h, r, prose_env(a, c, n, 0.0), st, c, mut out) {
+                .Some(.Wheel(dy, precise)) => s.roll.on(.Wheel(dy, precise))
+                .Some(.Key(_, _)) => out.push(.ClosePane)
+                _ => {}
+            }
+            b => block(key.msg(""), move b, mut out)
+        }
         .Again => { let x = at.clone(); s.set(move x, st, c, mut out) }
     }
     s.stamp = 0

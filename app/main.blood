@@ -31,6 +31,8 @@ pub struct State {
     picker: bloody.os.Picker
     waker: native.Waker
     headless: bool = false
+    /// A chat that was asked for and is not in the lists yet.
+    going: Option<model.ChatKey> = .None
     pics_ready: bool = false
     ns: u64 = 0
     net_at: u64 = 0
@@ -389,7 +391,10 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
             match move a {
                 .Do { account, command } => { if command is .Play { .. } { s.c.films.run(.Pause, s.ns) }; s.net.issue(mut s.st, account, move command, .None, s.ns) }
                 .Want { from, tag, account, command } => s.net.issue(mut s.st, account, move command, .Some((from, std.num.max(tag, 1))), s.ns)
-                .Open(k) => if s.st.find_chat(k) is .Some(i) { s.returning = false; s.visit(i) }
+                .Open(k) => if s.st.find_chat(k) is .Some(i) { s.returning = false; s.going = .None; s.visit(i) } else if s.st.caps(k.account).layout == .Lines {
+                    s.going = .Some(k.clone())
+                    s.net.issue(mut s.st, k.account, .Open(k.place()), .Some((.Chat, GOING)), s.ns)
+                }
                 .Jump(k) => if s.st.find_chat(k.chat) is .Some(i) {
                     let root = if s.st.find_message(k) is .Some(m) { s.st.message(m).root.clone() } else { "" }
                     if s.st.front != i { s.visit(i) }
@@ -449,6 +454,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x, s.st, mut more)
                 .Toast { text, tone, undo } => { s.read_out(mut more); s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None }) }
                 .Copy(x) => s.copy = .Some(x)
+                .CopyPicture(path) => { if !s.headless { bloody.os.copy_picture(path) }; s.toast.say(s.ns, s.c.l.t("Image copied", "Imagem copiada")) }
                 .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
                 .Block { slot, msg } => bloody.content.on(mut s.x.blocks, slot, move msg, s.st, s.c, mut more)
                 .Film(d) => { if d is .Play { .. } | .Await { .. } { s.net.silence(.None) }; s.c.films.run(d, s.ns) }
@@ -526,7 +532,15 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         let _ = s.net.pump(mut s.st, us, s.ns, mut answers, mut problems)
         let more: Vec<bloody.base.Ask> = []
         for p in problems { more.push(.Toast { text: bloody.base.problem(s.c.l, p), tone: .Alert, undo: .None }) }
-        for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a; s.x.heard(from, .Answer { tag, outcome: move outcome }, s.ns, s.st, s.c, mut more) }
+        for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a
+            if tag == GOING {
+                if std.mem.replace(mut s.going, .None) is .Some(k) {
+                    if s.st.find_chat(k) is .Some(i) { s.returning = false; s.visit(i) }
+                    else if outcome is .Problem(p) { more.push(.Toast { text: if p.kind == .Offline { bloody.base.problem(s.c.l, p) } else { bloody.base.said(s.c.l, "no_access") }, tone: .Alert, undo: .None }) }
+                }
+                continue
+            }
+            s.x.heard(from, .Answer { tag, outcome: move outcome }, s.ns, s.st, s.c, mut more) }
         let signing = s.net.sign_in()
         if signing != s.signing || s.net.made.is_some() {
             s.signing = signing.clone()
@@ -832,7 +846,7 @@ pub fn main() -> u8 {
             s.pump()
             let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
             kit.fonts(mut r, family(s.c.set), true)
-            if !script.headless { s.x.write.watch_drop() }
+            if !script.headless { s.x.write.watch_drop(); s.x.write.sweep() }
             let cursor = ui.PointerCursor.Default
             let times: Vec<u64> = []
             let keep = args.contains("--stats")
@@ -864,13 +878,15 @@ pub fn main() -> u8 {
                 }
                 let asks: Vec<bloody.base.Ask> = []
                 s.compose(mut r, mut asks)
+                bloody.content.write(mut s.x.blocks, mut r, .Main, s.st, s.c, mut asks)
                 if bloody.content.follow(mut s.x.blocks, s.st, s.c, mut asks) { r.invalidate(.Main) }
                 let under: Option<ui.Rect> = .None
                 if bloody.viewer.seeks(s.x.viewer) { if kit.find(mut r, .Main, "media-${bloody.viewer.shown(s.x.viewer)}") is .Some(f) { under = .Some(f.rect) } }
+                ui.WaylandHost.want_pinch(if bloody.viewer.open(s.x.viewer) { 1 } else { 0 })
                 if bloody.viewer.follow(mut s.x.viewer, under, s.ns, s.st, s.c, mut asks) { r.invalidate(.Main) }
                 bloody.content.hide(mut s.x.blocks, bloody.viewer.shown(s.x.viewer))
                 bloody.files.follow(mut s.x.files, if s.x.rail.place == .Files { s.x.rail.account } else { .None }, s.st, s.c, s.ns, mut asks)
-                bloody.dialogs.tend(mut s.x.dialogs, mut r, .Main, s.st, s.c.t)
+                bloody.dialogs.tend(mut s.x.dialogs, mut r, .Main, s.st, s.c, s.probe, s.mem.emoji)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, s.probe.held, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, s.probe.held, mut asks)
                 bloody.pages.tend(mut s.x.pages, s.st, s.ns, mut asks)
@@ -940,6 +956,8 @@ pub fn main() -> u8 {
     }
 }
 
+const GOING: u64 = 1u64 << 59
+
 /// The composers after each frame.
 fn State.compose(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut asks: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
     let f = s.frame()
@@ -947,6 +965,10 @@ fn State.compose(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut asks: Vec<blo
     s.x.write.listen(s.c.l)
     s.x.reply.listen(s.c.l)
     let thread = s.x.thread.place.is_some() && f.pane > 0.0 && !bloody.profile.open(s.x.profile)
+    if bloody.dialogs.takes_drop(s.x.dialogs, s.st) {
+        let (over, paths) = bloody.write.take_drop(mut s.x.write)
+        if bloody.dialogs.dropped(mut s.x.dialogs, over, paths, s.c.l, mut asks) { r.invalidate(.Main) }
+    }
     bloody.write.share_drop(mut s.x.write, mut s.x.reply, if thread { (s.c.w - f.pane) * zoom } else { std.f32.MAX })
     let h = s.x.chat.feed.view
     let up = !s.x.chat.feed.stick

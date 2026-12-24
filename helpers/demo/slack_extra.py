@@ -96,7 +96,8 @@ def block_messages(now, ts):
         section(run("Bold ", bold=True), run("italic ", italic=True), run("strike ", strike=True), run("underline ", underline=True), run("code", code=True), run(" and "), run("all of it", bold=True, italic=True, strike=True), run("\nHello "),
                 {"type": "user", "user_id": "U0DIEGO"}, run(" in "), {"type": "channel", "channel_id": "C0ENG"}, run(" with "), {"type": "usergroup", "usergroup_id": "S0PLATFORM"}, run(" and "), {"type": "broadcast", "range": "here"}, run(" "),
                 {"type": "emoji", "name": "wave", "unicode": "1f44b-1f3fd", "skin_tone": 4}, {"type": "emoji", "name": "partyparrot"}, run(" "), {"type": "link", "url": "https://acme.example/plan?a=1&b=2", "text": "the plan"}, run(" "), {"type": "link", "url": "https://acme.example/bare"},
-                run(" due "), {"type": "date", "timestamp": now + 86400, "format": "{date_long} at {time}", "fallback": "tomorrow"}, run(" "), {"type": "color", "value": "#7c6cff"}),
+                run(" due "), {"type": "date", "timestamp": now + 86400, "format": "{date_long} at {time}", "fallback": "tomorrow"}, run(" "), {"type": "color", "value": "#7c6cff"}, run(", tracked in "),
+                {"type": "attachment_mention", "url": "https://tracker.acme.example/PLAT-482", "text": "PLAT-482", "icon_url": CDN + "shipyard.png"}, run(" and "), {"type": "channel", "channel_id": "C0NOACCESS"}),
         bullets("bullet", ["First", "Second"]), bullets("bullet", ["Nested", "Again"], 1), bullets("bullet", ["Deeper"], 2), bullets("ordered", ["One", "Two"]), bullets("ordered", ["Three, after a break"], 0, 2), bullets("ordered", ["Letters", "Follow"], 1),
         {"type": "rich_text_quote", "elements": [run("Slow is smooth, "), run("smooth is fast", italic=True)]}, {"type": "rich_text_preformatted", "elements": [run("npm run build\nnpm run ship")], "border": 0, "language": "bash"})]})
     out.append({**app, "ts": ts("185m"), "text": "", "attachments": [

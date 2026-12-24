@@ -50,6 +50,9 @@ pub enum Msg {
     Press(model.Control, ui.Rect)
     Choose(model.Control, str)
     Field(model.Control, ui.FieldChange)
+    /// A text of several lines: the click that starts it, and what comes to its box.
+    Begin(model.Control)
+    Pad(model.Control, composer.PadMsg)
     Enter(model.Control)
     Work(str, ui.Rect)
     Refresh(str)
@@ -90,6 +93,8 @@ pub struct State {
     picker: Option<Picker> = .None
     review: Option<Review> = .None
     fields: Map<str, ui.TextField>
+    sheets: Vec<Sheet> = []
+    strokes: Vec<(str, composer.PadMsg)> = []
     /// Work objects that load again: the tag of the request, the message, the object.
     fresh: Vec<(u64, u64, str)> = []
     speed: u32 = 100

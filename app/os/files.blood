@@ -56,6 +56,8 @@ pub fn open_path(path: str) -> bool needs { native.Sys } {
     true
 }
 pub fn reveal(path: str) needs { native.Sys } { away(["sh", "-c", "nautilus --select \"$$1\" 2>/dev/null || xdg-open \"$$(dirname \"$$1\")\"", "show", path.clone()]) }
+/// `wl-copy` reads the picture and keeps it for who pastes: no other file is made.
+pub fn copy_picture(path: str) needs { native.Sys } { away(["sh", "-c", "exec wl-copy < \"$$1\"", "copy", path.clone()]) }
 fn there(p: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.lstat(p)?; true } catch { _ => false } }
 pub fn name_of(path: str) -> str { let i = last(path, "/") ?? return path.clone(); path[i + 1..path.len()].clone() }
 /// Deletes a file directly inside `dir`, never anything else.

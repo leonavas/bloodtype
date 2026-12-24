@@ -1,0 +1,13 @@
+namespace bloody.dialogs
+
+test "a dropped photo goes to the profile window" {
+    let s = State {}
+    s.at = .Some(.EditMe(model.AccountId { n: 1 }))
+    let out: Vec<bloody.base.Ask> = []
+    assert dropped(mut s, true, [], .Pt, mut out)
+    assert s.over && s.path.is_empty() && out.is_empty()
+    assert dropped(mut s, false, ["/a/notes.pdf"], .Pt, mut out)
+    assert !s.over && s.path.is_empty() && out.len() == 1
+    assert dropped(mut s, false, ["/a/notes.pdf", "/a/Me.JPG"], .Pt, mut out)
+    assert s.path == "/a/Me.JPG"
+}

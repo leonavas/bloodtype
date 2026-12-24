@@ -102,7 +102,7 @@ fn State.part(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, blocks: bl
         .Bad => v.col("bad", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0 } }) { mut v =>
             kit.notice(mut v, t, "n", .Alert, .CloudSlash, if s.bad is .Some(p) { l.t("It did not load. ${bloody.base.problem(l, p)}", "Não carregou. ${bloody.base.problem(l, p)}") } else { "" }) { mut v => kit.button(mut v, t, "again", l.t("Try again", "Tentar de novo"), kit.Btn { small: true }, .Again) }
         }
-        .About => if facts(st, sub) is .Some(p) { section(mut v, t, l.t("About", if p.app_about.is_empty() { "Recado" } else { "Sobre" })) { mut v => prose(mut v, st, c, sub.account, linked(if p.app_about.is_empty() { p.about } else { p.app_about }), w - SIDE * 2.0) } }
+        .About => if facts(st, sub) is .Some(p) { section(mut v, t, l.t("About", if p.app_about.is_empty() { "Recado" } else { "Sobre" })) { mut v => s.prose(mut v, st, c, sub.account, 0, linked(if p.app_about.is_empty() { p.about } else { p.app_about }), w - SIDE * 2.0) } }
         .Business => s.business(sub, st, c, w, mut v)
         .Facts => v.col("facts", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v =>
             let list = fact_list(st, sub, c)
@@ -147,8 +147,11 @@ fn section(mut v: ui.View<Msg>, t: kit.Theme, s: str, body: |mut ui.View<Msg>| -
     title(mut v, t, s)
     v.col("body", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: 6.0 } }) { mut v => body(mut v) }
 }
-fn prose(mut v: ui.View<Msg>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, r: model.Rich, w: f32) {
-    v.scope("prose", { move m => .Link(move m) }) { mut v => bloody.content.draw(mut v, .Text(r.clone()), bloody.content.Env { msg: store.NONE, account: a, mine: false, lines: true, w, ground: c.t.side }, bloody.content.State.new(), st, c) }
+fn prose_env(a: model.AccountId, c: bloody.base.Ctx, block: u32, w: f32) -> bloody.content.Env { bloody.content.Env { msg: store.NONE, account: a, mine: false, lines: true, w, ground: c.t.side, hand: true, block } }
+/// Words that can be chosen and copied. `block` tells one text of the pane from another.
+fn State.prose(s: State, mut v: ui.View<Msg>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, block: u32, r: model.Rich, w: f32) {
+    let own = r.clone()
+    v.scope("prose", { move m => .Prose(block, own.clone(), move m) }) { mut v => bloody.content.draw(mut v, .Text(r.clone()), bloody.content.Env { reach: s.words_on.reach(block, r), ..prose_env(a, c, block, w) }, bloody.content.State.new(), st, c) }
 }
 
 /// Plain text with its addresses made into links.
@@ -366,7 +369,7 @@ fn State.business(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, w: 
     if facts(st, x) is .Some(p) { b = p.business.clone() }
     let .Some(y) = b else { section(mut v, t, l.t("Business account", "Conta comercial")) { mut v => kit.para(mut v, t, "p", l.t("This is a business account.", "Esta é uma conta comercial."), kit.Txt { color: .Some(t.soft), w: .Fixed(inner) }) }; return }
     title(mut v, t, if y.category.is_empty() { l.t("Business account", "Conta comercial") } else { l.t("Business account · ${y.category}", "Conta comercial · ${y.category}") })
-    if !y.description.is_empty() { v.col("d", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: 6.0 } }) { mut v => prose(mut v, st, c, x.account, linked(y.description), inner) } }
+    if !y.description.is_empty() { v.col("d", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: 6.0 } }) { mut v => s.prose(mut v, st, c, x.account, 1, linked(y.description), inner) } }
     if !y.hours.is_empty() {
         let o = opening(y.hours, y.tz_offset, c.now.s, c.now.zone, l)
         v.col("hours", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
@@ -448,7 +451,7 @@ fn State.edited(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, f: Fi
             if can { kit.icon_button(mut v, t, "e", .PencilSimple, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Edit", "Editar") }, .Edit(f)) }
         }
         v.col("t", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE } }) { mut v =>
-            if !r.is_blank() { prose(mut v, st, c, x.account, r, w - SIDE * 2.0) }
+            if !r.is_blank() { s.prose(mut v, st, c, x.account, if f == .Topic { 2 } else { 3 }, r, w - SIDE * 2.0) }
             else if can { kit.button(mut v, t, "add", match f { .Topic => l.t("Add a topic", "Adicionar um tópico"), _ => l.t("Add a description", "Adicionar uma descrição") }, kit.Btn { small: true, icon: .Some(.Plus) }, .Edit(f)) }
             else { kit.text(mut v, t, "none", if f == .Purpose { l.t("No description", "Sem descrição") } else { l.t("None", "Nenhum") }, kit.Txt { color: .Some(t.soft) }) }
         }

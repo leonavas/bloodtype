@@ -59,7 +59,7 @@ Faça essa parte em um commit só dela, com o título `Seam: ...`.
 | Trocar conta ou lugar | `.Go { account, place }`; `account: .None` é o inbox de todas |
 | Configurações | ler em `c.set`; mudar uma cópia e pedir `.Settle(cópia)`. Abrir: `.Settings(seção)` |
 | Toast | `bloody.base.toast(texto)`, ou `.Toast { text, tone, undo: .Some((rótulo, asks)) }` |
-| Copiar, abrir link, escolher arquivo | `.Copy`, `.Link` (só http, https, mailto, tel), `.PickFiles { from, tag, .. }` com volta em `heard(.Files)` |
+| Copiar texto ou imagem, abrir link, escolher arquivo | `.Copy`, `.CopyPicture(arquivo)`, `.Link` (só http, https, mailto, tel), `.PickFiles { from, tag, .. }` com volta em `heard(.Files)` |
 | Teclado em um campo | `.Focus(tag)`, com o `tag` de `kit.Field` ou `kit.tag`. Funciona também em modal |
 | Compositor | `.Write { place, show }`, `.Draft { .. }` |
 

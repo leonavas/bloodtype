@@ -71,7 +71,7 @@ pub enum Msg {
     Day(i64), Slot(i64), Week(i64)
     Card(CardDo), PauseMenu(ui.Rect)
     Open(u64, ui.Rect), Menu(kit.MenuMsg), Do(Act)
-    Smile(ui.Rect), Emo(EmoMsg)
+    Smile(ui.Rect), Emo(composer.PickMsg)
     Word(str)
     /// The profile of a person of the list.
     Who(str)
@@ -107,7 +107,9 @@ pub struct State {
     page: i64 = 0
     emoji: Option<model.Emoji> = .None
     /// The emoji picker is open over a field.
-    emo: Emo = Emo {}
+    emo: Option<bloody.write.Smiles> = .None
+    /// Files are over the window, and this dialog takes them.
+    over: bool = false
     chans: Vec<model.Chat> = []
     names: Vec<str> = []
     mails: Vec<Mail> = []
@@ -120,7 +122,7 @@ pub struct State {
 }
 
 pub fn open(s: State) -> bool { s.at.is_some() }
-pub fn shut(mut s: State) { s.at = .None; s.menu.close(); s.emo.open = false }
+pub fn shut(mut s: State) { s.at = .None; s.menu.close(); s.emo = .None; s.over = false }
 
 fn State.has_note(s: State, st: store.Store) -> bool {
     match s.at { .Some(.Forward { chat, .. }) => st.caps(chat.account).forward_note && !s.picks.is_empty(), .Some(.EditMe(a)) => !st.caps(a).edit_title, _ => false }
@@ -133,7 +135,10 @@ fn State.start_note(mut s: State, most: u64, h: f32, text: str) {
     s.note.set(text)
 }
 /// Once after each frame.
-pub fn tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, t: kit.Theme) needs { ui.WindowHost } { if s.has_note(st) { s.note.settle(mut r, win, t, "d1") } }
+pub fn tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, c: bloody.base.Ctx, probe: kit.Probe, mine: Vec<bloody.config.EmojiTimes>) needs { ui.WindowHost } {
+    if s.has_note(st) { s.note.settle(mut r, win, c.t, "d1") }
+    if s.emo is .Some(_) { if std.mem.replace(mut s.emo, .None) is .Some(e0) { let e = move e0; if e.tend(st, c, probe, mine) { r.invalidate(win) }; s.emo = .Some(move e) } }
+}
 
 fn State.text(s: State, i: u64) -> str { if i == 1 && s.noted { s.note.text().trim().clone() } else { s.f[i].value.trim().clone() } }
 
@@ -176,7 +181,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
         }
         .People(a) => { s.reset([""], "d0", mut out); s.who = .Some(a) }
         .Reactions(_) => s.reset([], "d-more", mut out)
-        .React(k) => { s.reset([], "", mut out); s.emo.start(st, k.chat.account, c, ui.Rect.zero(), mut out) }
+        .React(k) => { s.reset([], "", mut out); s.smile_at(k.chat.account, ui.Rect { x: c.w * 0.5 - 181.0, y: c.h * 0.5 + 212.0, w: 1.0, h: 1.0 }, st, c, mut out) }
         .AppApproval { account, id, .. } => { s.reset([], "d-go", mut out); s.busy = true; out.push(.Want { from: .Dialogs, tag: s.tag(REQUEST), account, command: .AppRequest { id: id.clone() } }) }
         .Pick { msg, control, .. } => s.start_pick(msg, control, st, c, mut out)
     }
@@ -254,7 +259,6 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         .Word(x) => { s.word = move x; s.fill(st, c) }
         .Who(p) => if s.account() is .Some(a) { out.push(.Pane(.Person { who: model.PersonKey.new(a, p), chat: "" })); shut(mut s) }
         .Move { days, slots } => { s.nudge(days, slots, c); out.push(.Focus("d-day")) }
-        .Field(99, x) => { let _ = s.emo.f.apply_change(x); let _ = s.emo.on(.Type(0), st, c, mut out) }
         .Field(i, x) => {
             let _ = s.f[i].apply_change(x)
             s.err = ""
@@ -267,11 +271,16 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         }
         .Clear(i) => { s.f[i].set(""); s.err = ""; s.typed(i, st, c); out.push(.Focus("d$i")) }
         .Step(by) => s.step(by, mut out)
-        .Smile(at) => if s.account() is .Some(a) { s.emo.start(st, a, c, at, mut out) }
+        .Smile(at) => if s.account() is .Some(a) { s.smile_at(a, at, st, c, mut out) }
         .Emo(x) => {
-            let was = s.emo.open
-            if s.emo.on(x, st, c, mut out) is .Some(e) { s.smiled(move e, st, mut out) }
-            else if was && !s.emo.open { if s.at is .Some(.React(_)) { shut(mut s) } else { out.push(.Focus("d0")) } }
+            let .Some(e0) = std.mem.replace(mut s.emo, .None) else { return }
+            let e = move e0
+            let add = x is .Add
+            let got = e.on(move x, st, c, mut out)
+            if got is .Some(g) { s.smiled(g.clone(), st, mut out); return }
+            if e.open() { s.emo = .Some(move e); return }
+            if add { if s.account() is .Some(a) { out.push(.Dialog(.AddEmoji(a))) }; return }
+            if s.at is .Some(.React(_)) { shut(mut s) } else { out.push(.Focus("d0")) }
         }
         .Menu(x) => if s.menu.on(x) is .Some(act) { s.act(move act, st, c, mut out) }
         .Do(act) => s.act(move act, st, c, mut out)
@@ -327,10 +336,37 @@ fn State.step(mut s: State, by: i64, mut out: Vec<bloody.base.Ask>) {
     if s.hot != store.NONE { s.roll.reveal(s.tops, s.hot) }
 }
 
+/// Does the open dialog take a picture that is dropped on the window?
+pub fn takes_drop(s: State, st: store.Store) -> bool { !s.busy && match s.at { .Some(.EditMe(a)) => st.caps(a).edit_photo, .Some(.AddEmoji(_)) => true, _ => false } }
+/// Files over the window, or dropped on it. True asks for a new frame.
+pub fn dropped(mut s: State, over: bool, paths: Vec<str>, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) -> bool {
+    let was = s.over
+    s.over = over
+    if paths.is_empty() { return was != over }
+    let ok: Vec<str> = [p.clone() for p in paths if is_picture(p, s.at is .Some(.AddEmoji(_)))]
+    if ok.is_empty() { out.push(.Toast { text: l.t("Use a JPG, PNG or GIF picture.", "Use uma imagem JPG, PNG ou GIF."), tone: .Alert, undo: .None }) } else { s.photo(ok, mut out) }
+    true
+}
+fn is_picture(path: str, webp: bool) -> bool {
+    let p = std.text.lower(path)
+    p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".png") || p.ends_with(".gif") || (webp && p.ends_with(".webp"))
+}
+fn State.photo(mut s: State, paths: Vec<str>, mut out: Vec<bloody.base.Ask>) {
+    if paths.is_empty() { return }
+    s.path = paths[0].clone()
+    s.err = ""
+    if s.at is .Some(.EditMe(_)) { out.push(.Focus("d0")) }
+}
+fn State.smile_at(mut s: State, a: model.AccountId, at: ui.Rect, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let e = bloody.write.Smiles.new(a)
+    e.show(at, st, c, mut out)
+    s.emo = .Some(move e)
+}
+
 pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match move h {
         .Answer { tag, outcome } => if tag / 16 == s.n && s.at.is_some() { s.answered(tag % 16, move outcome, st, c, mut out) }
-        .Files { tag, paths } => if tag == s.tag(FILE) && !paths.is_empty() { s.path = paths[0].clone(); s.err = ""; if s.at is .Some(.EditMe(a)) { s.new_photo(a, st, c, mut out) } }
+        .Files { tag, paths } => if tag == s.tag(FILE) { s.photo(paths, mut out) }
         _ => {}
     }
 }
@@ -422,7 +458,7 @@ fn State.left(s: State, i: u64, max: u64, from: u64) -> str { let n = count(s.f[
 
 pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     if s.at is .Some(x) { s.paint(x, st, c, mut v) }
-    if s.emo.open && !(s.at is .Some(.React(_))) { s.emo.popover(st, c, mut v) }
+    if s.emo is .Some(e) { v.scope("smiles", { move m => .Emo(move m) }) { mut v => e.draw(st, c, mut v) } }
     kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
 }
 
@@ -447,7 +483,7 @@ fn State.paint(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui
         .Browse(a) => s.browse(a, st, c, mut v)
         .People(a) => s.people(a, st, c, mut v)
         .Reactions(k) => s.reactions(k, st, c, mut v)
-        .React(_) => s.emo.dialog(st, c, mut v)
+        .React(_) => {}
         .AppApproval { approve, .. } => s.approval(approve, st, c, mut v)
         .Pick { control, at, .. } => s.pick(control, at, st, c, mut v)
     }

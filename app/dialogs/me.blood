@@ -282,8 +282,6 @@ fn State.changes(s: State, a: model.AccountId, st: store.Store) -> Vec<model.MyF
     if !s.path.is_empty() { out.push(.Photo(s.path.clone())) }
     out
 }
-fn State.new_photo(mut _s: State, _a: model.AccountId, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) { out.push(.Focus("d0")) }
-
 fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
@@ -296,7 +294,7 @@ fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.C
     let bad = s.f[0].value.trim().is_empty()
     for i in 0..s.f.len() { if count(s.f[i].value) > limits[i] { bad = true } }
     kit.modal(mut v, c.t, "me", sheet(c, l.t("Edit your profile", "Editar seu perfil"), "${bloody.base.net_name(bloody.base.net(st, a))} · ${bloody.base.label(st, a)}", 480.0, 0.0), .Shut) { mut v =>
-        v.row("photo", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
+        v.row("photo", ui.Box { gap: kit.S4, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_CARD), bg: if s.over { .Some(t.accent.with_alpha(0.14)) } else { .None }, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
             kit.portrait(mut v, t, "p", who, kit.Portrait { size: 72.0, ground: .Some(t.raise), loading: s.busy && !s.path.is_empty() })
             if caps.edit_photo {
                 v.col("w", ui.Box { w: .Fill, gap: kit.S2 }) { mut v =>
@@ -308,7 +306,7 @@ fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.C
                             if caps.remove_photo { kit.button(mut v, t, "del", l.t("Remove", "Remover"), kit.Btn { small: true, kind: .Ghost }, .Other(4)) }
                         }
                     }
-                    kit.text(mut v, t, "h", if s.path.is_empty() { l.t("JPG, PNG or GIF", "JPG, PNG ou GIF") } else { file_name(s.path) }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                    kit.text(mut v, t, "h", if s.over && caps.edit_photo { l.t("Drop the photo here", "Solte a foto aqui") } else if s.path.is_empty() { l.t("JPG, PNG or GIF. You can drop it here.", "JPG, PNG ou GIF. Pode soltar aqui.") } else { file_name(s.path) }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
                 }
             }
         }

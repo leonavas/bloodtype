@@ -1,0 +1,63 @@
+/// The emoji card of the composer for a view that has no composer, such as a dialog.
+namespace bloody.write
+
+pub struct Smiles { at: ui.Rect = ui.Rect.zero(), known: bool = false, p: composer.Picker, b: composer.Book, art: composer.Art, who: model.AccountId }
+
+pub fn Smiles.new(who: model.AccountId) -> Smiles { Smiles { p: composer.Picker.new(), b: composer.Book.new(), art: composer.Art.new(), who } }
+pub fn Smiles.open(s: Smiles) -> bool { s.p.open }
+pub fn Smiles.shut(mut s: Smiles) { s.p.open = false }
+
+fn Smiles.ctx(s: Smiles, st: store.Store, c: bloody.base.Ctx) -> composer.Ctx {
+    composer.Ctx {
+        t: c.t.clone(), pt: c.l == .Pt, net: bloody.base.net(st, s.who), caps: st.caps(s.who).clone(), place: model.ChatKey.new(s.who, "").place()
+        shown: c.shown, wall: c.now.s, zone: c.now.zone, clock24: c.now.clock24, w: c.w, h: c.h, tone: c.set.skin_tone
+    }
+}
+
+pub fn Smiles.show(mut s: Smiles, at: ui.Rect, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let acc = st.account(s.who)
+    let k = s.ctx(st, c)
+    s.b.custom = if k.caps.custom_emoji { acc.emoji.clone() } else { [] }
+    s.at = at
+    s.known = false
+    s.art.pictures = k.caps.custom_emoji && c.set.slack_emoji
+    s.p.open_at(at, k, s.b)
+    out.push(.Focus("composer-find"))
+}
+
+pub fn Smiles.on(mut s: Smiles, move m: composer.PickMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> Option<model.Emoji> {
+    let asks: Vec<composer.Ask> = []
+    let k = s.ctx(st, c)
+    let got = composer.use_picker(mut s.p, move m, k, s.b, mut asks)
+    for a in move asks {
+        match move a {
+            .UsedEmoji(name) => out.push(.UsedEmoji(name))
+            .Set(x) => if x is .SkinTone(n) { let set = c.set.clone(); set.skin_tone = n; out.push(.Settle(move set)) }
+            .Focus(tag) => out.push(.Focus(tag))
+            _ => {}
+        }
+    }
+    got
+}
+
+pub fn Smiles.draw(s: Smiles, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<composer.PickMsg>) { composer.draw_picker(s.p, s.ctx(st, c), s.b, s.art, mut v) }
+
+/// After each frame: the pictures that came. True asks for a new frame.
+pub fn Smiles.tend(mut s: Smiles, st: store.Store, c: bloody.base.Ctx, probe: kit.Probe, mine: Vec<bloody.config.EmojiTimes>) -> bool {
+    if !s.p.open { return false }
+    let was = s.art.rev
+    let first = !s.known
+    if first {
+        s.known = true
+        s.b.used = used_of(mine, st.account(s.who).prefs.emoji_use)
+        s.p.open_at(s.at, s.ctx(st, c), s.b)
+    }
+    for x in probe.remotes {
+        let cut = x.find("\u{1}") ?? 0
+        if cut == 0 || (std.num.parse_u64(x[0..cut]) ?? 0) != s.who.n.to_u64() { continue }
+        let url = x[cut + 1..x.len()].clone()
+        if st.fetch(s.who, url) is .Ready(path) { let _ = s.art.land(url, path) }
+    }
+    for x in probe.wishes { let id = c.pics.at(x); s.art.put(x, id) }
+    first || was != s.art.rev
+}

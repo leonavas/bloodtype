@@ -61,6 +61,7 @@ fn by_code(l: Lang, code: str) -> str {
         "pair_phone" => l.t("Couldn't get a code for this number", "Não foi possível gerar um código para este número")
         "pair_phone_number" => l.t("Enter the full phone number, with the country code", "Digite o número completo, com o código do país")
         "photo" => l.t("Couldn't load the photo", "Não foi possível carregar a foto")
+        "no_access" => l.t("You don't have access to this conversation", "Você não tem acesso a esta conversa")
         "fatal" => l.t("WhatsApp stopped", "O WhatsApp parou")
         _ => ""
     }

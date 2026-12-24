@@ -48,6 +48,8 @@ pub extern service WaylandHost {
     fn set_app_id(id: [u8]) = "blood_linux_set_app_id"
     /// Windows opened after this call composite with the alpha they draw.
     fn want_transparent(on: u64) = "blood_linux_want_transparent"
+    /// While on, a pinch on the touchpad comes as a precise wheel that turns `ln(scale) / 0.006` points.
+    fn want_pinch(on: u64) = "blood_linux_want_pinch"
     /// Read end of the drag-and-drop line stream (declare it with `Shell.fd`).
     fn drop_fd() -> i32 = "blood_linux_drop_fd"
 }

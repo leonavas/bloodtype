@@ -59,7 +59,7 @@ pub struct State {
     /// The focus came from a click beside the messages, not from the keyboard.
     blank: bool = false
     grab: Option<Grab> = .None
-    seats: Vec<Seat> = []
+    seats: Vec<bloody.content.Seat> = []
     frame: ui.Rect = ui.Rect.zero()
     host: u64 = 0
     /// Long texts shown whole.

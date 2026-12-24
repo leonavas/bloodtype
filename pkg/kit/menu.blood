@@ -34,7 +34,7 @@ pub fn Item.off<A>(move i: Item<A>, off: bool = true) -> Item<A> { i.e.disabled 
 fn Entry.live<A>(i: Entry<A>) -> bool { !i.title && !i.line && !i.disabled }
 
 @derive(Copy, Eq) pub enum MenuKey { Up, Down, Home, End, Enter, Right, Left }
-@derive(Copy, Eq) pub enum MenuMsg { Hover(u64), HoverSub(u64), Pick(u64), PickSub(u64), Quick(u64), Key(MenuKey), Close }
+@derive(Copy, Eq) pub enum MenuMsg { Hover(u64), HoverSub(u64), Pick(u64), PickSub(u64), Quick(u64), Key(MenuKey), Roll(f32), Close }
 
 pub struct Menu<A> {
     pub open: bool = false
@@ -49,6 +49,8 @@ pub struct Menu<A> {
     sub_open: bool = false
     sub_hot: Option<u64> = .None
     min_w: f32 = 0.0
+    /// How far the rows went up in a menu that is taller than the window.
+    roll: f32 = 0.0
     n: u64 = 0
 }
 
@@ -65,6 +67,7 @@ pub fn Menu.show<A>(mut m: Menu<A>, at: ui.Rect, move items: Vec<Item<A>>, side:
     m.sub_open = false
     m.sub_hot = .None
     m.min_w = min_w
+    m.roll = 0.0
     m.open = true
     m.n += 1
 }
@@ -99,9 +102,17 @@ pub fn Menu.on<A: std.Clone>(mut m: Menu<A>, msg: MenuMsg) -> Option<A> {
         .Pick(i) => return m.run(i)
         .PickSub(i) => return m.run_sub(i)
         .Quick(i) => { let a = m.quick[i].1.clone(); m.close(); return .Some(move a) }
-        .Key(k) => return m.key(k)
+        .Roll(to) => m.roll = to
+        .Key(k) => { let got = m.key(k); if m.open { m.reveal() }; return got }
     }
     .None
+}
+
+fn Menu.reveal<A>(mut m: Menu<A>) {
+    let .Some(h) = m.hot else { return }
+    let top: f32 = -160.0
+    for i in 0..std.num.min(h, m.items.len()) { top += m.items[i].e.height() }
+    m.roll = std.num.max(top, 0.0)
 }
 
 fn Menu.run<A: std.Clone>(mut m: Menu<A>, i: u64) -> Option<A> {
@@ -165,7 +176,23 @@ fn card_style(t: Theme, dy: f32) -> ui.Style {
     ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(R_CARD), pad: ui.Insets.all(PAD), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: if t.dark { 0.42 } else { 0.20 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { dy }, transition: .Curve(QUICK.enter) }
 }
 
-/// Draw at the root of the window, after everything that it must cover.
+fn rolled(off: f32, room: f32, dy: f32, precise: bool) -> MenuMsg { .Roll(std.num.clamp(off + dy * (if precise { 1.0 } else { 2.0 }), 0.0, room)) }
+fn rows_of<A, Msg>(mut v: ui.View<Msg>, t: Theme, m: Menu<A>, lead: bool, off: f32, room: f32, send: |MenuMsg| -> Msg) {
+    for i in 0..m.items.len() {
+        item_row(mut v, t, i, m.items[i].e, lead, m.hot == .Some(i), m.items[i].sub.len() > 0)
+        if m.items[i].e.live() {
+            v.on_input() { move e => match e.kind {
+                .Move => if m.hot == .Some(i) { .Pass } else { .Send(send(.Hover(i))) }
+                .Down { button: _, clicks: _ } => .Take
+                .Up { button: _ } => if e.x >= 0.0 && e.y >= 0.0 && e.x <= e.rect.w && e.y <= e.rect.h { .Send(send(.Pick(i))) } else { .Pass }
+                .Wheel { dx: _, dy, precise } => if room > 0.0 { .Send(send(rolled(off, room, dy, precise))) } else { .Pass }
+                _ => .Pass
+            } }
+        }
+    }
+}
+
+/// Draw at the root of the window, after everything that it must cover. A menu taller than the window scrolls.
 pub fn menu<A, Msg>(mut v: ui.View<Msg>, t: Theme, m: Menu<A>, send: |MenuMsg| -> Msg) {
     if m.open {
         let vw = v.width()
@@ -176,7 +203,9 @@ pub fn menu<A, Msg>(mut v: ui.View<Msg>, t: Theme, m: Menu<A>, send: |MenuMsg| -
         let lead = fit.lead
         let qw = m.quick.len().to_f32() * 36.0 + PAD * 2.0
         let w = std.num.max(w0, if m.quick.len() > 0 { qw } else { 0.0 })
-        let h = h0 + (if m.quick.len() > 0 { 42.0 } else { 0.0 })
+        let tall = h0 + (if m.quick.len() > 0 { 42.0 } else { 0.0 })
+        let h = std.num.min(tall, vh - 16.0)
+        let off = std.num.clamp(m.roll, 0.0, tall - h)
         let (x, y) = beside(m.at, m.side, w, h, vw, vh, if m.at.w > 0.0 { 5.0 } else { 2.0 })
         v.stack("kit-menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
             v.key(.Escape, ui.Mods {}, send(.Close))
@@ -203,21 +232,14 @@ pub fn menu<A, Msg>(mut v: ui.View<Msg>, t: Theme, m: Menu<A>, send: |MenuMsg| -
                             }
                         }
                     }
-                    for i in 0..m.items.len() {
-                        item_row(mut v, t, i, m.items[i].e, lead, m.hot == .Some(i), m.items[i].sub.len() > 0)
-                        if m.items[i].e.live() {
-                            v.on_input() { move e => match e.kind {
-                                .Move => if m.hot == .Some(i) { .Pass } else { .Send(send(.Hover(i))) }
-                                .Down { button: _, clicks: _ } => .Take
-                                .Up { button: _ } => if e.x >= 0.0 && e.y >= 0.0 && e.x <= e.rect.w && e.y <= e.rect.h { .Send(send(.Pick(i))) } else { .Pass }
-                                _ => .Pass
-                            } }
-                        }
-                    }
+                    if h < tall {
+                        v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }, ui.ListAt { first: 0, end: m.items.len(), anchor: 0, top: 0.0 - off, sticky: .None, count: m.items.len() }) { mut v => rows_of(mut v, t, m, lead, off, tall - h, send) }
+                        v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(send(rolled(off, tall - h, dy, precise))), _ => .Pass } }
+                    } else { rows_of(mut v, t, m, lead, off, tall - h, send) }
                 }
             }
             if m.sub_open && m.hot is .Some(hi) {
-                let top = y + PAD + (if m.quick.len() > 0 { 42.0 } else { 0.0 })
+                let top = y - off + PAD + (if m.quick.len() > 0 { 42.0 } else { 0.0 })
                 for i in 0..hi { top += m.items[i].e.height() }
                 let sub: view Vec<Entry<A>> = m.items[hi].sub
                 let sfit = Fit {}
