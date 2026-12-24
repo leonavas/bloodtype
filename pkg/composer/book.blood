@@ -139,4 +139,6 @@ pub enum What {
     EmojiRefused(str)
 }
 
+/// The whole box: a chat and its thread are on the screen together.
+fn box_tag(p: model.Place) -> str { "${tag(p)}-box" }
 pub fn tag(p: model.Place) -> str { "write:${p.chat.account.n}:${p.chat.id}:${p.root}" }

@@ -92,7 +92,7 @@ pub fn draw(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
             }
             v.on_click(.Poke)
         }
-        kit.tag(mut v, "composer-box")
+        kit.tag(mut v, box_tag(c.place))
         if !c.note { under(s, c, mut v) }
     }
 }
@@ -576,7 +576,7 @@ pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>,
     if c.caps.custom_emoji && s.pad.ed.custom.len() != b.custom.len() { s.pad.ed.custom = b.custom.clone() }
     s.lay(c, art)
     let moved = false
-    if kit.find(mut r, win, "composer-box") is .Some(f) { if f.rect != s.frame { s.frame = f.rect; moved = true } }
+    if kit.find(mut r, win, box_tag(c.place)) is .Some(f) { if f.rect != s.frame { s.frame = f.rect; moved = true } }
     if kit.find(mut r, win, tag(c.place)) is .Some(f) { if f.rect != s.at { s.at = f.rect; moved = true } }
     if s.ghost is .Some(g) { if !g.fly { let next = g.clone(); next.fly = true; s.ghost = .Some(move next); moved = true } }
     if s.pad.copy is .Some(x) { let _ = r.with_window(win) { mut w => let _ = w.clipboard_write(x) } ; s.pad.copy = .None }

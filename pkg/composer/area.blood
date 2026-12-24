@@ -9,6 +9,9 @@ pub struct Area {
     art: Art
     host: u64 = 0
     w: f32 = 0.0
+    /// Theme of the last frame, to lay out words as they are typed: they show in the same frame as the key.
+    t: Option<kit.Theme> = .None
+    laid: u64 = 0
     at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     /// Most characters; 0 is no limit.
     pub most: u64 = 0
@@ -65,8 +68,20 @@ fn Area.put(mut a: Area, text: str) {
     if end > 0 { a.pad.ed.insert_text(text[0..end], 0) }
 }
 
+fn Area.lay(mut a: Area) needs { ui.WindowHost } {
+    if a.at.w < 1.0 { return }
+    let (_, most) = a.high()
+    if a.t is .Some(t) { a.pad.settle(a.at.w, most, a.host, t, a.art); a.laid = a.pad.seen }
+}
+
 /// True when the user sends: Enter or Ctrl+Enter.
 pub fn Area.on(mut a: Area, move m: PadMsg) -> bool needs { ui.WindowHost } {
+    let sends = a.take(move m)
+    a.lay()
+    sends
+}
+
+fn Area.take(mut a: Area, move m: PadMsg) -> bool needs { ui.WindowHost } {
     let ns = ui.WindowHost.now_ns()
     let now = (ns / 1000).to_i64()
     if m is .Key { key, mods } {
@@ -101,10 +116,12 @@ pub fn Area.settle<W: std.Copy + std.Eq, M>(mut a: Area, mut r: ui.app.Runner<W,
         a.put(text)
         moved = true
     }
-    let was = a.pad.page.h
+    let was = (a.pad.page.h, a.laid)
     let (_, most) = a.high()
-    a.pad.settle(a.at.w, most, a.host, t, a.art)
-    if a.pad.page.h != was { moved = true }
+    let other = if a.t is .Some(x) { x.rev != t.rev } else { true }
+    if other { a.t = .Some(t.clone()) }
+    a.lay()
+    if other || a.pad.page.h != was.0 || a.laid != was.1 { moved = true }
     if a.pad.focused {
         let (x, y, h) = a.pad.caret(a.host)
         let top = std.num.clamp(y - a.pad.roll.to, 0.0, most)
