@@ -39,6 +39,17 @@ pub enum Show {
     Pick { msg: model.MsgKey, control: model.Control, at: ui.Rect }
 }
 
+pub fn delete_chat(st: store.Store, k: model.ChatKey, l: bloody.base.Lang) -> bloody.base.Ask {
+    let name = if st.find_chat(k) is .Some(i) { bloody.base.title(st, i) } else { "" }
+    let asks: Vec<bloody.base.Ask> = [.Do { account: k.account, command: .DeleteChat(k.clone()) }]
+    if st.front != store.NONE { if st.chats[st.front].chat.key == k { asks.push(.Leave) } }
+    .Dialog(.Confirm { title: l.t("Delete this conversation?", "Apagar esta conversa?"), text: l.t("“$name” and its messages leave your devices. The others keep theirs.", "“$name” e as mensagens somem dos seus aparelhos. As outras pessoas continuam com as delas."), yes: l.t("Delete", "Apagar"), danger: true, msg: .None, asks })
+}
+pub fn clear_chat(st: store.Store, k: model.ChatKey, l: bloody.base.Lang) -> bloody.base.Ask {
+    let name = if st.find_chat(k) is .Some(i) { bloody.base.title(st, i) } else { "" }
+    .Dialog(.Confirm { title: l.t("Clear this conversation?", "Limpar esta conversa?"), text: l.t("The messages of “$name” leave your devices only. The conversation stays in the list.", "As mensagens de “$name” somem só dos seus aparelhos. A conversa continua na lista."), yes: l.t("Clear", "Limpar"), danger: true, msg: .None, asks: [.Do { account: k.account, command: .ClearChat(k.clone()) }] })
+}
+
 pub struct State { at: Option<Show> = .None }
 pub enum Msg { Shut, Yes }
 
