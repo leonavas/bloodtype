@@ -28,6 +28,7 @@ fn by_code(l: Lang, code: str) -> str {
         "is_archived" => l.t("This channel is archived", "Este canal está arquivado")
         "msg_too_long" => l.t("The message is too long", "A mensagem é longa demais")
         "send" => l.t("Couldn't send the message", "Não foi possível enviar a mensagem")
+        "cut" => l.t("The download was cut off. Try again.", "O download foi interrompido. Tente de novo.")
         "send_file" => l.t("Couldn't send the file", "Não foi possível enviar o arquivo")
         "read_only_official" => l.t("Only WhatsApp can send messages here", "Somente o WhatsApp pode enviar mensagens")
         "read_only_admins" => l.t("Only admins can send messages", "Somente admins podem enviar mensagens")

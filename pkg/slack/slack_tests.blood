@@ -168,3 +168,15 @@ test "a canceled save stops its own transfer and ends once" {
     say_back(mut w, both[0], "\"ok\":true,\"path\":\"/d/a.png\"")
     assert answers(w, 1) == ["reply"]
 }
+
+test "a cut transfer is a failure, never a file" {
+    let w = ready_space()
+    let id = "https://files.slack.com/a.png"
+    ask(mut w, 1, .SaveFile { id: id.clone(), to: "/d/a.png" })
+    say_back(mut w, calls_of(w, "download")[0], "\"ok\":false,\"error\":\"cut\"")
+    ask(mut w, 2, .Fetch { id: id.clone(), msg: "", chat: "", by_hand: true })
+    say_back(mut w, calls_of(w, "download")[0], "\"ok\":false,\"error\":\"cut\"")
+    assert answers(w, 1) == ["ProblemKind.Refused"]
+    assert w.up.any({ e => e.event == .Fetch { id: id.clone(), state: .Failed("cut") } })
+    assert !w.up.any({ e => if e.event is .Fetch { state: .Ready(_), .. } { true } else { false } })
+}

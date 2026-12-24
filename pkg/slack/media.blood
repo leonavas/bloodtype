@@ -49,7 +49,7 @@ fn Space.fetch(mut w: Space, req: model.RequestId, id: str, by_hand: bool) {
     let .Some(f) = w.files.lookup(id) else { w.tell(.Fetch { id: id.clone(), state: .Failed("file_not_found") }); return }
     if !by_hand && f.size > w.auto_max { w.tell(.Fetch { id: id.clone(), state: .Refused }); return }
     w.start_fetch(id)
-    let _ = w.op("download", Args.new().put("url", f.url).put("dest", w.dest(f.url, f.name)).yes("html_ok", f.mime == "text/html").yes("reuse", true).yes("progress", true), .Got { id: id.clone() }, 120)
+    let _ = w.op("download", Args.new().put("url", f.url).int("size", f.size.to_i64()).put("dest", w.dest(f.url, f.name)).yes("html_ok", f.mime == "text/html").yes("reuse", true).yes("progress", true), .Got { id: id.clone() }, 120)
 }
 fn Space.start_fetch(mut w: Space, id: str) { w.fetching.insert(id.clone(), w.mono); w.tell(.Fetch { id: id.clone(), state: .Loading { got: 0, total: 0 } }) }
 
@@ -68,7 +68,7 @@ fn Space.save_file(mut w: Space, req: model.RequestId, id: str, to: str) {
     if ref.is_none() && id.starts_with("https://") { ref = .Some(FileRef { url: id.clone(), name: url_name(id), mime: "", size: 0 }) }
     let .Some(f) = ref else { w.refuse(req, "file_not_found"); return }
     let dest = if to.ends_with("/") { "$to${safe_name(f.name)}" } else { to.clone() }
-    let _ = w.op("download", Args.new().put("url", f.url).put("dest", dest).yes("html_ok", f.mime == "text/html").yes("no_clobber", true).yes("progress", true), .SavedTo { req, id: id.clone(), to: to.clone() }, 120)
+    let _ = w.op("download", Args.new().put("url", f.url).int("size", f.size.to_i64()).put("dest", dest).yes("html_ok", f.mime == "text/html").yes("no_clobber", true).yes("progress", true), .SavedTo { req, id: id.clone(), to: to.clone() }, 120)
 }
 
 /// The save ends with the answer of the helper: the file may be complete already, and then the app must know its path.
