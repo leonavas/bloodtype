@@ -24,7 +24,8 @@ fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
         .Conn(c) => s.on_conn(a, move c)
         .AccountInfo { name, detail, pic, me, url, paid, admin, business } => {
             let old = s.accounts[a].info.me.clone()
-            s.accounts[a].info = model.Account { id, key: s.accounts[a].info.key.clone(), network: s.accounts[a].info.network, caps: s.accounts[a].info.caps, name: move name, detail: move detail, pic: move pic, me: me.clone(), paid, admin, business, url: move url }
+            s.accounts[a].info = model.Account { id, key: s.accounts[a].info.key.clone(), network: s.accounts[a].info.network, caps: s.accounts[a].info.caps, name: if s.accounts[a].alias.is_empty() { name.clone() } else { s.accounts[a].alias.clone() }, detail: move detail, pic: move pic, me: me.clone(), paid, admin, business, url: move url }
+            s.accounts[a].own_name = move name
             s.accounts[a].rev = s.bump()
             if old != me { for c in 0..s.chats.len() { if s.chats[c].account == a { s.resettle(c); s.index_chat(c) } } }
         }
@@ -53,7 +54,12 @@ fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
             }
         }
         .Typing { chat, root, person, name, state } => if s.chat_slot(id, chat) is .Some(c) { s.on_typing(c, move root, move person, move name, state) }
-        .Page(p) => s.on_page(a, move p, asked)
+        .Asking(n) => { if s.accounts[a].asking.len() >= 64 { let _ = s.accounts[a].asking.try_remove(0) }; s.accounts[a].asking.push((n, s.seq)) }
+        .Page(p) => {
+            let from = asked
+            if p.asked != 0 { if s.accounts[a].asking.find_index({ x => x.0 == p.asked }) is .Some(k) { if s.accounts[a].asking.try_remove(k) is .Some(x) { from = x.1 } } }
+            s.on_page(a, move p, from)
+        }
         .Message { msg, fresh } => s.on_message(a, move msg, fresh)
         .Patch { chat, ids, field } => if s.chat_slot(id, chat) is .Some(c) { for x in ids { let _ = s.patch(c, x, field.clone()) } }
         .React { chat, id: msg, emoji, person, mine, on } => if s.chat_slot(id, chat) is .Some(c) { s.on_react(c, msg, emoji, person, mine, on) }
