@@ -284,7 +284,7 @@ pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>
     if !s.hint { return }
     let t = c.t
     v.col("hint", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: 16.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: true }) }) { mut v =>
-        let card = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: 14.0, shadow_blur: 36.0, shadow_dy: 12.0, shadow_alpha: if t.dark { 0.45 } else { 0.2 }, pad: ui.Insets.all(16.0), enter_dy: if t.reduced { 0.0 } else { -10.0 }, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) })
+        let card = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(14.0), shadow_blur: 36.0, shadow_dy: 12.0, shadow_alpha: if t.dark { 0.45 } else { 0.2 }, pad: ui.Insets.all(16.0), enter_dy: if t.reduced { 0.0 } else { -10.0 }, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) })
         v.col("card", ui.Box { w: .Fixed(std.num.min(460.0, v.width() - 32.0)), gap: 12.0, style: card }) { mut v =>
             v.row("a", ui.Box { gap: 12.0 }) { mut v =>
                 kit.icon(mut v, "i", .SquaresFour, 20.0, t.accent_ink)

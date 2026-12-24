@@ -77,6 +77,8 @@
   "menu.focus": "Focus Bloody Chat",
   "menu.update": "Update to %1",
   "menu.restart": "Restart to use %1",
+  "menu.check": "Check for updates",
+  "menu.checking": "Checking for updates…",
   "menu.autoStart": "Launch on login",
   "menu.foreground": "Launch in foreground",
   "menu.special": "Open in scratchpad",

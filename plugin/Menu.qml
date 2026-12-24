@@ -184,6 +184,12 @@ PopupCard {
           : root.widget.t(root.update === "restart" ? "menu.restart" : "menu.update").arg(Bar.clip(root.widget.facts.newVersion, 24))
         onActivated: root.ask({ op: "update" })
       }
+      Entry {
+        visible: root.online && root.widget.facts.updates === true && (root.update === "" || root.update === "checking")
+        enabled: root.update === ""
+        label: root.widget.t(root.update === "" ? "menu.check" : "menu.checking")
+        onActivated: root.ask({ op: "checkUpdate" })
+      }
 
       PanelSeparator { foreground: root.fg }
 
