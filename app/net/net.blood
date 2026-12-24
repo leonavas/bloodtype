@@ -2,60 +2,103 @@
 /// request goes to the hub of its account, and what hubs say goes to the store by `pump`.
 namespace bloody.net
 
-/// Folders are the final ones: adapters do not add the name of the app.
-pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub many: u64 = 0 }
+/// Folders are the final ones: adapters do not add the name of the app. `fake`: invented accounts of this
+/// package in place of the adapters; `many`: how many messages its long chat has.
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub fake: bool = false, pub many: u64 = 0 }
 
 /// A command that wants its answer back.
 struct Wait { from: bloody.base.View, tag: u64, loud: bool }
 
 pub struct Net {
     fake: bloody.net.Fake
-    demo: bool
+    /// One each, or none when the accounts are invented.
+    slack: Vec<slack.Hub> = []
+    wa: Vec<wa.Hub> = []
     waits: Map<u64, Wait>
+    /// Account that the last sign-in by hand made, for the sign-in view.
+    pub made: Option<model.AccountId> = .None
 }
 
 pub struct Answer { pub from: bloody.base.View, pub tag: u64, pub outcome: model.Outcome }
 
-pub fn Net.new(s: Setup) -> Net { Net { fake: Fake.new(s), demo: s.demo, waits: Map.new() } }
+pub fn Net.new(s: Setup, mut st: store.Store) -> Net needs { native.Sys, std.sys.Fs, std.sys.Clock } {
+    let n = Net { fake: Fake.new(s), waits: Map.new() }
+    if s.fake { return n }
+    for d in [s.runtime.clone(), s.config.clone(), s.data.clone(), s.cache.clone()] { let _ = try { std.sys.Fs.create_dir_mode(d, 448)? } catch { _ => {} } }
+    n.slack.push(slack.Hub.new(slack.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone() }))
+    n.wa.push(wa.Hub.new(wa.Setup { demo: s.demo, config: s.config.clone(), data: s.data.clone(), cache: s.cache.clone(), runtime: s.runtime.clone(), helpers: s.helpers.clone(), lang: s.lang.clone() }))
+    for h in mut n.wa {
+        let found = h.found()
+        for (key, _) in found { let id = st.add_account(.WhatsApp, key, model.Caps.whatsapp()); h.add(id, key) }
+    }
+    n
+}
 
 fn caps(n: model.Network) -> model.Caps { match n { .WhatsApp => model.Caps.whatsapp(), .Slack => model.Caps.slack() } }
 
 /// Accounts that the adapters found on disk or that just signed in.
-fn Net.join(mut n: Net, mut st: store.Store, mono: u64) {
+fn Net.join(mut n: Net, mut st: store.Store, mono: u64) needs { native.Sys, std.sys.Fs } {
     for x in n.fake.found() {
         let id = st.add_account(x.net, x.key, caps(x.net))
         n.fake.add(id, x.key, st.now, mono)
     }
+    for h in mut n.slack {
+        let found = h.found()
+        for (key, _) in found {
+            let id = st.add_account(.Slack, key, caps(.Slack))
+            h.add(id, key)
+            if h.sign_in() == slack.SignIn.Done(key.clone()) { n.made = .Some(id) }
+        }
+    }
 }
 
 /// Files to listen to. They can change after any call.
-pub fn Net.fds(_n: Net) -> Vec<i32> { [] }
-pub fn Net.ready(mut _n: Net, _fd: i32, _now: i64, _mono: u64) {}
+pub fn Net.fds(n: Net) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for h in n.slack { out.append_move(h.fds()) }
+    for h in n.wa { out.append_move(h.fds()) }
+    out
+}
+
+pub fn Net.ready(mut n: Net, fd: i32, now: i64, mono: u64) needs { native.Sys, std.sys.Fs } {
+    for h in mut n.slack { if h.fds().contains(fd) { h.ready(fd, now, mono); return } }
+    for h in mut n.wa { h.ready(fd, now, mono) }
+}
 
 /// The next moment of the store or of an adapter, in nanoseconds of `ui.WindowHost.now_ns`; 0 for none.
 pub fn Net.deadline(n: Net, st: store.Store, mono: u64) -> u64 {
     let at = n.fake.deadline()
+    let hubs: Vec<u64> = []
+    for h in n.slack { hubs.push(h.deadline()) }
+    for h in n.wa { hubs.push(h.deadline()) }
+    for x in hubs { if x > 0 && (at == 0 || x < at) { at = x } }
     let s = st.next_deadline()
     if s > 0 { let m = mono + std.num.max(s - st.now, 0).to_u64() * 1000 + 1000000; if at == 0 || m < at { at = m } }
     at
 }
 
 /// Sends a command. `from`: who gets the answer; without it a problem comes back as a toast.
-pub fn Net.issue(mut n: Net, mut st: store.Store, account: model.AccountId, move c: model.Command, from: Option<(bloody.base.View, u64)>, mono: u64) {
+pub fn Net.issue(mut n: Net, mut st: store.Store, account: model.AccountId, move c: model.Command, from: Option<(bloody.base.View, u64)>, mono: u64) needs { native.Sys, std.sys.Fs } {
     let loud = !(c is .Typing { .. } | .Read { .. } | .Watch(_) | .Load { .. } | .Open(_) | .Fetch { .. } | .Send { .. } | .Profile { .. })
     let r = st.issue(account, move c)
     if from is .Some((view_, tag)) { n.waits.insert(r.id.n, Wait { from: view_, tag, loud: false }) }
     else { n.waits.insert(r.id.n, Wait { from: .Chat, tag: 0, loud }) }
-    n.fake.send(move r, st.now, mono)
+    if n.wa.is_empty() { n.fake.send(move r, st.now, mono) }
+    else if st.account(account).info.network == .Slack { n.slack[0].send(move r, st.now, mono) }
+    else { n.wa[0].send(move r, st.now, mono) }
 }
 
 /// Takes the clock forward and applies everything the hubs have. True when the store changed.
-pub fn Net.pump(mut n: Net, mut st: store.Store, now: i64, mono: u64, mut answers: Vec<Answer>, mut problems: Vec<model.Problem>) -> bool {
+pub fn Net.pump(mut n: Net, mut st: store.Store, now: i64, mono: u64, mut answers: Vec<Answer>, mut problems: Vec<model.Problem>) -> bool needs { native.Sys, std.sys.Fs } {
     let was = st.rev
     st.tick(now)
     n.fake.tick(now, mono)
+    for h in mut n.slack { let at = h.deadline(); if at > 0 && at <= mono { h.tick(now, mono) } }
+    for h in mut n.wa { let at = h.deadline(); if at > 0 && at <= mono { h.tick(now, mono) } }
     n.join(mut st, mono)
     let news = n.fake.take()
+    for h in mut n.slack { news.append_move(h.take()) }
+    for h in mut n.wa { news.append_move(h.take()) }
     for e in move news {
         if st.apply(move e) is .Some(x) {
             if x.outcome is .Progress { .. } { if n.waits.lookup(x.request.n) is .Some(w) { if w.tag > 0 { answers.push(Answer { from: w.from, tag: w.tag, outcome: x.outcome.clone() }) } }; continue }
@@ -66,6 +109,43 @@ pub fn Net.pump(mut n: Net, mut st: store.Store, now: i64, mono: u64, mut answer
         }
     }
     st.rev != was
+}
+
+/// Starts what the sign-in view asked for. The state of Slack comes from `sign_in`, of WhatsApp from `Conn`.
+pub fn Net.begin(mut n: Net, mut st: store.Store, x: bloody.base.Begin) needs { native.Sys, std.sys.Fs } {
+    match x {
+        .WhatsApp => for h in mut n.wa {
+            let key = h.create()
+            if key.is_empty() { return }
+            let id = st.add_account(.WhatsApp, key, caps(.WhatsApp))
+            h.add(id, key)
+            n.made = .Some(id)
+        }
+        .SlackWeb(workspace) => for h in mut n.slack { h.sign_in_web(workspace) }
+        .SlackToken { token, cookie } => for h in mut n.slack { h.sign_in_token(token, cookie) }
+        .Cancel => for h in mut n.slack { h.cancel_sign_in() }
+    }
+}
+pub fn Net.sign_in(n: Net) -> slack.SignIn { for h in n.slack { return h.sign_in() }; .Idle }
+
+/// Stops an account and takes it out of the store. `wipe` also deletes its secret and its files.
+pub fn Net.forget(mut n: Net, mut st: store.Store, id: model.AccountId, wipe: bool) needs { native.Sys, std.sys.Fs } {
+    if st.account(id).info.network == .Slack { for h in mut n.slack { h.remove(id, wipe) } } else { for h in mut n.wa { h.remove(id, wipe) } }
+    st.remove_account(id)
+}
+
+pub fn Net.focus(mut n: Net, on: bool, idle_secs: u64) {
+    for h in mut n.slack { h.focus(on, idle_secs) }
+    for h in mut n.wa { h.focus(on, idle_secs) }
+}
+
+/// Only one voice at a time, on any account.
+pub fn Net.silence(mut n: Net, except: Option<model.AccountId>) { for h in mut n.wa { h.silence(except) } }
+
+/// Before the end of the program: what was seen last goes to memory, and the processes stop.
+pub fn Net.close(mut n: Net) needs { native.Sys, std.sys.Fs } {
+    for h in mut n.slack { h.close() }
+    for h in mut n.wa { h.close() }
 }
 
 /// Something new from the invented people: Ctrl+J in demo mode.

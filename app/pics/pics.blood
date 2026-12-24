@@ -36,7 +36,7 @@ pub fn Pics.jobs(mut p: Pics, wishes: Vec<str>) -> Vec<Job> {
         let part = k.split("\u{1}")
         if part.len() < 4 { continue }
         p.asked.insert(k.clone())
-        out.push(Job { key: k.clone(), path: part[3].clone(), w: (std.num.parse_u64(part[0]) ?? 1).to_u32() * SCALE, h: (std.num.parse_u64(part[1]) ?? 1).to_u32() * SCALE, gray: part[2] == "1" })
+        out.push(Job { key: k.clone(), path: part[3][0..part[3].find("\u{2}") ?? part[3].len()].clone(), w: (std.num.parse_u64(part[0]) ?? 1).to_u32() * SCALE, h: (std.num.parse_u64(part[1]) ?? 1).to_u32() * SCALE, gray: part[2] == "1" })
     }
     out
 }
