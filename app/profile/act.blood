@@ -1,0 +1,263 @@
+/// What the buttons, the menus and the keys of the pane do.
+namespace bloody.profile
+
+fn State.want(mut s: State, a: model.AccountId, move d: Do, move cmd: model.Command, said: str, mut out: Vec<bloody.base.Ask>) {
+    s.busy = .Some(move d)
+    s.said = said.clone()
+    out.push(.Want { from: .Profile, tag: ACT, account: a, command: move cmd })
+}
+
+fn say(text: str, said: str, mut out: Vec<bloody.base.Ask>) { out.push(.Copy(text.clone())); out.push(bloody.base.toast(said)) }
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let .Some(at) = s.at else { return }
+    let sub = subject(at, st)
+    let a = sub.account
+    let key = model.ChatKey.new(a, if sub.crowd() || sub.room == store.NONE { sub.chat } else { st.chats[sub.room].chat.key.id })
+    match move m {
+        .Roll(x) => { s.roll.on(x); return }
+        .Close => out.push(.ClosePane)
+        .Back => { if !back(mut s, st, c, mut out) { out.push(.ClosePane) } }
+        .Tab(i) => { s.tab = i; s.find.set(""); s.mark = store.NONE; s.sure = .None; s.edit = .None; s.roll.reveal(0) }
+        .Photo => {
+            let pic = photo_of(st, sub)
+            if pic.is_some() { out.push(.Look(.Photo { account: a, pic, title: name_of(st, sub) })) } else { out.push(bloody.base.toast(l.t("No profile photo", "Sem foto do perfil"))) }
+        }
+        .Run(d) => s.run(move d, sub, key, st, c, mut out)
+        .Sure(d) => { s.sure = .Some(move d); s.agreed = false }
+        .Not => s.sure = .None
+        .Agree => s.agreed = !s.agreed
+        .Menu(x) => if s.menu.on(x) is .Some(d) { s.run(move d, sub, key, st, c, mut out) }
+        .More(r) => s.menu.show(r, more_items(sub, st, l))
+        .MuteMenu(r) => s.menu.show(r, [kit.item<Do>(l.t("8 hours", "8 horas"), .Mute(28800)), kit.item<Do>(l.t("1 week", "1 semana"), .Mute(604800)), kit.item<Do>(l.t("Always", "Sempre"), .Mute(-1))])
+        .LevelMenu(r) => if sub.room != store.NONE {
+            let x = st.chats[sub.room].chat
+            let mute = x.is_muted(st.now)
+            let now = x.notify
+            s.menu.show(r, [kit.item_title<Do>(l.t("Notify you about…", "Avisar você sobre…")), kit.item<Do>(l.t("All new messages", "Todas as mensagens novas"), .Level(.All)).check(!mute && now == .All), kit.item<Do>(l.t("Mentions", "Menções"), .Level(.Mentions)).check(!mute && now is .Mentions | .Inherit | .Vips), kit.item_line<Do>(), kit.item<Do>(if mute { l.t("Unmute", "Reativar som") } else { l.t("Mute", "Silenciar") }, .Mute(if mute { 0 } else { -1 })).with_icon(if mute { .Bell } else { .BellSlash })])
+        }
+        .PersonMenu(p, r) => { let items = member_items(sub, p, st, l); if !items.is_empty() { s.menu.show(r, move items) } }
+        .Say(text, said) => say(text, said, mut out)
+        .Web(url) => out.push(.Link(url))
+        .Go(x) => { s.inside = true; show(mut s, move x, st, c, mut out) }
+        .Week => s.week = !s.week
+        .Safe => out.push(bloody.base.toast(l.t("Messages are end-to-end encrypted.", "As mensagens são protegidas com criptografia de ponta a ponta.")))
+        .Edit(f) => if sub.room != store.NONE {
+            let x = st.chats[sub.room].chat
+            s.words.set(match f { .Name => x.name.clone(), .Topic => x.topic.to_plain(), .Purpose => x.purpose.to_plain() })
+            s.edit = .Some(f)
+            out.push(.Focus("profile:edit"))
+        }
+        .Words(x) => {
+            let _ = s.words.apply_change(x)
+            if s.edit == .Some(.Name) { let n = tidy(s.words.value); if n != s.words.value { s.words.set(n) } }
+        }
+        .DropWords => s.edit = .None
+        .SaveWords => if s.edit is .Some(f) {
+            let text = s.words.value.trim().clone()
+            s.edit = .None
+            match f {
+                .Name => if !text.is_empty() && sub.room != store.NONE && text != st.chats[sub.room].chat.name { s.want(a, .Edit, .Rename { chat: key.clone(), name: text }, l.t("Channel renamed", "Canal renomeado"), mut out) }
+                .Topic => s.want(a, .Edit, .SetTopic { chat: key.clone(), text }, l.t("Topic saved", "Tópico salvo"), mut out)
+                .Purpose => s.want(a, .Edit, .SetPurpose { chat: key.clone(), text }, l.t("Description saved", "Descrição salva"), mut out)
+            }
+        }
+        .Find(x) => {
+            let _ = s.find.apply_change(x)
+            s.mark = store.NONE
+            if at is .Search { .. } { s.ask_at = c.ns + 250000000 }
+        }
+        .FindClear => { s.find.set(""); s.mark = store.NONE; s.hits = []; s.asked = "" }
+        .Step(by) => { s.step_to(by); return }
+        .FindEnter => {
+            if s.adding && s.find.value.trim().is_empty() && s.mark == store.NONE { s.invite(s.picks.clone(), key, l, mut out) }
+            else {
+                let k = if s.mark == store.NONE { 0u64 } else { s.mark }
+                while k < s.parts.len() && !s.can_mark(k) { k += 1 }
+                if k < s.parts.len() {
+                    match s.parts[k] {
+                        .Member(p) | .Outsider(p) => { s.inside = true; out.push(.Pane(.Person { who: model.PersonKey.new(a, p), chat: sub.chat.clone() })) }
+                        .Pick(p) => s.toggle(p)
+                        .Hit(i) => if i < s.hits.len() { out.push(jump(s.hits[i])) }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        .Who(p) => { s.inside = true; out.push(.Pane(.Person { who: model.PersonKey.new(a, p), chat: if sub.crowd() { sub.chat.clone() } else { "" } })) }
+        .Room(i) => out.push(.Open(st.chats[i].chat.key.clone()))
+        .Add(p) => s.invite([p], key, l, mut out)
+        .Adding(on) => { s.adding = on; s.picks = []; s.bad = .None; s.find.set(""); s.mark = store.NONE; if on { out.push(.Focus("profile:find")) } }
+        .Toggle(p) => s.toggle(p)
+        .DropLast => if s.find.value.is_empty() { let n = s.picks.len(); if n > 0 { s.picks.truncate(n - 1) } }
+        .AddAll => s.invite(s.picks.clone(), key, l, mut out)
+        .Media(i) => { s.media = i; if at is .Media(k) { ask_media(k, i, mut out) } }
+        .Look { msg, file } => out.push(.Look(.Media { msg, file }))
+        .To(k) => {
+            let root = if st.find_message(k) is .Some(i) { st.message(i).root.clone() } else { "" }
+            for h in s.hits { if h.key == k { root = h.root.clone() } }
+            out.push(if root.is_empty() || root == k.id { .Jump(k) } else { .JumpIn { place: k.chat.thread(root), id: k.id.clone() } })
+        }
+        .Block(k, b) => block(k, move b, mut out)
+        .Link(b) => block(key.msg(""), move b, mut out)
+        .Again => { let x = at.clone(); s.set(move x, st, c, mut out) }
+    }
+    s.stamp = 0
+}
+
+fn jump(m: model.Message) -> bloody.base.Ask { if m.root.is_empty() || m.root == m.key.id { .Jump(m.key.clone()) } else { .JumpIn { place: m.key.chat.thread(m.root), id: m.key.id.clone() } } }
+
+fn block(k: model.MsgKey, move m: bloody.content.Msg, mut out: Vec<bloody.base.Ask>) {
+    let a = k.chat.account
+    match move m {
+        .Link(url) => out.push(.Link(url))
+        .Person(id) => out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: k.chat.id.clone() }))
+        .Chat(id) => out.push(.Open(model.ChatKey.new(a, id)))
+        .Look(file) => out.push(.Look(.Media { msg: k.clone(), file }))
+        .Do(cmd) => out.push(.Do { account: a, command: move cmd })
+        .Get(file) => out.push(.Do { account: a, command: .Fetch { id: file, msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } })
+    }
+}
+
+/// A channel name as the network wants it: lower case, no spaces, 80 at most.
+fn tidy(s: str) -> str {
+    let n = std.text.lower(s).replace(" ", "-").replace("#", "").replace(".", "")
+    let out = ""
+    let k: u64 = 0
+    for ch in n.chars() { if k < 80 { out.push_char(ch) }; k += 1 }
+    out
+}
+
+fn photo_of(st: store.Store, x: Subject) -> model.Pic {
+    if x.crowd() { return if x.room == store.NONE { .None } else { st.chats[x.room].chat.pic.clone() } }
+    if st.find_person(model.PersonKey.new(x.account, x.person)) is .Some(p) { let q = st.people[p].person; if q.photo.is_some() { return q.photo.clone() }; if q.pic.is_some() { return q.pic.clone() } }
+    if x.room != store.NONE { return st.chats[x.room].chat.pic.clone() }
+    .None
+}
+
+fn State.toggle(mut s: State, p: str) {
+    if s.picks.contains(p) { s.picks.retain { x => x != p } } else { s.picks.push(p.clone()) }
+    s.find.set("")
+    s.mark = store.NONE
+}
+
+fn State.invite(mut s: State, move people: Vec<str>, key: model.ChatKey, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) {
+    if people.is_empty() || !s.invited.is_empty() { return }
+    s.said = if people.len() == 1 { l.t("1 person added", "1 pessoa adicionada") } else { l.t("${people.len()} people added", "${people.len()} pessoas adicionadas") }
+    s.invited = people.clone()
+    s.bad = .None
+    out.push(.Want { from: .Profile, tag: INVITE, account: key.account, command: .AddPeople { chat: key.clone(), people: move people } })
+}
+
+fn State.can_mark(s: State, k: u64) -> bool { s.parts[k] is .Member(_) | .Outsider(_) | .Pick(_) | .Hit(_) }
+fn State.step_to(mut s: State, by: i64) {
+    let n = s.parts.len().to_i64()
+    let k: i64 = if s.mark == store.NONE { if by > 0 { 0 } else { n - 1 } } else { s.mark.to_i64() + by }
+    while k >= 0 && k < n && !s.can_mark(k.to_u64()) { k += by }
+    if k >= 0 && k < n { s.mark = k.to_u64(); s.roll.reveal(s.mark) }
+}
+
+fn page_of(st: store.Store, x: Subject) -> str {
+    let i = st.account(x.account).info
+    if i.detail.is_empty() { "https://app.slack.com/team/${x.person}" } else if i.detail.contains(".") { "https://${i.detail}/team/${x.person}" } else { "https://${i.detail}.slack.com/team/${x.person}" }
+}
+/// The network has a page for each person.
+fn has_page(st: store.Store, x: Subject) -> bool { st.caps(x.account).people_directory && !x.person.is_empty() && !x.person.starts_with("bot:") }
+
+fn more_items(x: Subject, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<Do>> {
+    let caps = st.caps(x.account)
+    let out: Vec<kit.Item<Do>> = []
+    if !x.crowd() {
+        let app = false
+        let email = ""
+        if st.find_person(model.PersonKey.new(x.account, x.person)) is .Some(p) { app = st.people[p].person.kind == .App; email = st.people[p].person.email.clone() }
+        if can_write(st, x) { out.push(kit.item<Do>(if app { l.t("Open app", "Abrir app") } else { l.t("Message", "Mensagem") }, .Message).with_icon(.ChatCircle)) }
+        if x.me && caps.edit_name { out.push(kit.item<Do>(l.t("Edit profile", "Editar perfil"), .Edit).with_icon(.PencilSimple)) }
+        if caps.search_modifiers && !app { out.push(kit.item<Do>(l.t("View messages from ${name_of(st, x)}", "Ver mensagens de ${name_of(st, x)}"), .From).with_icon(.MagnifyingGlass)) }
+        if x.room != store.NONE && !x.me { out.push(kit.item<Do>(l.t("Search in conversation", "Buscar na conversa"), .Search).with_icon(.MagnifyingGlass)) }
+        out.push(kit.item_line<Do>())
+        if caps.people_directory { out.push(kit.item<Do>(if app { l.t("Copy bot ID", "Copiar ID do bot") } else { l.t("Copy member ID", "Copiar ID de membro") }, .CopyId).with_icon(.Copy)) }
+        if !app && (caps.people_directory || !email.is_empty()) { out.push(kit.item<Do>(l.t("Copy email address", "Copiar e-mail"), .CopyEmail).with_icon(.EnvelopeSimple).off(email.is_empty())) }
+        if has_page(st, x) {
+            out.push(kit.item<Do>(l.t("Copy link to profile", "Copiar link do perfil"), .CopyLink).with_icon(.Link))
+            out.push(kit.item<Do>(l.t("View in browser", "Ver no navegador"), .Browser).with_icon(.ArrowSquareOut))
+        }
+        if !caps.people_directory { out.push(kit.item<Do>(l.t("Copy number", "Copiar número"), .CopyId).with_icon(.Copy)) }
+        return out
+    }
+    out.push(kit.item<Do>(l.t("Search in conversation", "Buscar na conversa"), .Search).with_icon(.MagnifyingGlass))
+    if x.room != store.NONE {
+        let can = st.chat_actions(x.room)
+        if can.link { out.push(kit.item<Do>(l.t("Copy link", "Copiar link"), .CopyLink).with_icon(.Link)) }
+        if facts(st, x) is .Some(p) { if !p.members.is_empty() { out.push(kit.item<Do>(l.t("Copy member names", "Copiar nomes dos membros"), .CopyNames).with_icon(.UsersThree)) } }
+    }
+    if caps.people_directory { out.push(kit.item<Do>(l.t("Copy ID", "Copiar ID"), .CopyId).with_icon(.Copy)) }
+    out
+}
+
+/// Somebody to write to: not you, not gone, and not the conversation that is already open.
+fn can_write(st: store.Store, x: Subject) -> bool {
+    if x.me || x.person.is_empty() || x.person.starts_with("bot:") { return false }
+    if x.room != store.NONE && x.room == st.front { return false }
+    if st.find_person(model.PersonKey.new(x.account, x.person)) is .Some(p) { return !st.people[p].person.deleted }
+    true
+}
+
+fn State.run(mut s: State, move d: Do, x: Subject, key: model.ChatKey, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let a = x.account
+    let name = name_of(st, x)
+    s.sure = .None
+    match d {
+        .Message => out.push(if x.room != store.NONE { .Open(st.chats[x.room].chat.key.clone()) } else { .Want { from: .Profile, tag: OPEN, account: a, command: .OpenWith { people: [x.person.clone()] } } })
+        .Edit => out.push(.Settings(st.account(a).info.key.clone()))
+        .Status => out.push(.Dialog(.Status(a)))
+        .Vip => if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) { let on = !st.people[p].vip; out.push(.Do { account: a, command: .SetVip { person: x.person.clone(), on } }) }
+        .Search => { s.inside = true; out.push(.Pane(.Search { chat: key.clone(), text: "" })) }
+        .Mute(n) => out.push(.Do { account: a, command: .MuteChat { chat: key.clone(), until: if n > 0 { st.now + n * model.SECOND } else { n } } })
+        .Level(k) => { if x.room != store.NONE && st.chats[x.room].chat.is_muted(st.now) { out.push(.Do { account: a, command: .MuteChat { chat: key.clone(), until: 0 } }) }; out.push(.Do { account: a, command: .NotifyChat { chat: key.clone(), level: k } }) }
+        .Favorite => if x.room != store.NONE { out.push(.Do { account: a, command: .FavoriteChat { chat: key.clone(), on: st.chats[x.room].chat.favorite == 0 } }) }
+        .From => { let h = if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) { st.people[p].person.handle.clone() } else { "" }; out.push(.Find("from:@${if h.is_empty() { name } else { h }} ")) }
+        .CopyId => if x.crowd() { say(x.chat, l.t("Channel ID copied", "ID do canal copiado"), mut out) } else if st.caps(a).people_directory { say(x.person, l.t("ID copied", "ID copiado"), mut out) } else { say(phone_of(st, x), l.t("Number copied", "Número copiado"), mut out) }
+        .CopyEmail => if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) { say(st.people[p].person.email, l.t("Email copied", "E-mail copiado"), mut out) }
+        .CopyLink => if x.crowd() { out.push(.Want { from: .Profile, tag: LINK, account: a, command: .LinkTo(key.msg("")) }) } else { say(page_of(st, x), l.t("Link copied", "Link copiado"), mut out) }
+        .Browser => out.push(.Link(page_of(st, x)))
+        .Leave => { out.push(.Want { from: .Profile, tag: LINK, account: a, command: .Leave(key.clone()) }); out.push(bloody.base.toast(l.t("You left $name", "Você saiu de $name"))); out.push(.ClosePane) }
+        .Clear => s.want(a, d, .ClearChat(key.clone()), l.t("Conversation cleared", "Conversa limpa"), mut out)
+        .Delete => { out.push(.Do { account: a, command: .DeleteChat(key.clone()) }); out.push(bloody.base.toast(l.t("Conversation deleted", "Conversa apagada"))); out.push(.Leave) }
+        .Retire => s.want(a, d, .RetireChannel { chat: key.clone(), on: true }, l.t("Channel archived", "Canal arquivado"), mut out)
+        .Restore => s.want(a, d, .RetireChannel { chat: key.clone(), on: false }, l.t("Channel restored", "Canal restaurado"), mut out)
+        .Private => s.want(a, d, .MakePrivate(key.clone()), l.t("The channel is private now", "O canal agora é privado"), mut out)
+        .Destroy => if s.agreed { out.push(.Do { account: a, command: .DeleteChannel(key.clone()) }); out.push(bloody.base.toast(l.t("Channel deleted", "Canal excluído"))); out.push(.Leave) }
+        .Manager { person, on } => { let n = st.person_name(a, person, ""); s.want(a, d.clone(), .SetManager { chat: key.clone(), person: person.clone(), on }, if on { l.t("$n is a Channel Manager now", "$n agora gerencia o canal") } else { l.t("$n is no longer a Channel Manager", "$n não gerencia mais o canal") }, mut out) }
+        .Kick(person) => { let n = st.person_name(a, person, ""); s.want(a, d.clone(), .RemovePerson { chat: key.clone(), person: person.clone() }, l.t("$n is no longer in the channel", "$n não está mais no canal"), mut out) }
+        .Profile(p) => { s.inside = true; out.push(.Pane(.Person { who: model.PersonKey.new(a, p), chat: x.chat.clone() })) }
+        .Chat(p) => {
+            let direct = if st.find_person(model.PersonKey.new(a, p)) is .Some(i) { st.people[i].direct } else { store.NONE }
+            out.push(if direct != store.NONE { .Open(st.chats[direct].chat.key.clone()) } else { .Want { from: .Profile, tag: OPEN, account: a, command: .OpenWith { people: [p.clone()] } } })
+        }
+        .CopyNames => if facts(st, x) is .Some(p) {
+            let all: Vec<str> = []
+            for m in p.members { if !is_gone(st, a, m.person) { all.push(st.person_name(a, m.person, "")) } }
+            say(std.text.join(all, ", "), l.t("${l.n(all.len(), "name", "names", "", "")} copied", "${l.n(all.len(), "", "", "nome copiado", "nomes copiados")}"), mut out)
+        }
+        .Unstar(m) => { out.push(.Do { account: a, command: .Star { chat: m.chat.clone(), ids: [m.id.clone()], on: false } }); out.push(.Want { from: .Profile, tag: LIST, account: a, command: .Feed { kind: .Starred, more: false } }) }
+        .Unpin(m) => { out.push(.Do { account: a, command: .Pin { msg: m.clone(), on: false } }); out.push(.Want { from: .Profile, tag: LIST, account: a, command: .Feed { kind: .Pins { chat: m.chat.id.clone() }, more: false } }) }
+        .Jump(m) => out.push(.Jump(m.clone()))
+    }
+}
+
+fn is_gone(st: store.Store, a: model.AccountId, id: str) -> bool { if st.find_person(model.PersonKey.new(a, id)) is .Some(p) { st.people[p].person.deleted } else { false } }
+fn phone_of(st: store.Store, x: Subject) -> str {
+    if st.find_person(model.PersonKey.new(x.account, x.person)) is .Some(p) { if !st.people[p].person.phone.is_empty() { return tel(st.people[p].person.phone) } }
+    if x.room != store.NONE { return tel(st.chats[x.room].chat.phone) }
+    ""
+}
+
+/// A number as people write it, from digits or from one that has its marks already.
+fn tel(s: str) -> str {
+    let out = ""
+    for ch in s.chars() { if ch >= '0' && ch <= '9' { out.push_char(ch) } }
+    if out.is_empty() { s.clone() } else { bloody.base.phone(out) }
+}

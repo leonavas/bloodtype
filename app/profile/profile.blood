@@ -1,4 +1,5 @@
-/// The right pane when it is not a thread: a person, a chat, or a list that belongs to them.
+/// The right pane when it is not a thread: a person, a chat, or a list that belongs to them. What it
+/// shows comes from the capabilities of the account and from the data, never from the network.
 namespace bloody.profile
 
 @derive(Eq) pub enum Show {
@@ -14,86 +15,361 @@ namespace bloody.profile
     MessageInfo(model.MsgKey)
 }
 
-@derive(Copy, Eq) pub enum Msg { Close, Mute, Copy, Photo }
-pub struct State { pub at: Option<Show> = .None }
+/// One row of the pane. The data stays in the store.
+@derive(Eq) enum Part {
+    Face, Tabs, Wait, Bad, Facts, About, Business, Topics, Shelf, Sound, CommonHead, Common(u64), Danger, Ident
+    AddRow, Member(str), Outside, Outsider(str), Pick(str), NoMatch
+    Tiles(u64), Doc(u64), Url(u64), Hit(u64), Star(u64), Pin(u64), Copy, Readers(u64), Reader { kind: u64, person: str }, More
+}
+
+@derive(Copy, Eq) enum Field { Name, Topic, Purpose }
+
+@derive(Eq) enum Do {
+    Message, Edit, Status, Vip, Search, Mute(i64), Level(model.NotifyLevel), Favorite, From, CopyId, CopyEmail, CopyLink, Browser
+    Leave, Clear, Delete, Retire, Restore, Private, Destroy, Manager { person: str, on: bool }, Kick(str), CopyNames, Profile(str), Chat(str), Unstar(model.MsgKey), Unpin(model.MsgKey), Jump(model.MsgKey)
+}
+
+pub enum Msg {
+    Roll(bloody.pages.RollMsg), Close, Back, Tab(u64), Photo, Run(Do), Sure(Do), Not, Agree
+    More(ui.Rect), MuteMenu(ui.Rect), LevelMenu(ui.Rect), PersonMenu(str, ui.Rect), Menu(kit.MenuMsg)
+    Say(str, str), Web(str), Go(Show), Week, Safe
+    Edit(Field), Words(ui.FieldChange), SaveWords, DropWords
+    Find(ui.FieldChange), FindClear, FindEnter, Step(i64)
+    Who(str), Room(u64), Add(str), Adding(bool), Toggle(str), AddAll, DropLast
+    Media(u64), Look { msg: model.MsgKey, file: str }, To(model.MsgKey), Block(model.MsgKey, bloody.content.Msg), Link(bloody.content.Msg), Again
+}
+
+struct Fly { from: ui.Rect, start: u64, p: f32 = 0.0, w: f32 }
+
+pub struct State {
+    pub at: Option<Show> = .None
+    /// What is still on the screen while the pane closes.
+    last: Option<Show> = .None
+    back: Vec<Show> = []
+    /// The next `Pane` comes from this pane: it goes on top of what is open.
+    inside: bool = false
+    roll: bloody.pages.Roll = bloody.pages.Roll.new("profile")
+    parts: Vec<Part> = []
+    stamp: u64 = 0
+    tab: u64 = 0
+    media: u64 = 0
+    menu: kit.Menu<Do> = kit.Menu.new<Do>()
+    week: bool = false
+    /// A question that shows in the place of its row.
+    sure: Option<Do> = .None
+    agreed: bool = false
+    busy: Option<Do> = .None
+    said: str = ""
+    edit: Option<Field> = .None
+    words: ui.TextField = ui.TextField {}
+    find: ui.TextField = ui.TextField {}
+    mark: u64 = store.NONE
+    adding: bool = false
+    picks: Vec<str> = []
+    /// People on their way into the chat.
+    invited: Vec<str> = []
+    wait: bool = false
+    bad: Option<model.Problem> = .None
+    ask_at: u64 = 0
+    asked: str = ""
+    /// Places in the open list of the messages of this chat, and of their photos and videos.
+    list: Vec<u64> = []
+    pics: Vec<(u64, u64)> = []
+    hits: Vec<model.Message> = []
+    next: str = ""
+    receipts: Vec<model.Receipt> = []
+    others: u32 = 0
+    delivery: u32 = 0
+    fly: Option<Fly> = .None
+    blocks: bloody.content.State = bloody.content.State {}
+}
+
+const INFO: u64 = 1
+const ACT: u64 = 2
+const LIST: u64 = 3
+const RECEIPTS: u64 = 4
+const OPEN: u64 = 5
+const LINK: u64 = 6
+const INVITE: u64 = 7
+/// Answers of a search count from here: only the last one is shown.
+const SEARCH: u64 = 100
+const FLIGHT: u64 = 300000000
+
+/// Who or what the pane is about.
+struct Subject { account: model.AccountId, person: str, room: u64, chat: str, me: bool }
+
+fn subject(x: Show, st: store.Store) -> Subject {
+    match x {
+        .Person { who, chat } => {
+            let direct = if st.find_person(who) is .Some(p) { st.people[p].direct } else { store.NONE }
+            Subject { account: who.account, person: who.id.clone(), room: direct, chat: chat.clone(), me: who.id == st.account(who.account).info.me }
+        }
+        .Me(a) => { let me = st.account(a).info.me.clone(); Subject { account: a, person: me, room: store.NONE, chat: "", me: true } }
+        .Chat(k) | .Media(k) | .Starred(k) | .Pinned(k) => of_chat(k, st)
+        .Search { chat, .. } => of_chat(chat, st)
+        .MessageInfo(m) => of_chat(m.chat, st)
+    }
+}
+fn of_chat(k: model.ChatKey, st: store.Store) -> Subject {
+    let room = st.find_chat(k) ?? store.NONE
+    let person = if room != store.NONE { if st.chats[room].chat.kind == .GroupDirect { "" } else { st.chats[room].chat.person.clone() } } else { "" }
+    let me = !person.is_empty() && person == st.account(k.account).info.me
+    Subject { account: k.account, person, room, chat: k.id.clone(), me }
+}
+/// The pane shows the chat itself, with its members, and not one person.
+fn Subject.crowd(x: Subject) -> bool { x.person.is_empty() }
+
+fn State.shown(s: State) -> Option<view Show> { if s.at is .Some(x) { .Some(x) } else if s.last is .Some(x) { .Some(x) } else { .None } }
+fn State.now_info(s: State) -> bool { s.shown() is .Some(x) && x is .Person { .. } | .Chat(_) | .Me(_) }
+
+fn facts(st: store.Store, x: Subject) -> Option<view model.Profile> {
+    let direct = if x.room != store.NONE && x.chat.is_empty() { st.chats[x.room].chat.key.id.clone() } else { x.chat.clone() }
+    if x.person.is_empty() { return st.profile(x.account, "", x.chat) }
+    if st.profile(x.account, x.person, direct) is .Some(p) { return .Some(p) }
+    st.profile(x.account, x.person, "")
+}
 
 pub fn open(s: State) -> bool { s.at.is_some() }
 pub fn shut(mut s: State) { s.at = .None }
-pub fn show(mut s: State, move x: Show, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+/// Escape: one step back inside the pane. False when there is nothing to go back to.
+pub fn back(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool {
+    if s.at.is_none() { return false }
+    if s.edit.is_some() || s.sure.is_some() { s.edit = .None; s.sure = .None; s.stamp = 0; return true }
+    if s.adding { if !s.find.value.is_empty() { s.find.set("") } else { s.adding = false; s.picks = [] }; s.stamp = 0; return true }
+    if s.tab == 1 && s.now_info() && !s.find.value.is_empty() { s.find.set(""); s.mark = store.NONE; s.stamp = 0; return true }
+    let n = s.back.len()
+    let to: Option<Show> = if n > 0 { .Some(s.back[n - 1].clone()) } else { .None }
+    if n > 0 { s.back.truncate(n - 1) }
+    if to.is_none() { if s.at is .Some(x) { match x { .Search { chat, .. } => to = .Some(.Chat(chat.clone())), .Media(k) | .Starred(k) | .Pinned(k) => to = .Some(.Chat(k.clone())), _ => {} } } }
+    let .Some(x) = move to else { return false }
+    s.set(move x, st, c, mut out)
+    true
+}
+
+/// From main, at each `Ask.Pane`.
+pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if s.inside { if s.at is .Some(was) { s.back.push(was.clone()) } } else { s.back = [] }
+    s.inside = false
+    s.set(move x, st, c, mut out)
+}
+
+fn State.set(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let sub = subject(x, st)
+    s.tab = 0; s.week = false; s.sure = .None; s.edit = .None; s.adding = false; s.picks = []; s.invited = []; s.bad = .None; s.busy = .None
+    s.find.set(""); s.mark = store.NONE; s.hits = []; s.asked = ""; s.next = ""; s.receipts = []; s.ask_at = 0; s.wait = false; s.fly = .None
+    s.menu.close()
     match x {
-        .Person { who, chat } => out.push(.Do { account: who.account, command: .Profile { person: who.id.clone(), chat: chat.clone() } })
-        .Chat(k) => {
-            let person = if st.find_chat(k) is .Some(i) { st.chats[i].chat.person.clone() } else { "" }
-            out.push(.Do { account: k.account, command: .Profile { person, chat: k.id.clone() } })
+        .Person { .. } | .Chat(_) | .Me(_) => {
+            s.wait = facts(st, sub).is_none()
+            out.push(.Want { from: .Profile, tag: INFO, account: sub.account, command: info_ask(sub, st) })
+            if sub.crowd() && st.caps(sub.account).edit_channel { out.push(.Do { account: sub.account, command: .ChatInfo(model.ChatKey.new(sub.account, sub.chat)) }) }
+        }
+        .Search { text, .. } => {
+            s.find.set(text)
+            if !text.trim().is_empty() { s.ask_at = c.ns }
+            out.push(.Focus("profile:find"))
+        }
+        .Media(k) => { s.media = 0; ask_media(k, 0, mut out) }
+        .Starred(k) => out.push(.Want { from: .Profile, tag: LIST, account: k.account, command: .Feed { kind: .Starred, more: false } })
+        .Pinned(k) => out.push(.Want { from: .Profile, tag: LIST, account: k.account, command: .Feed { kind: .Pins { chat: k.id.clone() }, more: false } })
+        .MessageInfo(m) => { s.wait = true; s.delivery = rank_of(st, m); out.push(.Want { from: .Profile, tag: RECEIPTS, account: m.chat.account, command: .MessageInfo(m.clone()) }) }
+    }
+    s.last = .Some(x.clone())
+    s.at = .Some(move x)
+    s.stamp = 0
+    s.roll = bloody.pages.Roll.new("profile")
+}
+
+fn info_ask(x: Subject, st: store.Store) -> model.Command {
+    let chat = if x.chat.is_empty() && x.room != store.NONE { st.chats[x.room].chat.key.id.clone() } else { x.chat.clone() }
+    .Profile { person: x.person.clone(), chat }
+}
+fn rank_of(st: store.Store, m: model.MsgKey) -> u32 { if st.find_message(m) is .Some(i) { st.message(i).delivery.rank() } else { 0 } }
+fn media_tab(i: u64) -> model.MediaTab { match i { 0 => .Media, 1 => .Docs, _ => .Links } }
+fn ask_media(k: model.ChatKey, i: u64, mut out: Vec<bloody.base.Ask>) { out.push(.Want { from: .Profile, tag: LIST, account: k.account, command: .Feed { kind: .Media { chat: k.id.clone(), tab: media_tab(i) }, more: false } }) }
+
+fn State.kind(s: State, st: store.Store) -> Option<(model.AccountId, model.FeedKind)> {
+    let .Some(x) = s.shown() else { return .None }
+    match x {
+        .Media(k) => .Some((k.account, .Media { chat: k.id.clone(), tab: media_tab(s.media) }))
+        .Starred(k) => .Some((k.account, .Starred))
+        .Pinned(k) => .Some((k.account, .Pins { chat: k.id.clone() }))
+        _ => { let _ = st.rev; .None }
+    }
+}
+
+pub fn due(s: State) -> u64 { if s.at.is_some() { s.ask_at } else { 0 } }
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    s.stamp = 0
+    match move h {
+        .Due => if s.ask_at > 0 && c.ns >= s.ask_at {
+            s.ask_at = 0
+            if s.at is .Some(x) { if x is .Search { chat, .. } {
+                let q = s.find.value.trim().clone()
+                if q.is_empty() { s.wait = false; s.hits = []; s.asked = ""; return }
+                s.wait = true
+                s.bad = .None
+                s.asked = q.clone()
+                out.push(.Want { from: .Profile, tag: SEARCH, account: chat.account, command: .Search { text: q, chat: chat.id.clone(), files: false, sort: .Newest, next: "" } })
+            } }
+        }
+        .Answer { tag, outcome } => match move outcome {
+            .Problem(p) => {
+                match tag {
+                    INFO | LIST | RECEIPTS | SEARCH => { s.wait = false; s.bad = .Some(move p) }
+                    INVITE => { s.invited = []; s.busy = .None; s.bad = .Some(move p) }
+                    _ => { s.busy = .None; out.push(.Toast { text: bloody.base.problem(c.l, p), tone: .Alert, undo: .None }) }
+                }
+            }
+            .Reply(.Search(page)) => if page.query == s.asked || s.find.value.trim() == page.query { s.wait = false; s.hits = page.messages.clone(); s.next = page.next.clone() }
+            .Reply(.MessageInfo { receipts, others }) => { s.wait = false; s.receipts = move receipts; s.others = others }
+            .Reply(.Chat(id)) => if s.shown() is .Some(x) { let a = subject(x, st).account; out.push(.Open(model.ChatKey.new(a, id))) }
+            .Reply(.Link(url)) => { out.push(.Copy(url)); out.push(bloody.base.toast(c.l.t("Link copied", "Link copiado"))) }
+            .Progress { .. } => {}
+            _ => match tag {
+                INFO | LIST => { s.wait = false; s.bad = .None }
+                ACT | INVITE => {
+                    s.busy = .None
+                    s.invited = []
+                    if !s.said.is_empty() { out.push(bloody.base.toast(s.said)); s.said = "" }
+                    if tag == INVITE { s.adding = false; s.picks = []; s.find.set(""); s.mark = store.NONE }
+                    if s.at is .Some(x) { if s.now_info() { let sub = subject(x, st); out.push(.Want { from: .Profile, tag: INFO, account: sub.account, command: info_ask(sub, st) }) } }
+                }
+                _ => {}
+            }
         }
         _ => {}
     }
-    s.at = .Some(move x)
 }
 
-struct Face { who: kit.Who, name: str, under: str, presence: kit.Presence, chat: Option<u64>, pic: model.Pic }
-
-fn chat_face(st: store.Store, c: bloody.base.Ctx, k: model.ChatKey) -> Option<Face> {
-    let .Some(i) = st.find_chat(k) else { return .None }
-    .Some(Face { who: bloody.base.chat(st, c, i, 112.0), name: bloody.base.title(st, i), under: st.account(k.account).info.name.clone(), presence: bloody.base.chat_presence(st, i), chat: .Some(i), pic: st.chats[i].chat.pic.clone() })
+/// Brings the rows up to date. Call it after every change of the store.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx) {
+    s.roll.feed.reduced = c.t.reduced
+    let .Some(x) = s.at else { return }
+    let stamp = bloody.base.mix(bloody.base.mix(st.rev, st.people_rev), st.front)
+    if stamp == s.stamp { return }
+    s.stamp = stamp
+    s.pick_list(x.clone(), st)
+    s.parts = s.build(x.clone(), st, c)
+    s.roll.set([part_key(p) for p in s.parts], 52.0, false)
+    if s.mark != store.NONE && s.mark >= s.parts.len() { s.mark = store.NONE }
 }
-fn person_face(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, id: str) -> Face {
-    let f = Face { who: bloody.base.person(st, c, a, id, "", 112.0), name: st.person_name(a, id, ""), under: st.account(a).info.name.clone(), presence: bloody.base.presence_of(st, a, id), chat: .None, pic: .None }
-    if st.find_person(model.PersonKey.new(a, id)) is .Some(p) { f.pic = st.people[p].person.pic.clone(); if st.people[p].direct != store.NONE { f.chat = .Some(st.people[p].direct) } }
-    f
+
+/// After each frame: the receipts of a message whose state moved, and the next page of a list.
+pub fn tend(mut s: State, st: store.Store, _now: u64, mut out: Vec<bloody.base.Ask>) {
+    let .Some(x) = s.at else { return }
+    if x is .MessageInfo(m) {
+        let r = rank_of(st, m)
+        if r != s.delivery { s.delivery = r; out.push(.Want { from: .Profile, tag: RECEIPTS, account: m.chat.account, command: .MessageInfo(m.clone()) }) }
+    }
+    if s.kind(st) is .Some(k) { if st.feed(k.0, k.1) is .Some(f) { if !f.next.is_empty() && !f.loading && f.problem.is_none() && s.roll.feed.at().end + 3 > s.parts.len() { out.push(.Want { from: .Profile, tag: LIST, account: k.0, command: .Feed { kind: k.1.clone(), more: true } }) } } }
 }
 
-fn State.face(s: State, st: store.Store, c: bloody.base.Ctx) -> Option<Face> {
-    let .Some(x) = s.at else { return .None }
+pub fn State.gliding(s: State) -> bool { s.fly.is_some() || (s.at.is_some() && s.roll.feed.gliding) }
+pub fn State.step(mut s: State, now: u64) {
+    if s.roll.feed.gliding { s.roll.feed.step(now) }
+    if s.fly is .Some(f) {
+        let q = std.num.clamp((now - std.num.min(f.start, now)).to_f32() / FLIGHT.to_f32(), 0.0, 1.0)
+        let r = 1.0 - q
+        s.fly = if q >= 1.0 { .None } else { .Some(Fly { from: f.from, start: f.start, w: f.w, p: 1.0 - r * r * r * r }) }
+    }
+}
+pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W) -> bool { if s.at.is_some() && !s.parts.is_empty() { s.roll.feed.sync(mut r, win) } else { false } }
+
+/// The portrait that was clicked leaves its place and grows into the pane. `pane`: its width when it is open.
+pub fn lift(mut s: State, from: Option<ui.Rect>, _win_w: f32, pane: f32, _was: f32, c: bloody.base.Ctx) {
+    s.fly = if from is .Some(r) && !c.t.reduced && pane > 0.0 && s.now_info() { .Some(Fly { from: r, start: c.ns, w: pane }) } else { .None }
+}
+
+/// A photo is worth the space; an icon or initials are not.
+fn face_size(w: f32, st: store.Store, x: Subject) -> f32 { if photo_of(st, x).is_some() { std.f32.round(std.num.clamp(w * 0.42, 128.0, 200.0)) } else { 88.0 } }
+const FACE_TOP: f32 = 24.0
+
+/// The large photo, or the small one until the large one is here.
+fn big(st: store.Store, c: bloody.base.Ctx, x: Subject, size: f32) -> kit.Who {
+    if x.person.is_empty() { return if x.room == store.NONE { kit.Who { id: x.chat.clone(), name: "", net: bloody.base.net(st, x.account) } } else { near(st, c, bloody.base.chat(st, c, x.room, size)) } }
+    let w = bloody.base.person(st, c, x.account, x.person, "", size)
+    if st.find_person(model.PersonKey.new(x.account, x.person)) is .Some(p) {
+        let q = st.people[p].person.photo
+        if q.is_some() {
+            let b = bloody.base.with_pic(st, c, x.account, q, kit.Who { id: w.id.clone(), name: w.name.clone(), net: w.net, icon: w.icon, gone: w.gone, bare: w.bare }, size)
+            if !b.path.is_empty() || !b.remote.is_empty() { if b.image.is_none() { b.image = near(st, c, w.clone()).image }; return b }
+        }
+    }
+    near(st, c, move w)
+}
+/// A smaller picture that is already here, while the one of this size is not.
+fn near(_st: store.Store, c: bloody.base.Ctx, move w: kit.Who) -> kit.Who {
+    if !w.image.is_none() || w.path.is_empty() { return w }
+    for z in [48.0f32, 44.0, 40.0, 36.0, 34.0, 30.0, 28.0] { let i = c.pics.get(w.path, z, z, w.gone); if !i.is_none() { w.image = i; return w } }
+    w
+}
+
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+    if s.fly is .Some(f) { if s.at is .Some(x) {
+        let size = face_size(f.w, st, subject(x, st))
+        let to_x = c.w - f.w + (f.w - size) * 0.5
+        let to_y = kit.HEADER + 1.0 + FACE_TOP
+        let z = f.from.w + (size - f.from.w) * f.p
+        let who = big(st, c, subject(x, st), size)
+        who.path = ""
+        who.remote = ""
+        kit.place(mut v, "fly", f.from.x + (to_x - f.from.x) * f.p, f.from.y + (to_y - f.from.y) * f.p) { mut v => kit.portrait(mut v, c.t, "p", who, kit.Portrait { size: z, ground: .Some(c.t.side) }) }
+    } }
+    if s.at.is_some() {
+        v.key(ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true }, .Close)
+        if s.now_info() {
+            let digits: Vec<u32> = ['1', '2', '3']
+            for i in 0..s.tab_names(st, c.l).len() { v.key(ui.KeyIn.Char { ch: digits[i] }, ui.Mods { opt: true }, .Tab(i)) }
+        }
+    }
+}
+
+fn name_of(st: store.Store, x: Subject) -> str { if !x.person.is_empty() { st.person_name(x.account, x.person, if x.room != store.NONE { st.chat_name(x.room) } else { "" }) } else if x.room != store.NONE { bloody.base.title(st, x.room) } else { "" } }
+
+fn State.title(s: State, x: Show, st: store.Store, l: bloody.base.Lang) -> str {
+    if s.adding { return l.t("Add people", "Adicionar pessoas") }
     match x {
-        .Person { who, .. } => .Some(person_face(st, c, who.account, who.id))
-        .Me(a) => .Some(person_face(st, c, a, st.account(a).info.me))
-        .Chat(k) | .Media(k) | .Starred(k) | .Pinned(k) => chat_face(st, c, k)
-        .Search { chat, .. } => chat_face(st, c, chat)
-        .MessageInfo(m) => chat_face(st, c, m.chat)
+        .Media(_) => l.t("Media, links and docs", "Mídia, links e docs"), .Starred(_) => l.t("Starred messages", "Mensagens favoritas"), .Pinned(_) => l.t("Pinned messages", "Mensagens fixadas")
+        .MessageInfo(_) => l.t("Message info", "Dados da mensagem"), .Search { .. } => l.t("Search messages", "Buscar mensagens")
+        _ => {
+            let sub = subject(x, st)
+            if sub.crowd() { if sub.room != store.NONE { match st.chats[sub.room].chat.kind { .Channel | .PrivateChannel => l.t("Channel", "Canal"), .Group => l.t("Group", "Grupo"), _ => l.t("Conversation", "Conversa") } } else { l.t("Conversation", "Conversa") } }
+            else if st.find_person(model.PersonKey.new(sub.account, sub.person)) is .Some(p) { if st.people[p].person.kind == .App { "App" } else { l.t("Profile", "Perfil") } } else { l.t("Profile", "Perfil") }
+        }
     }
 }
 
-pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    let .Some(f) = s.face(st, c) else { return }
-    match m {
-        .Close => out.push(.ClosePane)
-        .Copy => { out.push(.Copy(f.name)); out.push(bloody.base.toast(c.l.t("Name copied", "Nome copiado"))) }
-        .Mute => if f.chat is .Some(i) { let x = st.chats[i].chat; out.push(.Do { account: x.key.account, command: .MuteChat { chat: x.key.clone(), until: if x.is_muted(st.now) { 0 } else { -1 } } }) }
-        .Photo => if f.pic.is_some() { out.push(.Look(.Photo { account: model.AccountId { n: f.who.account }, pic: f.pic.clone(), title: f.name.clone() })) }
-    }
-}
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
-
-pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _w: f32, mut v: ui.View<Msg>) {
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
-    let .Some(f) = s.face(st, c) else { return }
-    let muted = if f.chat is .Some(i) { st.chats[i].chat.is_muted(st.now) } else { false }
-    v.col("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
-        v.row("h", ui.Box { h: .Fixed(kit.HEADER), align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
-            kit.text(mut v, t, "t", if f.who.icon.is_some() { c.l.t("Details", "Detalhes") } else { c.l.t("Profile", "Perfil") }, kit.Txt { size: .Title, weight: .Semi, w: .Fill })
-            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, .Close)
-        }
-        kit.rule(mut v, t, "l")
-        v.col("b", ui.Box { h: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 24.0 } }) { mut v =>
-            v.row("face", ui.Box { w: .Hug }) { mut v => kit.portrait_button(mut v, t, "p", f.who, kit.Portrait { size: 112.0, presence: f.presence, seal: true, ground: .Some(t.side) }, c.l.t("Open the photo", "Abrir a foto"), .Photo) }
-            if f.chat is .Some(i) { v.shared("face-$i") }
-            v.spacer("g", .Fill, .Fixed(6.0))
-            kit.text(mut v, t, "n", f.name, kit.Txt { size: .Head, weight: .Semi, w: .Fill, align: .Center })
-            kit.text(mut v, t, "a", "${f.under} · ${bloody.base.net_name(f.who.net)}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
-            v.spacer("g2", .Fill, .Fixed(8.0))
-            v.row("act", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
-                if f.chat.is_some() { kit.button(mut v, t, "m", if muted { c.l.t("Unmute", "Reativar som") } else { c.l.t("Mute", "Silenciar") }, kit.Btn { icon: .Some(if muted { .Bell } else { .BellSlash }) }, .Mute) }
-                kit.button(mut v, t, "c", c.l.t("Copy name", "Copiar nome"), kit.Btn { icon: .Some(.Copy) }, .Copy)
+    let l = c.l
+    let .Some(x) = s.shown() else { return }
+    let info = s.now_info()
+    let steps = !s.back.is_empty() || !info || s.adding
+    v.row("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
+        kit.rule_v(mut v, t, "edge")
+        v.col("in", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("h", ui.Box { h: .Fixed(kit.HEADER), gap: 4.0, align: .Center, pad: ui.Insets { left: if steps && !(x is .MessageInfo(_)) { 10.0 } else { 18.0 }, right: 12.0 } }) { mut v =>
+                if steps && !(x is .MessageInfo(_)) { kit.icon_button(mut v, t, "back", .ArrowLeft, kit.IconBtn { tip: l.t("Back", "Voltar"), keys: "Esc" }, .Back) }
+                kit.text(mut v, t, "t", s.title(x, st, l), kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                if info && !s.adding { kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { tip: l.t("More actions", "Mais ações") }) { r => .More(r) } }
+                kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: l.t("Close", "Fechar"), keys: "Ctrl+." }, .Close)
             }
+            kit.rule(mut v, t, "l")
+            let field = s.field_words(x, st, l)
+            if !field.is_empty() { s.find_row(c, field, w - 1.0, mut v) }
+            if x is .Media(_) { v.row("mt", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.tabs(mut v, t, "t", [l.t("Media", "Mídia"), "Docs", "Links"], s.media) { i => .Media(i) } } }
+            v.stack("body", ui.Box { h: .Fill }) { mut v =>
+                if s.parts.is_empty() { s.nothing(x, st, c, mut v) }
+                else {
+                    let g = s.roll.open(mut v)
+                    for k in g.first..g.end { if k < s.parts.len() { s.roll.row(mut v, k, { m => .Roll(m) }) { mut v => s.part(x, st, c, k, w - 1.0, mut v) } } }
+                    s.roll.close(t, mut v, move g, { m => .Roll(m) })
+                }
+            }
+            if s.adding { s.add_bar(c, mut v) }
         }
     }
 }
-pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}
-pub fn State.gliding(_s: State) -> bool { false }
-pub fn State.step(mut _s: State, _now: u64) {}
-pub fn State.sync<W: std.Copy + std.Eq, M>(mut _s: State, mut _r: ui.app.Runner<W, M>, _win: W) -> bool { false }
-pub fn follow(mut _s: State, _st: store.Store, _c: bloody.base.Ctx) {}
-pub fn tend(mut _s: State, _st: store.Store, _now: u64, mut _out: Vec<bloody.base.Ask>) {}
-pub fn lift(mut _s: State, _from: Option<ui.Rect>, _w: f32, _pane: f32, _was: f32, _c: bloody.base.Ctx) {}
