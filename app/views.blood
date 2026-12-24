@@ -38,8 +38,10 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
         .Rail(m) => bloody.rail.on(mut x.rail, move m, st, c, now, mut out)
         .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(m, a, mut out) }
         .Pages(m) => bloody.pages.on(mut x.pages, move m, st, c, mut x.blocks, mut out)
-        .Chat(m) => bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out)
-        .Thread(m) => bloody.chat.on(mut x.thread, move m, st, c, mut x.blocks, now, mut out)
+        .Chat(.Picking(m)) => bloody.chat.pick(mut x.chat, mut x.write, m.clone(), st, c, mut out)
+        .Chat(m) => { bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out); bloody.chat.pick_ready(mut x.chat, x.write, st, c, mut out) }
+        .Thread(.Picking(m)) => bloody.chat.pick(mut x.thread, mut x.reply, m.clone(), st, c, mut out)
+        .Thread(m) => { bloody.chat.on(mut x.thread, move m, st, c, mut x.blocks, now, mut out); bloody.chat.pick_ready(mut x.thread, x.reply, st, c, mut out) }
         .Write(m) => bloody.write.on(mut x.write, move m, st, c, mut out)
         .Reply(m) => bloody.write.on(mut x.reply, move m, st, c, mut out)
         .Profile(m) => bloody.profile.on(mut x.profile, move m, st, c, mut x.blocks, mut out)
@@ -115,8 +117,8 @@ fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: blood
     v.scope("files-l", { move m => .Files(move m) }) { mut v => bloody.files.layer(x.files, st, c, mut v) }
     v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, st, c, mut v) }
     v.scope("rail-l", { move m => .Rail(move m) }) { mut v => bloody.rail.layer(x.rail, st, c, mut v) }
-    v.scope("chat-l", { move m => .Chat(move m) }) { mut v => bloody.chat.layer(x.chat, st, c, mut v) }
-    v.scope("thread-l", { move m => .Thread(move m) }) { mut v => bloody.chat.layer(x.thread, st, c, mut v) }
+    v.scope("chat-l", { move m => .Chat(move m) }) { mut v => bloody.chat.layer(x.chat, st, c, mut v); bloody.chat.pick_layer(x.chat, x.write, st, c, mut v) }
+    v.scope("thread-l", { move m => .Thread(move m) }) { mut v => bloody.chat.layer(x.thread, st, c, mut v); bloody.chat.pick_layer(x.thread, x.reply, st, c, mut v) }
     v.scope("write-l", { move m => .Write(move m) }) { mut v => bloody.write.layer(x.write, st, c, mut v) }
     v.scope("reply-l", { move m => .Reply(move m) }) { mut v => bloody.write.layer(x.reply, st, c, mut v) }
     v.scope("profile-l", { move m => .Profile(move m) }) { mut v => bloody.profile.layer(x.profile, st, c, mut v) }

@@ -196,7 +196,7 @@ W-194	F03-conversa	done
 W-195	F03-conversa	done	
 W-196	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-197	F03-conversa	done	
-W-198	F03-conversa	todo	o store lê expires mas não remove a mensagem vencida (pkg/store)
+W-198	F03-conversa	done	
 W-199	F03-conversa	done	
 W-200	F03-conversa	done	
 W-201	F03-conversa	done	
@@ -516,10 +516,10 @@ W-514	F10-dialogos-conta	done
 W-515	F10-dialogos-conta	done	
 W-516	F10-dialogos-conta	done	
 W-517	F11-config	done	
-W-518	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+W-518	F11-config	done	
 W-519	F11-config	done	
-W-520	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
-W-521	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+W-520	F11-config	done	
+W-521	F11-config	done	
 W-522	F11-config	done	
 W-523	F11-config	done	
 W-524	F11-config	done	As notificacoes do system (F12) leem a chave; som nao ouvido em janela headless
@@ -1019,7 +1019,7 @@ S-327	F03-conversa	done
 S-328	F03-conversa	done	
 S-329	F03-conversa	done	
 S-330	F03-conversa	done	
-S-331	F03-conversa	todo	o aviso vem do diálogo de encaminhar (slice de diálogos)
+S-331	F03-conversa	done	
 S-332	F03-conversa	done	
 S-333	F03-conversa	done	
 S-334	F03-conversa	done	
@@ -1034,8 +1034,8 @@ S-342	F03-conversa	done
 S-343	F03-conversa	done	
 S-344	F03-conversa	done	
 S-345	F03-conversa	done	
-S-346	F03-conversa	todo	emoji animado no texto aparece parado
-S-347	F03-conversa	todo	sem balão no emoji do texto; clique já copia
+S-346	F03-conversa	done	
+S-347	F03-conversa	done	
 S-348	F03-conversa	done	
 S-349	F03-conversa	done	
 S-350	F03-conversa	done	
@@ -1496,15 +1496,15 @@ S-804	F11-config	done	Som nao ouvido: so rodou em janela headless
 S-805	F11-config	done	As notificacoes do system (F12) leem a chave; som nao ouvido em janela headless
 S-806	F11-config	done	
 S-807	F11-config	done	
-S-808	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-808	F11-config	done	
 S-809	F11-config	done	A lista do inbox le a chave
 S-810	F11-config	done	A lista do inbox le a chave
 S-811	F11-config	na	A trilha sempre mostra todas as contas das duas redes
 S-812	F11-config	done	
-S-813	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-813	F11-config	done	
 S-814	F11-config	todo	Tela pronta; so o composer le slack_emoji, falta bloody.base.smile
 S-815	F11-config	done	
-S-816	F11-config	todo	Tela pronta e valor salvo; a fatia de inbox, conversa ou conteudo ainda nao le a chave
+S-816	F11-config	done	
 S-817	F11-config	done	
 S-818	F11-config	done	
 S-819	F11-config	done	
@@ -1592,17 +1592,17 @@ S-900	F11-config	done
 S-901	F11-config	done	
 S-902	F11-config	done	
 S-903	F11-config	done	Esconde pelo Desk; efeito em janela real nao testado aqui
-S-904	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-905	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-906	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-907	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-908	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-909	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-910	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-911	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-912	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-913	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
-S-914	F11-config	todo	bloody.prefs.message_key pronta; falta a conversa chamar
+S-904	F11-config	done	
+S-905	F11-config	done	
+S-906	F11-config	done	
+S-907	F11-config	done	
+S-908	F11-config	done	
+S-909	F11-config	done	
+S-910	F11-config	done	
+S-911	F11-config	done	
+S-912	F11-config	done	
+S-913	F11-config	done	
+S-914	F11-config	done	
 S-915	F12-sistema	done	
 S-916	F12-sistema	done	
 S-917	F12-sistema	done	

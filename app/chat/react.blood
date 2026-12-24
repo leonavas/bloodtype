@@ -116,6 +116,18 @@ fn peer_card(st: store.Store, c: bloody.base.Ctx, slot: u64, i: u64, at: ui.Rect
     }
 }
 
+fn near_card(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, x: str, at: ui.Rect, mut v: ui.View<Msg>) {
+    let t = c.t
+    let name = bloody.content.name_of(x)
+    let e = if x.starts_with(":") && x.len() > 2 { model.Emoji { name: x[1..x.len() - 1].clone() } } else { model.Emoji { name: name.clone(), glyph: x.clone() } }
+    kit.card(mut v, t, "near", at, .Above, std.num.max(v.measure_text(name, kit.font(.Small)) + 28.0, 108.0), 122.0) { mut v =>
+        v.col("c", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.row("big", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, 0.08)), radius: t.rad(14.0) }) }) { mut v => emoji(mut v, t, st, c, a, "e", e, 48.0) }
+            kit.text(mut v, t, "n", name, kit.Txt { size: .Small, color: .Some(t.soft) })
+        }
+    }
+}
+
 /// Everybody who reacted, one line each. Yours comes first, and a click takes it back.
 fn people_card(st: store.Store, c: bloody.base.Ctx, slot: u64, at: ui.Rect, mut v: ui.View<Msg>) {
     let m = st.message(slot)

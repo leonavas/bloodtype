@@ -1,54 +1,34 @@
-/// The card that chooses an emoji for a reaction.
+/// The emoji card of the composer, over a message.
 namespace bloody.chat
 
-const COLS: u64 = 8
-const CELL: f32 = 36.0
+struct Picker { slot: u64, at: ui.Rect, p: composer.Picker }
 
-struct Picker { slot: u64, at: ui.Rect, f: ui.TextField = ui.TextField {}, hot: u64 = 0 }
+fn State.pick_open(mut s: State, slot: u64, at: ui.Rect) { s.picker = .Some(Picker { slot, at, p: composer.Picker.new() }) }
 
-fn found(st: store.Store, c: bloody.base.Ctx, p: Picker) -> Vec<model.Emoji> {
-    let a = st.message(p.slot).key.chat.account
-    let used = st.account(a).prefs.emoji_use.clone()
-    used.sort_by { x, y => y.count.cmp(x.count) }
-    let often: Vec<str> = [u.name.clone() for u in used]
-    let q = p.f.value.trim()
-    let custom: Vec<model.CustomEmoji> = if st.caps(a).custom_emoji { [e.clone() for e in st.account(a).emoji] } else { [] }
-    if !q.is_empty() { return [h.emoji.clone() for h in slacktext.emoji_search(q, custom, often, c.l == .Pt, 80)] }
-    let out: Vec<model.Emoji> = []
-    for n in often { if out.len() < 16 { if slacktext.emoji_named(n) is .Some(g) { let e = g.emoji(0); if !out.any({ o => o.glyph == e.glyph }) { out.push(e) } } } }
-    for e in custom { if out.len() < 40 { out.push(model.Emoji { name: e.name.clone(), pic: e.pic.clone(), animated: e.animated }) } }
-    let i: u64 = 0
-    while out.len() < 200 && i < slacktext.emoji_total() { if slacktext.emoji_nth(i) is .Some(g) { let e = g.emoji(0); if !out.any({ o => o.glyph == e.glyph }) { out.push(e) } }; i += 1 }
-    out
+/// Fills a card that was just asked for. It uses the emoji of the composer of the same place.
+pub fn pick_ready(mut s: State, w: bloody.write.State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let fresh = if s.picker is .Some(q) { !q.p.open } else { false }
+    if !fresh { return }
+    let .Some(q0) = std.mem.replace(mut s.picker, .None) else { return }
+    let q = move q0
+    if !bloody.write.emoji_open(w, mut q.p, q.at, st, c) { return }
+    out.push(.Focus("composer-find"))
+    s.picker = .Some(move q)
 }
 
-fn State.pick_open(mut s: State, slot: u64, at: ui.Rect, _now: u64, mut out: Vec<bloody.base.Ask>) {
-    s.picker = .Some(Picker { slot, at })
-    out.push(.Focus("react-find"))
+pub fn pick(mut s: State, mut w: bloody.write.State, move m: composer.PickMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let add = m is .Add
+    let .Some(q0) = std.mem.replace(mut s.picker, .None) else { return }
+    let q = move q0
+    let got = bloody.write.emoji_use(mut w, mut q.p, move m, st, c, mut out)
+    let k = st.message(q.slot).key.clone()
+    if got is .Some(e) { out.push(.Do { account: k.chat.account, command: .React { msg: k.clone(), emoji: e.clone(), on: !st.message(q.slot).reactions.any({ r => r.mine && r.emoji.same(e) }) } }) }
+    else if q.p.open { s.picker = .Some(move q); return }
+    s.menu_for = store.NONE
+    if add { out.push(.Dialog(.AddEmoji(k.chat.account))); return }
+    if s.place is .Some(p) { out.push(.Focus(if s.walk.is_some() { list_tag(p) } else { bloody.write.tag(p) })) }
 }
 
-fn picker_card(p: Picker, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    let t = c.t
-    let a = st.message(p.slot).key.chat.account
-    let all = found(st, c, p)
-    kit.popover(mut v, t, "pick", p.at, .Above, COLS.to_f32() * CELL + 20.0, 330.0, .Shut) { mut v =>
-        v.key(.Down, ui.Mods {}, .PickMove(COLS.to_i64()))
-        v.key(.Up, ui.Mods {}, .PickMove(0 - COLS.to_i64()))
-        v.key(.Tab, ui.Mods {}, .PickMove(1))
-        v.key(.Tab, ui.Mods { shift: true }, .PickMove(-1))
-        v.row("f", ui.Box { h: .Fixed(54.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.field(mut v, t, "q", p.f, kit.Field { placeholder: c.l.t("Search emoji", "Buscar emoji"), icon: .Some(.MagnifyingGlass), tag: "react-find" }, .None, { move x => .PickFind(move x) }, .Some(.PickHot)) }
-        if all.is_empty() { kit.empty(mut v, t, "none", .Smiley, c.l.t("No emoji found", "Nenhum emoji encontrado"), "") { _v => {} } }
-        else {
-            v.scroll("g", ui.Box { h: .Fixed(236.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-                for r in 0..(all.len() + COLS - 1) / COLS { v.row_ix(r, ui.Box { w: .Hug }) { mut v =>
-                    for i in r * COLS..std.num.min((r + 1) * COLS, all.len()) {
-                        v.row_ix(i, ui.Box { w: .Fixed(CELL), h: .Fixed(CELL), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(8.0), bg: if i == p.hot { .Some(t.press) } else { .None }, hover_bg: .Some(t.press), caret_ink: .Some(t.accent), clip_children: true }) }) { mut v => emoji(mut v, t, st, c, a, "e", all[i], 20.0) }
-                        v.describe(0, all[i].name)
-                        v.on_click(.PickTake(all[i].clone()))
-                    }
-                } }
-            }
-            v.row("n", ui.Box { h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.text(mut v, t, "n", if p.hot < all.len() { ":${all[p.hot].name}:" } else { "" }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
-        }
-    }
+pub fn pick_layer(s: State, w: bloody.write.State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if s.picker is .Some(q) { v.scope("emoji", { move m => .Picking(move m) }) { mut v => bloody.write.emoji_draw(w, q.p, st, c, mut v) } }
 }
