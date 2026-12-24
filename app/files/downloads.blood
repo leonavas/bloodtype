@@ -1,0 +1,144 @@
+/// Files saved to Downloads and opened from the network: each has a card in the corner of the window.
+namespace bloody.files
+
+/// What is needed to save or open a file, from any view.
+pub struct Item { pub id: str, pub name: str, pub size: u64 = 0, pub link: str = "", pub external: bool = false }
+
+@derive(Copy, Eq) enum Step { Going, Done, Bad }
+struct Down { tag: u64, account: model.AccountId, item: Item, path: str, got: u64 = 0, total: u64 = 0, step: Step = .Going, why: str = "", until: u64 = 0, hidden: bool = false, dropped: bool = false }
+/// A file to open when it comes.
+struct Opening { account: model.AccountId, item: Item }
+
+pub struct State { downs: Vec<Down> = [], opening: Vec<Opening> = [], tag: u64 = 0, now: u64 = 0, held: bool = false }
+@derive(Copy, Eq) pub enum Msg { Reveal(u64), Close(u64), Cancel(u64), Again(u64), Hold(bool) }
+
+const SEC: u64 = 1000000000
+
+/// Paths that a download already took.
+pub fn taken(s: State) -> Vec<str> { [d.path.clone() for d in s.downs] }
+
+pub fn save(mut s: State, account: model.AccountId, item: Item, to: str, _now: u64, mut out: Vec<bloody.base.Ask>) {
+    s.tag += 1
+    out.push(.Want { from: .Files, tag: s.tag, account, command: .SaveFile { id: item.id.clone(), to: to.clone() } })
+    s.downs.push(Down { tag: s.tag, account, total: item.size, item: item.clone(), path: to.clone() })
+}
+pub fn open_doc(mut s: State, account: model.AccountId, item: Item, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if item.external { out.push(.Link(item.link.clone())); return }
+    match st.fetch(account, item.id) {
+        .Ready(p) => out.push(.OpenPath(p))
+        .Loading { .. } => { if !s.opening.any({ o => o.item.id == item.id }) { s.opening.push(Opening { account, item: item.clone() }) } }
+        _ => {
+            s.opening.push(Opening { account, item: item.clone() })
+            out.push(.Do { account, command: .Fetch { id: item.id.clone(), msg: "", chat: "", by_hand: true } })
+            out.push(bloody.base.toast(c.l.t("Opening ${item.name}…", "Abrindo ${item.name}…")))
+        }
+    }
+}
+
+/// After each turn: opens what came, and closes old cards.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) {
+    s.now = now
+    let i: u64 = 0
+    while i < s.opening.len() {
+        let o = s.opening[i]
+        let done = match st.fetch(o.account, o.item.id) {
+            .Ready(p) => { out.push(.OpenPath(p)); true }
+            .Failed(_) | .Refused => { out.push(bloody.base.toast(c.l.t("Couldn't open the file", "Não deu para abrir o arquivo"))); true }
+            _ => false
+        }
+        if done { let _ = try { s.opening.swap_remove(i)? } catch { _ => break } } else { i += 1 }
+    }
+    for d in mut s.downs {
+        if d.step == .Going { continue }
+        if d.until == 0 || s.held { d.until = now + (if d.step == .Bad { 12 } else { 20 }) * SEC }
+    }
+    s.downs.retain({ d => d.step == .Going || (!d.hidden && now < d.until) })
+}
+pub fn due(s: State) -> u64 {
+    let at: u64 = 0
+    if s.held { return 0 }
+    for d in s.downs { if d.step != .Going && d.until > 0 && (at == 0 || d.until < at) { at = d.until } }
+    at
+}
+
+pub fn on(mut s: State, m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match m {
+        .Hold(x) => s.held = x
+        .Reveal(tag) => for d in s.downs { if d.tag == tag { out.push(.Reveal(d.path.clone())) } }
+        .Close(tag) => { s.held = false; for d in mut s.downs { if d.tag == tag { d.hidden = true } } }
+        .Cancel(tag) => { s.held = false; for d in mut s.downs { if d.tag == tag { d.hidden = true; d.dropped = true } } }
+        .Again(tag) => for d in mut s.downs { if d.tag == tag {
+            d.step = .Going; d.why = ""; d.until = 0; d.got = 0
+            out.push(.Want { from: .Files, tag, account: d.account, command: .SaveFile { id: d.item.id.clone(), to: d.path.clone() } })
+        } }
+    }
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, _st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Answer { tag, outcome } = move h else { return }
+    for d in mut s.downs {
+        if d.tag != tag { continue }
+        match outcome {
+            .Progress { got, total } => { d.got = got; if total > 0 { d.total = total } }
+            .Problem(p) => { d.step = .Bad; d.why = bloody.base.problem(c.l, p) }
+            x => {
+                if x is .Reply(.Saved { path }) { d.path = path.clone() }
+                d.step = .Done
+                if d.dropped { out.push(.Discard(d.path.clone())) }
+            }
+        }
+    }
+}
+
+const W: f32 = 340.0
+
+/// The cards, in the lower right corner.
+pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    if !s.downs.any({ d => !d.hidden }) { return }
+    v.col("downs", ui.Box { w: .Fixed(c.w), h: .Fixed(c.h), align: .End, justify: .End, pad: ui.Insets { right: 16.0, bottom: 16.0 } }) { mut v =>
+        v.col("stack", ui.Box { w: .Fixed(std.num.min(W, c.w - 32.0)), gap: 8.0 }) { mut v =>
+            let shown: u64 = 0
+            for d in s.downs {
+                if d.hidden || shown == 4 { continue }
+                shown += 1
+                card(mut v, t, l, d)
+            }
+        }
+        v.on_input() { move e => match e.kind { .Move => if s.held { .Pass } else { .Send(.Hold(true)) }, .Leave => .Send(.Hold(false)), _ => .Pass } }
+    }
+}
+
+fn card(mut v: ui.View<Msg>, t: kit.Theme, l: bloody.base.Lang, d: Down) {
+    v.stack("d${d.tag}", ui.Box { h: .Fixed(64.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(12.0), shadow_blur: 24.0, shadow_dy: 6.0, shadow_alpha: 0.28, clip_children: true, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(if d.step == .Going { 60.0 } else { 64.0 }), gap: 12.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v =>
+            match d.step {
+                .Going => kit.spinner(mut v, "i", 20.0, t.accent)
+                .Done => kit.icon(mut v, "i", .CheckCircle, 22.0, t.green_ink, .Fill)
+                .Bad => kit.icon(mut v, "i", .WarningCircle, 22.0, t.red_ink, .Fill)
+            }
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                kit.text(mut v, t, "n", bloody.content.elide(mut v, bloody.os.name_of(d.path), 216.0, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi, w: .Fill })
+                match d.step {
+                    .Going => kit.text(mut v, t, "s", if d.total == 0 { l.t("Downloading…", "Baixando…") } else { bloody.content.part_words(std.num.min(d.got, d.total), d.total, l) }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                    .Bad => kit.text(mut v, t, "s", d.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill })
+                    .Done => v.row("done", ui.Box { gap: 5.0, align: .Center, h: .Fixed(18.0) }) { mut v =>
+                        kit.text(mut v, t, "s", l.t("Downloaded ·", "Baixado ·"), kit.Txt { size: .Small, color: .Some(t.soft) })
+                        v.row("show", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { caret_ink: .Some(t.accent), radius: 4.0 }) }) { mut v => kit.text(mut v, t, "s", l.t("Show in folder", "Mostrar na pasta"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink), lit: .Some(t.ink) }) }
+                        v.on_click(.Reveal(d.tag))
+                        kit.hand(mut v)
+                    }
+                }
+            }
+            if d.step == .Going {
+                kit.icon_button(mut v, t, "hide", .CaretDown, kit.IconBtn { size: 28.0, icon: 15.0, tip: l.t("Hide (it keeps downloading)", "Ocultar (continua baixando)"), side: .Above }, .Close(d.tag))
+                kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 15.0, tip: l.t("Cancel", "Cancelar"), side: .Above }, .Cancel(d.tag))
+            } else {
+                if d.step == .Bad { kit.icon_button(mut v, t, "again", .ArrowClockwise, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Try again", "Tentar de novo"), side: .Above }, .Again(d.tag)) }
+                kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 15.0, tip: l.t("Close", "Fechar"), side: .Above }, .Close(d.tag))
+            }
+        }
+        if d.step == .Going { bloody.content.bar(mut v, t, W, 60.0, 4.0, if d.total == 0 { 0.0 } else { d.got.to_f32() / d.total.to_f32() }) }
+    }
+}

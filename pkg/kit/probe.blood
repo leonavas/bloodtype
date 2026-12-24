@@ -68,6 +68,7 @@ fn cursor_at(d: view ui.engine.Decl, node: u32) -> ui.PointerCursor {
         if b[1] == 'g' && m.node == node { return .ResizeEW }
         if b[1] == 'i' && field { return .Text }
         if b[1] == 'l' && m.node == node { return .Pointer }
+        if b[1] == 'x' && m.node == node { return .Text }
     }
     .Default
 }
@@ -230,7 +231,7 @@ pub fn Probe.draw<Msg>(p: Probe, t: Theme, mut v: ui.View<Msg>) {
     v.stack("kit-tip", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.decorative()
         place(mut v, "at", x, y) { mut v =>
-            let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.10) } else { t.ink }), radius: R_SMALL, pad: ui.Insets.xy(9.0, 5.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.28, fade_enter: true, fade_exit: true, enter_dy: dy })
+            let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.10) } else { t.ink }), radius: t.rad(R_SMALL), pad: ui.Insets.xy(9.0, 5.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.28, fade_enter: true, fade_exit: true, enter_dy: dy })
             let words = if t.dark { t.ink } else { t.bg }
             v.row(p.text, ui.Box { w: .Fixed(w), h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
                 text(mut v, t, "s", p.text, Txt { size: .Small, weight: .Medium, color: .Some(words), w: .Fixed(std.num.min(tw + 1.0, 300.0 - kw)) })

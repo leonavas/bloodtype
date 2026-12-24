@@ -6,7 +6,7 @@ namespace bloody
 
 pub enum Msg {
     View(V), ListGrip(kit.GripMsg), PaneGrip(kit.GripMsg), Key(bloody.prefs.Do), Esc, Find
-    Window(ui.WindowInfo), Theme, ThemeRead, FontRead, Font, Desk(i32), DeskFlush, DeskDue, Shut, Minute, Save, ToastOff, Undo(Undo), Redraw, Due, Net, NetFd(i32), Picked, Pics, Glide, Focus(ui.Id), Poke
+    Window(ui.WindowInfo), Theme, ThemeRead, FontRead, Font, Desk(i32), DeskFlush, DeskDue, Shut, Minute, Save, ToastOff, Undo(Undo), Redraw, Due, Net, NetFd(i32), Picked, Pics, Sound, Reel, Glide, Focus(ui.Id), Poke
 }
 /// What the button of a toast does.
 pub struct Undo { asks: Vec<bloody.base.Ask> }
@@ -47,6 +47,7 @@ pub struct State {
     theme_fd: i32 = -1
     font_at: u64 = 0
     font_fd: i32 = -1
+    reel_fd: i32 = -1
     desk: bloody.os.Desk
     focused: bool = false
     /// Name of the node that gets the keyboard when it shows up.
@@ -61,6 +62,7 @@ pub struct State {
     /// Accounts that the store had when their names and order were put in.
     dressed: u64 = 0
     copy: Option<str> = .None
+    downloads: str = ""
     binds: Vec<bloody.prefs.Bind>
     fonts: bool = false
     zoomed: bool = true
@@ -116,6 +118,9 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.desk.due() > 0 { sh.at("desk", s.desk.due(), .DeskDue) }
     if s.picker.fd() >= 0 { sh.fd(s.picker.fd(), .Picked) }
     sh.fd(s.waker.read_fd, .Pics)
+    sh.fd(s.reel_fd, .Reel)
+    if s.c.films.sound_fd() >= 0 { sh.fd(s.c.films.sound_fd(), .Sound) }
+    if s.c.films.due > 0 { sh.at("film", s.c.films.due, .Redraw) }
     for f in s.net.fds() { sh.fd(f, .NetFd(f)) }
     for f in s.x.write.fds() { sh.fd(f, .Redraw) }
     for f in s.x.reply.fds() { sh.fd(f, .Redraw) }
@@ -141,7 +146,8 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         if s.probe.card() is .Some((id, at, side)) { if id.starts_with("chat:") { let i = std.num.parse_u64(id[5..id.len()]) ?? 0; if i < s.st.chats.len() { v.scope("card", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.card(s.st, s.c, i, at, side, mut v) } } } }
         bloody.palette.layer(s.x.palette, s.st, s.c, s.x.blocks, s.ns, mut v, { move m => .View(.Palette(move m)) })
         v.scope("layers", { move m => .View(move m) }) { mut v => s.x.layers(s.c.set, s.st, s.c, mut v) }
-        kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) }
+        let lift = bloody.write.height(s.x.write, s.c.h)
+        v.col("over-box", ui.Box { h: .Fixed(s.c.h - lift), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) } }
         s.probe.draw(t, mut v)
     }
 }
@@ -202,7 +208,7 @@ fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
     let with_face = bloody.profile.open(s.x.profile) && f.pane > 0.0
     v.col("at-$i", ui.Box { h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
         v.col("chat", ui.Box { h: .Fill }) { mut v => bloody.chat.draw(s.x.chat, s.st, s.c, s.x.blocks, s.ns, with_face, w, mut v, { move m => .View(.Chat(move m)) }) }
-        v.scope("write", { move m => .View(.Write(move m)) }) { mut v => bloody.write.draw(s.x.write, s.st, s.c, w, mut v) }
+        if !bloody.chat.choosing(s.x.chat) { v.scope("write", { move m => .View(.Write(move m)) }) { mut v => bloody.write.draw(s.x.write, s.st, s.c, w, mut v) } }
     }
 }
 
@@ -212,7 +218,7 @@ fn side(s: State, w: f32, mut v: ui.View<Msg>) {
         kit.rule_v(mut v, s.c.t, "l")
         v.col("c", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("thread", ui.Box { h: .Fill }) { mut v => bloody.chat.draw(s.x.thread, s.st, s.c, s.x.blocks, s.ns, false, w - 1.0, mut v, { move m => .View(.Thread(move m)) }) }
-            v.scope("reply", { move m => .View(.Reply(move m)) }) { mut v => bloody.write.draw(s.x.reply, s.st, s.c, w, mut v) }
+            if !bloody.chat.choosing(s.x.thread) { v.scope("reply", { move m => .View(.Reply(move m)) }) { mut v => bloody.write.draw(s.x.reply, s.st, s.c, w, mut v) } }
         }
     }
 }
@@ -356,7 +362,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
         for a in move round {
             turns += 1
             match move a {
-                .Do { account, command } => s.net.issue(mut s.st, account, move command, .None, s.ns)
+                .Do { account, command } => { if command is .Play { .. } { s.c.films.run(.Pause, s.ns) }; s.net.issue(mut s.st, account, move command, .None, s.ns) }
                 .Want { from, tag, account, command } => s.net.issue(mut s.st, account, move command, .Some((from, std.num.max(tag, 1))), s.ns)
                 .Open(k) => if s.st.find_chat(k) is .Some(i) { s.returning = false; s.visit(i) }
                 .Jump(k) => if s.st.find_chat(k.chat) is .Some(i) {
@@ -397,6 +403,13 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x, s.st, mut more)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
+                .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
+                .Film(d) => { if d is .Play { .. } | .Await { .. } { s.net.silence(.None) }; s.c.films.run(d, s.ns) }
+                .Save { account, files } => for f in files { let to = bloody.os.free_path(s.downloads, f.name, bloody.files.taken(s.x.files)); bloody.files.save(mut s.x.files, account, f, to, s.ns, mut more) }
+                .OpenDoc { account, file } => bloody.files.open_doc(mut s.x.files, account, file, s.st, s.c, mut more)
+                .OpenPath(path) => if s.headless { s.toast.say(s.ns, "Open ${bloody.os.name_of(path)}") } else if !bloody.os.open_path(path) { s.toast.say(s.ns, s.c.l.t("This kind of file can run programs, so its folder opened instead.", "Esse tipo de arquivo pode executar programas, então a pasta dele foi aberta.")) }
+                .Reveal(path) => if s.headless { s.toast.say(s.ns, "Show ${bloody.os.name_of(path)}") } else { bloody.os.reveal(path) }
+                .Discard(path) => bloody.os.discard(s.downloads, path)
                 .Folder(p) => if s.c.demo { more.push(bloody.base.toast(p)) } else { bloody.os.open_folder(p) }
                 .Sound(name) => if !s.headless { bloody.os.play(s.helpers, name, s.c.set.sound_file) }
                 .Link(url) => if bloody.system.ours(url, s.st) { more.push(.Visit(move url)) } else if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
@@ -476,6 +489,7 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         let notes = std.mem.replace(mut s.st.notes, [])
         if !notes.is_empty() {
             bloody.system.news(mut s.x.system, notes, s.st, s.c, s.ns, mut more)
+            for n in notes { if n.kind == .Outside { more.push(.Toast { text: s.c.l.t("Open the message in Slack to continue.", "Abra a mensagem no Slack para continuar."), tone: .Quiet, undo: .Some((s.c.l.t("Open", "Abrir"), [.Want { from: .Content, tag: bloody.content.OUTSIDE, account: n.account, command: .LinkTo(model.ChatKey.new(n.account, n.chat).msg(n.msg)) }])) }) } }
             bloody.bar.news(mut s.x.bar, notes, s.st, s.c, mut more)
             for n in notes { if n.kind == .Problem { more.push(.Toast { text: bloody.base.said(s.c.l, n.text), tone: .Alert, undo: .None }) } }
         }
@@ -491,6 +505,8 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
     if !more.is_empty() { s.run(move more) }
     bloody.inbox.follow(mut s.x.inbox, s.st, s.c, s.ns)
     bloody.rail.follow(mut s.x.rail, s.st)
+    s.x.chat.editing = bloody.write.editing(s.x.write)
+    s.x.thread.editing = bloody.write.editing(s.x.reply)
     bloody.dialogs.follow(mut s.x.dialogs, s.st, s.c)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
@@ -626,7 +642,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             }
             return
         }
-        .Esc => if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
+        .Esc => if bloody.chat.back(mut s.x.chat) || bloody.chat.back(mut s.x.thread) {} else if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
             let i = s.st.front
             let waits = i != store.NONE && s.st.waits(i) && s.st.caps(s.st.chats[i].chat.key.account).mark_unread_from
             if waits { let k = s.st.chats[i].chat.key.clone(); asks.push(.Do { account: k.account, command: .Read { place: k.place(), to: 0, how: .Tell } }) } else { s.leave() }
@@ -662,6 +678,13 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         .Net => {}
         .NetFd(fd) => { let us = s.wall_us(); s.net.ready(fd, us, s.ns) }
         .Pics => { let _ = native.drain(s.waker.read_fd); s.pics_ready = true; return }
+        .Reel => { let _ = native.drain(s.reel_fd); return }
+        .Sound => {
+            s.c.films.hear(s.ns)
+            if !s.c.films.problem { return }
+            s.c.films.problem = false
+            asks.push(bloody.base.toast(s.c.l.t("Couldn't play it here.", "Não deu para tocar aqui.")))
+        }
         .Picked => if s.picker.read() is .Some((paths, rc)) {
             let l = s.c.l
             if rc == 127 { asks.push(bloody.base.toast(l.t("The file chooser needs a newer Omarchy (omarchy-file-select).", "O seletor de arquivos precisa de um Omarchy mais novo (omarchy-file-select)."))) }
@@ -695,7 +718,7 @@ fn setup(is_demo: bool, lang: str, many: u64) -> bloody.net.Setup needs { native
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, ui.WaylandHost, native.Sys, kit.Embed, std.sys.Host, std.tasks.PoolTasks } {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, film.Reel, kit.Embed, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let script = bloody.harness.Script.from_args()
         let call = bloody.os.Call.from_args(args)
@@ -743,9 +766,9 @@ pub fn main() -> u8 {
             let x = Views.new(mut st)
             let s = State {
                 mem: bloody.config.recall(if keep_it { dirs.data } else { "" }), mem_dir: if keep_it { dirs.data.clone() } else { "" }, cache: dirs.cache.clone(), mended: Set.new()
-                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
+                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
                 st: move st, net: move net, x: move x, cfg, helpers, binds: bloody.prefs.binds(), picker: bloody.os.Picker.new(), waker, headless: script.headless
-                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir("${dir_of("XDG_CONFIG_HOME", ".config")}/fontconfig")
+                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir("${dir_of("XDG_CONFIG_HOME", ".config")}/fontconfig"), reel_fd: film.Reel.news(), downloads: if is_demo { "${dirs.runtime}/Downloads" } else { bloody.os.downloads() }
                 desk: bloody.os.Desk.new(door, shown, bloody.os.again(is_demo), dirs.runtime)
             }
             let mark = "${dirs.runtime}/app.open"
@@ -767,6 +790,8 @@ pub fn main() -> u8 {
                 if keep && s.ns > was && s.ns - was > 100000 { times.push(s.ns - was) }
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
+                bloody.chat.settle(mut s.x.chat, mut r, .Main)
+                bloody.chat.settle(mut s.x.thread, mut r, .Main)
                 if bloody.palette.open(s.x.palette) { if s.x.palette.pre.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
                 let wanted = s.c.pics.jobs(s.probe.wishes)
@@ -777,8 +802,15 @@ pub fn main() -> u8 {
                     for p in std.mem.take(mut s.c.pics.broken) { s.mend(p) }
                     r.invalidate(.Main)
                 }
+                if s.c.films.turn(mut r, .Main, s.ns, s.c.shown && s.st.focused, s.c.h) {
+                    for slot in s.c.films.moved { bloody.content.touch(mut s.x.blocks, slot) }
+                    s.c.films.moved = []
+                    r.invalidate(.Main)
+                }
                 let asks: Vec<bloody.base.Ask> = []
                 s.compose(mut r, mut asks)
+                if bloody.content.follow(mut s.x.blocks, s.st, s.c, mut asks) { r.invalidate(.Main) }
+                bloody.files.follow(mut s.x.files, s.st, s.c, s.ns, mut asks)
                 bloody.dialogs.tend(mut s.x.dialogs, mut r, .Main, s.st, s.c.t)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
@@ -809,14 +841,17 @@ pub fn main() -> u8 {
                 }
                 was = ui.WindowHost.now_ns()
             }
+            s.c.films.close()
             r.close()
             if !script.headless { let _ = try { std.sys.Fs.remove(mark)? } catch { _ => {} } }
             s.net.close()
             s.desk.close()
-            if keep && times.len() > 0 {
+            if keep && times.len() > 1 {
+                // Makes the GPU device, its pipelines and the fonts, before the window is on the screen.
+                let first = times.try_remove(0) ?? 0
                 times.sort()
                 let n = times.len()
-                std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us")
+                std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us, start ${first / 1000} us")
             }
             s.x.write.close(mut s.st)
             s.x.reply.close(mut s.st)

@@ -1,0 +1,280 @@
+/// What a click inside a message does, and the player of videos, sounds and voice notes.
+namespace bloody.content
+
+/// The file with this id in a message.
+fn file_in(m: model.Message, id: str) -> Option<model.File> { file_of(m.body, id) }
+fn file_of(body: Vec<model.Block>, id: str) -> Option<model.File> {
+    for b in body { match b { .File(f) => if f.id == id { return .Some(f.clone()) }, .Snippet(x) => if x.file.id == id { return .Some(x.file.clone()) }, .Shared(x) => if file_of(x.body, id) is .Some(f) { return .Some(f) }, _ => {} } }
+    .None
+}
+fn item_of(f: model.File, m: model.Message, l: bloody.base.Lang) -> bloody.files.Item {
+    let name = if !f.name.is_empty() { f.name.clone() } else if !f.title.is_empty() { f.title.clone() } else { "${type_name(f, l)} ${m.at / 1000000}" }
+    if extension(model.File { name: name.clone(), ..f.clone() }).is_empty() { name.push(suffix(f)) }
+    bloody.files.Item { id: f.id.clone(), name, size: f.size, link: f.link.clone(), external: f.external }
+}
+fn suffix(f: model.File) -> str {
+    match f.mime { "image/jpeg" => return ".jpg", "image/png" => return ".png", "image/webp" => return ".webp", "image/gif" => return ".gif", "video/mp4" => return ".mp4", "application/pdf" => return ".pdf", _ => {} }
+    match f.kind { .Image => ".jpg", .Video | .Gif | .VideoNote => ".mp4", .Sticker => ".webp", .Voice => ".ogg", _ => "" }
+}
+
+pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let msg = st.message(slot)
+    let k = msg.key.clone()
+    let a = k.chat.account
+    let l = c.l
+    match move m {
+        .Link(url) => out.push(.Link(url))
+        .Person(id) => out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: k.chat.id.clone() }))
+        .Chat(id) => out.push(.Open(model.ChatKey.new(a, id)))
+        .Look(file) => {
+            if file_in(msg, file).is_some() && stage(st, a, file) is .Lost | .Held { out.push(fetch(k, file)) }
+            out.push(.Look(.Media { msg: k.clone(), file }))
+        }
+        .Do(cmd) => out.push(.Do { account: a, command: move cmd })
+        .Get(file) => out.push(fetch(k, file))
+        .Play(id) => if file_in(msg, id) is .Some(f) { s.play(slot, f, 0, st, c, mut out) }
+        .Seek(id, part) => if file_in(msg, id) is .Some(f) { s.seek(slot, f, part, st, c, mut out) }
+        .Mute => out.push(.Film(.Mute))
+        .Volume(by) => out.push(.Film(.Volume(by)))
+        .Speed(p) => { s.speed = p; s.pace(p, st, mut out); touch(mut s, slot) }
+        .Speeds(_, at) => {
+            let now = if bridge_has(st, k) { s.speed } else { c.films.clip.speed }
+            let items: Vec<kit.Item<Pop>> = []
+            for p in [50u32, 75, 100, 125, 150, 175, 200] { items.push(kit.item(speed_words(p, l), Pop.Speed(p)).check(p == now)) }
+            s.menu_slot = slot
+            s.menu.show(at, move items, .Above)
+        }
+        .Expand(id) => out.push(.Look(.Media { msg: k.clone(), file: id }))
+        .Open(id) => if file_in(msg, id) is .Some(f) { out.push(.OpenDoc { account: a, file: item_of(f, msg, l) }) }
+        .Save(id) => if file_in(msg, id) is .Some(f) { out.push(.Save { account: a, files: [item_of(f, msg, l)] }) }
+        .CopyLink(id) => if id.starts_with("work/") { if work_in(msg, id[5..id.len()].clone()) is .Some(w) { out.push(.Copy(if w.link.is_empty() { w.url.clone() } else { w.link.clone() })); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) } } else if file_in(msg, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
+        .Copy(x, said) => { out.push(.Copy(x)); out.push(bloody.base.toast(said)) }
+        .More(id, at) => if file_in(msg, id) is .Some(f) {
+            let items: Vec<kit.Item<Pop>> = [kit.item(l.t("Open in default app", "Abrir no aplicativo padrão"), Pop.Open(id.clone())).with_icon(.ArrowSquareOut)]
+            if f.can_download { items.push(kit.item(l.t("Download", "Baixar"), Pop.Save(id.clone())).with_icon(.DownloadSimple)) }
+            if !f.link.is_empty() { items.push(kit.item(l.t("Copy link to file", "Copiar link do arquivo"), Pop.Link(id.clone())).with_icon(.Link)) }
+            s.menu_slot = slot
+            s.menu.show(at, move items)
+        }
+        .Fold(name) => { if name.starts_with("code/") && !s.has(slot, name) { s.want(slot, name[5..name.len()].clone(), false, st, mut out) }; s.flip(slot, name) }
+        .CopyCode(id) => if s.texts.lookup(key_of(a, id)) is .Some(x) { out.push(.Copy(x)); out.push(bloody.base.toast(l.t("Snippet copied", "Trecho copiado"))) } else { s.want(slot, id, true, st, mut out) }
+        .Slide(name, by) => { let k = "$slot/$name"; let to = std.num.max((s.slides.lookup(k) ?? 0.0) + by, 0.0); s.slides.insert(k, to); touch(mut s, slot) }
+        .Press(x, at) => press(mut s, slot, x, at, st, c, mut out)
+        .Choose(x, value) => choose(slot, x, value, st, l, mut out)
+        .Field(x, ch) => typed(mut s, slot, x, move ch, st, mut out)
+        .Enter(x) => if x.sends { answer(slot, x, st.pick(slot, x), st, l, mut out) }
+        .Original(to) => out.push(.Jump(to))
+        .DropPreview(id) => out.push(.Dialog(.Confirm { title: l.t("Remove preview?", "Remover a prévia?"), text: l.t("The link stays in the message. Everybody stops seeing its preview.", "O link continua na mensagem. Ninguém mais vê a prévia."), yes: l.t("Remove", "Remover"), danger: true, msg: .None, asks: [.Do { account: a, command: .RemovePreview { msg: k.clone(), attachment: id } }] }))
+        .Work(id, at) => if work_in(msg, id) is .Some(w) {
+            let items: Vec<kit.Item<Pop>> = [kit.item(x.text, Pop.Act(x.clone())) for x in w.more]
+            if !items.is_empty() { items.push(kit.item_line()) }
+            if !w.url.is_empty() { items.push(kit.item(l.t("Open link", "Abrir link"), Pop.Url(w.url.clone())).with_icon(.ArrowSquareOut)) }
+            items.push(kit.item(l.t("Copy link", "Copiar link"), Pop.Link("work/${w.id}")).with_icon(.Link))
+            s.menu_slot = slot
+            s.menu.show(at, move items)
+        }
+        .Refresh(id) => {
+            s.tag += 1
+            let tag = FRESH + s.tag
+            s.fresh.push((tag, slot, id.clone()))
+            touch(mut s, slot)
+            out.push(.Want { from: .Content, tag, account: a, command: .RefreshWork { msg: k.clone(), id } })
+        }
+        .Browser => out.push(.Want { from: .Content, tag: OUTSIDE, account: a, command: .LinkTo(k.clone()) })
+        .Vote(i) => for b in msg.body { if b is .Poll(x) { out.push(.Do { account: a, command: .Vote { msg: k.clone(), options: vote_of(x, i.to_u64()) } }) } }
+        .Votes => s.votes = .Some(slot)
+        .Rest | .Hand(_) => {}
+    }
+}
+fn work_in(m: model.Message, id: str) -> Option<model.WorkObject> { for b in m.body { if b is .Work(w) { if w.id == id { return .Some(w.clone()) } } }; .None }
+const FRESH: u64 = 1u64 << 61
+fn fetch(k: model.MsgKey, file: str) -> bloody.base.Ask { .Do { account: k.chat.account, command: .Fetch { id: file.clone(), msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } } }
+
+/// The `tag` of the address of a message that opens in the browser.
+pub const OUTSIDE: u64 = 1u64 << 60
+
+fn State.want(mut s: State, slot: u64, id: str, copy: bool, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let k = st.message(slot).key.clone()
+    if s.texts.contains(key_of(k.chat.account, id)) { return }
+    if !(st.fetch(k.chat.account, id) is .Ready(_)) { out.push(fetch(k, id)) }
+    s.wants.push(Want { slot, file: id.clone(), copy })
+}
+
+/// Reads the files that came for a snippet.
+fn State.read(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { std.sys.Fs } {
+    let left: Vec<Want> = []
+    for q in std.mem.replace(mut s.wants, []) {
+        let a = st.message(q.slot).key.chat.account
+        let text: Option<str> = .None
+        let bad = false
+        match st.fetch(a, q.file) {
+            .Ready(p) => { text = try { .Some(std.sys.Fs.read_regular_bounded(p, 4000000)?.to_str()?) } catch { _ => .None }; bad = text.is_none() }
+            .Failed(_) | .Refused => bad = true
+            _ => { left.push(q.clone()); continue }
+        }
+        if bad { out.push(bloody.base.toast(c.l.t("Couldn't load the snippet", "Não deu para carregar o trecho"))); let _ = s.folds.remove("${q.slot}/code/${q.file}") }
+        if text is .Some(x) {
+            if q.copy { out.push(.Copy(x.clone())); out.push(bloody.base.toast(c.l.t("Snippet copied", "Trecho copiado"))) }
+            s.texts.insert(key_of(a, q.file), x)
+        }
+        touch(mut s, q.slot)
+    }
+    s.wants = move left
+}
+
+fn State.pace(mut _s: State, p: u32, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    out.push(.Film(.Speed(p)))
+    if st.player.playing { for a in st.accounts { if a.info.network == .WhatsApp { out.push(.Do { account: a.info.id, command: .Player(.Speed { percent: p }) }) } } }
+}
+
+fn State.play(mut s: State, slot: u64, f: model.File, from: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let k = st.message(slot).key.clone()
+    let a = k.chat.account
+    let key = key_of(a, f.id)
+    if f.kind == .Gif {
+        if stage(st, a, f.id) == .Coming { return }
+        if s.has(slot, "loop/${f.id}") && stage(st, a, f.id) == .Here { s.flip(slot, "loop/${f.id}"); return }
+        if stage(st, a, f.id) != .Here { out.push(fetch(k, f.id)) }
+        if !s.has(slot, "loop/${f.id}") { s.flip(slot, "loop/${f.id}") }
+        return
+    }
+    if is_sound(f) && bridge_plays(st, a) {
+        if bridge_has(st, k) { out.push(.Do { account: a, command: .Player(if st.player.playing { .Pause } else { .Resume }) }); return }
+        out.push(.Voice(.Some(a)))
+        out.push(.Do { account: a, command: .Play { msg: k, millis: from, percent: s.speed } })
+        return
+    }
+    if c.films.is(key) {
+        if c.films.clip.src.is_empty() { s.wait = .None; out.push(.Film(.Stop)) } else { out.push(.Film(.Flip)) }
+        touch(mut s, slot)
+        return
+    }
+    let video = is_moving(f.kind)
+    if path_of(st, a, f) is .Some(p) { s.wait = .None; out.push(.Film(.Play { key, slot, src: p, video, at: from, total: f.millis })); return }
+    s.tag += 1
+    // `Play` of Slack gives the address of the first sound or video of the message only.
+    let first = ""
+    for b in st.message(slot).body { if b is .File(x) { if first.is_empty() && (is_sound(x) || is_moving(x.kind)) { first = x.id.clone() } } }
+    let stream = !bridge_plays(st, a) && first == f.id
+    s.wait = .Some(Wait { tag: s.tag, slot, file: f.id.clone(), stream })
+    out.push(.Film(.Await { key, slot, video, total: f.millis }))
+    out.push(if stream { .Want { from: .Content, tag: s.tag, account: a, command: .Play { msg: k, millis: from, percent: 100 } } } else { fetch(k, f.id) })
+}
+
+fn State.seek(mut s: State, slot: u64, f: model.File, part: f32, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let k = st.message(slot).key.clone()
+    if bridge_plays(st, k.chat.account) && is_sound(f) {
+        if bridge_has(st, k) { out.push(.Do { account: k.chat.account, command: .Player(.Seek { millis: (std.num.max(st.player.total, f.millis).to_f32() * part).to_u64() }) }) }
+        else if !st.player.playing || st.player.msg != k.id { s.play(slot, f, 0, st, c, mut out) }
+        return
+    }
+    if !c.films.is(key_of(k.chat.account, f.id)) { s.play(slot, f, 0, st, c, mut out); return }
+    out.push(.Film(.Seek((std.num.max(c.films.clip.total, f.millis).to_f32() * part).to_u64())))
+}
+
+pub enum Act { Menu(kit.MenuMsg), Shut, Voter(str), Pin(Pin), Unreview, Verdict }
+
+pub fn act(mut s: State, move m: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move m {
+        .Shut => s.votes = .None
+        .Pin(p) => s.pin(move p, st, c, mut out)
+        .Unreview => s.review = .None
+        .Verdict => s.verdict(st, mut out)
+        .Voter(id) => if s.votes is .Some(slot) { let k = st.message(slot).key.chat.clone(); s.votes = .None; out.push(.Pane(.Person { who: model.PersonKey.new(k.account, id), chat: k.id.clone() })) }
+        .Menu(x) => if s.menu.on(x) is .Some(p) {
+            let slot = s.menu_slot
+            if p is .Choice(x, o) { if o.url.is_empty() { answer(slot, x, .One(o.value.clone()), st, c.l, mut out) } else { out.push(.Link(o.url.clone())) }; return }
+            if p is .Act(x) { press(mut s, slot, x, ui.Rect.zero(), st, c, mut out); return }
+            if p is .Url(x) { out.push(.Link(x.clone())); return }
+            on(mut s, slot, match move p { .Open(id) => .Open(id), .Save(id) => .Save(id), .Link(id) => .CopyLink(id), .Speed(p) => .Speed(p), _ => return }, st, c, mut out)
+        }
+    }
+}
+/// Menus of the blocks, over the whole window.
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Act>) {
+    if s.votes is .Some(slot) { votes_dialog(mut v, slot, st, c) }
+    if s.review is .Some(r) { review_layer(r, st, c, mut v) }
+    if s.picker is .Some(p) { picker_layer(p, st, c, mut v) }
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Answer { tag, outcome } = move h else { return }
+    if tag == OUTSIDE { if outcome is .Reply(.Link(url)) { out.push(.Link(url.clone())) }; return }
+    if tag == REVIEW || tag == VERDICT { s.reviewed(tag == VERDICT, outcome, c.l, mut out); return }
+    if tag > FRESH {
+        let done: Vec<u64> = [q.1 for q in s.fresh if q.0 == tag]
+        for q in done { touch(mut s, q) }
+        s.fresh.retain() { q => q.0 != tag }
+        if outcome is .Problem(_) { out.push(bloody.base.toast(c.l.t("Failed to refresh", "Não deu para atualizar"))) }
+        return
+    }
+    let (slot, id) = if s.wait is .Some(w) { if w.tag != tag { return }; (w.slot, w.file.clone()) } else { return }
+    let m = st.message(slot)
+    let .Some(f) = file_in(m, id) else { return }
+    match move outcome {
+        .Reply(.Text(url)) => {
+            s.wait = .None
+            out.push(.Film(.Play { key: key_of(m.key.chat.account, f.id), slot, src: url, video: is_moving(f.kind), at: c.films.clip.at, total: f.millis }))
+        }
+        .Problem(_) => { s.wait = .None; out.push(.Film(.Stop)); out.push(bloody.base.toast(c.l.t("Couldn't load the file", "Não deu para carregar o arquivo"))) }
+        _ => {}
+    }
+}
+pub fn due(_s: State) -> u64 { 0 }
+
+/// After each turn: downloads that a click waits for, players that moved, messages that went away. True asks for a new frame.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool needs { std.sys.Fs } {
+    let moved = s.beat != c.films.beat
+    let clip: view bloody.film.Clip = c.films.clip
+    if s.beat != c.films.beat { s.beat = c.films.beat; if !clip.key.is_empty() { touch(mut s, clip.slot) } }
+    let (slot, id) = if s.wait is .Some(w) { (w.slot, if w.stream { "" } else { w.file.clone() }) } else { (0u64, "") }
+    if !id.is_empty() {
+        let m = st.message(slot)
+        if file_in(m, id) is .Some(f) {
+            let a = m.key.chat.account
+            match st.fetch(a, f.id) {
+                .Ready(p) => { out.push(.Film(.Play { key: key_of(a, f.id), slot, src: p, video: is_moving(f.kind), at: clip.at, total: f.millis })); s.wait = .None }
+                .Failed(_) | .Refused => { s.wait = .None; out.push(.Film(.Stop)); out.push(bloody.base.toast(c.l.t("This media is no longer available", "Esta mídia não está mais disponível"))) }
+                _ => {}
+            }
+        } else { s.wait = .None; out.push(.Film(.Stop)) }
+    }
+    if !clip.key.is_empty() && clip.slot != bloody.film.NO_ROW && gone(st, clip) { out.push(.Film(.Stop)) }
+    let was = s.touched
+    if !s.wants.is_empty() { s.read(st, c, mut out) }
+    s.voice(st, mut out)
+    moved || was != s.touched
+}
+fn gone(st: store.Store, clip: bloody.film.Clip) -> bool {
+    let m = st.message(clip.slot)
+    for b in m.body { if b is .File(f) { if key_of(m.key.chat.account, f.id) == clip.key { return false } } }
+    true
+}
+
+fn State.voice(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let p: view model.Player = st.player
+    let now = Heard { msg: p.msg.clone(), at: p.at / 100, playing: p.playing, ended: p.ended }
+    if now == s.was { return }
+    let finished = p.ended && !s.was.ended && s.was.msg == p.msg
+    for id in [s.was.msg.clone(), p.msg.clone()] { if !id.is_empty() { for a in st.accounts { if a.info.network == .WhatsApp { if st.find_message(model.ChatKey.new(a.info.id, p.chat).msg(id)) is .Some(i) { touch(mut s, i) } } } } }
+    s.was = move now
+    if p.msg.is_empty() { return }
+    for a in st.accounts {
+        if a.info.network != .WhatsApp { continue }
+        let chat = model.ChatKey.new(a.info.id, p.chat)
+        let .Some(slot) = st.find_message(chat.msg(p.msg)) else { continue }
+        let m = st.message(slot)
+        if p.playing && !m.body.any({ b => b is .File(_) }) { out.push(.Do { account: a.info.id, command: .Player(.Stop) }); return }
+        if !finished || m.mine { return }
+        let .Some(line) = st.line(chat.place()) else { return }
+        let rows = st.rows(line)
+        for i in 0..rows.len() {
+            if rows[i].msg != slot || i + 1 >= rows.len() { continue }
+            let n = st.message(rows[i + 1].msg)
+            if n.author.id != m.author.id || rows[i + 1].count > 1 { return }
+            for b in n.body { if b is .File(f) { if f.kind == .Voice { out.push(.Do { account: a.info.id, command: .Play { msg: n.key.clone(), millis: 0, percent: s.speed } }) } } }
+        }
+        return
+    }
+}

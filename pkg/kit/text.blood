@@ -69,3 +69,6 @@ pub fn hover_card<Msg>(mut v: ui.View<Msg>, id: str, side: Side = .Right) {
 
 /// The control just closed is a link: the pointer becomes a hand over it.
 pub fn hand<Msg>(mut v: ui.View<Msg>) { v.describe(0, "\u{1}l") }
+
+/// The control just closed holds words that can be selected: the pointer becomes a text caret.
+pub fn caret<Msg>(mut v: ui.View<Msg>) { v.describe(0, "\u{1}x") }

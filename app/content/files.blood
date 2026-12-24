@@ -1,5 +1,241 @@
-/// Photos, videos, voice notes, stickers, documents and snippets.
+/// Voice notes, sounds and documents, and how far an upload is.
 namespace bloody.content
 
-fn files_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) -> Extent { plain_measure(mut v, b, e, c) }
-fn files_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) { plain_draw(mut v, b, e, c) }
+const VOICE_W: f32 = 300.0
+const CARD_W: f32 = 380.0
+
+struct Sound { at: u64 = 0, total: u64 = 0, playing: bool = false, loading: bool = false, loaded: bool = false, speed: u32 = 100 }
+
+/// The bridge of WhatsApp plays its own voice notes, so that the sender gets "played".
+fn bridge_plays(st: store.Store, a: model.AccountId) -> bool { st.account(a).info.network == .WhatsApp }
+fn bridge_has(st: store.Store, k: model.MsgKey) -> bool { !k.id.is_empty() && st.player.msg == k.id && st.player.chat == k.chat.id && !st.player.ended && st.player.problem.is_empty() }
+
+fn sound_of(f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) -> Sound {
+    if bridge_plays(st, e.account) {
+        let p: view model.Player = st.player
+        let loaded = bridge_has(st, st.message(e.msg).key)
+        return Sound { at: if loaded { p.at } else { 0 }, total: if loaded && p.total > 0 { p.total } else { f.millis }, playing: loaded && p.playing, loading: stage(st, e.account, f.id) == .Coming, loaded, speed: s.speed }
+    }
+    let x: view bloody.film.Clip = c.films.clip
+    let loaded = c.films.is(key_of(e.account, f.id))
+    Sound { at: if loaded { x.at } else { 0 }, total: if loaded && x.total > 0 { x.total } else { f.millis }, playing: loaded && x.playing, loading: loaded && x.loading, loaded, speed: x.speed }
+}
+
+fn file_measure(f: model.File, e: Env) -> Extent {
+    if is_picture(f) { let z = media_size(f, e); return Extent { w: z.w, h: z.h, over: true } }
+    Extent { w: std.num.min(e.w, if is_sound(f) { VOICE_W } else { 330.0 }) }
+}
+
+fn file_draw(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let m = st.message(e.msg)
+    if m.delivery is .Pending && !m.local.is_empty() { let ups = st.upload(m.local); if !ups.is_empty() { uploading(mut v, f, e, m, ups, c); return } }
+    if is_picture(f) {
+        if !e.lines || f.kind == .Sticker { media(mut v, f, e, s, st, c); return }
+        v.col("pic", ui.Box { w: .Hug, gap: 4.0, pad: ui.Insets { top: 2.0, bottom: 4.0 } }) { mut v =>
+            let name = if f.title.is_empty() { f.name.clone() } else { f.title.clone() }
+            if !name.is_empty() { v.row("n", ui.Box { h: .Fixed(18.0), align: .Center, w: .Fixed(std.num.max(media_size(f, e).w, 200.0)) }) { mut v => kit.text(mut v, c.t, "s", name, kit.Txt { size: .Small, color: .Some(c.t.soft), w: .Fill }) } }
+            media(mut v, f, e, s, st, c)
+        }
+    }
+    else { v.col("card", ui.Box { w: .Hug, pad: if e.lines { ui.Insets { top: 4.0, bottom: 4.0 } } else { ui.Insets { top: 2.0, bottom: 2.0 } } }) { mut v => if is_sound(f) { sound(mut v, f, e, s, st, c) } else { document(mut v, f, e, st, c) } } }
+}
+
+fn sound(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let h = sound_of(f, e, s, st, c)
+    let m = st.message(e.msg)
+    let w = std.num.min(e.w, if e.lines { 420.0 } else { VOICE_W })
+    let voice = f.kind == .Voice
+    let lost = stage(st, e.account, f.id) == .Lost
+    let mic = if m.delivery is .Played || (!m.mine && h.loaded) { t.accent_ink } else { t.soft }
+    let card = if e.lines { ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, radius: t.rad(10.0), pad: ui.Insets { left: 10.0, right: 12.0 } } } else { ui.Style {} }
+    v.row("sound", ui.Box { w: .Fixed(w), h: .Fixed(if e.lines { 64.0 } else { 54.0 }), gap: 10.0, align: .Center, style: v.style(card) }) { mut v =>
+        if !e.lines { v.stack("who", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0) }) { mut v =>
+            if h.loaded && h.playing {
+                v.row("sp", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center }) { mut v =>
+                    v.row("pill", ui.Box { w: .Fixed(44.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.ink.with_alpha(0.14)), hover_bg: .Some(t.ink.with_alpha(0.22)), caret_ink: .Some(t.accent), fade_enter: true }) }) { mut v => kit.text(mut v, t, "s", speed_words(h.speed, l), kit.Txt { size: .Small, weight: .Semi }) }
+                    v.on_click(.Speed(if h.speed < 150 { 150 } else if h.speed < 200 { 200 } else { 100 }))
+                    kit.tip(mut v, l.t("Speed", "Velocidade"), .Above)
+                }
+            } else if voice {
+                kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 40.0), kit.Portrait { size: 40.0, ground: .Some(e.ground) })
+                kit.place(mut v, "mic", 26.0, 24.0) { mut v => v.row("m", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: .Some(e.ground) }) }) { mut v => kit.icon(mut v, "i", .Microphone, 14.0, mic, .Fill) } }
+            } else { v.row("head", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: .Some(t.plates[1]) }) }) { mut v => kit.icon(mut v, "i", .Headphones, 21.0, t.plate_inks[1], .Fill) } }
+        } }
+        kit.icon_button(mut v, t, "play", if lost { .ArrowClockwise } else if h.playing { .Pause } else { .Play }, kit.IconBtn { size: 36.0, icon: 20.0, ink: .Fill, round: true, primary: e.lines, loading: h.loading, color: .Some(t.ink), tip: if h.playing { l.t("Pause", "Pausar") } else { l.t("Play", "Tocar") }, side: .Above }, .Play(f.id.clone()))
+        let left = w - 36.0 - 10.0 - (if e.lines { 22.0 + 46.0 } else { 54.0 })
+        v.col("line", ui.Box { w: .Fixed(left), gap: 2.0 }) { mut v =>
+            if e.lines { kit.text(mut v, t, "n", if !f.title.is_empty() { f.title.clone() } else if f.name.is_empty() { l.t("Voice clip", "Clipe de voz") } else { f.name.clone() }, kit.Txt { size: .Small, weight: .Medium, w: .Fill }) }
+            if f.wave.is_empty() { seek_line(mut v, t, "seek", left, h.at, h.total, if h.loaded { t.accent } else { t.soft }) { p => .Seek(f.id.clone(), p) } }
+            else { wave(mut v, t, f, left, if e.lines { 18.0 } else { 26.0 }, h) }
+            kit.text(mut v, t, "t", if e.lines { "${length(h.at)} / ${length(h.total)}" } else if h.loaded { length(h.at) } else { length(h.total) }, kit.Txt { size: .Tiny, color: .Some(if m.mine && !e.lines { t.ink } else { t.soft }) })
+        }
+        if e.lines {
+            if h.loaded {
+                v.row("sp", ui.Box { w: .Fixed(46.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(7.0), hover_bg: .Some(t.hover), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", speed_words(h.speed, l), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft) }) }
+                kit.anchor_input(mut v) { r => .Speeds(f.id.clone(), r) }
+                kit.tip(mut v, l.t("Speed", "Velocidade"), .Above)
+            } else { kit.icon_button_at(mut v, t, "more", .DotsThreeVertical, kit.IconBtn { size: 28.0, icon: 18.0, tip: l.t("More actions", "Mais ações") }) { r => .More(f.id.clone(), r) } }
+        }
+    }
+}
+
+/// The volume of a voice note in 44 bars. The part that was heard is in color, and a dot marks the place.
+fn wave(mut v: ui.View<Msg>, t: kit.Theme, f: model.File, w: f32, h: f32, x: Sound) {
+    let part = if x.total == 0 || !x.loaded { 0.0 } else { std.num.clamp(x.at.to_f32() / x.total.to_f32(), 0.0, 1.0) }
+    v.stack("wave", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        let step = w / 44.0
+        for i in 0..44u64 {
+            let k = std.num.min(f.wave[i * f.wave.len() / 44].to_f32() / 100.0, 1.0)
+            let bh = std.num.max(k * (h - 4.0), 3.0)
+            let on = part > 0.0 && (i.to_f32() + 0.5) / 44.0 <= part
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: i.to_f32() * step, y: (h - bh) * 0.5, w: std.num.max(step * 0.56, 1.5), h: bh }, fill: if on { t.accent_ink } else { t.ink.with_alpha(0.42) }, radius: 1.5 })
+        }
+        if x.loaded { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.clamp(w * part - 6.5, 0.0, w - 13.0), y: h * 0.5 - 6.5, w: 13.0, h: 13.0 }, fill: t.accent_ink, radius: 6.5 }) }
+        v.rect("hit", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 6.0, caret_ink: .Some(t.accent) }) })
+        v.on_drag() { e => if e.kind is .Cancel | .End { .None } else { .Some(.Seek(f.id.clone(), std.num.clamp((e.x - e.rect.x) / std.num.max(e.rect.w, 1.0), 0.0, 1.0))) } }
+    }
+}
+
+pub fn extension(f: model.File) -> str {
+    let n = if f.name.is_empty() { f.title.clone() } else { f.name.clone() }
+    let i = std.text.rfind(n, ".") ?? return ""
+    if n.len() - i > 7 || i == 0 { "" } else { std.text.lower(n[i + 1..n.len()].clone()) }
+}
+
+/// WhatsApp says only "document": the name tells the rest.
+fn sort_of(f: model.File) -> model.FileKind {
+    if f.kind != .Document { return f.kind }
+    match extension(f) {
+        "pdf" => .Pdf, "csv" | "tsv" | "xls" | "xlsx" | "ods" => .Sheet, "ppt" | "pptx" | "odp" | "key" => .Slides
+        "zip" | "rar" | "7z" | "tar" | "gz" | "xz" | "bz2" | "zst" => .Archive, "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" | "tif" | "tiff" | "avif" => .Image
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "3gp" => .Video, "mp3" | "m4a" | "aac" | "ogg" | "oga" | "opus" | "wav" | "flac" | "amr" => .Audio
+        "js" | "ts" | "py" | "sh" | "json" | "html" | "css" | "xml" | "sql" | "go" | "rs" | "c" | "cpp" | "java" | "kt" | "rb" | "php" | "yaml" | "yml" => .Code
+        _ => .Document
+    }
+}
+
+/// The type of a file as a colored square: the same in messages, in Files and in the cards.
+pub fn type_icon<M>(mut v: ui.View<M>, t: kit.Theme, key: str, f: model.File, size: f32) {
+    let ext = extension(f)
+    let word = " doc docx odt rtf ".contains(" $ext ")
+    let kind = sort_of(f)
+    let hue: u64 = match kind { .Canvas => 8, .List => 10, .Pdf => 0, .Sheet => 4, .Slides => if f.external { 2 } else { 1 }, .Archive => 2, .Code => 6, .Image | .Sticker | .Gif => 9, .Video | .VideoNote => 11, .Audio | .Voice => 1, _ => if word { 8 } else { 99 } }
+    let i: kit.Icon = match kind { .Canvas => .Notebook, .List => .ListChecks, .Pdf => .FilePdf, .Sheet => .Table, .Slides => .Presentation, .Archive => .FileZip, .Code => .Code, .Image | .Sticker | .Gif => .Image, .Video | .VideoNote => .FilmStrip, .Audio | .Voice => .MusicNote, _ => .FileText }
+    let letter = if f.external { "" } else if kind == .Sheet && (ext == "xls" || ext == "xlsx") { "X" } else if kind == .Slides && ext != "key" { "P" } else if hue == 8 && word { "W" } else { "" }
+    let known = hue < t.plates.len()
+    let ink = if known { t.plate_inks[hue] } else { t.soft }
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(if known { t.plates[hue] } else { t.ink.with_alpha(0.10) }), radius: t.rad(size * 0.24) }) }) { mut v =>
+        if letter.is_empty() { kit.icon(mut v, "i", i, std.f32.round(size * 0.56), ink, if known { .Fill } else { .Line }) }
+        else { kit.text(mut v, t, "l", letter, kit.Txt { size: if size > 30.0 { .Lead } else { .Small }, weight: .Bold, color: .Some(ink) }) }
+    }
+}
+
+/// "PDF", "Spreadsheet", "Canvas".
+pub fn type_name(f: model.File, l: bloody.base.Lang) -> str {
+    match f.kind {
+        .Canvas => return "Canvas", .List => return l.t("List", "Lista"), .Pdf => return "PDF", .Image => return l.t("Image", "Imagem"), .Video | .VideoNote => return l.t("Video", "Vídeo")
+        .Gif => return "GIF", .Audio | .Voice => return l.t("Audio", "Áudio"), .Sticker => return l.t("Sticker", "Figurinha"), _ => {}
+    }
+    if !f.type_label.is_empty() { return f.type_label.clone() }
+    let ext = extension(f)
+    if !ext.is_empty() { return std.text.upper(ext) }
+    match f.kind { .Sheet => l.t("Spreadsheet", "Planilha"), .Slides => l.t("Presentation", "Apresentação"), .Archive => l.t("Archive", "Arquivo compactado"), .Code => l.t("Code", "Código"), _ => l.t("Document", "Documento") }
+}
+fn about(f: model.File, l: bloody.base.Lang) -> str {
+    let out = if f.pages > 0 { "${l.n(f.pages.to_u64(), "page", "pages", "página", "páginas")} · " } else { "" }
+    out.push(type_name(f, l))
+    if f.size > 0 { out.push(" · "); out.push(bloody.base.size(f.size, l)) }
+    out
+}
+
+/// A long name keeps its start and its end.
+pub fn elide<M>(mut v: ui.View<M>, s: str, w: f32, f: ui.Font) -> str {
+    if s.len() < 16 || v.measure_text(s, f) <= w { return s.clone() }
+    let tail = s[s.floor_char_boundary(s.len() - 9)..s.len()].clone()
+    let k = s.len() - 10
+    while k > 4 {
+        let cut = "${s[0..s.floor_char_boundary(k)]}…$tail"
+        if v.measure_text(cut, f) <= w { return cut }
+        k -= std.num.max(k / 12, 1)
+    }
+    "…$tail"
+}
+
+fn document(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let a = e.account
+    let w = std.num.min(e.w, if e.lines { CARD_W } else { 330.0 })
+    let state = st.fetch(a, f.id)
+    let title = if !f.title.is_empty() { f.title.clone() } else if f.name.is_empty() { l.t("File", "Arquivo") } else { f.name.clone() }
+    let bg = if e.lines { t.well } else { ui.Color.mix_srgb(e.ground, t.ink, 0.07) }
+    v.col("doc", ui.Box { w: .Fixed(w), style: v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.05)), border: if e.lines { .Some(t.line) } else { .None }, border_w: if e.lines { 1.0 } else { 0.0 }, radius: t.rad(10.0), clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
+        if f.thumb.is_some() && !e.lines { let _ = picture_in(mut v, st, c, a, f.thumb, .None, ui.Size { w, h: 130.0 }, false) }
+        v.stack("r", ui.Box { h: .Fixed(58.0) }) { mut v =>
+            v.row("row", ui.Box { h: .Fixed(58.0), gap: 11.0, align: .Center, pad: ui.Insets { left: 11.0, right: 12.0 } }) { mut v =>
+                type_icon(mut v, t, "t", f, 36.0)
+                v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    kit.text(mut v, t, "n", elide(mut v, title, w - 100.0, kit.font(.Body, .Semi)), kit.Txt { weight: .Semi, w: .Fill })
+                    let note = match state { .Loading { got, total } => progress_words(got, total, l), .Failed(_) => l.t("Didn't download. Click to try again", "Não baixou. Clique para tentar de novo"), _ => if f.partial { l.t("Loading…", "Carregando…") } else { about(f, l) } }
+                    kit.text(mut v, t, "a", note, kit.Txt { size: .Small, color: .Some(if state is .Failed(_) { t.red_ink } else { t.soft }), w: .Fill })
+                }
+                match state { .Loading { .. } => kit.spinner(mut v, "s", 18.0, t.soft), .Failed(_) => kit.icon(mut v, "s", .ArrowClockwise, 18.0, t.red_ink), .Ready(_) => {}, _ => if !e.lines && !f.external { kit.icon(mut v, "s", .DownloadSimple, 18.0, t.soft) } }
+            }
+            if state is .Loading { got, total } { if total > 0 { bar(mut v, t, w, 55.0, 3.0, got.to_f32() / total.to_f32()) } }
+            if e.lines { hover_tools(mut v, t, f, l) }
+        }
+    }
+    v.on_click(.Open(f.id.clone()))
+    kit.hand(mut v)
+}
+
+pub fn bar<M>(mut v: ui.View<M>, t: kit.Theme, w: f32, y: f32, h: f32, part: f32) {
+    let p = v.spring("part", std.num.clamp(part, 0.0, 1.0), kit.ROUTINE)
+    kit.place(mut v, "bar", 0.0, y) { mut v => v.stack("b", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.rect("bg", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.12)), radius: h * 0.5 }) })
+        v.rect("on", ui.Box { w: .Fixed(std.num.max(w * p, h)), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(t.accent), radius: h * 0.5 }) })
+    } }
+}
+
+/// "Downloading 40% · 1 MB of 3 MB".
+fn progress_words(got: u64, total: u64, l: bloody.base.Lang) -> str { if total == 0 { l.t("Downloading…", "Baixando…") } else { "${l.t("Downloading", "Baixando")} ${part_words(got, total, l)}" } }
+/// "40% · 1 MB of 3 MB".
+pub fn part_words(got: u64, total: u64, l: bloody.base.Lang) -> str { "${got * 100 / std.num.max(total, 1)}% · ${bloody.base.size(got, l)} ${l.t("of", "de")} ${bloody.base.size(total, l)}" }
+
+/// Open, download and copy link, at the right while the pointer is on the card.
+fn hover_tools(mut v: ui.View<Msg>, t: kit.Theme, f: model.File, l: bloody.base.Lang) {
+    v.row("tools", ui.Box { h: .Fixed(58.0), align: .Center, justify: .End, pad: ui.Insets { right: 8.0 }, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
+        v.row("t", ui.Box { w: .Hug, gap: 2.0, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(9.0), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.18 }) }) { mut v =>
+            file_tools(mut v, t, f, l)
+        }
+    }
+}
+fn file_tools(mut v: ui.View<Msg>, t: kit.Theme, f: model.File, l: bloody.base.Lang) {
+    kit.icon_button(mut v, t, "o", .ArrowSquareOut, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Open", "Abrir"), side: .Above }, .Open(f.id.clone()))
+    if f.can_download && !f.external { kit.icon_button(mut v, t, "d", .DownloadSimple, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Download", "Baixar"), side: .Above }, .Save(f.id.clone())) }
+    if !f.link.is_empty() { kit.icon_button(mut v, t, "l", .Link, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Copy link to file", "Copiar link do arquivo"), side: .Above }, .CopyLink(f.id.clone())) }
+}
+
+/// A file of yours on its way up.
+fn uploading(mut v: ui.View<Msg>, f: model.File, e: Env, m: model.Message, ups: Vec<(u64, u64)>, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let n: u64 = 0
+    for b in m.body { if b is .File(x) { if x.id == f.id { break }; n += 1 } }
+    let (got, total) = ups[std.num.min(n, ups.len() - 1)]
+    let all = total > 0 && got >= total
+    let w = std.num.min(e.w, if e.lines { CARD_W } else { VOICE_W })
+    v.stack("up", ui.Box { w: .Fixed(w), h: .Fixed(68.0), style: v.style(ui.Style { bg: .Some(if e.lines { t.well } else { ui.Color.mix_srgb(e.ground, t.ink, 0.07) }), radius: t.rad(10.0), clip_children: true }) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(58.0), gap: 11.0, align: .Center, pad: ui.Insets { left: 11.0, right: 8.0 } }) { mut v =>
+            type_icon(mut v, t, "t", f, 34.0)
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                kit.text(mut v, t, "n", if f.name.is_empty() { type_name(f, l) } else { f.name.clone() }, kit.Txt { weight: .Semi, w: .Fill })
+                kit.text(mut v, t, "a", if all { l.t("Sending…", "Enviando…") } else if total == 0 { l.t("Preparing…", "Preparando…") } else { part_words(got, total, l) }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 15.0, disabled: all, tip: if all { l.t("Already sending, can't be canceled", "Já está enviando, não dá para cancelar") } else { l.t("Cancel", "Cancelar") }, side: .Above }, .Do(.CancelUpload { place: model.Place { chat: m.key.chat.clone(), root: m.root.clone() }, local: m.local.clone() }))
+        }
+        bar(mut v, t, w, 62.0, 6.0, if total == 0 { 0.0 } else { got.to_f32() / total.to_f32() })
+    }
+}

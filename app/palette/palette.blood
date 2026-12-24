@@ -427,7 +427,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
 }
 pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, mut out) } }
 
-pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) {
+pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     let was = s.mark.clone()
     match move m {
         .Shut => { shut(mut s); return }
@@ -491,11 +491,15 @@ pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.C
         .Send => { s.reply(now, st, c, mut out); return }
         .Feed(x) => {
             match move x {
-                .Profile => s.act(.Profile, now, st, c, mut out)
+                .Do(_, .Profile) => s.act(.Profile, now, st, c, mut out)
                 .Person(id) => if s.owner(st) is .Some(a) { shut(mut s); out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: "" })) }
-                .Search | .Close | .Menu(_, _) | .React(_, _) => {}
                 .Thread(root) => if s.place(st) is .Some((p, _)) { shut(mut s); out.push(.Thread(p.chat.thread(root))) }
-                x => bloody.chat.on(mut s.pre, move x, st, c, mut blocks, now, mut out)
+                .Wheel(dy, precise) => bloody.chat.on(mut s.pre, .Wheel(dy, precise), st, c, mut blocks, now, mut out)
+                .Bar(p) => bloody.chat.on(mut s.pre, .Bar(p), st, c, mut blocks, now, mut out)
+                .Newest => bloody.chat.on(mut s.pre, .Newest, st, c, mut blocks, now, mut out)
+                .Quote(id) => bloody.chat.on(mut s.pre, .Quote(id), st, c, mut blocks, now, mut out)
+                .Block(slot, .Link(x)) => bloody.chat.on(mut s.pre, .Block(slot, .Link(x)), st, c, mut blocks, now, mut out)
+                _ => {}
             }
             return
         }
