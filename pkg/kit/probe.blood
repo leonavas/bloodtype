@@ -17,6 +17,9 @@ pub struct Probe {
     /// Hint that a click closed: it stays closed when the row under the pointer is drawn again.
     hushed: str = ""
     raw: str = ""
+    /// Where the pointer was at the last click: no hint opens there, even if the click moved the layout.
+    rest: Option<(f32, f32)> = .None
+    pin: bool = false
     off: u64 = 0
     quiet: bool = false
     /// A pointer button is down. Move focus only when it is not: the release takes focus back.
@@ -109,6 +112,10 @@ pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<
                     }
                 }
                 p.held = held
+                let px = sc.eph.pointer_x
+                let py = sc.eph.pointer_y
+                if held || p.pin { p.rest = .Some((px, py)); p.pin = false }
+                if p.rest is .Some((rx, ry)) { if (px - rx).abs() > 3.0 || (py - ry).abs() > 3.0 { p.rest = .None; p.quiet = false; p.hushed = ""; p.since = now } else { p.quiet = true; p.open = false } }
                 p.face = .None
                 if node is .Some(n0) {
                     let n = n0
@@ -165,7 +172,7 @@ pub fn Probe.due(p: Probe) -> Option<u64> {
     if p.kind == .None || p.open || p.quiet { .None } else { .Some(p.deadline() + 1000000) }
 }
 
-pub fn Probe.hush(mut p: Probe) { p.quiet = true; p.open = false; p.hushed = p.raw.clone() }
+pub fn Probe.hush(mut p: Probe) { p.quiet = true; p.open = false; p.hushed = p.raw.clone(); p.pin = true }
 
 /// The hover card that is open: the id given to `hover_card`, the control's place and side.
 pub fn Probe.card(p: Probe) -> Option<(str, ui.Rect, Side)> {
