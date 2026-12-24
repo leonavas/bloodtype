@@ -1,0 +1,456 @@
+namespace slack
+
+fn is_slack_host(host: str) -> bool { host == "slack.com" || host.ends_with(".slack.com") }
+
+/// Host of a plain address of this scheme, or empty.
+fn host_of(url: str, scheme: str) -> str {
+    if !url.starts_with(scheme) { return "" }
+    for i in 0..url.len() { let c = url.byte(i); if c <= 32 || c == 127 || c == 92 { return "" } }
+    let rest = url[scheme.len()..url.len()].clone()
+    let end = rest.len()
+    for i in 0..rest.len() { let c = rest.byte(i); if c == 47 || c == 63 || c == 35 { end = i; break } }
+    let host = std.text.lower(rest[0..end])
+    if host.ends_with(":443") { host = host[0..host.len() - 4].clone() }
+    if host.contains("@") || host.contains(":") { "" } else { host }
+}
+
+fn encode_part(s: str) -> str {
+    let out = ""
+    let hex = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95 || c == 46 || c == 126 { out.push(s[i..i + 1]) } else {
+            let h = (c / 16).to_u64()
+            let l = (c % 16).to_u64()
+            out.push("%")
+            out.push(hex[h..h + 1])
+            out.push(hex[l..l + 1])
+        }
+    }
+    out
+}
+
+fn Space.connect(mut w: Space) {
+    if w.socket != .Down || w.phase == .Expired || w.phase == .Off { return }
+    w.disarm(.Socket)
+    w.socket = .Asking
+    if w.cookie.is_empty() { w.call("rtm.connect", Args.new(), .Rtm) } else { w.call("client.getWebSocketURL", Args.new(), .Socket) }
+}
+
+fn Space.on_socket_url(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    let base = txt_max(b, "primary_websocket_url", 4000)
+    if fault.is_some() || !is_slack_host(host_of(base, "wss://")) { w.call("rtm.connect", Args.new(), .Rtm); return }
+    let url = base.clone()
+    while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
+    let q = "/?token=${encode_part(w.token)}&sync_desync=1&slack_client=desktop&start_args=${encode_part("?agent=client&org_wide_aware=true&eac_cache_ts=true&cache_ts=0&name_tagging=true&only_self_subteams=true&connect_only=true&ms_latest=true")}&no_query_on_subscribe=1&flannel=3&lazy_channels=1"
+    let route = txt_max(b, "routing_context", 500)
+    if !route.is_empty() { q.push("&gateway_server="); q.push(encode_part(route)) }
+    q.push("&batch_presence_aware=1")
+    w.open_socket("$url$q")
+}
+
+fn Space.on_rtm(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
+    let url = txt_max(b, "url", 4000)
+    if fault.is_some() || !is_slack_host(host_of(url, "wss://")) { w.socket = .Down; w.retry_socket(); return }
+    w.open_socket(url)
+}
+
+fn Space.open_socket(mut w: Space, url: str) {
+    w.socket = .Opening
+    w.out.push(Args.new().put("op", "ws_open").put("url", url).raw("quiet", QUIET).done())
+    w.rearm(.Socket, 60 * SEC)
+}
+
+fn Space.retry_socket(mut w: Space) {
+    if w.phase == .Expired { return }
+    w.rearm(.Socket, w.backoff * SEC)
+    w.backoff = std.num.min(w.backoff * 2, 120)
+    w.rearm(.Poll, 15 * SEC)
+    w.arm(.Front, 5 * SEC)
+    w.refresh_conn()
+}
+
+fn Space.socket_open(mut w: Space) {
+    if w.phase == .Expired { return }
+    w.disarm(.Socket)
+    w.socket = .Up
+    w.up_at = w.mono
+    w.sub_key = ""
+    w.net_down = false
+    let again = w.ever_up
+    w.ever_up = true
+    w.rearm(.Poll, 60 * SEC)
+    w.rearm(.Front, 60 * SEC)
+    w.arm(.Tickle, 5 * SEC)
+    w.refresh_conn()
+    w.subscribe()
+    if !again || w.phase != .Up { return }
+    w.catching = true
+    w.call("client.counts", Args.new(), .Counts)
+    w.later("users.prefs.get", Args.new(), .Prefs)
+    w.later("users.prefs.get", Args.new().put("prefs", QUICK_PREFS), .EmojiUse)
+    w.refill()
+    w.load_threads()
+    w.arm(.Convs, 3 * SEC)
+    w.arm(.Sections, 3 * SEC)
+    if w.mono - w.users_at > 600 * SEC { w.load_users() }
+}
+
+fn Space.reload_front(mut w: Space, o: Front) {
+    if o.root.is_empty() { w.load_newest(o.chat, model.RequestId {}, o.newest) } else { w.load_thread(o.chat, o.root, .Newest, model.RequestId {}) }
+}
+
+/// Reads again what was open, back to the last message seen, so an outage leaves no hole.
+fn Space.refill(mut w: Space) { for o in w.fronts.clone() { w.reload_front(o) } }
+
+fn Space.socket_closed(mut w: Space) {
+    if w.socket == .Down || w.phase == .Expired { return }
+    if w.socket == .Up {
+        w.down_at = w.now
+        if w.mono - w.up_at > 60 * SEC { w.backoff = 2 }
+    }
+    w.socket = .Down
+    w.catching = true
+    w.disarm(.Tickle)
+    w.retry_socket()
+}
+
+fn Space.on_tick(mut w: Space, t: Tick) {
+    if w.phase == .Expired || w.phase == .Off { return }
+    match t {
+        .Auth => if w.phase == .Auth { w.call("auth.test", Args.new(), .Auth) }
+        .Socket => if w.socket == .Opening { w.out.push("{\"op\":\"ws_close\"}"); w.socket = .Down; w.retry_socket() } else { w.connect() }
+        .Counts | .Poll => w.load_counts()
+        .Threads => w.load_threads()
+        .Sections => w.load_sections()
+        .Emoji => w.later("emoji.list", Args.new(), .Emoji)
+        .EmojiUse => w.later("users.prefs.get", Args.new().put("prefs", QUICK_PREFS), .EmojiUse)
+        .Prefs => w.later("users.prefs.get", Args.new(), .Prefs)
+        .Convs => w.load_convs()
+        .Scheduled => w.load_scheduled()
+        .Later => w.load_later()
+        .Front => {
+            w.arm(.Front, if w.socket == .Up { 60 * SEC } else if w.net_down { 15 * SEC } else { 5 * SEC })
+            if w.focused && !w.fronts.is_empty() { let o = w.fronts[w.fronts.len() - 1].clone(); w.reload_front(o) }
+        }
+        .Minute => {
+            w.arm(.Minute, 60 * SEC)
+            w.later("dnd.info", Args.new(), .MyDnd)
+            let who = w.partners(50)
+            if !who.is_empty() { w.later("dnd.teamInfo", Args.new().put("users", std.text.join(who, ",")), .TeamDnd) }
+            if w.socket != .Up { for p in w.watched.clone() { w.later("users.getPresence", Args.new().put("user", p), .PresenceOf(p.clone())) } }
+            w.subscribe()
+        }
+        .Users => w.load_users()
+        .Directory => w.load_directory()
+        .Tickle => {
+            w.arm(.Tickle, 240 * SEC)
+            if w.socket == .Up && !w.away && w.idle_secs < 600 { w.tickle() }
+        }
+        .PresenceSub => w.subscribe()
+        .Marks => w.send_marks()
+        .Uploads => w.watch_uploads()
+        .Idle | .Restart => {}
+        .Cache => { w.arm(.Cache, 600 * SEC); w.cache_due = true }
+    }
+}
+
+fn Space.tickle(mut w: Space) { let n = w.next; w.next += 1; w.ws("{\"id\":$n,\"type\":\"tickle\"}") }
+
+fn chat_of(e: std.json.DocNode) -> str {
+    let .Some(c) = e.get("channel") else { return txt_max(e, "channel_id", 64) }
+    if c.is_object() { txt_max(c, "id", 64) } else { clip(c.as_str() ?? "", 64) }
+}
+
+fn Space.event(mut w: Space, e: std.json.DocNode) {
+    if w.phase == .Expired || w.me.is_empty() { return }
+    let t = txt_max(e, "type", 80)
+    let chat = chat_of(e)
+    w.mark("event $t")
+    match t {
+        "hello" => w.subscribe()
+        "goodbye" => w.out.push("{\"op\":\"ws_close\"}")
+        "message" => w.on_live(e, chat)
+        "reaction_added" => w.on_reaction(e, true)
+        "reaction_removed" => w.on_reaction(e, false)
+        "presence_change" => {
+            let p: model.Presence = if txt(e, "presence") == "active" { .Active } else { .Away }
+            let who = ids_of(e, "users", 1000)
+            if who.is_empty() { who.push(txt_max(e, "user", 64)) }
+            for id in who {
+                if id == w.me { w.tell(.MyPresence(p)) }
+                w.tell(.Presence { person: id.clone(), presence: p, last_seen: 0 })
+            }
+        }
+        "manual_presence_change" => {
+            w.away = txt(e, "presence") == "away"
+            w.tell(.MyPresence(if w.away { .Away } else { .Active }))
+            w.later("users.getPresence", Args.new(), .MyPresence)
+            w.later("dnd.info", Args.new(), .MyDnd)
+        }
+        "user_typing" => {
+            let who = txt_max(e, "user", 64)
+            if who != w.me && !who.is_empty() {
+                let name = if w.people.get_view(who) is .Some(p) { p.shown() } else { "" }
+                w.tell(.Typing { chat, root: txt_max(e, "thread_ts", 40), person: who, name, state: .Writing })
+            }
+        }
+        "channel_marked" | "group_marked" | "im_marked" | "mpim_marked" => w.on_marked(e, chat)
+        "badge_counts_updated" => w.arm(.Counts, 400 * MS)
+        "thread_marked" | "thread_subscribed" | "thread_unsubscribed" | "update_thread_state" => w.on_thread_state(e, t)
+        "dnd_updated" => if e.get("dnd_status") is .Some(d) { w.on_dnd(.None, d) } else { w.later("dnd.info", Args.new(), .MyDnd) }
+        "dnd_updated_user" => if e.get("dnd_status") is .Some(d) { w.on_dnd_of(txt_max(e, "user", 64), d) }
+        "pref_change" => w.on_pref(e)
+        "search_frecency" => if txt(e, "value") == "updated" { w.arm(.EmojiUse, 2 * SEC) }
+        "team_pref_change" => if txt(e, "name") == "admin_customized_quick_reactions" { w.admin_quick = ids_of(e, "value", 3); w.tell_prefs() }
+        "channel_joined" | "group_joined" | "im_created" | "mpim_joined" => {
+            if e.get("channel") is .Some(c) {
+                if c.is_object() {
+                    let _ = w.take_conv(c, true)
+                    if t == "im_created" { w.set_open(chat, true) }
+                    w.arm(.PresenceSub, 500 * MS)
+                    return
+                }
+            }
+            w.adopt(chat)
+        }
+        "channel_created" => if e.get("channel") is .Some(c) { if c.is_object() && !w.convs.contains(chat) { let _ = w.take_conv(c, false) } }
+        "im_open" | "mpim_open" | "group_open" => if w.convs.contains(chat) { w.set_open(chat, true) } else { w.adopt(chat) }
+        "im_close" | "mpim_close" | "group_close" => w.set_open(chat, false)
+        "channel_left" | "group_left" => w.on_left(chat)
+        "channel_rename" | "group_rename" => if e.get("channel") is .Some(c) { let n = txt_max(c, "name", 200); if !n.is_empty() { w.change_conv(chat, .Name(n)) } }
+        "channel_archive" | "group_archive" => w.on_retired(chat, true)
+        "channel_unarchive" | "group_unarchive" => w.on_retired(chat, false)
+        "channel_deleted" | "group_deleted" => w.forget(chat)
+        "user_change" | "user_status_changed" | "user_profile_changed" | "team_join" => if e.get("user") is .Some(u) { if w.take_person(u) is .Some(p) { w.tell(.People([p])) } }
+        "user_invalidated" => {
+            let id = if e.get("user") is .Some(u) { if u.is_object() { txt_max(u, "id", 64) } else { clip(u.as_str() ?? "", 64) } } else { "" }
+            if !id.is_empty() { w.later("users.info", Args.new().put("user", id), .Person { id, req: model.RequestId {} }) }
+        }
+        "emoji_changed" => w.rearm(.Emoji, 2 * SEC)
+        "star_added" | "star_removed" => w.arm(.Sections, 800 * MS)
+        "pin_added" | "pin_removed" => if !chat.is_empty() { w.on_pinned(e, chat, t == "pin_added") }
+        "view_opened" | "dialog_opened" => if w.acted_at > 0 && w.mono - w.acted_at < 15 * SEC { w.acted_at = 0; let a = w.acted.clone(); w.tell(.OpenOutside { chat: a.0.clone(), id: a.1.clone() }) }
+        "subteam_self_added" => { let g = txt_max(e, "subteam_id", 64); if !g.is_empty() && !w.my_groups.contains(g) { w.my_groups.push(g) } }
+        "subteam_self_removed" => { let g = txt(e, "subteam_id"); w.my_groups.retain { x => x != g } }
+        _ => if t.starts_with("channel_section") { w.arm(.Sections, 800 * MS) }
+    }
+}
+
+fn Space.adopt(mut w: Space, chat: str) {
+    if chat.is_empty() || (w.cool.lookup("adopt/$chat") ?? 0) > w.mono { return }
+    w.cool.insert("adopt/$chat", w.mono + 10 * SEC)
+    w.later("conversations.info", Args.new().put("channel", chat).yes("include_num_members", true), .Conv { chat: chat.clone(), look: .None })
+}
+
+fn Space.set_open(mut w: Space, chat: str, on: bool) {
+    if on { let _ = w.open_ids.insert(chat.clone()) } else { let _ = w.open_ids.remove(chat) }
+    if w.convs.get_view(chat) is .Some(c) { if c.chat.open == on { return } }
+    w.change_conv(chat, .Open(on))
+    w.arm(.PresenceSub, 500 * MS)
+}
+
+fn Space.on_left(mut w: Space, chat: str) {
+    let .Some(c) = w.convs.lookup(chat) else { return }
+    if c.chat.kind != .Channel { w.forget(chat); return }
+    w.fronts.retain { o => o.chat != chat }
+    w.change_conv(chat, .Membership(.Known))
+    w.change_conv(chat, .Access(.Read(.Preview)))
+}
+
+fn Space.on_retired(mut w: Space, chat: str, on: bool) {
+    w.change_conv(chat, .Shelf(if on { .Retired } else { .Active }))
+    let member = if w.convs.get_view(chat) is .Some(c) { c.chat.membership == .Member } else { false }
+    w.change_conv(chat, .Access(if on { .Read(.Retired) } else if member { .Write } else { .Read(.Preview) }))
+}
+
+fn Space.on_marked(mut w: Space, e: std.json.DocNode, chat: str) {
+    let .Some(c) = w.convs.lookup(chat) else { return }
+    let ts = txt_max(e, "ts", 40)
+    c.last_read = ts.clone()
+    let direct = c.chat.kind.is_direct()
+    let any = if e.get("unread_count_display").is_some() { num(e, "unread_count_display") > 0 } else { at_of(c.latest) > at_of(ts) }
+    let said = if e.get("mention_count_display").is_some() { count(e, "mention_count_display") } else if any { c.chat.unread.mentions ?? 0 } else { 0 }
+    let u = model.Unread { any, count: if direct { std.num.max(said, if any { 1 } else { 0 }) } else { 0 }, mentions: .Some(said), read_to: at_of(ts), latest: at_of(c.latest) }
+    c.chat.unread = u
+    let _ = w.put_conv(move c)
+    w.tell(.Chat { id: chat.clone(), field: .Unread(u) })
+    w.arm(.Counts, 400 * MS)
+}
+
+fn Space.on_thread_state(mut w: Space, e: std.json.DocNode, t: str) {
+    if e.get("subscription") is .Some(s) {
+        let chat = txt_max(s, "channel", 64)
+        let root = txt_max(s, "thread_ts", 40)
+        if !chat.is_empty() && !root.is_empty() {
+            let followed = t != "thread_unsubscribed" && (s.get("active").is_none() || flag(s, "active"))
+            w.tell(.ThreadState { chat, root, followed, read_to: at_of(txt(s, "last_read")), unread: 0, mentions: 0 })
+        }
+    }
+    w.arm(.Counts, 400 * MS)
+    w.arm(.Threads, 800 * MS)
+}
+
+fn Space.on_pref(mut w: Space, e: std.json.DocNode) {
+    let name = txt_max(e, "name", 200)
+    match name {
+        "all_notifications_prefs" | "muted_channels" | "highlight_words" => w.arm(.Prefs, 400 * MS)
+        "sidebar_behavior" => { w.behavior = txt_max(e, "value", 100); w.tell_prefs(); w.tell_sections() }
+        "channel_sections" => { w.section_prefs = txt_max(e, "value", 200000); w.tell_sections() }
+        "enable_slackbot_view" => { w.prefs.hide_slackbot = is_on(e, "value"); w.redress(); w.tell_prefs() }
+        "show_sidebar_avatars" => { w.prefs.dm_photos = is_on(e, "value"); w.tell_prefs() }
+        "emoji_use" | "frecency" => w.arm(.EmojiUse, 2 * SEC)
+        _ => if name.starts_with("user_customized_quick_reactions") || name == "preferred_skin_tone" {
+            let v = txt_max(e, "value", 200)
+            if v.is_empty() { v = if is_on(e, "value") { "1" } else { "0" } }
+            w.quick.insert(name, v)
+            w.tell_prefs()
+        }
+    }
+}
+
+fn Space.on_reaction(mut w: Space, e: std.json.DocNode, on: bool) {
+    let .Some(item) = e.get("item") else { return }
+    if txt(item, "type") != "message" { return }
+    let chat = txt_max(item, "channel", 64)
+    let ts = txt_max(item, "ts", 40)
+    let who = txt_max(e, "user", 64)
+    let name = txt_max(e, "reaction", 128)
+    if chat.is_empty() || ts.is_empty() || name.is_empty() { return }
+    w.tell(.React { chat: chat.clone(), id: ts.clone(), emoji: w.emoji(name), person: who.clone(), mine: who == w.me, on })
+    w.meet_one(who)
+    if !on || who == w.me { return }
+    let owner = txt(e, "item_user")
+    if owner == w.me { w.reacted(chat, ts, name, who) } else if owner.is_empty() {
+        w.later("reactions.get", Args.new().put("channel", chat).put("timestamp", ts), .MineReacted { chat: chat.clone(), ts: ts.clone(), name, who })
+    }
+}
+
+fn Space.reacted(mut w: Space, chat: str, ts: str, name: str, who: str) {
+    let key = "$chat/$ts"
+    let text = if w.memory.get_view(key) is .Some(m) { m.plain.clone() } else { "" }
+    let root = if w.traces.get_view(key) is .Some(t) { t.root.clone() } else { "" }
+    let emoji = w.emoji(name)
+    w.tell(.ReactedToMe { chat: chat.clone(), id: ts.clone(), root, emoji: emoji.clone(), person: who.clone(), text: text.clone(), at: w.now })
+    let item = model.FeedItem { id: "$key/$name/$who", at: w.now, entry: .Reaction { chat: chat.clone(), msg_id: ts.clone(), person: who.clone(), emoji, text } }
+    w.tell(.FeedItem { kind: .Reactions, item })
+    w.stale_activity()
+}
+
+fn Space.stale_activity(mut w: Space) {
+    let kinds = [k.clone() for k in w.feeds.items_view() if k is .Activity { .. }]
+    for k in kinds { w.tell(.FeedStale(k.clone())) }
+}
+
+fn Space.on_pinned(mut w: Space, e: std.json.DocNode, chat: str, on: bool) {
+    if e.get("item") is .Some(i) {
+        let ts = if i.get("message") is .Some(m) { txt_max(m, "ts", 40) } else { txt_max(i, "ts", 40) }
+        if !ts.is_empty() { w.tell(.Patch { chat: chat.clone(), ids: [ts], field: .Pinned { on, by: if on { txt_max(e, "user", 64) } else { "" } } }) }
+    }
+    w.later("pins.list", Args.new().put("channel", chat), .Pins { chat: chat.clone(), req: model.RequestId {} })
+}
+
+fn Space.on_live(mut w: Space, e: std.json.DocNode, chat: str) {
+    if chat.is_empty() { return }
+    match txt(e, "subtype") {
+        "message_changed" => {
+            let .Some(n) = e.get("message") else { return }
+            if txt(n, "ts").is_empty() { return }
+            let key = "$chat/${txt(n, "ts")}"
+            let hidden = if w.traces.get_view(key) is .Some(t) { t.ephemeral } else { false }
+            let m = w.message(n, chat)
+            m.ephemeral = m.ephemeral || hidden
+            w.live(m)
+            w.tell(.Message { msg: move m, fresh: false })
+        }
+        "message_deleted" => w.on_deleted(chat, txt_max(e, "deleted_ts", 40))
+        "message_replied" => {
+            let .Some(n) = e.get("message") else { return }
+            let ts = txt_max(n, "ts", 40)
+            let r = model.Replies { count: count(n, "reply_count"), people: ids_of(n, "reply_users", 20), people_count: count(n, "reply_users_count"), latest: at_of(txt(n, "latest_reply")), followed: flag(n, "subscribed"), read_to: at_of(txt(n, "last_read")) }
+            if !ts.is_empty() && r.count > 0 { w.tell(.Patch { chat: chat.clone(), ids: [ts], field: .Replies(.Some(r)) }) }
+        }
+        _ => {
+            if !w.convs.contains(chat) { w.adopt(chat); return }
+            w.arrived(e, chat, true)
+        }
+    }
+}
+
+/// A message written now, from the socket or from a check after an outage.
+fn Space.arrived(mut w: Space, n: std.json.DocNode, chat: str, fresh: bool) {
+    let m = w.message(n, chat)
+    if m.key.id.is_empty() { m.key.id = "eph:${ts_of(w.now)}-${w.next}"; m.at = w.now; m.ephemeral = true; w.next += 1 }
+    w.meet([m.clone()])
+    w.live(m)
+    if m.mine { w.claim(m) }
+    let main = m.root.is_empty() || m.broadcast
+    if main && !m.ephemeral {
+        if w.convs.lookup(chat) is .Some(c) {
+            if m.at > at_of(c.latest) { c.latest = m.key.id.clone() }
+            if !m.silent { c.chat.at = std.num.max(c.chat.at, m.at) }
+            if c.chat.kind.is_direct() { c.chat.open = true }
+            let _ = w.put_conv(move c)
+        }
+    }
+    let who = m.author.id.clone()
+    let quiet = m.silent
+    let reply = !m.root.is_empty()
+    for b in m.body {
+        if b is .System(s) {
+            match s.kind {
+                .Topic => w.change_conv(chat, .Topic(w.rich(txt_max(n, "topic", 4000))))
+                .Purpose => w.change_conv(chat, .Purpose(w.rich(txt_max(n, "purpose", 4000))))
+                .Renamed => if !s.text.is_empty() { w.change_conv(chat, .Name(s.text.clone())) }
+                .MadePrivate => w.change_conv(chat, .Kind(.PrivateChannel))
+                .MadePublic => w.change_conv(chat, .Kind(.Channel))
+                .Joined | .Added => w.count_members(chat, true)
+                .Left => w.count_members(chat, false)
+                _ => {}
+            }
+        }
+    }
+    w.tell(.Message { msg: move m, fresh })
+    if who != w.me && !quiet { w.stale_activity() }
+    if reply { w.arm(.Threads, 800 * MS) }
+    w.arm(.Counts, 400 * MS)
+}
+
+fn Space.count_members(mut w: Space, chat: str, more: bool) {
+    let n = if w.convs.get_view(chat) is .Some(c) { c.chat.members } else { 0 }
+    if n > 0 { w.change_conv(chat, .Members(if more { n + 1 } else { n - 1 })) }
+}
+
+/// Remembers a live message: a page asked before it does not have it.
+fn Space.live(mut w: Space, m: model.Message) {
+    let x = Live { seq: w.seq, chat: m.key.chat.id.clone(), root: m.root.clone(), msg: m.clone() }
+    if w.lives.len() < 300 { w.lives.push(move x) } else { w.lives[w.live_at % 300] = move x }
+    w.live_at += 1
+    for o in mut w.fronts {
+        if o.chat == m.key.chat.id && (o.root == m.root || (o.root.is_empty() && m.broadcast)) && !m.ephemeral && at_of(m.key.id) > at_of(o.newest) { o.newest = m.key.id.clone() }
+    }
+}
+
+fn Space.on_deleted(mut w: Space, chat: str, ts: str) {
+    if ts.is_empty() { return }
+    let key = "$chat/$ts"
+    w.lives.retain { x => x.chat != chat || x.msg.key.id != ts }
+    if w.graves.len() >= 200 { w.graves.drop_front(100) }
+    w.graves.push((w.seq, key.clone()))
+    let root = if w.traces.get_view(key) is .Some(t) { t.root.clone() } else { "" }
+    if w.memory.lookup(key) is .Some(m) {
+        let answered = if m.replies is .Some(r) { r.count > 0 } else { false }
+        if answered {
+            m.kind = .Deleted
+            m.body = [.Deleted]
+            m.plain = ""
+            w.tell(.Message { msg: move m, fresh: false })
+            w.arm(.Counts, 400 * MS)
+            return
+        }
+    }
+    let _ = w.memory.remove(key)
+    w.tell(.Removed { chat: chat.clone(), ids: [ts.clone()], why: .Deleted })
+    if !root.is_empty() { w.arm(.Threads, 800 * MS); w.later("reactions.get", Args.new().put("channel", chat).put("timestamp", root), .Resync { chat: chat.clone(), ts: root.clone() }) }
+    w.arm(.Counts, 400 * MS)
+}

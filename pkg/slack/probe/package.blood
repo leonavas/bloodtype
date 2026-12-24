@@ -1,0 +1,11 @@
+Package {
+    name: "slack.probe"
+    entry: "slack.probe.main"
+    caps: [.Env, .Fs, .Clock, .Stdio]
+    deps: [
+        Dep { name: "slack", allow_ffi: true, caps: [.Env, .Fs, .Clock] }
+        Dep { name: "store" }
+        Dep { name: "model" }
+        Dep { name: "native", allow_ffi: true }
+    ]
+}

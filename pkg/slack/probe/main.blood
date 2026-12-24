@@ -1,0 +1,133 @@
+/// Runs the Slack adapter against helpers/demo, without a window, and prints what the store has.
+///   slack.probe <folder> show <seconds>       the state after a while
+///   slack.probe <folder> commands             every command, one by one, with its outcome
+///   slack.probe <folder> events <seconds>     what came by the socket
+///   slack.probe <folder> faults <seconds>     few commands around what the script breaks
+///   slack.probe <folder> login                a token, then the window, then sign out
+/// The scenario and the faults come from BLOODY_DEMO_SCRIPT and the other variables of the demo.
+namespace slack.probe
+
+struct World { hub: slack.Hub, store: store.Store, ids: Vec<model.AccountId>, answers: Map<u64, str>, twice: u32, ticks: u32, notes: Vec<str> }
+
+fn println(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$s\n") ?? {} }
+
+fn mono() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
+fn World.now(w: World) -> i64 needs { std.sys.Clock } { let _ = w; std.sys.Clock.wall().ns / 1000 }
+
+fn World.new(dir: str, root: str) -> World needs { native.Sys, std.sys.Fs, std.sys.Clock } {
+    for d in ["config", "data", "cache", "run"] { std.sys.Fs.make_dir_all("$dir/$d/bloody-chat-demo") ?? {} }
+    let s = slack.Setup { demo: true, config: "$dir/config/bloody-chat-demo", data: "$dir/data/bloody-chat-demo", cache: "$dir/cache/bloody-chat-demo", runtime: "$dir/run/bloody-chat-demo", helpers: "$root/helpers", lang: "en" }
+    World { hub: slack.Hub.new(s), store: store.Store.new(std.sys.Clock.wall().ns / 1000), ids: [], answers: Map.new(), twice: 0, ticks: 0, notes: [] }
+}
+
+fn World.step(mut w: World) needs { native.Sys, std.sys.Fs, std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.Duration { ns: 3000000 })
+    let now = w.now()
+    for fd in w.hub.fds() { w.hub.ready(fd, now, mono()) }
+    let due = w.hub.deadline()
+    if due > 0 && due <= mono() { w.ticks += 1; w.hub.tick(now, mono()) }
+    for a in w.hub.found() {
+        let id = w.store.add_account(.Slack, a.0, model.Caps.slack())
+        w.ids.push(id)
+        w.hub.add(id, a.0)
+    }
+    w.store.tick(now)
+    for e in w.hub.take() {
+        if e.event is .Conn(c) { w.notes.push("${e.account.n} $c") }
+        if w.store.apply(e.clone()) is .Some(s) {
+            if s.outcome is .Progress { .. } { continue }
+            if w.answers.contains(s.request.n) { w.twice += 1 }
+            w.answers.insert(s.request.n, short("${s.outcome}"))
+        }
+    }
+}
+
+fn short(s: str) -> str { let one = s.replace("\n", " "); one[0..one.floor_char_boundary(std.num.min(one.len(), 150))].clone() }
+
+fn World.run(mut w: World, secs: u64) needs { native.Sys, std.sys.Fs, std.sys.Clock } {
+    let end = mono() + secs * 1000000000
+    while mono() < end { w.step() }
+}
+fn World.live(w: World) -> bool { if w.ids.len() < 2 { return false }; for i in w.ids { if !(w.store.account(i).conn is .Ready) { return false } }; true }
+fn World.until_live(mut w: World, secs: u64) needs { native.Sys, std.sys.Fs, std.sys.Clock } {
+    let end = mono() + secs * 1000000000
+    while mono() < end && !w.live() { w.step() }
+}
+
+fn World.ask(mut w: World, name: str, move c: model.Command, secs: u64) -> str needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let r = w.store.issue(w.ids[0], move c)
+    let n = r.id.n
+    w.hub.send(move r, w.now(), mono())
+    let end = mono() + secs * 1000000000
+    while mono() < end && !w.answers.contains(n) { w.step() }
+    let got = w.answers.lookup(n) ?? "NO ANSWER"
+    println("$name: $got")
+    got
+}
+
+fn World.show(w: World) needs { std.sys.Stdio } {
+    let s = w.store
+    for id in w.ids {
+        let a = s.account(id)
+        let b = s.badge(id)
+        println("== ${a.info.name} (${a.info.detail}) ${a.conn} badge $b threads ${a.threads_unread}/${a.threads_mentions} activity ${a.activity_unread} emoji ${a.emoji.len()} slash ${a.slash.len()} sections ${a.sections.len()}")
+    }
+}
+
+fn World.inbox(mut w: World) needs { std.sys.Stdio } {
+    let box = w.store.open_inbox(store.Filter {})
+    let n: u32 = 0
+    for slot in w.store.inbox(box).to_vec() {
+        n += 1
+        if n > 25 { continue }
+        let c = w.store.chats[slot].chat
+        println("  ${c.key.account.n} ${w.store.chat_name(slot)} [${c.kind}] unread ${c.unread.any}/${c.unread.count}/${c.unread.mentions ?? 0} mute ${c.mute} | ${short(c.last.text)}")
+    }
+    println("  inbox rows $n")
+}
+
+fn World.place(w: World, place: model.Place) needs { std.sys.Stdio } {
+    let .Some(l) = w.store.line(place) else { println("  no timeline for ${place.chat.id}"); return }
+    let rows = w.store.rows(l)
+    println("== ${place.chat.id} ${place.root} rows ${rows.len()}")
+    let slots: Vec<u64> = []
+    for r in rows { for m in w.store.row_messages(l, r) { slots.push(m) } }
+    let from = if slots.len() > 12 { slots.len() - 12 } else { 0 }
+    println("  messages ${slots.len()}")
+    for i in from..slots.len() { let m = w.store.message(slots[i]); println("  ${m.key.id} ${w.store.author_name(m)} [${m.kind}] ${m.delivery} ${short(m.plain)}") }
+}
+
+pub fn main() -> u8 {
+    provide { native.Sys, std.sys.Host } { probe() }
+}
+
+fn probe() -> u8 needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let dir = std.sys.Env.arg(0) ?? ""
+    let mode = std.sys.Env.arg(1) ?? "show"
+    let secs = (std.num.parse_i64(std.sys.Env.arg(2) ?? "8") ?? 8).to_u64()
+    if !dir.starts_with("/tmp/") { println("the folder must be in /tmp"); return 2 }
+    let w = World.new(dir, std.sys.Env.var("BLOODY_ROOT") ?? ".")
+    let start = mono()
+    w.until_live(15)
+    println("live ${w.live()} after ${(mono() - start) / 1000000} ms")
+    match mode {
+        "commands" => w.commands()
+        "login" => w.login()
+        "faults" => w.faults(secs)
+        _ => {
+            let general = model.ChatKey.new(w.ids[0], "C0GENERAL")
+            let _ = w.ask("open", .Open(general.place()), 10)
+            w.run(secs)
+            w.show()
+            w.inbox()
+            w.place(general.place())
+        }
+    }
+    println("answers ${w.answers.len()} twice ${w.twice} ticks ${w.ticks} waiting ${w.hub.waiting()}")
+    for n in w.notes { println("conn $n") }
+    let line = ""
+    for t in w.hub.tally() { line.push("${t.0}=${t.1}; ") }
+    println("tally $line")
+    w.hub.close()
+    0
+}

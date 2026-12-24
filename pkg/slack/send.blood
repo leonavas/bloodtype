@@ -1,0 +1,398 @@
+namespace slack
+
+@derive(Copy, Eq) enum Step { Uploading, Ready, Posting, Checking, Landing, Failed, Unsure }
+
+struct Part { file: model.Upload, data: str = "", snippet: str = "", id: str = "", call: u64 = 0, left: bool = true }
+
+/// One message on its way out. It stays here until it is in the chat, or dropped by the user.
+struct Parcel {
+    local: str
+    req: model.RequestId
+    chat: str
+    root: str
+    broadcast: bool
+    emote: bool
+    text: str
+    blocks: str
+    token: str
+    step: Step
+    parts: Vec<Part> = []
+    since: i64 = 0
+    due: u64 = 0
+    polled: u64 = 0
+    unsure: bool = false
+}
+
+/// What waits in one chat or thread, in order. Only the first one is being posted.
+struct Queue { line: Vec<str> = [] }
+
+fn line_key(chat: str, root: str) -> str { "$chat/$root" }
+
+/// `client_msg_id` of a local message. Slack gives it back in the event and in the history.
+fn Space.new_token(w: Space, local: str) -> str {
+    let h = std.crypto.md5(std.bytes.of_str("${w.team}/$local/${w.now}/${w.mono}"))
+    let hex = hex_of(h)
+    "${hex[0..8]}-${hex[8..12]}-4${hex[13..16]}-a${hex[17..20]}-${hex[20..32]}"
+}
+fn hex_of(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for b in bytes { let h = (b / 16).to_u64(); let l = (b % 16).to_u64(); out.push(digits[h..h + 1]); out.push(digits[l..l + 1]) }
+    out
+}
+
+fn Space.send_out(mut w: Space, req: model.RequestId, o: model.Outgoing, local: str) {
+    let made = w.outgoing(o.text)
+    let parts = [Part { file: f.clone() } for f in o.files]
+    if parts.is_empty() && o.text.is_blank() { w.refuse(req, "no_text"); return }
+    let p = Parcel { local: local.clone(), req, chat: o.place.chat.id.clone(), root: o.place.root.clone(), broadcast: o.broadcast, emote: o.emote, text: made.0.clone(), blocks: made.1.clone(), token: "", step: if parts.is_empty() { .Ready } else { .Uploading }, parts }
+    w.enqueue(move p)
+}
+
+fn Space.enqueue(mut w: Space, move p: Parcel) {
+    let local = p.local.clone()
+    let key = line_key(p.chat, p.root)
+    p.token = w.new_token(local)
+    w.sent.insert(p.token.clone(), local.clone())
+    let files = !p.parts.is_empty()
+    w.kept.insert(local.clone(), move p)
+    w.join_line(key, local)
+    if files { w.upload(local) }
+    w.advance(key)
+}
+fn Space.join_line(mut w: Space, key: str, local: str) {
+    let q = w.queues.remove(key) ?? Queue {}
+    if !q.line.contains(local) { q.line.push(local.clone()) }
+    w.queues.insert(key.clone(), move q)
+}
+
+/// Text sent by a command, without a local message in the store.
+fn Space.say(mut w: Space, req: model.RequestId, chat: str, root: str, text: str, blocks: str) {
+    let n = w.next
+    w.next += 1
+    w.enqueue(Parcel { local: "own:$n", req, chat: chat.clone(), root: root.clone(), broadcast: false, emote: false, text: text.clone(), blocks: blocks.clone(), token: "", step: .Ready })
+}
+
+fn Space.advance(mut w: Space, key: str) {
+    let .Some(q) = w.queues.get_view(key) else { return }
+    if q.line.is_empty() { let _ = w.queues.remove(key); return }
+    let local = q.line[0].clone()
+    let .Some(p) = w.kept.remove(local) else { w.leave_line(key, local); return }
+    if p.step == .Ready { w.post(mut p) }
+    w.kept.insert(local, move p)
+}
+fn Space.leave_line(mut w: Space, key: str, local: str) {
+    let .Some(q) = w.queues.remove(key) else { return }
+    q.line.retain { x => x != local }
+    if q.line.is_empty() { return }
+    w.queues.insert(key.clone(), move q)
+    w.advance(key)
+}
+
+fn Space.post(mut w: Space, mut p: Parcel) {
+    p.since = w.now
+    p.step = .Posting
+    if !p.parts.is_empty() {
+        let list: Vec<str> = []
+        for x in p.parts { if !x.id.is_empty() { list.push(Args.new().put("id", x.id).put("title", if x.file.caption.is_empty() { file_name(x.file) } else { x.file.caption }).done()) } }
+        for x in p.parts { if !x.id.is_empty() { w.uploads.insert(x.id.clone(), p.local.clone()) } }
+        w.call("files.completeUploadExternal", Args.new().put("files", "[${std.text.join(list, ",")}]").put("channel_id", p.chat).opt("initial_comment", p.text).opt("thread_ts", p.root), .UploadDone { key: p.local.clone() })
+        return
+    }
+    if p.emote && p.root.is_empty() { w.call("chat.meMessage", Args.new().put("channel", p.chat).put("text", p.text), .Posted { key: p.local.clone() }); return }
+    let a = Args.new().put("channel", p.chat).put("text", if p.emote { "_${p.text}_" } else { p.text }).opt("blocks", p.blocks).opt("thread_ts", p.root).put("client_msg_id", p.token)
+    if p.broadcast && !p.root.is_empty() { a = Args.yes(move a, "reply_broadcast", true) }
+    w.call("chat.postMessage", move a, .Posted { key: p.local.clone() })
+}
+
+fn Space.on_posted(mut w: Space, local: str, fault: Option<Fault>, b: std.json.DocNode) {
+    let .Some(p) = w.kept.remove(local) else { return }
+    if p.step != .Posting { w.kept.insert(local.clone(), move p); return }
+    if fault is .Some(f) {
+        if !p.blocks.is_empty() && (f.code == "invalid_blocks" || f.code == "invalid_blocks_format" || f.code == "invalid_arguments") {
+            p.blocks = ""
+            w.post(mut p)
+            w.kept.insert(local.clone(), move p)
+            return
+        }
+        if f.kind == .Unknown { p.step = .Checking; w.check(p); w.kept.insert(local.clone(), move p); return }
+        w.give_up(move p, f)
+        return
+    }
+    let ts = txt_max(b, "ts", 40)
+    let got = b.get("message")
+    let emote = p.emote
+    let chat = p.chat.clone()
+    w.landed(move p, ts)
+    if got is .Some(n) {
+        let m = w.message(n, chat)
+        if m.key.id.is_empty() { m.key.id = ts.clone(); m.at = at_of(ts) }
+        m.mine = true
+        m.local = local.clone()
+        w.live(m)
+        w.tell(.Message { msg: move m, fresh: false })
+    }
+    if emote || got.is_none() { w.load_newest(chat, model.RequestId {}, "") }
+}
+
+/// The message is in the chat: ends its command and lets the next one go.
+fn Space.landed(mut w: Space, move p: Parcel, ts: str) {
+    w.drop_files(p)
+    if !ts.is_empty() && p.local.starts_with("local:") { w.tell(.Sent { chat: p.chat.clone(), local: p.local.clone(), id: ts.clone(), at: at_of(ts) }) }
+    w.done(p.req)
+    if w.sent.len() > 400 { let old = w.sent.keys_view()[0].clone(); let _ = w.sent.remove(old) }
+    if w.uploads.len() > 400 { let old = w.uploads.keys_view()[0].clone(); let _ = w.uploads.remove(old) }
+    w.leave_line(line_key(p.chat, p.root), p.local)
+}
+
+/// A failed message leaves the queue but stays here, for another try.
+fn Space.give_up(mut w: Space, move p: Parcel, f: Fault) {
+    let key = line_key(p.chat, p.root)
+    let local = p.local.clone()
+    p.step = if f.kind == .Unknown { .Unsure } else { .Failed }
+    p.unsure = f.kind == .Unknown
+    w.fault(p.req, f)
+    p.req = model.RequestId {}
+    if local.starts_with("local:") { w.kept.insert(local.clone(), move p) } else { w.drop_files(p) }
+    w.leave_line(key, local)
+}
+
+/// The echo of the socket can come before the answer, or in place of a lost one.
+fn Space.claim(mut w: Space, m: model.Message) {
+    if m.local.is_empty() { return }
+    let .Some(p) = w.kept.remove(m.local) else { return }
+    if p.step == .Ready || p.step == .Uploading { w.kept.insert(m.local.clone(), move p); return }
+    w.landed(move p, m.key.id)
+}
+
+/// After a lost answer: looks for the message before anybody sends it again.
+fn Space.check(mut w: Space, p: Parcel) {
+    let job = Job.Check { key: p.local.clone() }
+    if p.root.is_empty() { w.call("conversations.history", Args.new().put("channel", p.chat).put("oldest", ts_of(p.since - 120 * model.SECOND)).int("limit", 100), move job) }
+    else { w.call("conversations.replies", Args.new().put("channel", p.chat).put("ts", p.root).put("oldest", ts_of(p.since - 120 * model.SECOND)).int("limit", 200), move job) }
+}
+
+fn Space.on_check(mut w: Space, local: str, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_none() {
+        if w.kept.get_view(local) is .Some(p) {
+            let chat = p.chat.clone()
+            for m in w.messages(b, chat) {
+                if m.local != local { continue }
+                w.claim(m)
+                w.tell(.Message { msg: m.clone(), fresh: false })
+                return
+            }
+        }
+    }
+    let .Some(p) = w.kept.remove(local) else { return }
+    if p.step != .Checking { w.kept.insert(local.clone(), move p); return }
+    if p.unsure && fault.is_none() {
+        p.unsure = false
+        p.step = .Ready
+        let key = line_key(p.chat, p.root)
+        w.kept.insert(local.clone(), move p)
+        w.advance(key)
+        return
+    }
+    w.give_up(move p, Fault { kind: .Unknown, code: "uncertain" })
+}
+
+fn Space.retry(mut w: Space, req: model.RequestId, local: str) {
+    let .Some(p) = w.kept.remove(local) else { w.refuse(req, "message_not_found"); return }
+    if p.step != .Failed && p.step != .Unsure { w.kept.insert(local.clone(), move p); w.refuse(req, "still_sending"); return }
+    p.req = req
+    let key = line_key(p.chat, p.root)
+    let missing = p.parts.any({ x => x.id.is_empty() })
+    if p.unsure && p.parts.is_empty() && !p.emote { p.step = .Checking; w.check(p) } else { p.step = if missing { .Uploading } else { .Ready } }
+    w.kept.insert(local.clone(), move p)
+    w.join_line(key, local)
+    if missing { w.upload(local) }
+    w.advance(key)
+}
+
+fn Space.discard(mut w: Space, req: model.RequestId, local: str) {
+    if w.kept.get_view(local) is .Some(p) { if p.step != .Failed && p.step != .Unsure { w.refuse(req, "still_sending"); return } }
+    if w.kept.remove(local) is .Some(p) { w.drop_files(p) }
+    w.done(req)
+}
+
+fn Space.drop_files(mut w: Space, p: Parcel) { for x in p.parts { if x.file.temp && !x.file.path.is_empty() { w.unlink.push(x.file.path.clone()) } } }
+
+fn file_name(f: model.Upload) -> str {
+    let n = if f.name.is_empty() { f.path[(std.text.rfind(f.path, "/") ?? 0)..f.path.len()].clone().replace("/", "") } else { f.name.clone() }
+    if n.is_empty() { "file" } else { n }
+}
+
+/// Asks for a place for each file that has none yet.
+fn Space.upload(mut w: Space, local: str) {
+    let .Some(p) = w.kept.remove(local) else { return }
+    for i in 0..p.parts.len() {
+        if !p.parts[i].id.is_empty() { p.parts[i].left = false; continue }
+        p.parts[i].left = true
+        let x = p.parts[i]
+        let a = Args.new().put("filename", file_name(x.file)).int("length", x.file.size.to_i64()).opt("snippet_type", x.snippet)
+        p.parts[i].call = w.send_call("files.getUploadURLExternal", a.done(), "", .UploadUrl { key: local.clone(), file: i.to_u32() }, false)
+    }
+    w.kept.insert(local.clone(), move p)
+}
+
+fn Space.on_upload_url(mut w: Space, local: str, file: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    let .Some(p) = w.kept.remove(local) else { return }
+    let i = file.to_u64()
+    let url = txt_max(b, "upload_url", 8000)
+    let id = txt_max(b, "file_id", 64)
+    if fault.is_some() || !url.starts_with("https://") || id.is_empty() {
+        w.kept.insert(local.clone(), move p)
+        w.uploaded(local, i, "", fault)
+        return
+    }
+    let x = p.parts[i]
+    let a = Args.new().put("url", url).yes("progress", true)
+    a = if x.data.is_empty() { Args.put(move a, "path", x.file.path) } else { Args.put(move a, "data", x.data) }
+    p.parts[i].call = w.op("post_file", move a, .UploadPut { key: local.clone(), file, id }, 120)
+    w.kept.insert(local.clone(), move p)
+}
+
+fn Space.uploaded(mut w: Space, local: str, i: u64, id: str, fault: Option<Fault>) {
+    let .Some(p) = w.kept.remove(local) else { return }
+    p.parts[i].left = false
+    p.parts[i].id = id.clone()
+    if p.parts.any({ x => x.left }) { w.kept.insert(local.clone(), move p); return }
+    if !p.parts.any({ x => !x.id.is_empty() }) {
+        w.give_up(move p, if fault is .Some(f) { if f.kind == .Unknown { Fault { kind: .Offline, code: "upload_failed", text: f.text.clone() } } else { f.clone() } } else { Fault { kind: .Refused, code: "upload_failed" } })
+        return
+    }
+    if p.parts.any({ x => x.id.is_empty() }) { w.tell(.Notice(model.Problem { kind: .Refused, code: "some_files_failed" })) }
+    p.step = .Ready
+    let key = line_key(p.chat, p.root)
+    w.kept.insert(local.clone(), move p)
+    w.advance(key)
+}
+
+fn Space.on_upload_done(mut w: Space, local: str, fault: Option<Fault>) {
+    let .Some(p) = w.kept.remove(local) else { return }
+    if fault is .Some(f) { if f.kind != .Unknown { w.give_up(move p, f); return } }
+    p.step = .Landing
+    p.due = w.mono + 60 * SEC
+    p.polled = w.mono
+    w.kept.insert(local.clone(), move p)
+    w.arm(.Uploads, SEC)
+}
+
+/// Slack posts the files a moment after it answers. The next message waits for them, but not for long.
+fn Space.watch_uploads(mut w: Space) {
+    let on = false
+    for local in w.kept.keys() {
+        let .Some(p) = w.kept.remove(local) else { continue }
+        if p.step != .Landing { w.kept.insert(local.clone(), move p); continue }
+        let key = line_key(p.chat, p.root)
+        if w.mono >= p.due { w.landed(move p, ""); continue }
+        on = true
+        let poll = w.mono - p.polled >= 5 * SEC
+        if poll { p.polled = w.mono }
+        let release = p.due - w.mono <= 50 * SEC
+        let place = (p.chat.clone(), p.root.clone())
+        w.kept.insert(local.clone(), move p)
+        if release { w.leave_line(key, local) }
+        if poll { w.reload(place.0, place.1) }
+    }
+    if on { w.arm(.Uploads, SEC) }
+}
+
+fn Space.reload(mut w: Space, chat: str, root: str) {
+    if root.is_empty() { w.load_newest(chat, model.RequestId {}, "") } else { w.load_thread(chat, root, .Newest, model.RequestId {}) }
+}
+
+fn Space.cancel_upload(mut w: Space, req: model.RequestId, local: str) {
+    let .Some(p) = w.kept.remove(local) else { w.done(req); return }
+    if p.step == .Posting || p.step == .Landing { w.kept.insert(local.clone(), move p); w.refuse(req, "too_late"); return }
+    for x in p.parts {
+        if x.call == 0 { continue }
+        if w.calls.remove(x.call).is_some() { w.out.push("{\"op\":\"cancel\",\"target\":${x.call}}") }
+    }
+    w.drop_files(p)
+    w.fault(p.req, Fault { kind: .Canceled, code: "canceled" })
+    w.done(req)
+    w.leave_line(line_key(p.chat, p.root), local)
+}
+
+/// Bytes of an upload or a download. It is alive, so it gets more time.
+fn Space.progress(mut w: Space, id: u64, got: u64, total: u64) {
+    let .Some(c) = w.calls.remove(id) else { return }
+    c.deadline = w.mono + 120 * SEC
+    match c.job {
+        .UploadPut { key, file, .. } => w.tell(.Upload { local: key.clone(), file, got, total })
+        .Got { id } => w.tell(.Fetch { id: id.clone(), state: .Loading { got, total } })
+        .SavedTo { req } => w.up.push(model.Envelope.answer(w.id, req, .Progress { got, total }))
+        _ => {}
+    }
+    w.calls.insert(id, move c)
+}
+
+const LOCAL_SLASH: [str; 11] = ["/shrug", "/me", "/away", "/active", "/status", "/dnd", "/topic", "/open", "/join", "/msg", "/dm"]
+
+fn Space.slash(mut w: Space, req: model.RequestId, place: model.Place, name: str, args: str) {
+    let chat = place.chat.id.clone()
+    let root = place.root.clone()
+    let text = args.trim()
+    let typed = std.text.lower(if name.starts_with("/") { name.clone() } else { "/$name" })
+    if !w.commands.is_empty() && !LOCAL_SLASH.any({ x => x == typed }) && !w.commands.any({ c => c.name == typed }) { w.refuse(req, "unknown_command"); return }
+    let first = text.find(" ") ?? text.len()
+    match typed {
+        "/shrug" => { w.say(req, chat, root, "${escape(text)} ¯\\_(ツ)_/¯".trim(), ""); return }
+        "/me" => if root.is_empty() {
+            if text.is_empty() { w.refuse(req, "no_text"); return }
+            w.call("chat.meMessage", Args.new().put("channel", chat).put("text", escape(text)), .Act { req, then: .Reload(chat) })
+            return
+        }
+        "/away" => { w.set_away(req, !w.away); return }
+        "/active" => { w.set_away(req, false); return }
+        "/status" => {
+            if text.is_empty() { w.refuse(req, "needs_status"); return }
+            let s = model.Status {}
+            if text.starts_with(":") && first > 2 && text[0..first].ends_with(":") { s.emoji = .Some(w.emoji(text[0..first].clone())); s.text = text[first..text.len()].clone().trim() } else if text != "clear" { s.text = text }
+            w.set_status(req, s)
+            return
+        }
+        "/dnd" => {
+            let a = std.text.lower(text)
+            for lead in ["for ", "por "] { if a.starts_with(lead) { a = a[4..a.len()].trim() } }
+            if a.is_empty() || " off end stop desligar parar ".contains(" $a ") {
+                if a.is_empty() && !w.pause.is_on(w.now) { w.refuse(req, "needs_time"); return }
+                w.set_pause(req, 0)
+                return
+            }
+            let mins = minutes_of(a)
+            if mins > 0 { w.set_pause(req, w.now + mins * 60 * model.SECOND); return }
+        }
+        "/topic" => if !text.is_empty() { w.call("conversations.setTopic", Args.new().put("channel", chat).put("topic", text), .Act { req, then: .Field { chat, field: .Topic(model.Rich.plain(text)) } }); return }
+        "/open" | "/join" => {
+            let want = if text.starts_with("<#") { text[2..std.num.min(text.find("|") ?? text.len(), text.find(">") ?? text.len())].clone() } else { "" }
+            let label = text.replace("#", "")
+            for c in w.convs.values_view() { if c.chat.key.id == want || (want.is_empty() && c.chat.name == label && !label.is_empty()) { want = c.chat.key.id.clone(); break } }
+            if w.convs.lookup(want) is .Some(c) {
+                if typed == "/join" && c.chat.membership != .Member { w.call("conversations.join", Args.new().put("channel", want), .Joined { req, chat: want }) } else { w.reply(req, .Chat(want)) }
+                return
+            }
+        }
+        "/msg" | "/dm" => {
+            let who = text[0..first].clone()
+            let id = if who.starts_with("<@") && who.ends_with(">") { let x = who[2..who.len() - 1].clone(); x[0..x.find("|") ?? x.len()].clone() } else { w.handles.lookup(who.replace("@", "")) ?? "" }
+            if !id.is_empty() { w.open_with(req, [id], escape(text[first..text.len()].trim())); return }
+        }
+        _ => {}
+    }
+    w.call("chat.command", Args.new().put("channel", chat).put("command", typed).put("disp", typed).put("text", escape(text)).opt("thread_ts", root), .Slash { req })
+}
+
+fn minutes_of(a: str) -> i64 {
+    let k: u64 = 0
+    while k < a.len() && a.byte(k) >= 48 && a.byte(k) <= 57 { k += 1 }
+    if k == 0 || k > 6 { return 0 }
+    let n = std.num.parse_i64(a[0..k]) ?? 0
+    let unit = a[k..a.len()].trim()
+    if unit.is_empty() || " m min mins minute minutes minuto minutos ".contains(" $unit ") { return n }
+    if " h hr hrs hour hours hora horas ".contains(" $unit ") { return n * 60 }
+    if " d day days dia dias ".contains(" $unit ") { return n * 1440 }
+    0
+}

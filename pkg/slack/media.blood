@@ -1,0 +1,81 @@
+namespace slack
+
+fn safe_name(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        if !name.is_char_boundary(i) { continue }
+        let end = i + 1
+        while end < name.len() && !name.is_char_boundary(end) { end += 1 }
+        let c = name.byte(i)
+        out.push(if c == 47 || c < 32 || c == 127 { "_" } else { name[i..end] })
+    }
+    if out.len() > 80 { let from = out.len() - 80; while !out.is_char_boundary(from) { from += 1 }; out = out[from..out.len()].clone() }
+    let dots = true
+    for i in 0..out.len() { if out.byte(i) != 46 { dots = false } }
+    if dots { "file" } else { out }
+}
+
+fn url_name(url: str) -> str {
+    let end = std.num.min(url.find("?") ?? url.len(), url.find("#") ?? url.len())
+    let path = url[0..end]
+    let at = std.text.rfind(path, "/") ?? 0
+    if at < 9 || at + 1 >= end { "image" } else { path[at + 1..end].clone() }
+}
+
+fn Space.dest(w: Space, url: str, name: str) -> str {
+    let hex = hex_of(std.crypto.md5(std.bytes.of_str(url)))
+    "${w.cache}/files/${w.team}/${hex[0..16]}-${safe_name(name)}"
+}
+
+/// `id` is a file, the address of a picture, or "frame:" and a video.
+fn Space.fetch(mut w: Space, req: model.RequestId, id: str, by_hand: bool) {
+    w.done(req)
+    if w.fetching.contains(id) { return }
+    if id.starts_with("frame:") {
+        let .Some(f) = w.files.lookup(id[6..id.len()]) else { w.tell(.Fetch { id: id.clone(), state: .Failed("file_not_found") }); return }
+        w.start_fetch(id)
+        let _ = w.op("video_frame", Args.new().put("url", f.url).put("dest", w.dest(f.url, "cover.jpg")).int("blur", 0), .Cover { id: id.clone() }, 60)
+        return
+    }
+    if id.starts_with("https://") {
+        let host = host_of(id, "https://")
+        let own = is_slack_host(host) || host.ends_with(".slack-edge.com") || host == "slack-files.com" || host.ends_with(".slack-files.com")
+        if host.is_empty() || (!own && !w.previews && !by_hand) { w.tell(.Fetch { id: id.clone(), state: .Refused }); return }
+        w.start_fetch(id)
+        let _ = w.op("download", Args.new().put("url", id).put("dest", w.dest(id, url_name(id))).yes("reuse", true).yes("slack_images_only", own && !w.previews), .Got { id: id.clone() }, 90)
+        return
+    }
+    let .Some(f) = w.files.lookup(id) else { w.tell(.Fetch { id: id.clone(), state: .Failed("file_not_found") }); return }
+    if !by_hand && f.size > w.auto_max { w.tell(.Fetch { id: id.clone(), state: .Refused }); return }
+    w.start_fetch(id)
+    let _ = w.op("download", Args.new().put("url", f.url).put("dest", w.dest(f.url, f.name)).yes("html_ok", f.mime == "text/html").yes("reuse", true).yes("progress", true), .Got { id: id.clone() }, 120)
+}
+fn Space.start_fetch(mut w: Space, id: str) { w.fetching.insert(id.clone(), w.mono); w.tell(.Fetch { id: id.clone(), state: .Loading { got: 0, total: 0 } }) }
+
+fn Space.on_got(mut w: Space, id: str, fault: Option<Fault>, b: std.json.DocNode) {
+    let _ = w.fetching.remove(id)
+    let path = txt(b, "path")
+    if fault is .Some(f) { w.tell(.Fetch { id: id.clone(), state: .Failed(if f.text == "html" { "login_page" } else { f.code.clone() }) }) }
+    else if path.is_empty() { w.tell(.Fetch { id: id.clone(), state: .Failed("no_file") }) }
+    else { w.tell(.Fetch { id: id.clone(), state: .Ready(path) }) }
+}
+
+/// `to` is a file, or a folder when it ends in "/". A name that exists already gets a number.
+fn Space.save_file(mut w: Space, req: model.RequestId, id: str, to: str) {
+    let ref = w.files.lookup(id)
+    if ref.is_none() && id.starts_with("https://") { ref = .Some(FileRef { url: id.clone(), name: url_name(id), mime: "", size: 0 }) }
+    let .Some(f) = ref else { w.refuse(req, "file_not_found"); return }
+    let dest = if to.ends_with("/") { "$to${safe_name(f.name)}" } else { to.clone() }
+    let _ = w.op("download", Args.new().put("url", f.url).put("dest", dest).yes("html_ok", f.mime == "text/html").yes("no_clobber", true).yes("progress", true), .SavedTo { req }, 120)
+}
+
+/// A local address that plays the first sound or video of a message as it comes. Slack has no player of its own.
+fn Space.play(mut w: Space, req: model.RequestId, m: model.MsgKey) {
+    let ids: Vec<str> = if w.traces.get_view("${m.chat.id}/${m.id}") is .Some(t) { t.files.clone() } else { [] }
+    for id in ids {
+        if w.files.lookup(id) is .Some(f) {
+            if f.mime.starts_with("audio/") || f.mime.starts_with("video/") { let _ = w.op("stream", Args.new().put("url", f.url), .Stream { req }, 30); return }
+        }
+    }
+    w.refuse(req, "file_not_found")
+}
