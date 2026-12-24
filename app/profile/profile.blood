@@ -33,7 +33,7 @@ pub enum Msg {
     Roll(bloody.pages.RollMsg), Close, Back, Tab(u64), Photo, Run(Do), Sure(Do), Not, Agree
     More(ui.Rect), MuteMenu(ui.Rect), LevelMenu(ui.Rect), PersonMenu(str, ui.Rect), Menu(kit.MenuMsg)
     Say(str, str), Web(str), Go(Show), Week, Safe
-    Edit(Field), Words(ui.FieldChange), SaveWords, DropWords
+    Edit(Field), Words(ui.FieldChange), Lines(composer.PadMsg), SaveWords, DropWords
     Find(ui.FieldChange), FindClear, FindEnter, Step(i64)
     Who(str), Room(u64), Add(str), Adding(bool), Toggle(str), AddAll, DropLast
     Media(u64), Look { msg: model.MsgKey, file: str }, To(model.MsgKey), Block(model.MsgKey, bloody.content.Msg), Link(bloody.content.Msg), Again
@@ -64,6 +64,9 @@ pub struct State {
     said: str = ""
     edit: Option<Field> = .None
     words: ui.TextField = ui.TextField {}
+    /// The topic and the description, which can have more lines than one.
+    area: Vec<composer.Area> = []
+    typed: bool = false
     find: ui.TextField = ui.TextField {}
     mark: u64 = store.NONE
     adding: bool = false
@@ -200,7 +203,11 @@ fn State.kind(s: State, st: store.Store) -> Option<(model.AccountId, model.FeedK
     }
 }
 
-pub fn due(s: State) -> u64 { if s.at.is_some() { s.ask_at } else { 0 } }
+pub fn due(s: State) -> u64 {
+    if s.at.is_none() { return 0 }
+    let blink = if s.edit.is_some() { if s.area.is_empty() { 0 } else { s.area[0].due() } } else { 0 }
+    if s.ask_at == 0 || blink == 0 { std.num.max(s.ask_at, blink) } else { std.num.min(s.ask_at, blink) }
+}
 
 pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     s.stamp = 0
@@ -232,6 +239,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
             _ => match tag {
                 INFO | LIST => { s.wait = false; s.bad = .None }
                 ACT | INVITE => {
+                    if s.busy is .Some(.Edit) { s.edit = .None }
                     s.busy = .None
                     s.invited = []
                     if !s.said.is_empty() { out.push(bloody.base.toast(s.said)); s.said = "" }
@@ -278,7 +286,13 @@ pub fn State.step(mut s: State, now: u64) {
         s.fly = if q >= 1.0 { .None } else { .Some(Fly { from: f.from, start: f.start, w: f.w, p: 1.0 - r * r * r * r }) }
     }
 }
-pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W) -> bool { if s.at.is_some() && !s.parts.is_empty() { s.roll.feed.sync(mut r, win) } else { false } }
+pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, t: kit.Theme) -> bool needs { ui.WindowHost } {
+    if s.at.is_none() || s.parts.is_empty() { return false }
+    if s.edit is .Some(.Topic) | .Some(.Purpose) { if !s.area.is_empty() { s.area[0].settle(mut r, win, t, "profile:edit") } }
+    let again = s.typed
+    s.typed = false
+    s.roll.feed.sync(mut r, win) || again
+}
 
 /// The portrait that was clicked leaves its place and grows into the pane. `pane`: its width when it is open.
 pub fn lift(mut s: State, from: Option<ui.Rect>, _win_w: f32, pane: f32, _was: f32, c: bloody.base.Ctx) {

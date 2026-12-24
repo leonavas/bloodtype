@@ -10,7 +10,7 @@ fn State.want(mut s: State, a: model.AccountId, move d: Do, move cmd: model.Comm
 
 fn say(text: str, said: str, mut out: Vec<bloody.base.Ask>) { out.push(.Copy(text.clone())); out.push(bloody.base.toast(said)) }
 
-pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     let l = c.l
     let .Some(at) = s.at else { return }
     let sub = subject(at, st)
@@ -46,7 +46,13 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         .Safe => out.push(bloody.base.toast(l.t("Messages are end-to-end encrypted.", "As mensagens são protegidas com criptografia de ponta a ponta.")))
         .Edit(f) => if sub.room != store.NONE {
             let x = st.chats[sub.room].chat
-            s.words.set(match f { .Name => x.name.clone(), .Topic => x.topic.to_plain(), .Purpose => x.purpose.to_plain() })
+            if f == .Name { s.words.set(x.name) } else {
+                let a = composer.Area.new(250, true)
+                a.h = 42.0
+                a.grow = 140.0
+                a.set(as_typed(if f == .Topic { x.topic } else { x.purpose }))
+                s.area = [move a]
+            }
             s.edit = .Some(f)
             out.push(.Focus("profile:edit"))
         }
@@ -54,16 +60,13 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
             let _ = s.words.apply_change(x)
             if s.edit == .Some(.Name) { let n = tidy(s.words.value); if n != s.words.value { s.words.set(n) } }
         }
-        .DropWords => s.edit = .None
-        .SaveWords => if s.edit is .Some(f) {
-            let text = s.words.value.trim().clone()
-            s.edit = .None
-            match f {
-                .Name => if !text.is_empty() && sub.room != store.NONE && text != st.chats[sub.room].chat.name { s.want(a, .Edit, .Rename { chat: key.clone(), name: text }, l.t("Channel renamed", "Canal renomeado"), mut out) }
-                .Topic => s.want(a, .Edit, .SetTopic { chat: key.clone(), text }, l.t("Topic saved", "Tópico salvo"), mut out)
-                .Purpose => s.want(a, .Edit, .SetPurpose { chat: key.clone(), text }, l.t("Description saved", "Descrição salva"), mut out)
-            }
+        .Lines(x) => {
+            s.typed = true
+            let sent = !s.area.is_empty() && s.area[0].on(move x)
+            if sent { s.save_words(key, sub, st, l, mut out) }
         }
+        .DropWords => s.edit = .None
+        .SaveWords => s.save_words(key, sub, st, l, mut out)
         .Find(x) => {
             let _ = s.find.apply_change(x)
             s.mark = store.NONE
@@ -105,6 +108,30 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         .Again => { let x = at.clone(); s.set(move x, st, c, mut out) }
     }
     s.stamp = 0
+}
+
+/// The words to edit. A link is its address, for the network keeps words only.
+fn as_typed(r: model.Rich) -> str {
+    let x = r.clone()
+    for p in 0..x.paras.len() { for i in 0..x.paras[p].spans.len() { if x.paras[p].spans[i].atom is .None && !x.paras[p].spans[i].link.is_empty() { x.paras[p].spans[i].text = x.paras[p].spans[i].link.clone() } } }
+    x.to_plain().trim().clone()
+}
+
+/// The box stays open until the network answers, so an error loses no words.
+fn State.save_words(mut s: State, key: model.ChatKey, sub: Subject, st: store.Store, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) {
+    let .Some(f) = s.edit else { return }
+    if sub.room == store.NONE || s.busy.is_some() || (f != .Name && s.area.is_empty()) { return }
+    let a = key.account
+    let x = st.chats[sub.room].chat
+    let text = if f == .Name { s.words.value.trim_matches("-").trim_matches("_").trim().clone() } else { s.area[0].text().trim().clone() }
+    if f == .Topic { text = std.text.join([w.trim().clone() for w in text.split("\n")], " ") }
+    let was = match f { .Name => x.name.clone(), .Topic => as_typed(x.topic), .Purpose => as_typed(x.purpose) }
+    if text == was { s.edit = .None; return }
+    match f {
+        .Name => if !text.is_empty() { s.want(a, .Edit, .Rename { chat: key.clone(), name: text }, l.t("Channel renamed", "Canal renomeado"), mut out) }
+        .Topic => s.want(a, .Edit, .SetTopic { chat: key.clone(), text }, l.t("Topic saved", "Tópico salvo"), mut out)
+        .Purpose => s.want(a, .Edit, .SetPurpose { chat: key.clone(), text }, l.t("Description saved", "Descrição salva"), mut out)
+    }
 }
 
 fn jump(m: model.Message) -> bloody.base.Ask { if m.root.is_empty() || m.root == m.key.id { .Jump(m.key.clone()) } else { .JumpIn { place: m.key.chat.thread(m.root), id: m.key.id.clone() } } }

@@ -701,7 +701,7 @@ pub fn main() -> u8 {
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
                 if s.x.pages.sync(mut r, .Main) { r.invalidate(.Main) }
-                if s.x.profile.sync(mut r, .Main) { r.invalidate(.Main) }
+                if s.x.profile.sync(mut r, .Main, s.c.t) { r.invalidate(.Main) }
                 if bloody.palette.open(s.x.palette) { if s.x.palette.pre.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
                 let wanted = s.c.pics.jobs(s.probe.wishes)

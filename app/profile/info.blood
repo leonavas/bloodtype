@@ -80,7 +80,7 @@ fn fact_list(st: store.Store, x: Subject, c: bloody.base.Ctx) -> Vec<Fact> {
     let .Some(i) = st.find_person(model.PersonKey.new(x.account, x.person)) else { return out }
     let p = st.people[i].person
     let app = p.kind == .App
-    if !p.email.is_empty() { out.push(Fact { icon: .EnvelopeSimple, text: p.email.clone(), label: l.t("Email address", "E-mail"), said: l.t("Email copied", "E-mail copiado") }) }
+    if !p.email.is_empty() && !p.business { out.push(Fact { icon: .EnvelopeSimple, text: p.email.clone(), label: l.t("Email address", "E-mail"), said: l.t("Email copied", "E-mail copiado") }) }
     if !p.phone.is_empty() { out.push(Fact { icon: .Phone, text: tel(p.phone), label: l.t("Phone", "Telefone"), said: l.t("Number copied", "Número copiado") }) }
     if !p.handle.is_empty() && !app { out.push(Fact { icon: .At, text: p.handle.clone(), label: l.t("Username", "Nome de usuário"), said: l.t("Copied", "Copiado") }) }
     if !p.tz_name.is_empty() { out.push(Fact { icon: .GlobeHemisphereWest, text: p.tz_name.clone(), label: l.t("Time zone", "Fuso horário"), said: "" }) }
@@ -431,10 +431,13 @@ fn State.edited(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, f: Fi
     let key = match f { .Name => "name", .Topic => "topic", .Purpose => "purpose" }
     if s.edit == .Some(f) {
         v.col("e-$key", ui.Box { gap: 10.0, pad: ui.Insets { left: SIDE, right: SIDE, top: 14.0, bottom: 8.0 } }) { mut v =>
-            v.col("f", ui.Box {}) { mut v => kit.field(mut v, t, "in", s.words, kit.Field { label: label.clone(), placeholder: match f { .Name => l.t("channel-name", "nome-do-canal"), .Topic => l.t("Add a topic", "Adicione um tópico"), .Purpose => l.t("Add a description", "Adicione uma descrição") }, tag: "profile:edit" }, .None, { move x => .Words(move x) }, .Some(.SaveWords)) }
+            v.col("f", ui.Box {}) { mut v =>
+                if f == .Name { kit.field(mut v, t, "in", s.words, kit.Field { label: label.clone(), placeholder: l.t("channel-name", "nome-do-canal"), tag: "profile:edit" }, .None, { move x => .Words(move x) }, .Some(.SaveWords)) }
+                else if !s.area.is_empty() { composer.area(mut v, t, "in", s.area[0], composer.AreaSpec { tag: "profile:edit", label: label.clone(), placeholder: if f == .Topic { l.t("Add a topic", "Adicione um tópico") } else { l.t("Add a description", "Adicione uma descrição") } }) { move m => .Lines(move m) } }
+            }
             v.on_key(.Escape, ui.Mods {}, .DropWords)
             v.row("b", ui.Box { gap: 8.0 }) { mut v =>
-                kit.button(mut v, t, "yes", l.t("Save", "Salvar"), kit.Btn { kind: .Primary, small: true, disabled: f == .Name && s.words.value.trim().is_empty() }, .SaveWords)
+                kit.button(mut v, t, "yes", l.t("Save", "Salvar"), kit.Btn { kind: .Primary, small: true, loading: s.busy is .Some(.Edit), disabled: f == .Name && s.words.value.trim().is_empty() }, .SaveWords)
                 kit.button(mut v, t, "no", l.t("Cancel", "Cancelar"), kit.Btn { kind: .Ghost, small: true }, .DropWords)
             }
         }
