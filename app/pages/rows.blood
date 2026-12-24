@@ -22,8 +22,24 @@ struct Look {
 
 const SIDE: f32 = 6.0
 
+/// A row of the thin list: only the portrait.
+fn small(s: State, c: bloody.base.Ctx, k: u64, who: kit.Who, presence: kit.Presence, name: str, count: u32, hot: bool, mut v: ui.View<Msg>) {
+    let t = c.t
+    let on = !s.picked.is_empty() && k < s.roll.keys.len() && s.roll.keys[k] == s.picked
+    v.col("cell", ui.Box { h: .Fixed(DM), pad: ui.Insets.xy(SIDE, 1.0) }) { mut v =>
+        v.row("hit", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(kit.row_style(t, on, s.mark == k)) }) { mut v =>
+            v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, name)
+            kit.portrait(mut v, t, "p", who, kit.Portrait { size: 40.0, presence, ground: .Some(if on { t.sel } else { t.side }), badge: count, dot: hot && count == 0, seal: s.account.is_none() })
+        }
+        v.on_click(.Hit(k))
+        kit.tip(mut v, name, .Right)
+    }
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.RowMenu(k, kit.pointer(e))), .Down { button: .Middle, clicks: _ } => .Send(.Mid(k)), .Wheel { dx: _, dy, precise } => .Send(.Roll(.Wheel(dy, precise))), _ => .Pass } }
+}
+
 /// The common look: portrait, name and time, where, and the words. `quick` shows under the pointer.
 fn cell(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, x: Look, spans: Brief, most: u32, quick: Vec<(kit.Icon, str, Act)>, w: f32, mut v: ui.View<Msg>) {
+    if w < THIN { small(s, c, k, x.who, x.presence, if x.place.is_empty() { x.name.clone() } else { "${x.name} · ${x.place}" }, x.count, x.hot, mut v); return }
     let t = c.t
     let on = !s.picked.is_empty() && k < s.roll.keys.len() && s.roll.keys[k] == s.picked
     let mark = s.mark == k
@@ -227,6 +243,7 @@ fn starred_row(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, was: model
     let room = slot_of(st, a, m.key.chat.id)
     let who = if m.mine { c.l.t("You", "Você") } else { st.author_name(m) }
     let chat = if room == store.NONE { "" } else { bloody.base.title(st, room) }
+    if w < THIN { small(s, c, k, bloody.base.author(st, c, m, 40.0), .None, if chat.is_empty() || chat == who { who.clone() } else { "$who › $chat" }, 0, false, mut v); return }
     let bubbles = st.caps(a).layout == .Bubbles
     let ground = if m.mine { ui.Color.mix_srgb(t.bg, t.accent, 0.2) } else { t.raise }
     let most = w - 90.0
@@ -330,7 +347,7 @@ fn dm(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, i: u64, w: f32, mut
     let hot = st.waits(i) && !st.is_quiet(i)
     let n: u32 = if st.waits(i) { std.num.max(x.unread.count, 1) } else { 0 }
     let ground = if on { t.sel } else { t.side }
-    let thin = w < 190.0
+    let thin = w < THIN
     let profile: Msg = .Room(i)
     v.col("cell", ui.Box { h: .Fixed(DM), pad: ui.Insets.xy(SIDE, 1.0) }) { mut v =>
         v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, justify: if thin { .Center } else { .Start }, pad: if thin { ui.Insets.all(0.0) } else { ui.Insets { left: 8.0, right: 10.0 } }, style: v.style(kit.row_style(t, on, s.mark == k)) }) { mut v =>

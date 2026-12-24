@@ -247,11 +247,12 @@ fn side_input(k: u64, line: Line, top: f32, off: f32, h: f32, free: bool, held: 
 
 fn side_body(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, line: Line, x: Look, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
-    let ink = if x.on || x.bold { t.ink } else if x.dim { t.ink.with_alpha(0.5) } else { t.soft }
+    let near = std.num.clamp(1.0 - q * 2.0, 0.0, 1.0)
+    let ink = if x.on || x.bold { t.ink } else { t.soft }
     let ground = if x.on { t.sel } else { t.side }
     let chat: Option<u64> = if line is .Chat(_, i) { .Some(i) } else { .None }
-    v.row("r", ui.Box { w: .Fixed(w), h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
-        v.stack("lead", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0) }) { mut v =>
+    v.row("r", ui.Box { w: .Fixed(w), h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0 - near * 3.0, right: 10.0 } }) { mut v =>
+        v.stack("lead", ui.Box { w: .Fixed(24.0 + near * 6.0), h: .Fixed(24.0 + near * 6.0) }) { mut v =>
             let busy = if chat is .Some(i) { !st.typing_in(i, "").is_empty() } else { false }
             v.row("i", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 if busy { dots(mut v, "typing", t.accent_ink, t.reduced) }
@@ -260,13 +261,14 @@ fn side_body(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, line: Line
                     .Drafts => kit.icon(mut v, "d", bloody.pages.icon(.Drafts), 18.0, ink, if x.on { .Fill } else { .Line })
                     .Bot => kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, "USLACKBOT", "Slackbot", 22.0), kit.Portrait { size: 22.0, ground: .Some(ground) })
                     .Add(_) => kit.icon(mut v, "a", .Plus, 16.0, ink)
-                    .Chat(_, i) => lead(st, c, a, i, ink, ground, q > 0.9, mut v)
+                    .Chat(_, i) => lead(st, c, a, i, ink, ground, q, mut v)
                     .Section(_) => {}
                 } }
             }
-            if q < 0.5 && (x.count > 0 || x.dot) {
-                if x.count > 0 { kit.place(mut v, "n", 13.0, 0.0) { mut v => kit.badge(mut v, t, "b", x.count, if x.quiet { .Quiet } else { .Alert }, .Some(ground)) } }
-                else { kit.place(mut v, "n", 17.0, 0.0) { mut v => v.rect("b", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(t.ink), border: .Some(ground), border_w: 2.0, corners: .Circle }) }) } }
+            let hush = if chat is .Some(i) { x.dim && st.waits(i) } else { false }
+            if q < 0.5 && (x.count > 0 || x.dot || hush) {
+                if x.count > 0 { kit.place(mut v, "n", 20.0, -4.0) { mut v => kit.badge(mut v, t, "b", x.count, if x.quiet { .Quiet } else { .Alert }, .Some(ground)) } }
+                else { kit.place(mut v, "n", 23.0, -3.0) { mut v => v.rect("b", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(if hush { t.soft } else { t.ink }), border: .Some(ground), border_w: 2.0, corners: .Circle }) }) } }
             }
         }
         if q > 0.0 {
@@ -302,9 +304,24 @@ fn after(st: store.Store, i: u64, l: bloody.base.Lang) -> (str, str) {
     ("", "")
 }
 
-fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui.Color, ground: ui.Color, wide: bool, mut v: ui.View<Msg>) {
+/// "launch-q4" gives "launch q4", and "design" gives "d e": the two letters of a square.
+fn letters(name: str) -> str {
+    let words = [w.clone() for w in name.replace("_", "-").replace(".", "-").replace(" ", "-").split("-") if !w.is_empty()]
+    if words.len() != 1 { return "${std.text.join(words, " ")}" }
+    let k = words[0].floor_char_boundary(1)
+    while k < words[0].len() && (k == 0 || words[0].floor_char_boundary(k) != k) { k += 1 }
+    "${words[0][0..k]} ${words[0][k..words[0].len()]}"
+}
+
+fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui.Color, ground: ui.Color, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let x = st.chats[i].chat
+    let wide = q > 0.9
+    if (x.kind.is_channel() || x.external) && q < 0.5 {
+        let who = kit.Who { id: x.key.id.clone(), name: letters(st.chat_name(i)), net: bloody.base.net(st, a) }
+        v.stack("few", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style: v.style(ui.Style { opacity: 1.0 - q * 1.6 }) }) { mut v => kit.portrait(mut v, t, "p", who, kit.Portrait { size: 30.0, ground: .Some(ground) }) }
+        return
+    }
     if x.kind.is_channel() || x.external { kit.icon(mut v, "k", if x.external { .Globe } else if x.kind == .PrivateChannel { .Lock } else { .Hash }, 17.0, ink); return }
     if x.kind == .GroupDirect && !x.pic.is_some() {
         v.row("many", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.12)), radius: t.rad(5.0) }) }) { mut v => kit.text(mut v, t, "n", "${std.num.max(if x.members > 0 { x.members - 1 } else { x.faces.len().to_u32() }, 2)}", kit.Txt { size: .Tiny, weight: .Bold, color: .Some(ink) }) }
@@ -312,8 +329,9 @@ fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui
     }
     let here = bloody.base.chat_presence(st, i)
     if !(match c.set.list_photos { "on" => true, "off" => false, _ => st.account(a).prefs.dm_photos }) && x.kind == .Direct { kit.presence(mut v, t, "dot", if here == .None { .Away } else { here }, 11.0, ground); return }
-    let look = kit.Portrait { size: 22.0, presence: here, ground: .Some(ground) }
-    if wide { kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 22.0), look, c.l.t("Open profile", "Abrir perfil"), .Face(i)) } else { kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 22.0), look) }
+    let size = 22.0 + std.num.clamp(1.0 - q * 2.0, 0.0, 1.0) * 6.0
+    let look = kit.Portrait { size, presence: here, ground: .Some(ground) }
+    if wide { kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, size), look, c.l.t("Open profile", "Abrir perfil"), .Face(i)) } else { kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, size), look) }
 }
 
 fn section_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, k: u64, x: Look, above: f32, full: f32, q: f32, mut v: ui.View<Msg>) {

@@ -113,4 +113,6 @@ O nó focado pelo teclado ganha sozinho o anel de 2 px em `caret_ink` (herdado, 
 - `--demo --first-run`: sem contas salvas. `--demo --wa="--build-fail no_go"`: argumentos para as contas falsas de WhatsApp.
 - `--demo --keep`: guarda configurações e memória (última conversa, lugar, rascunhos) na pasta do demo, para testar o reinício.
 - `--script ARQ`: sem janela, com cliques e PNG. `--lang=en`, `--size=1280x800`, `--thin`, `--reduced`, `--stats` (tempo de cada volta; `start` é a primeira, antes da janela).
+- `BLOODY_OPEN=1`: abre a janela junto com o app, mesmo com as opções de abrir escondido.
+- `--update=ready|running|restart|manual` com `--demo`: mostra os avisos de versão nova.
 - `BLOODY_DEMO_DIR`: outra pasta para o demo, para rodar dois ao mesmo tempo. O nome da pasta precisa ser `bloody-chat-demo`.

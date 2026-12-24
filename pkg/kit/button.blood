@@ -118,6 +118,9 @@ pub fn anchor_input<Msg>(mut v: ui.View<Msg>, open: |ui.Rect| -> Msg) {
     }
 }
 
+/// The node just closed is the portrait of the open conversation, from where it grows into the profile.
+pub fn face_home<Msg>(mut v: ui.View<Msg>) { v.describe(0, "\u{1}O") }
+
 /// A portrait that opens a profile: it lifts a little under the pointer.
 pub fn portrait_button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portrait, name: str, move msg: Msg) {
     let shape = p.shape ?? shape_of(who.net)

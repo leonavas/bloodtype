@@ -63,7 +63,7 @@ fn state(_s: State, st: store.Store, c: bloody.base.Ctx, look: bloody.os.Look) -
     j.s("lang", if c.l == .Pt { "pt" } else { "en" })
     j.b("clock24", c.set.clock24)
     for x in [("direct", n.direct), ("mentions", n.mentions), ("channels", n.channels), ("silentChannels", n.silent), ("mutedChats", n.muted), ("waiting", n.waiting), ("replies", n.replies), ("named", n.named)] { j.i(x.0, x.1.to_i64()) }
-    let (phase, version) = match c.update { .Ready(v) => ("available", v.clone()), .Running => ("updating", ""), .Restart(v) => ("restart", v.clone()), .Manual(v) => ("manual", v.clone()), .Checking => ("checking", ""), _ => ("", "") }
+    let (phase, version) = match c.update { .Ready(v) => ("available", v.clone()), .Running(v) => ("updating", v.clone()), .Restart(v) => ("restart", v.clone()), .Manual(v) => ("manual", v.clone()), .Checking => ("checking", ""), _ => ("", "") }
     j.some("update", phase)
     j.some("newVersion", version)
     j.b("updates", !c.set.update_source.is_empty())

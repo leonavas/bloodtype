@@ -63,7 +63,7 @@ fn State.keys(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
             v.col("l", ui.Box { w: .Fill }) { mut v => for i in left { guide_group(mut v, c, i, all[i], q) } }
             if wide { v.col("r", ui.Box { w: .Fill }) { mut v => for i in right { guide_group(mut v, c, i, all[i], q) } } }
         }
-        kit.end_list(mut v, t, move g, { m => .Roll(m) })
+        kit.end_list(mut v, t, move g, { m => .Roll(m) }, true, .Some(t.raise))
     }
 }
 
