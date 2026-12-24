@@ -52,8 +52,8 @@ fn header<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, p
     v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 4.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 } }) { mut v =>
         v.row("who", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), hover_bg: .Some(t.ink.with_alpha(0.045)), pressed_bg: .Some(t.ink.with_alpha(0.08)), caret_ink: .Some(t.accent) }) }) { mut v =>
             v.describe(0, c.l.t("Details of $name", "Detalhes de $name"))
-            v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 38.0), kit.Portrait { size: 38.0, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }) }
-            if !pane { v.shared("face-$i") }
+            v.row("face", ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 38.0), kit.Portrait { size: 38.0, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }) }
+            kit.face_home(mut v)
             v.col("n", ui.Box { w: .Fill }) { mut v =>
                 v.row("l", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                     let weight: kit.Weight = if lines { .Bold } else { .Medium }
