@@ -134,7 +134,7 @@ fn State.names(mut s: State, st: store.Store, k: composer.Ctx, other: bool) {
         let name = st.person_name(a, id, "")
         let line = if st.find_person(model.PersonKey.new(a, id)) is .Some(p) { bloody.base.phone(st.people[p].person.phone) } else { "" }
         let rank = if near.find_index({ x => x == id }) is .Some(j) { 2000 - std.num.min(j, 900).to_u32() } else { 0 }
-        s.b.people.push(composer.Person.new(id, name, if line == name { "" } else { line }, kit.Who { id: id.clone(), name: name.clone(), net: .WhatsApp, account: a.n }, rank))
+        s.b.people.push(composer.Person.new(id, name, if line == name || (name.starts_with("+") && bloody.base.phone(name) == line) { "" } else { line }, kit.Who { id: id.clone(), name: name.clone(), net: .WhatsApp, account: a.n }, rank))
     }
 }
 
