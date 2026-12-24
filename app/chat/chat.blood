@@ -1,139 +1,291 @@
-/// The open conversation: header, messages, composer. One skeleton; the network picks bubbles or lines.
+/// The open conversation: header, timeline, who is typing. The same module draws a thread in the right pane.
+/// `draw` takes `wrap` instead of a `v.scope` around it: a memoized row must not be inside a scope.
 namespace bloody.chat
 
-pub enum Msg { Profile, Search, Close, Text(ui.FieldChange), Send, Clear, Menu }
-pub enum Out { Profile, Search, Close, Send(str) }
-pub struct State { pub f: ui.TextField = ui.TextField {} }
+pub enum Msg {
+    Profile, Person(str), Search, Close, Wheel(f32, bool), Bar(f32), Glide, Newest
+    Thread(str), Quote(str), React(u64, u64)
+    /// Right click on a message, by slot, and where.
+    Menu(u64, ui.Rect), Block(u64, bloody.content.Msg)
+}
 
-pub fn on(mut s: State, move m: Msg) -> Option<Out> {
-    match move m {
-        .Profile => .Some(.Profile)
-        .Search => .Some(.Search)
-        .Close => .Some(.Close)
-        .Text(x) => { let _ = s.f.apply_change(x); .None }
-        .Clear => { s.f.set(""); .None }
-        .Send => { let x = s.f.value.trim().clone(); if x.is_empty() { .None } else { s.f.set(""); .Some(.Send(x)) } }
-        .Menu => .None
+pub struct State {
+    /// `View.Chat` or `View.Thread`.
+    me: bloody.base.View
+    place: Option<model.Place> = .None
+    line: Option<u64> = .None
+    pub feed: feed.Feed
+    seen: u64 = 0
+    /// Message to go to, when it is loaded.
+    seek: str = ""
+    /// Message that is lit for a moment, and until when.
+    flash: u64
+    flash_until: u64 = 0
+    /// Rows that came while the user was looking: they enter with a motion.
+    fresh: Vec<u64> = []
+    fresh_until: u64 = 0
+    /// New messages below, while the reader is above.
+    below: u32 = 0
+    asked: str = ""
+    read_to: i64 = 0
+    /// Rows chosen for an action (selection mode), by message slot. Part of the row's `rev`.
+    pub picked: Vec<u64> = []
+}
+
+pub fn State.new(me: bloody.base.View) -> State { State { me, feed: feed.Feed.new(if me == .Chat { "chat" } else { "thread" }, [], 600.0), flash: store.NONE } }
+
+/// Another place, or none. The rows come with `follow`.
+pub fn turn(mut s: State, place: Option<model.Place>) {
+    if s.place == place { return }
+    s.place = place.clone()
+    s.line = .None
+    s.seen = 0
+    s.seek = ""
+    s.flash = store.NONE
+    s.fresh = []
+    s.below = 0
+    s.asked = ""
+    s.read_to = 0
+    s.picked = []
+    s.feed.reset([])
+}
+
+/// Goes to a message as soon as it is there.
+pub fn seek(mut s: State, id: str) { s.seek = id.clone() }
+
+fn guess(st: store.Store, r: store.Row, w: f32) -> f32 {
+    let m = st.message(r.msg)
+    let per = std.num.max(w / 7.2, 20.0)
+    let h = 24.0 + (m.plain.len().to_f32() / per).floor() * 20.0
+    if r.head { h += 18.0 }
+    if r.day { h += 44.0 }
+    if m.has_files() { h += 200.0 }
+    h
+}
+
+/// Brings the feed up to date with the store. Call it after every change of the store.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
+    let .Some(p) = s.place else { return }
+    let .Some(l) = st.line(p) else { return }
+    s.line = .Some(l)
+    let tl = st.timeline(l)
+    let rows = st.rows(l)
+    if tl.rev != s.seen {
+        let w = c.w * 0.45
+        let again = s.seen == 0
+        if !again { if st.edits_since(l, s.seen) is .Some(es) {
+            for e in es {
+                if e.at + e.del > s.feed.len() { again = true; break }
+                let keep = std.num.min(e.del, e.ins)
+                let top = e.at == 0 && e.ins > e.del
+                let at = if top { 0u64 } else { e.at + keep }
+                let hs: Vec<f32> = []
+                for k in at..at + e.ins - keep { hs.push(if k < rows.len() { guess(st, rows[k], w) } else { 40.0 }) }
+                let end = at == s.feed.len()
+                s.feed.splice(at, e.del - keep, hs)
+                if end { for k in at..std.num.min(at + e.ins - keep, rows.len()) { s.arrive(st, rows[k], now) } }
+            }
+        } else { again = true } }
+        if again || s.feed.len() != rows.len() { s.feed.reset([guess(st, r, w) for r in rows]) }
+        s.seen = tl.rev
+    }
+    if s.feed.stick { s.below = 0 }
+    if !s.seek.is_empty() { if st.row_with(l, s.seek) is .Some(k) {
+        s.feed.show_row(k, !again_far(s.feed, k))
+        s.flash = rows[k].msg
+        if st.find_message(p.chat.msg(s.seek)) is .Some(x) { s.flash = x }
+        s.flash_until = now + 1600000000
+        s.seek = ""
+    } }
+}
+fn again_far(f: feed.Feed, _k: u64) -> bool { f.top() <= 0.0 && f.len() == 0 }
+
+fn State.arrive(mut s: State, st: store.Store, r: store.Row, now: u64) {
+    if now >= s.fresh_until { s.fresh = [] }
+    s.fresh.push(r.msg)
+    s.fresh_until = now + 500000000
+    if !s.feed.stick && !st.message(r.msg).mine { s.below += 1 }
+}
+
+/// Asks for what the position needs: older or newer history, a message that is far, reading. Call it after
+/// each frame; it is cheap when nothing changed.
+pub fn tend(mut s: State, st: store.Store, focused: bool, mut out: Vec<bloody.base.Ask>) {
+    let .Some(p) = s.place else { return }
+    let .Some(l) = s.line else { return }
+    let a = p.chat.account
+    let tl = st.timeline(l)
+    let rows = st.rows(l)
+    if !s.seek.is_empty() && s.asked != s.seek && !tl.loading {
+        s.asked = s.seek.clone()
+        if st.find_message(p.chat.msg(s.seek)) is .Some(_) { out.push(.Show { place: p.clone(), id: s.seek.clone() }) }
+        else { out.push(.Do { account: a, command: .Load { place: p.clone(), range: .Around(s.seek.clone()) } }) }
+    }
+    let .Some(x) = st.stretch(l) else { return }
+    if rows.is_empty() || s.feed.len() != rows.len() { return }
+    let at = s.feed.at()
+    if !x.start && !tl.loading_older && at.first < 12 {
+        let id = st.message(x.ids[0]).key.id
+        if s.asked != id { s.asked = id.clone(); out.push(.Do { account: a, command: .Load { place: p.clone(), range: .Before(id.clone()) } }) }
+    }
+    if !x.end && !tl.loading_newer && at.end + 12 > rows.len() {
+        let id = st.message(x.ids[x.ids.len() - 1]).key.id
+        if s.asked != id { s.asked = id.clone(); out.push(.Do { account: a, command: .Load { place: p.clone(), range: .After(id.clone()) } }) }
+    }
+    if focused && x.end && s.feed.stick && p.root.is_empty() {
+        if st.find_chat(p.chat) is .Some(i) {
+            let u = st.chats[i].chat.unread
+            let last = st.message(x.ids[x.ids.len() - 1]).at
+            if (u.any || u.count > 0) && last > s.read_to { s.read_to = last; out.push(.Do { account: a, command: .Read { place: p.clone(), to: last, how: .Tell } }) }
+        }
     }
 }
 
-pub fn draw(s: State, c: bloody.base.Ctx, d: bloody.demo.Data, i: u64, pane: bool, w: f32, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    let ch: view bloody.demo.Chat = d.chats[i]
-    let net = d.net(i)
-    v.col("chat", ui.Box { h: .Fill }) { mut v =>
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, now: u64, mut out: Vec<bloody.base.Ask>) {
+    let .Some(p) = s.place else { return }
+    match move m {
+        .Profile => out.push(.Pane(.Chat(p.chat.clone())))
+        .Person(id) => out.push(.Pane(.Person { who: model.PersonKey.new(p.chat.account, id), chat: p.chat.id.clone() }))
+        .Search => out.push(.Pane(.Search { chat: p.chat.clone(), text: "" }))
+        .Close => out.push(.ClosePane)
+        .Wheel(dy, precise) => s.feed.wheel(dy, precise)
+        .Bar(x) => s.feed.scroll_part(x)
+        .Glide => s.feed.step(now)
+        .Newest => {
+            s.below = 0
+            if s.line is .Some(l) { if st.stretch(l) is .Some(x) { if !x.end { out.push(.Do { account: p.chat.account, command: .Open(p.clone()) }); return } } }
+            s.feed.glide_end()
+        }
+        .Thread(root) => out.push(.Thread(p.chat.thread(root)))
+        .Quote(id) => s.seek = id
+        .Menu(_, _) => {}
+        .React(slot, k) => {
+            let x = st.message(slot)
+            if k < x.reactions.len() { let r = x.reactions[k]; out.push(.Do { account: p.chat.account, command: .React { msg: x.key.clone(), emoji: r.emoji.clone(), on: !r.mine } }) }
+        }
+        .Block(slot, b) => bloody.content.on(mut blocks, slot, move b, st, c, mut out)
+    }
+}
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+/// The next moment that this view must be drawn again.
+pub fn due(s: State) -> u64 { if s.flash != store.NONE { s.flash_until } else { 0 } }
+/// The time of `due` came.
+pub fn tick(mut s: State, now: u64) { if now >= s.flash_until { s.flash = store.NONE } }
+
+fn subtitle(st: store.Store, i: u64, l: bloody.base.Lang) -> str {
+    let x = st.chats[i].chat
+    let a = st.account(x.key.account).info.name.clone()
+    let state = if x.kind.is_channel() { if x.members > 0 { l.n(x.members.to_u64(), "member", "members", "membro", "membros") } else { l.t("Channel", "Canal") } }
+        else if x.kind is .Group | .GroupDirect { l.t("Group", "Grupo") }
+        else { match bloody.base.chat_presence(st, i) { .Online => "online", .Away => l.t("away", "ausente"), .Busy => l.t("notifications paused", "notificações pausadas"), .None => "" } }
+    if state.is_empty() { a } else { "$state · $a" }
+}
+
+/// `pane`: the right pane is open with this chat, so its portrait is there.
+pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let .Some(p) = s.place else { return }
+    let .Some(i) = st.find_chat(p.chat) else { return }
+    let writing = bloody.base.typing(st, i, p.root, c.l)
+    v.col("top", ui.Box { h: .Fill }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 12.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
-            v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v =>
-                kit.portrait_button(mut v, t, "p", d.who(i), kit.Portrait { size: 34.0, presence: ch.presence, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Profile)
+            if s.me == .Chat {
+                v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v =>
+                    kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 34.0), kit.Portrait { size: 34.0, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), wrap(.Profile))
+                }
+                if !pane { v.shared("face-$i") }
             }
-            if !pane { v.shared("face-${ch.id}") }
             v.col("n", ui.Box { w: .Fill }) { mut v =>
-                kit.text(mut v, t, "n", ch.name, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
-                kit.text(mut v, t, "s", subtitle(ch, d, c), kit.Txt { size: .Small, color: .Some(if ch.typing { t.accent_ink } else { t.soft }), w: .Fill })
+                kit.text(mut v, t, "n", if s.me == .Thread { c.l.t("Thread", "Thread") } else { bloody.base.title(st, i) }, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                kit.text(mut v, t, "s", if s.me == .Thread { bloody.base.title(st, i) } else if writing.is_empty() { subtitle(st, i, c.l) } else { writing }, kit.Txt { size: .Small, color: .Some(if writing.is_empty() || s.me == .Thread { t.soft } else { t.accent_ink }), w: .Fill })
             }
-            kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, .Search)
-            kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Ctrl+I" }, .Profile)
+            if s.me == .Thread { kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, wrap(.Close)) }
+            else {
+                kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, wrap(.Search))
+                kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Ctrl+I" }, wrap(.Profile))
+            }
         }
         kit.rule(mut v, t, "l")
-        v.col("log", ui.Box { h: .Fill, justify: .End, gap: if net == .Slack { 2.0 } else { 0.0 }, pad: ui.Insets { left: 8.0, right: 8.0, top: 12.0, bottom: 14.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            divider(ch, c, mut v)
-            for k in 0..ch.log.len() {
-                let b: view bloody.demo.Bubble = ch.log[k]
-                let same = k > 0 && ch.log[k - 1].who == b.who
-                if net == .Slack { line(b, same, d.accounts[ch.account], c, k, mut v) } else { bubble(b, same, ch.sort != .Person, c, w, k, mut v) }
+        v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            timeline(s, st, c, blocks, now, w, mut v, { move m => wrap(move m) })
+        }
+        v.row("foot", ui.Box { h: .Fixed(8.0) }) { _v => {} }
+    }
+}
+
+fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let .Some(l) = s.line else { return }
+    let rows = st.rows(l)
+    if rows.is_empty() {
+        if st.timeline(l).loading { waiting(t, mut v) }
+        else { kit.empty(mut v, t, "none", .ChatCircle, c.l.t("No messages yet", "Nenhuma mensagem ainda"), c.l.t("Say hello.", "Diga oi.")) { _v => {} } }
+        return
+    }
+    let base = bloody.base.mix(bloody.base.mix(c.rev(), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
+    let at = s.feed.at()
+    let top_wait = st.timeline(l).loading_older
+    v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }, at) { mut v =>
+        for k in at.first..std.num.min(at.end, rows.len()) {
+            let r = rows[k]
+            let lit = s.flash != store.NONE && (r.msg == s.flash || (r.count > 1 && st.row_messages(l, r).contains(s.flash)))
+            let picked = s.picked.contains(r.msg)
+            let fresh = now < s.fresh_until && s.fresh.contains(r.msg)
+            let flags: u64 = (if lit { 1 } else { 0 }) + (if picked { 2 } else { 0 }) + (if fresh { 4 } else { 0 }) + (if k == 0 { 8 } else { 0 })
+            let rev = bloody.base.mix(bloody.base.mix(bloody.base.mix(base, st.row_rev(l, r)), bloody.content.rev(blocks, r.msg)), flags)
+            v.col_rev("m${r.msg}", rev, ui.Box {}) { mut v =>
+                v.scope("r", { move m => wrap(move m) }) { mut v => row(Row { st, c, blocks, r, line: l, w, lit, picked, fresh, first: k == 0, thread: s.me == .Thread }, mut v) }
             }
         }
-        composer(s, c, ch, net, mut v)
     }
-}
-
-fn subtitle(ch: bloody.demo.Chat, d: bloody.demo.Data, c: bloody.base.Ctx) -> str {
-    if ch.typing { return c.l.t("typing…", "digitando…") }
-    let where_ = d.accounts[ch.account].name.clone()
-    let state = match ch.sort { .Channel => c.l.t("Channel", "Canal"), .Group => c.l.t("Group", "Grupo"), .Person => match ch.presence { .Online => c.l.t("online", "online"), .Away => c.l.t("away", "ausente"), _ => "" } }
-    if state.is_empty() { where_ } else { "$state · $where_" }
-}
-
-fn divider(ch: bloody.demo.Chat, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    v.row("day", ui.Box { h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v =>
-        v.row("p", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(c.t.raise), corners: .Capsule }) }) { mut v =>
-            kit.text(mut v, c.t, "d", c.now.day(ch.at), kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.soft) })
+    feed.mark(mut v, s.feed)
+    v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(wrap(.Wheel(dy, precise))), _ => .Pass } }
+    scrollbar(s, t, mut v) { p => wrap(.Bar(p)) }
+    if top_wait { v.row("older", ui.Box { h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 18.0, t.soft) } }
+    let far = s.feed.below() > s.feed.view * 0.8 || s.below > 0 || !(st.stretch(l) is .Some(x) && x.end)
+    if far && !s.feed.stick {
+        v.col("down", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
+            kit.edge_pill(mut v, t, "pill", false, if s.below > 0 { c.l.n(s.below.to_u64(), "new message", "new messages", "mensagem nova", "mensagens novas") } else { c.l.t("Newest", "Mais recentes") }, false, wrap(.Newest))
         }
     }
 }
 
-fn arrive(t: kit.Theme) -> ui.Style { ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 14.0 }, animate: !t.reduced, transition: .Curve(kit.REFLOW.enter) } }
-
-fn line(b: bloody.demo.Bubble, same: bool, a: bloody.demo.Account, c: bloody.base.Ctx, k: u64, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    let name = if b.mine { a.me.clone() } else { b.who.clone() }
-    v.row("m$k", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 16.0, top: if same { 3.0 } else { 8.0 }, bottom: 3.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.hover), ..arrive(t) }) }) { mut v =>
-        if same { v.spacer("g", .Fixed(36.0), .Fixed(1.0)) }
-        else { kit.portrait_button(mut v, t, "p", kit.Who { id: name.clone(), name: name.clone(), net: a.net }, kit.Portrait { size: 36.0, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Profile) }
-        v.col("b", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
-            if !same {
-                v.row("h", ui.Box { gap: 8.0, align: .End }) { mut v =>
-                    kit.text(mut v, t, "n", name, kit.Txt { weight: .Bold })
-                    kit.text(mut v, t, "t", c.now.clock(b.at), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+fn scrollbar<M>(s: State, t: kit.Theme, mut v: ui.View<M>, send: |f32| -> M) {
+    let h = s.feed.view
+    let most = s.feed.max_top()
+    if most <= 1.0 { return }
+    let a = v.spring("bar", if s.feed.gliding || v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, kit.ROUTINE)
+    if a < 0.01 { return }
+    let len = std.num.max(h * h / (most + h), 28.0)
+    let y = (h - len - 4.0) * std.num.clamp(s.feed.top() / most, 0.0, 1.0) + 2.0
+    v.row("bar", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.col("lane", ui.Box { w: .Fixed(10.0), h: .Fill, pad: ui.Insets { left: 2.0, top: y } }) { mut v =>
+            v.rect("thumb", ui.Box { w: .Fixed(6.0), h: .Fixed(len), style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.ink.with_alpha(0.22)), hover_bg: .Some(t.ink.with_alpha(0.38)), pressed_bg: .Some(t.ink.with_alpha(0.5)), opacity: a }) })
+            v.on_drag() { e =>
+                if e.kind != .Move { .None } else {
+                    let grab = e.start_y - e.rect.y
+                    let lane = e.rect.y - y
+                    .Some(send(std.num.clamp((e.y - grab - lane - 2.0) / std.num.max(h - len - 4.0, 1.0), 0.0, 1.0)))
                 }
             }
-            kit.para(mut v, t, "x", b.text, kit.Txt {})
         }
     }
 }
 
-fn bubble(b: bloody.demo.Bubble, same: bool, named: bool, c: bloody.base.Ctx, w: f32, k: u64, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    let clock = c.now.clock(b.at)
-    let tail = v.measure_text(clock, kit.font(.Tiny)) + (if b.mine { 20.0 } else { 0.0 })
-    let most = std.num.min(w * 0.72, 560.0)
-    let text_w = v.measure_text(b.text, kit.font(.Body))
-    let one = text_w + tail + 12.0 <= most - 24.0
-    let head = if named && !b.mine && !same { v.measure_text(b.who, kit.font(.Small, .Semi)) } else { 0.0 }
-    let inner = std.num.max(if one { text_w + tail + 13.0 } else { most - 24.0 }, head + 2.0)
-    let r: f32 = 14.0
-    let far: f32 = if same { r } else { 4.0 }
-    let fill = if b.mine { ui.Color.mix_srgb(t.bg, t.accent, if t.dark { 0.26 } else { 0.18 }) } else { t.raise }
-    v.row("m$k", ui.Box { justify: if b.mine { .End } else { .Start }, pad: ui.Insets { left: 12.0, right: 12.0, top: if same { 2.0 } else { 8.0 } }, style: v.style(arrive(t)) }) { mut v =>
-        let st = v.style(ui.Style { bg: .Some(fill), radii: .Some(ui.CornerRadii { tl: if b.mine { r } else { far }, tr: if b.mine { far } else { r }, br: r, bl: r }), pad: ui.Insets.xy(12.0, 7.0) })
-        v.col("b", ui.Box { w: .Fixed(inner + 24.0), gap: 1.0, style: st }) { mut v =>
-            if head > 0.0 { kit.text(mut v, t, "n", b.who, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.hue(b.who)), w: .Fill }) }
-            if one {
-                v.row("o", ui.Box { gap: 12.0, align: .End }) { mut v =>
-                    kit.text(mut v, t, "x", b.text, kit.Txt { w: .Fill })
-                    stamp(b, clock, c, mut v)
-                }
-            } else {
-                kit.para(mut v, t, "x", b.text, kit.Txt {})
-                v.row("o", ui.Box { justify: .End }) { mut v => stamp(b, clock, c, mut v) }
-            }
-        }
-    }
-}
-
-fn stamp(b: bloody.demo.Bubble, clock: str, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    v.row("st", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
-        kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(if b.mine { t.ink } else { t.soft }), opacity: if b.mine { 0.8 } else { 1.0 } })
-        if b.mine { kit.icon(mut v, "k", match b.tick { .Wait => .Clock, .Sent => .Check, _ => .Checks }, 16.0, if b.tick == .Seen { t.accent_ink } else { t.ink }) }
-    }
-}
-
-fn composer(s: State, c: bloody.base.Ctx, ch: bloody.demo.Chat, net: kit.Net, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    let ready = !s.f.value.trim().is_empty()
-    v.row("write", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0, bottom: 14.0 } }) { mut v =>
-        let to = if ch.sort == .Channel { "#${ch.name}" } else { ch.name.clone() }
-        v.row("f", ui.Box { w: .Fill }) { mut v =>
-            kit.field(mut v, t, "text", s.f, kit.Field { placeholder: c.l.t("Message $to", "Mensagem para $to"), h: 42.0, round: net == .WhatsApp, tag: "composer" }, .None, { move x => .Text(move x) }, .Some(.Send))
-        }
-        kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 42.0, icon: 19.0, ink: .Fill, round: net == .WhatsApp, primary: ready, disabled: !ready, tip: c.l.t("Send", "Enviar"), keys: "Enter", side: .Above }, .Send)
+fn waiting<M>(t: kit.Theme, mut v: ui.View<M>) {
+    v.col("wait", ui.Box { h: .Fill, justify: .End, gap: 18.0, pad: ui.Insets.all(20.0) }) { mut v =>
+        let ws: [f32; 5] = [210.0, 320.0, 160.0, 280.0, 240.0]
+        for i in 0..5u64 { v.row_ix(i, ui.Box { gap: 12.0 }) { mut v =>
+            kit.skeleton(mut v, t, "p", 34.0, 34.0, 10.0)
+            v.col("l", ui.Box { gap: 7.0 }) { mut v => kit.skeleton(mut v, t, "a", 96.0, 11.0); kit.skeleton(mut v, t, "b", ws[i], 13.0) }
+        } }
     }
 }
 
 /// Before a conversation is chosen.
-pub fn none(c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+pub fn none<M: std.Clone>(c: bloody.base.Ctx, mut v: ui.View<M>, find: M) {
     kit.empty(mut v, c.t, "none", .ChatsCircle, c.l.t("Choose a conversation", "Escolha uma conversa"), c.l.t("Or press Ctrl+K to jump to anyone, in any account.", "Ou use Ctrl+K para ir até qualquer pessoa, em qualquer conta.")) { mut v =>
-        kit.button(mut v, c.t, "k", c.l.t("Search", "Buscar"), kit.Btn { icon: .Some(.MagnifyingGlass) }, .Search)
+        kit.button(mut v, c.t, "k", c.l.t("Search", "Buscar"), kit.Btn { icon: .Some(.MagnifyingGlass) }, find.clone())
     }
 }
+/// Menus of a message and of the header, over the whole window.
+pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}

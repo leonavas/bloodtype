@@ -1,0 +1,60 @@
+/// What is inside a message. One arm for each kind of block: a renderer is a file of this folder with
+/// a `measure` and a `draw`, and its line in the two tables below. Bubbles and flat lines use the same.
+namespace bloody.content
+
+/// Where a block is drawn. `w` is the most it can take; `ground` is the color behind it.
+@derive(Copy) pub struct Env { pub msg: u64, pub account: model.AccountId, pub mine: bool, pub lines: bool, pub w: f32, pub ground: ui.Color }
+
+/// What a block takes. `h` 0 when only the layout knows it. `end`: where the last line of text ends, so
+/// that a bubble can put the time beside it.
+@derive(Copy) pub struct Extent { pub w: f32, pub h: f32 = 0.0, pub end: Option<f32> = .None }
+
+pub enum Msg {
+    Link(str)
+    Person(str)
+    Chat(str)
+    /// Opens a photo, video or document of this message.
+    Look(str)
+    /// A command of this message, such as `Vote` or `Act`.
+    Do(model.Command)
+    /// A download asked with a click.
+    Get(str)
+}
+
+/// What the blocks remember: opened texts, players, choices. Key it by message slot.
+pub struct State {}
+
+pub fn measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) -> Extent {
+    match b {
+        .Text(r) => text_measure(mut v, r, e, st, c)
+        .File(_) | .Snippet(_) | .Image(_) | .Video(_) => files_measure(mut v, b, e, s, st, c)
+        .Link(_) | .Location(_) | .Contacts(_) | .Poll(_) | .Event(_) | .Invite(_) | .Call(_) | .Card(_) | .ViewOnce(_) | .Waiting | .Unsupported(_) | .Deleted | .Huddle | .System(_) => cards_measure(mut v, b, e, s, st, c)
+        .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) => blockkit_measure(mut v, b, e, s, st, c)
+    }
+}
+
+pub fn draw(mut v: ui.View<Msg>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    match b {
+        .Text(r) => text_draw(mut v, r, e, st, c)
+        .File(_) | .Snippet(_) | .Image(_) | .Video(_) => files_draw(mut v, b, e, s, st, c)
+        .Link(_) | .Location(_) | .Contacts(_) | .Poll(_) | .Event(_) | .Invite(_) | .Call(_) | .Card(_) | .ViewOnce(_) | .Waiting | .Unsupported(_) | .Deleted | .Huddle | .System(_) => cards_draw(mut v, b, e, s, st, c)
+        .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) => blockkit_draw(mut v, b, e, s, st, c)
+    }
+}
+
+pub fn on(mut _s: State, slot: u64, move m: Msg, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let k = st.message(slot).key
+    let a = k.chat.account
+    match move m {
+        .Link(url) => out.push(.Link(url))
+        .Person(id) => out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: k.chat.id.clone() }))
+        .Chat(id) => out.push(.Open(model.ChatKey.new(a, id)))
+        .Look(file) => out.push(.Look(.Media { msg: k.clone(), file }))
+        .Do(cmd) => out.push(.Do { account: a, command: move cmd })
+        .Get(file) => out.push(.Do { account: a, command: .Fetch { id: file, msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } })
+    }
+}
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(_s: State) -> u64 { 0 }
+/// Changes when a row must be drawn again because of this state.
+pub fn rev(_s: State, _slot: u64) -> u64 { 0 }

@@ -9,13 +9,18 @@ pub fn Lang.t(l: Lang, en: str, pt: str) -> str { match l { .En => en.clone(), .
 pub fn Lang.n(l: Lang, n: u64, en1: str, en: str, pt1: str, pt: str) -> str {
     "$n ${match l { .En => if n == 1 { en1.clone() } else { en.clone() }, .Pt => if n == 1 { pt1.clone() } else { pt.clone() } }}"
 }
-/// `lang` from the settings wins; then LC_ALL, LC_MESSAGES and LANG.
-pub fn Lang.pick(set: str) -> Lang needs { std.sys.Env } {
+const BRAZIL: [str; 16] = ["Sao_Paulo", "Araguaina", "Bahia", "Belem", "Boa_Vista", "Campo_Grande", "Cuiaba", "Eirunepe", "Fortaleza", "Maceio", "Manaus", "Noronha", "Porto_Velho", "Recife", "Rio_Branco", "Santarem"]
+
+/// The setting wins. Then Portuguese when the system language, the time zone or a phone number is from Brazil.
+pub fn Lang.pick(set: str, phones: Vec<str>) -> Lang needs { std.sys.Env, std.sys.Fs } {
     if set == "pt" { return .Pt }
     if set == "en" { return .En }
-    for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if std.sys.Env.var(k) is .Some(x) { if !x.is_empty() { return if x.starts_with("pt") { .Pt } else { .En } } }
-    }
+    for k in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] { if std.sys.Env.var(k) is .Some(x) { if x.starts_with("pt") { return .Pt } } }
+    let zone = std.sys.Env.var("TZ") ?? ""
+    if zone.is_empty() { zone = try { std.sys.Fs.read_link("/etc/localtime")? } catch { _ => "" } }
+    for z in BRAZIL { if zone.ends_with("/$z") { return .Pt } }
+    if zone.contains("Brazil/") { return .Pt }
+    for p in phones { if p.starts_with("+55") || (p.starts_with("55") && p.len() >= 12) { return .Pt } }
     .En
 }
 
@@ -104,6 +109,17 @@ pub fn Now.at(n: Now, s: i64, lower: bool = false) -> str {
         else if ago > 1 && ago < 7 { n.weekday(d) }
         else { n.month_day(d, true, false) }
     n.l.t("$day at $c", "$day às $c")
+}
+/// In the middle of a sentence: "today at 10:20", "yesterday at 9:00", "on October 3rd".
+pub fn Now.when(n: Now, s: i64) -> str {
+    let (d, ago) = n.of(s)
+    if ago == 0 || ago == 1 { return n.at(s, true) }
+    n.l.t("on ${n.month_day(d, true, true)}", "em ${n.month_day(d, true, true)}")
+}
+/// Time of a message shown inside another: "2:44 AM" today, else "Oct 3rd at 10:20 AM".
+pub fn Now.shared(n: Now, s: i64) -> str {
+    let (d, ago) = n.of(s)
+    if ago == 0 { n.clock_of(d, false) } else { n.l.t("${n.month_day(d, true, false)} at ${n.clock_of(d, false)}", "${n.month_day(d, true, false)} às ${n.clock_of(d, false)}") }
 }
 /// "just now", "5 minutes ago", then `at`.
 pub fn Now.relative(n: Now, s: i64) -> str {

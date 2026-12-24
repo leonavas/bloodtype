@@ -1,0 +1,89 @@
+/// Questions over the window. `Confirm` covers every yes or no; the others have a form of their own.
+namespace bloody.dialogs
+
+pub enum Show {
+    /// `msg` shows a message inside, as when it is about to be deleted. `asks` run on yes.
+    Confirm { title: str, text: str, yes: str, danger: bool, msg: Option<model.MsgKey>, asks: Vec<bloody.base.Ask> }
+    /// Asks how to delete these messages, by what the network allows.
+    Delete { chat: model.ChatKey, ids: Vec<str> }
+    Forward { chat: model.ChatKey, ids: Vec<str> }
+    NewChat
+    Status(model.AccountId)
+    Pause(model.AccountId)
+    Remind(model.MsgKey)
+    Schedule(model.Outgoing)
+    CreateChannel { account: model.AccountId, section: str }
+    AddPeople(model.ChatKey)
+    /// Topic, purpose and name.
+    EditChat(model.ChatKey)
+    Invite(model.AccountId)
+    /// Empty `id` makes a new one.
+    Section { account: model.AccountId, id: str }
+    AddEmoji(model.AccountId)
+    Shortcuts
+}
+
+pub struct State { at: Option<Show> = .None }
+pub enum Msg { Shut, Yes }
+
+pub fn open(s: State) -> bool { s.at.is_some() }
+pub fn shut(mut s: State) { s.at = .None }
+
+pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {
+    s.at = .Some(match move x {
+        .Delete { chat, ids } => {
+            let all = st.caps(chat.account).delete_for_all
+            let msg: Option<model.MsgKey> = if ids.len() == 1 { .Some(chat.msg(ids[0])) } else { .None }
+            .Confirm {
+                title: if ids.len() == 1 { c.l.t("Delete message", "Apagar mensagem") } else { c.l.n(ids.len(), "message", "messages", "mensagem", "mensagens") }
+                text: c.l.t("This cannot be undone.", "Isso não pode ser desfeito."), yes: c.l.t("Delete", "Apagar"), danger: true, msg
+                asks: [.Do { account: chat.account, command: .Delete { chat: chat.clone(), ids: ids.clone(), for_all: all } }]
+            }
+        }
+        x => x
+    })
+}
+
+pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move m {
+        .Shut => s.at = .None
+        .Yes => if std.mem.replace(mut s.at, .None) is .Some(.Confirm { asks, .. }) { out.append_move(move asks) }
+    }
+}
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(_s: State) -> u64 { 0 }
+
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let .Some(x) = s.at else { return }
+    match x {
+        .Confirm { title, text, yes, danger, msg, .. } => kit.modal(mut v, t, "confirm", kit.Dialog { title: title.clone(), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
+            v.key(.Enter, ui.Mods {}, .Yes)
+            if !text.is_empty() { kit.para(mut v, t, "p", text, kit.Txt { color: .Some(t.soft) }) }
+            if msg is .Some(k) { if st.find_message(k) is .Some(m) { quoted(st, c, m, mut v) } }
+            kit.actions(mut v, "a") { mut v =>
+                kit.button(mut v, t, "no", c.l.t("Cancel", "Cancelar"), kit.Btn {}, .Shut)
+                kit.button(mut v, t, "yes", yes, kit.Btn { kind: if danger { .Danger } else { .Primary } }, .Yes)
+            }
+        }
+        _ => kit.modal(mut v, t, "soon", kit.Dialog { title: c.l.t("Almost here", "Quase lá"), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
+            kit.para(mut v, t, "p", c.l.t("This part is on its way.", "Esta parte está a caminho."), kit.Txt { color: .Some(t.soft) })
+        }
+    }
+}
+
+fn quoted(st: store.Store, c: bloody.base.Ctx, slot: u64, mut v: ui.View<Msg>) {
+    let t = c.t
+    let m = st.message(slot)
+    v.row("q", ui.Box { gap: 10.0, pad: ui.Insets.all(12.0), style: v.style(ui.Style { bg: .Some(t.well), radius: 10.0 }) }) { mut v =>
+        kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 28.0), kit.Portrait { size: 28.0, ground: .Some(t.well) })
+        v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v =>
+                kit.text(mut v, t, "n", st.author_name(m), kit.Txt { size: .Small, weight: .Semi })
+                kit.text(mut v, t, "t", c.now.at(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+            }
+            let cut = m.plain[0..m.plain.floor_char_boundary(std.num.min(m.plain.len(), 240))].clone()
+            kit.para(mut v, t, "x", if cut.len() < m.plain.len() { "$cut…" } else { cut }, kit.Txt { size: .Small })
+        }
+    }
+}

@@ -1,0 +1,93 @@
+/// The right pane when it is not a thread: a person, a chat, or a list that belongs to them.
+namespace bloody.profile
+
+@derive(Eq) pub enum Show {
+    /// `chat` is where the person was clicked: a group says if they are an admin.
+    Person { who: model.PersonKey, chat: str }
+    Chat(model.ChatKey)
+    Me(model.AccountId)
+    /// Search inside one chat, with these words.
+    Search { chat: model.ChatKey, text: str }
+    Media(model.ChatKey)
+    Starred(model.ChatKey)
+    Pinned(model.ChatKey)
+    MessageInfo(model.MsgKey)
+}
+
+@derive(Copy, Eq) pub enum Msg { Close, Mute, Copy, Photo }
+pub struct State { pub at: Option<Show> = .None }
+
+pub fn open(s: State) -> bool { s.at.is_some() }
+pub fn shut(mut s: State) { s.at = .None }
+pub fn show(mut s: State, move x: Show, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match x {
+        .Person { who, chat } => out.push(.Do { account: who.account, command: .Profile { person: who.id.clone(), chat: chat.clone() } })
+        .Chat(k) => {
+            let person = if st.find_chat(k) is .Some(i) { st.chats[i].chat.person.clone() } else { "" }
+            out.push(.Do { account: k.account, command: .Profile { person, chat: k.id.clone() } })
+        }
+        _ => {}
+    }
+    s.at = .Some(move x)
+}
+
+struct Face { who: kit.Who, name: str, under: str, presence: kit.Presence, chat: Option<u64>, pic: model.Pic }
+
+fn chat_face(st: store.Store, c: bloody.base.Ctx, k: model.ChatKey) -> Option<Face> {
+    let .Some(i) = st.find_chat(k) else { return .None }
+    .Some(Face { who: bloody.base.chat(st, c, i, 112.0), name: bloody.base.title(st, i), under: st.account(k.account).info.name.clone(), presence: bloody.base.chat_presence(st, i), chat: .Some(i), pic: st.chats[i].chat.pic.clone() })
+}
+fn person_face(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, id: str) -> Face {
+    let f = Face { who: bloody.base.person(st, c, a, id, "", 112.0), name: st.person_name(a, id, ""), under: st.account(a).info.name.clone(), presence: bloody.base.presence_of(st, a, id), chat: .None, pic: .None }
+    if st.find_person(model.PersonKey.new(a, id)) is .Some(p) { f.pic = st.people[p].person.pic.clone(); if st.people[p].direct != store.NONE { f.chat = .Some(st.people[p].direct) } }
+    f
+}
+
+fn State.face(s: State, st: store.Store, c: bloody.base.Ctx) -> Option<Face> {
+    let .Some(x) = s.at else { return .None }
+    match x {
+        .Person { who, .. } => .Some(person_face(st, c, who.account, who.id))
+        .Me(a) => .Some(person_face(st, c, a, st.account(a).info.me))
+        .Chat(k) | .Media(k) | .Starred(k) | .Pinned(k) => chat_face(st, c, k)
+        .Search { chat, .. } => chat_face(st, c, chat)
+        .MessageInfo(m) => chat_face(st, c, m.chat)
+    }
+}
+
+pub fn on(mut s: State, m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(f) = s.face(st, c) else { return }
+    match m {
+        .Close => out.push(.ClosePane)
+        .Copy => { out.push(.Copy(f.name)); out.push(bloody.base.toast(c.l.t("Name copied", "Nome copiado"))) }
+        .Mute => if f.chat is .Some(i) { let x = st.chats[i].chat; out.push(.Do { account: x.key.account, command: .MuteChat { chat: x.key.clone(), until: if x.is_muted(st.now) { 0 } else { -1 } } }) }
+        .Photo => if f.pic.is_some() { out.push(.Look(.Photo { account: model.AccountId { n: f.who.account }, pic: f.pic.clone(), title: f.name.clone() })) }
+    }
+}
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(_s: State) -> u64 { 0 }
+
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let .Some(f) = s.face(st, c) else { return }
+    let muted = if f.chat is .Some(i) { st.chats[i].chat.is_muted(st.now) } else { false }
+    v.col("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(kit.HEADER), align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+            kit.text(mut v, t, "t", if f.who.icon.is_some() { c.l.t("Details", "Detalhes") } else { c.l.t("Profile", "Perfil") }, kit.Txt { size: .Title, weight: .Semi, w: .Fill })
+            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, .Close)
+        }
+        kit.rule(mut v, t, "l")
+        v.col("b", ui.Box { h: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 24.0 } }) { mut v =>
+            v.row("face", ui.Box { w: .Hug }) { mut v => kit.portrait_button(mut v, t, "p", f.who, kit.Portrait { size: 112.0, presence: f.presence, seal: true, ground: .Some(t.side) }, c.l.t("Open the photo", "Abrir a foto"), .Photo) }
+            if f.chat is .Some(i) { v.shared("face-$i") }
+            v.spacer("g", .Fill, .Fixed(6.0))
+            kit.text(mut v, t, "n", f.name, kit.Txt { size: .Head, weight: .Semi, w: .Fill, align: .Center })
+            kit.text(mut v, t, "a", "${f.under} · ${bloody.base.net_name(f.who.net)}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
+            v.spacer("g2", .Fill, .Fixed(8.0))
+            v.row("act", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                if f.chat.is_some() { kit.button(mut v, t, "m", if muted { c.l.t("Unmute", "Reativar som") } else { c.l.t("Mute", "Silenciar") }, kit.Btn { icon: .Some(if muted { .Bell } else { .BellSlash }) }, .Mute) }
+                kit.button(mut v, t, "c", c.l.t("Copy name", "Copiar nome"), kit.Btn { icon: .Some(.Copy) }, .Copy)
+            }
+        }
+    }
+}
+pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}

@@ -66,3 +66,6 @@ pub fn hover_card<Msg>(mut v: ui.View<Msg>, id: str, side: Side = .Right) {
     let s = match side { .Below => "b", .Above => "a", .Right => "r", .Left => "l" }
     v.describe(0, "\u{1}c$s$id")
 }
+
+/// The control just closed is a link: the pointer becomes a hand over it.
+pub fn hand<Msg>(mut v: ui.View<Msg>) { v.describe(0, "\u{1}l") }

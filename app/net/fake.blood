@@ -1,0 +1,224 @@
+/// Invented accounts that answer like an adapter, by the same calls. Used until the real ones are wired,
+/// and by the shots.
+namespace bloody.net
+
+struct Found { net: model.Network, key: str }
+struct Acc { id: model.AccountId, key: str, net: model.Network }
+struct Room { account: u64, chat: model.Chat, log: Vec<model.Message> }
+
+pub struct Fake {
+    setup: Setup
+    found: Vec<Found> = []
+    accounts: Vec<Acc> = []
+    rooms: Vec<Room> = []
+    out: Vec<model.Envelope> = []
+    later: Vec<(u64, model.Envelope)> = []
+    n: u64 = 0
+}
+
+const PAGE: u64 = 40
+
+pub fn Fake.new(s: Setup) -> Fake {
+    let f = Fake { setup: s.clone() }
+    if s.demo { f.found = [Found { net: .WhatsApp, key: "wa1" }, Found { net: .Slack, key: "sl1" }, Found { net: .Slack, key: "sl2" }, Found { net: .WhatsApp, key: "wa2" }] }
+    f
+}
+
+fn Fake.found(mut f: Fake) -> Vec<Found> { std.mem.replace(mut f.found, []) }
+pub fn Fake.take(mut f: Fake) -> Vec<model.Envelope> { std.mem.replace(mut f.out, []) }
+pub fn Fake.deadline(f: Fake) -> u64 { let at: u64 = 0; for x in f.later { if at == 0 || x.0 < at { at = x.0 } }; at }
+pub fn Fake.tick(mut f: Fake, _now: i64, mono: u64) {
+    let rest: Vec<(u64, model.Envelope)> = []
+    for x in std.mem.replace(mut f.later, []) { let (at, e) = move x; if at <= mono { f.out.push(move e) } else { rest.push((at, move e)) } }
+    f.later = move rest
+}
+
+fn slug(name: str) -> str { std.text.lower(name.split(" ")[0].clone()) }
+
+fn Fake.photo(f: Fake, name: str) -> model.Pic {
+    for p in ["Marina", "Rafael", "Helena", "Bia", "Caio", "Tiago", "Sofia"] { if name.starts_with(p) { return .Path("${f.setup.helpers}/demo/media/p_${slug(p)}.jpg") } }
+    if name == "Família Rocha" { return .Path("${f.setup.helpers}/demo/media/g_familia.jpg") }
+    .None
+}
+
+fn text(s: str) -> model.Block { .Text(model.Rich.plain(s)) }
+
+fn Fake.msg(mut f: Fake, k: model.ChatKey, who: str, me: str, at: i64, move body: Vec<model.Block>) -> model.Message {
+    f.n += 1
+    let mine = who.is_empty()
+    let m = model.Message { key: k.msg("m${f.n}"), at, author: model.Author { id: if mine { me.clone() } else { who.clone() }, name: who.clone() }, mine, body: move body, delivery: if mine { .Read } else { .None } }
+    m.fill_plain()
+    m
+}
+
+fn Fake.room(mut f: Fake, a: u64, me: str, id: str, name: str, kind: model.ChatKind, at: i64, move lines: Vec<(str, str)>) -> Room {
+    let k = model.ChatKey.new(f.accounts[a].id, id)
+    let log: Vec<model.Message> = []
+    let n = lines.len().to_i64()
+    let i: i64 = 0
+    for l in lines { log.push(f.msg(k, l.0, me, at - (n - 1 - i) * 140 * model.SECOND, [text(l.1)])); i += 1 }
+    let c = model.Chat { key: move k, kind, name: if kind.is_direct() { "" } else { name.clone() }, person: if kind == .Direct { name.clone() } else { "" }, pic: if kind == .Group { f.photo(name) } else { .None }, at, members: if kind.is_direct() { 0 } else { 24 } }
+    if log.len() > 0 { c.last = log[log.len() - 1].last() }
+    Room { account: a, chat: move c, log: move log }
+}
+
+pub fn Fake.add(mut f: Fake, id: model.AccountId, key: str, now: i64, _mono: u64) {
+    let a = f.accounts.len()
+    let net: model.Network = if key.starts_with("wa") { .WhatsApp } else { .Slack }
+    f.accounts.push(Acc { id, key: key.clone(), net })
+    let (name, me, detail) = match key { "wa1" => ("Pessoal", "Bia Rocha", "+55 11 90000-1234"), "sl1" => ("Acme", "Beatriz Rocha", "acme"), "sl2" => ("Estúdio Norte", "Bia R.", "estudio-norte"), _ => ("Loja", "Loja da Bia", "+55 11 90000-9876") }
+    let first = f.rooms.len()
+    f.fill(a, key, me, now)
+    let people: Vec<model.Person> = [model.Person { id: me.clone(), name: me.clone(), pic: f.photo(me) }]
+    if key == "sl1" { people[0].status = model.Status { text: "Em reunião", until: now + 7200 * model.SECOND } }
+    for i in first..f.rooms.len() { for m in f.rooms[i].log {
+        let who = m.author.id
+        let known = people.any({ p => p.id == who })
+        if !known { people.push(model.Person { id: who.clone(), name: who.clone(), pic: f.photo(who) }) }
+    } }
+    f.say(a, .AccountInfo { name: name.clone(), detail: detail.clone(), pic: .None, me: me.clone(), url: "", paid: true, admin: false, business: false })
+    f.say(a, .Conn(.Ready))
+    f.say(a, .MyPresence(if key == "sl2" { .Away } else { .Active }))
+    f.say(a, .People(move people))
+    f.say(a, .Chats { chats: [r.chat.clone() for r in f.rooms if r.account == a], full: true })
+    for p in [("Marina Duarte", model.Presence.Active), ("Rafael Lima", .Active), ("Ana Prado", .Away)] { f.say(a, .Presence { person: p.0.clone(), presence: p.1, last_seen: 0 }) }
+    if key == "sl1" { f.say(a, .Typing { chat: "rafael", root: "", person: "Rafael Lima", name: "Rafael Lima", state: .Writing }) }
+}
+
+fn Fake.say(mut f: Fake, a: u64, move e: model.Event) { f.out.push(model.Envelope.of(f.accounts[a].id, move e)) }
+
+fn Fake.fill(mut f: Fake, a: u64, key: str, me: str, now: i64) {
+    let m = 60 * model.SECOND
+    let put = f.rooms.len()
+    match key {
+        "wa1" => {
+            f.rooms.push(f.room(a, me, "marina", "Marina Duarte", .Direct, now - 2 * m, [("Marina Duarte", "Oi! Você viu a foto da fachada nova?"), ("", "Vi agora. Ficou linda, a luz do fim da tarde ajudou muito"), ("Marina Duarte", "Ajudou mesmo 😍"), ("", "Obrigada!"), ("Marina Duarte", "O pedreiro disse que termina a calçada na sexta, então dá para fazer as fotos no sábado cedo, antes de abrir."), ("Marina Duarte", "Consegue passar lá amanhã de manhã?")]))
+            f.rooms[put].chat.pin = now
+            f.rooms[put].chat.unread = model.Unread { any: true, count: 2 }
+            f.rooms[put].log[2].reactions = [model.Reaction { emoji: model.Emoji { name: "heart", glyph: "❤️" }, count: 1, mine: true }]
+            f.rooms[put].log[4].body = [.Text(model.Rich { paras: [model.Para { spans: [model.Span.plain("O pedreiro disse que termina a calçada na "), model.Span { text: "sexta", marks: model.Marks { bits: model.BOLD } }, model.Span.plain(", então dá para fazer as fotos no sábado cedo, antes de abrir. O orçamento está em "), model.Span { text: "exemplo.com/orcamento", link: "https://exemplo.com/orcamento" }] }] })]
+            f.rooms.push(f.room(a, me, "familia", "Família Rocha", .Group, now - 9 * m, [("Tia Lu", "Quem leva a sobremesa domingo?"), ("Pedro", "Eu levo pudim"), ("", "Eu levo as frutas"), ("Tia Lu", "Combinado então, meio-dia aqui em casa")]))
+            f.rooms[put + 1].chat.mute = -1
+            f.rooms[put + 1].chat.unread = model.Unread { any: true, count: 12 }
+            f.rooms.push(f.room(a, me, "joao", "João Pedro", .Direct, now - 190 * m, [("João Pedro", "Valeu demais pela ajuda!"), ("", "Imagina, qualquer coisa me chama")]))
+            f.rooms.push(f.room(a, me, "futebol", "Futebol de quinta", .Group, now - 26 * 60 * m, [("Caio", "Faltam dois para fechar o time"), ("", "Estou dentro")]))
+        }
+        "sl1" => {
+            f.rooms.push(f.room(a, me, "eng", "engenharia", .Channel, now - 4 * m, [("Rafael Lima", "Subi a correção do cache em produção."), ("Rafael Lima", "Qualquer coisa estranha, me avisem aqui."), ("Ana Prado", "O tempo de resposta caiu de 480 ms para 95 ms. Vou acompanhar até o fim do dia."), ("", "Ótimo. Posso fechar o incidente?"), ("Rafael Lima", "Pode sim")]))
+            f.rooms[put].chat.unread = model.Unread { any: true, count: 4, mentions: .Some(1) }
+            f.rooms[put].chat.favorite = 1
+            f.rooms[put].log[2].reactions = [model.Reaction { emoji: model.Emoji { name: "tada", glyph: "🎉" }, count: 3, mine: true }, model.Reaction { emoji: model.Emoji { name: "eyes", glyph: "👀" }, count: 1 }]
+            f.rooms[put].log[2].replies = .Some(model.Replies { count: 2, people: ["Rafael Lima", "Carla Nunes"], people_count: 2, latest: now - 6 * m })
+            f.rooms[put].log[4].body = [.Text(model.Rich { paras: [model.Para { spans: [model.Span { text: me.clone(), atom: .Person(me.clone()) }, model.Span.plain(" pode sim. Falta só:")] }, model.Para { kind: .Bullet, spans: [model.Span.plain("anotar a causa em "), model.Span { text: "cache_ttl", marks: model.Marks { bits: model.CODE } }] }, model.Para { kind: .Bullet, spans: [model.Span.plain("avisar "), model.Span { text: "geral", atom: .Chat("geral") }] }, model.Para { kind: .Code { lang: "" }, spans: [model.Span.plain("cache.ttl = 300\ncache.jitter = 0.2")] }] })]
+            let id = f.rooms[put].log[2].key.id.clone()
+            let k = f.rooms[put].chat.key.clone()
+            let r1 = f.msg(k, "Rafael Lima", me, now - 8 * m, [text("Era a chave sem prazo, então?")])
+            let r2 = f.msg(k, "Carla Nunes", me, now - 6 * m, [text("Sim. O gráfico da noite já mostra a queda.")])
+            r1.root = id.clone()
+            r2.root = id.clone()
+            f.rooms[put].log.push(move r1)
+            f.rooms[put].log.push(move r2)
+            f.rooms.push(f.room(a, me, "rafael", "Rafael Lima", .Direct, now - 16 * m, [("Rafael Lima", "Você tem 10 minutos hoje para olhar o contrato da API?"), ("", "Tenho às 16h"), ("Rafael Lima", "Perfeito, mando o convite")]))
+            f.rooms.push(f.room(a, me, "lideranca", "liderança", .PrivateChannel, now - 130 * m, [("Carla Nunes", "Ata da reunião de hoje no documento fixado.")]))
+            f.rooms[put + 2].chat.unread = model.Unread { any: true, count: 1 }
+            f.rooms.push(f.room(a, me, "ana", "Ana Prado", .Direct, now - 28 * 60 * m, [("Ana Prado", "Consegui reproduzir o erro. É no fuso horário."), ("", "Boa! Abre um card para mim?")]))
+            f.rooms.push(f.room(a, me, "geral", "geral", .Channel, now - 50 * 60 * m, [("Carla Nunes", "O escritório fecha mais cedo na sexta-feira.")]))
+            f.rooms[put + 4].chat.mute = -1
+            if f.setup.many > 0 { f.rooms.push(f.long(a, me, now)) }
+        }
+        "sl2" => {
+            f.rooms.push(f.room(a, me, "design", "design", .Channel, now - 41 * m, [("Noah Kim", "Novo estudo de ícones no arquivo do projeto."), ("", "Gostei da segunda linha. A primeira está pesada em tamanhos pequenos."), ("Noah Kim", "Concordo, vou refinar.")]))
+            f.rooms.push(f.room(a, me, "noah", "Noah Kim", .Direct, now - 78 * m, [("Noah Kim", "Fechamos a entrega para quinta ou sexta?")]))
+            f.rooms.push(f.room(a, me, "aleatorio", "aleatório", .Channel, now - 24 * 40 * 60 * m, [("Lia Souza", "Alguém recomenda um café perto do estúdio?")]))
+        }
+        _ => {
+            f.rooms.push(f.room(a, me, "cliente1", "Helena Castro", .Direct, now - 25 * m, [("Helena Castro", "Boa tarde! A luminária azul ainda está disponível?")]))
+            f.rooms[put].chat.unread = model.Unread { any: true, count: 1 }
+            f.rooms.push(f.room(a, me, "fornecedor", "Oficina do Vidro", .Direct, now - 73 * 60 * m, [("Oficina do Vidro", "Pedido 218 pronto para retirada"), ("", "Passo na sexta, obrigada")]))
+            f.rooms.push(f.room(a, me, "desconhecido", "+55 21 90000-4455", .Direct, now - 24 * 9 * 60 * m, [("+55 21 90000-4455", "Vocês entregam em Niterói?"), ("", "Entregamos sim, em até 3 dias")]))
+        }
+    }
+    if f.setup.many > 0 {
+        for i in 0..40u64 {
+            let name = "${["Alice", "Bruno", "Cecília", "Davi", "Elisa"][i % 5]} ${["Almeida", "Barros", "Campos", "Dias"][i % 4]} ${i + 1}"
+            f.rooms.push(f.room(a, me, "x$i", name, .Direct, now - (41 * 24 * 60 + i.to_i64() * 90) * m, [(name.clone(), "Mensagem de exemplo número $i")]))
+        }
+    }
+}
+
+fn Fake.long(mut f: Fake, a: u64, me: str, now: i64) -> Room {
+    let lines: Vec<(str, str)> = []
+    let who = ["Rafael Lima", "Ana Prado", "", "Carla Nunes"]
+    let say = ["Certo.", "Vou olhar isso agora e volto com um número em dez minutos.", "O gráfico da noite mostra duas quedas curtas, uma às 2h10 e outra às 4h35. As duas coincidem com a troca do certificado, então acho que não é o banco.", "Obrigada!", "Alguém tem o link do painel?"]
+    for i in 0..f.setup.many { lines.push((who[(i / 3) % 4].clone(), "${say[(i * 7) % 5]} ($i)")) }
+    let r = f.room(a, me, "arquivo", "histórico", .Channel, now - 45 * 60 * model.SECOND, move lines)
+    r
+}
+
+fn Fake.room_of(f: Fake, k: model.ChatKey) -> Option<u64> { f.rooms.find_index { r => r.chat.key == k } }
+
+fn Fake.spot(f: Fake, i: u64, all: Vec<u64>, id: str) -> u64 { for k in 0..all.len() { if f.rooms[i].log[all[k]].key.id == id { return k } }; all.len() }
+
+fn Fake.page(f: Fake, p: model.Place, range: model.PageRange) -> model.Page {
+    let out = model.Page { place: p.clone(), range: range.clone() }
+    let .Some(i) = f.room_of(p.chat) else { return out }
+    let all: Vec<u64> = [k for k in 0..f.rooms[i].log.len() if if p.root.is_empty() { f.rooms[i].log[k].root.is_empty() } else { f.rooms[i].log[k].root == p.root || f.rooms[i].log[k].key.id == p.root }]
+    let n = all.len()
+    let size = if f.setup.many > 0 { n } else { PAGE }
+    let (from, to) = match range {
+        .Newest => (if n > size { n - size } else { 0 }, n)
+        .Before(id) => { let e = f.spot(i, all, id); (if e > size { e - size } else { 0 }, e) }
+        .After(id) => { let b = std.num.min(f.spot(i, all, id) + 1, n); (b, std.num.min(b + size, n)) }
+        .Around(id) => { let x = f.spot(i, all, id); (if x > size / 2 { x - size / 2 } else { 0 }, std.num.min(x + size / 2, n)) }
+    }
+    for k in from..to { out.msgs.push(f.rooms[i].log[all[k]].clone()) }
+    out.older = from > 0
+    out.newer = to < n
+    out
+}
+
+fn Fake.after(mut f: Fake, at: u64, a: model.AccountId, move e: model.Event) { f.later.push((at, model.Envelope.of(a, move e))) }
+
+/// Every command ends with one `Done`, `Reply` or `Problem`.
+pub fn Fake.send(mut f: Fake, move r: model.Request, now: i64, mono: u64) {
+    let a = r.account
+    let end: model.Event = .Done
+    match r.command {
+        .Open(p) => f.out.push(model.Envelope.answer(a, r.id, .Page(f.page(p, .Newest))))
+        .Load { place, range } => f.out.push(model.Envelope.answer(a, r.id, .Page(f.page(place, range))))
+        .Send { out, local } => {
+            f.n += 1
+            let id = "m${f.n}"
+            let k = out.place.chat
+            if f.room_of(k) is .Some(i) {
+                let me = f.rooms[i].log.find() { m => m.mine } 
+                let m = model.Message { key: k.msg(id), at: now, author: model.Author { id: if me is .Some(x) { x.author.id.clone() } else { "" } }, mine: true, body: [.Text(out.text.clone())], delivery: .Sent, root: out.place.root.clone() }
+                m.fill_plain()
+                f.rooms[i].log.push(move m)
+            }
+            let ms: u64 = 1000000
+            f.after(mono + 90 * ms, a, .Sent { chat: k.id.clone(), local: local.clone(), id: id.clone(), at: now })
+            f.later.push((mono + 91 * ms, model.Envelope.answer(a, r.id, .Done)))
+            f.after(mono + 420 * ms, a, .Delivery { chat: k.id.clone(), ids: [id.clone()], state: .Delivered })
+            f.after(mono + 1300 * ms, a, .Delivery { chat: k.id.clone(), ids: [move id], state: .Read })
+            return
+        }
+        .Read { place, to, .. } => f.out.push(model.Envelope.of(a, .Chat { id: place.chat.id.clone(), field: .Unread(model.Unread { read_to: to }) }))
+        .Search { .. } => end = .Problem(model.Problem { kind: .Unsupported, code: "demo" })
+        .Fetch { id, .. } => f.out.push(model.Envelope.of(a, .Fetch { id: id.clone(), state: .Refused }))
+        .Delete { chat, ids, .. } => { if f.room_of(chat) is .Some(i) { f.rooms[i].log.retain() { m => !ids.contains(m.key.id) } }; f.out.push(model.Envelope.of(a, .Removed { chat: chat.id.clone(), ids: ids.clone(), why: .Deleted })) }
+        _ => {}
+    }
+    f.out.push(model.Envelope.answer(a, r.id, move end))
+}
+
+fn Fake.poke(mut f: Fake, now: i64, _mono: u64) {
+    for k in ["marina", "eng"] {
+        let .Some(i) = f.rooms.find_index { r => r.chat.key.id == k } else { continue }
+        let key = f.rooms[i].chat.key.clone()
+        let m = f.msg(key, if k == "marina" { "Marina Duarte" } else { "Ana Prado" }, "", now, [text(if f.setup.lang == "en" { "Are you there?" } else { "Você está por aí?" })])
+        f.rooms[i].log.push(m.clone())
+        f.out.push(model.Envelope.of(key.account, .Message { msg: move m, fresh: true }))
+        if k == "marina" { f.out.push(model.Envelope.of(key.account, .Chat { id: "marina", field: .Unread(model.Unread { any: true, count: 1, latest: now }) })) }
+    }
+}

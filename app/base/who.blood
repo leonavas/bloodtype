@@ -1,0 +1,91 @@
+/// From the store to a portrait and a name.
+namespace bloody.base
+
+pub fn net(st: store.Store, account: model.AccountId) -> kit.Net { match st.account(account).info.network { .WhatsApp => .WhatsApp, .Slack => .Slack } }
+pub fn net_name(n: kit.Net) -> str { match n { .WhatsApp => "WhatsApp", .Slack => "Slack" } }
+
+/// Another account of the same network exists, so a row must say which one it is.
+pub fn twins(st: store.Store, account: model.AccountId) -> bool {
+    let n: u64 = 0
+    let k = st.account(account).info.network
+    for a in st.accounts { if !a.gone && a.info.network == k { n += 1 } }
+    n > 1
+}
+
+pub fn with_pic(st: store.Store, c: Ctx, account: model.AccountId, pic: model.Pic, move w: kit.Who, size: f32) -> kit.Who {
+    w.account = account.n
+    if st.pic_path(account, pic) is .Some(p) { w.image = c.pics.get(p, size, size, w.gone); w.path = p }
+    else if pic is .Remote(url) { if st.fetch(account, url) is .Idle { w.remote = url.clone() } }
+    w
+}
+
+/// `size` is that of the portrait: the photo is prepared for it.
+pub fn person(st: store.Store, c: Ctx, account: model.AccountId, id: str, name: str, size: f32) -> kit.Who {
+    let w = kit.Who { id: id.clone(), name: st.person_name(account, id, name), net: net(st, account) }
+    if id == "USLACK" || id == "USLACKBOT" { w.icon = .Some(.SlackLogo); w.bare = true; return w }
+    if st.find_person(model.PersonKey.new(account, id)) is .Some(p) {
+        let x = st.people[p].person
+        w.gone = x.deleted
+        if x.kind == .App && !x.pic.is_some() { w.icon = .Some(.Robot) }
+        return with_pic(st, c, account, x.pic, move w, size)
+    }
+    w
+}
+
+pub fn author(st: store.Store, c: Ctx, m: model.Message, size: f32) -> kit.Who {
+    let account = m.key.chat.account
+    if m.author.pic.is_some() { return with_pic(st, c, account, m.author.pic, kit.Who { id: m.author.id.clone(), name: st.author_name(m), net: net(st, account) }, size) }
+    person(st, c, account, m.author.id, m.author.name, size)
+}
+
+pub fn chat(st: store.Store, c: Ctx, slot: u64, size: f32) -> kit.Who {
+    let x = st.chats[slot].chat
+    let a = x.key.account
+    if x.kind is .Direct | .App | .Official | .Myself && !x.person.is_empty() && !x.pic.is_some() { return person(st, c, a, x.person, st.chat_name(slot), size) }
+    let w = kit.Who { id: x.key.id.clone(), name: st.chat_name(slot), net: net(st, a), icon: chat_icon(x.kind) }
+    with_pic(st, c, a, x.pic, move w, size)
+}
+
+pub fn chat_icon(k: model.ChatKind) -> Option<kit.Icon> {
+    match k { .Group | .GroupDirect => .Some(.UsersThree), .Channel => .Some(.Hash), .PrivateChannel => .Some(.Lock), .Direct | .Myself | .Official | .App => .None }
+}
+
+pub fn presence_of(st: store.Store, account: model.AccountId, person: str) -> kit.Presence {
+    if person.is_empty() || !st.caps(account).presence { return .None }
+    let .Some(p) = st.find_person(model.PersonKey.new(account, person)) else { return .None }
+    let x = st.people[p]
+    if x.person.deleted { return .Away }
+    if x.pause.is_on(st.now) { return .Busy }
+    match x.presence { .Unknown => .None, .Active => .Online, .Away => if st.caps(account).last_seen { .None } else { .Away } }
+}
+pub fn chat_presence(st: store.Store, slot: u64) -> kit.Presence {
+    let x = st.chats[slot].chat
+    if x.kind == .Direct { presence_of(st, x.key.account, x.person) } else { .None }
+}
+/// You, in one account.
+pub fn my_presence(st: store.Store, account: model.AccountId) -> kit.Presence {
+    let a = st.account(account)
+    if !a.conn.is_live() { return .Away }
+    if a.pause.is_on(st.now) { return .Busy }
+    if a.presence == .Away { .Away } else { .Online }
+}
+
+/// "#name" for a channel, the plain name for the others.
+pub fn title(st: store.Store, slot: u64) -> str {
+    let n = st.chat_name(slot)
+    if st.chats[slot].chat.kind.is_channel() { "#$n" } else { n }
+}
+
+/// "Marina is typing…", or empty.
+pub fn typing(st: store.Store, slot: u64, root: str, l: Lang) -> str {
+    let t = st.typing_in(slot, root)
+    if t.is_empty() { return "" }
+    let a = st.chats[slot].chat.key.account
+    if st.chats[slot].chat.kind.is_direct() && t.len() == 1 {
+        return if t[0].state == .Recording { l.t("recording…", "gravando…") } else { l.t("typing…", "digitando…") }
+    }
+    let first = st.person_name(a, t[0].person, t[0].name).split(" ")[0].clone()
+    if t.len() == 1 { return if t[0].state == .Recording { l.t("$first is recording…", "$first está gravando…") } else { l.t("$first is typing…", "$first está digitando…") } }
+    if t.len() == 2 { let other = st.person_name(a, t[1].person, t[1].name).split(" ")[0].clone(); return l.t("$first and $other are typing…", "$first e $other estão digitando…") }
+    l.t("Several people are typing…", "Várias pessoas estão digitando…")
+}

@@ -7,8 +7,22 @@ test "a palette is read from colors.toml" {
 }
 
 test "history above keeps the reading position" {
-    let f = feed.Feed.new([60.0, 60.0, 60.0], 100.0)
+    let f = feed.Feed.new("t", [60.0, 60.0, 60.0], 100.0)
     assert f.top() == 80.0
     f.prepend([40.0])
     assert f.top() == 120.0
+}
+
+test "rows changed in the middle keep the reading position" {
+    let f = feed.Feed.new("t", [50.0 for _ in 0..100u64], 200.0)
+    f.stick = false
+    f.wheel(-2000.0, true)
+    let top = f.top()
+    f.splice(10, 0, [30.0, 30.0])
+    assert f.len() == 102
+    assert f.top() == top + 60.0
+    f.remove(0)
+    assert f.top() == top + 10.0
+    f.insert(100, 80.0)
+    assert f.top() == top + 10.0
 }

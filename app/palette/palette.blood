@@ -1,0 +1,22 @@
+/// Ctrl+K: one field for people, chats, channels, messages, files and actions of every account.
+namespace bloody.palette
+
+pub struct Show { pub text: str = "" }
+
+pub struct State { at: Option<Show> = .None }
+pub enum Msg { Shut }
+
+pub fn open(s: State) -> bool { s.at.is_some() }
+pub fn shut(mut s: State) { s.at = .None }
+pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { s.at = .Some(move x) }
+
+pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { match move m { .Shut => s.at = .None } }
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(_s: State) -> u64 { 0 }
+
+pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if s.at.is_none() { return }
+    kit.modal(mut v, c.t, "palette", kit.Dialog { title: c.l.t("Search", "Buscar"), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
+        kit.para(mut v, c.t, "p", c.l.t("This part is on its way.", "Esta parte está a caminho."), kit.Txt { color: .Some(c.t.soft) })
+    }
+}
