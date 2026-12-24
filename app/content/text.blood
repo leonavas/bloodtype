@@ -2,7 +2,7 @@
 namespace bloody.content
 
 enum Target { None, Link(str), Person(str), Chat(str) }
-struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool }
+struct Piece { spans: Vec<rich.Span>, back: Vec<Option<ui.Color>>, to: Vec<Target>, x: f32, line: f32, bullet: str, code: bool, quote: bool, smiles: Vec<bloody.base.Smile> }
 
 fn face(marks: model.Marks) -> kit.Weight {
     let b = marks.has(model.BOLD)
@@ -15,12 +15,20 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
     for p in r.paras {
         let size: kit.Size = if r.jumbo { .Huge } else if p.kind is .Heading { level } { if level <= 1 { .Title } else { .Lead } } else { .Body }
         let code = p.kind is .Code { .. }
-        let one = Piece { spans: [], back: [], to: [], x: p.indent.to_f32() * 20.0 + (if p.quote { 12.0 } else { 0.0 }), line: size.line(), bullet: "", code, quote: p.quote }
+        let one = Piece { spans: [], back: [], to: [], x: p.indent.to_f32() * 20.0 + (if p.quote { 12.0 } else { 0.0 }), line: size.line(), bullet: "", code, quote: p.quote, smiles: [] }
         match p.kind {
             .Bullet => { one.bullet = "•"; one.x += 18.0 }
             .Numbered { n } => { one.bullet = "$n."; one.x += 24.0 }
             .Task { done } => { one.bullet = if done { "☑" } else { "☐" }; one.x += 22.0 }
             _ => {}
+        }
+        if code && !out.is_empty() {
+            let k = out.len() - 1
+            if out[k].code && out[k].quote == p.quote {
+                one = out.pop() ?? move one
+                one.spans.push(rich.Span { text: "\n", font: ui.Font.sized(size.pt() - 0.5, kit.FACE_MONO), color: t.ink })
+                one.back.push(.None)
+            }
         }
         for s in p.spans {
             let color = if r.muted { t.soft } else { t.ink }
@@ -32,7 +40,7 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
             match s.atom {
                 .Person(id) => { x.text = "@${st.person_name(e.account, id, if s.text.starts_with("@") { s.text[1..s.text.len()].clone() } else { s.text.clone() })}"; to = .Person(id.clone()) }
                 .Chat(id) => { let k = st.find_chat(model.ChatKey.new(e.account, id)); x.text = if k is .Some(i) { bloody.base.title(st, i) } else { s.text.clone() }; to = .Chat(id.clone()) }
-                .Emoji(m) => { x.text = if m.glyph.is_empty() { ":${m.name}:" } else { m.glyph.clone() }; if bloody.base.picture(st, e.account, m.pic) is .Some(path) { x.image = c.pics.get(path, size.pt() + 4.0, size.pt() + 4.0) } }
+                .Emoji(m) => { let k = bloody.base.smile(st, c, e.account, m, bloody.base.smile_side(size)); x = k.span(x.font, x.color); one.smiles.push(move k) }
                 _ => {}
             }
             if s.atom is .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) {
@@ -58,7 +66,7 @@ fn text_measure<M>(mut v: ui.View<M>, r: model.Rich, e: Env, st: store.Store, c:
         let pad: f32 = if p.code { 20.0 } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad, p.line)
         x.w = std.num.max(x.w, l.w + p.x + pad)
-        x.h += l.h + (if p.code { 24.0 } else { 0.0 })
+        x.h += l.h + (if p.code { 28.0 } else { 0.0 })
         x.end = if p.code { .None } else { .Some(p.x + l.end_x) }
     }
     x
@@ -72,13 +80,14 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
         let p: view Piece = ps[i]
         let pad: f32 = if p.code { 10.0 } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad * 2.0, p.line)
-        v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 1.6 + (if p.code { 8.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
-            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: 8.0 }) }) }
+        v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 2.0 + (if p.code { 8.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
+            for k in p.smiles { k.mark(mut v) }
+            if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: t.rad(8.0) }) }) }
             if p.quote { v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.line_strong), corners: .Capsule }) }) }
-            if !p.bullet.is_empty() { kit.place(mut v, "b", p.x - 18.0, 1.5) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) } }
-            kit.place(mut v, "at", p.x + pad, pad * 0.8) { mut v =>
+            if !p.bullet.is_empty() { kit.place(mut v, "b", p.x - 18.0, 0.0) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) } }
+            kit.place(mut v, "at", p.x + pad, pad) { mut v =>
                 v.stack("x", ui.Box { w: .Fixed(std.num.max(e.w - p.x - pad * 2.0, 1.0)), h: .Fixed(l.h) }) { mut v =>
-                    for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 2.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: 5.0 }) } }
+                    for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(5.0) }) } }
                     rich.paint(mut v, p.spans, l, (0u32, 0u32), t.sel)
                     rich.pictures(mut v, p.spans, l)
                     for k in 0..l.frags.len() {
@@ -86,7 +95,7 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
                         let link = p.spans[f.span.to_u64()].link
                         if link == 0 || f.w <= 0.0 { continue }
                         v.col_at("to", k, ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.line.to_f32() * p.line } }) { mut v =>
-                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: 4.0, hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
+                            v.rect("hot", ui.Box { w: .Fixed(f.w), h: .Fixed(p.line), style: v.style(ui.Style { radius: t.rad(4.0), hover_bg: .Some(t.accent.with_alpha(0.14)), caret_ink: .Some(t.accent) }) })
                             v.describe(0, p.spans[f.span.to_u64()].text)
                             match p.to[link.to_u64() - 1] {
                                 .Link(url) => { v.on_click(.Link(url.clone())); if url != p.spans[f.span.to_u64()].text { kit.tip(mut v, url, .Above) } }

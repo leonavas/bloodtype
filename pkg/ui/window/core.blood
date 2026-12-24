@@ -549,6 +549,8 @@ pub struct WindowInfo {
     pub h: f32 = 0.0
     pub scale: f32 = 1.0
     pub focused: bool = false
+    /// No part of the window is on a screen: another workspace, or under a full screen window.
+    pub hidden: bool = false
 }
 
 /// Decodes a host event into window input, reading the window's active preedit or draining its

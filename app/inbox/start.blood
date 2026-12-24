@@ -48,7 +48,7 @@ fn phone(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, w: f32, mut v:
 }
 
 fn bubble(t: kit.Theme, mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, mine: bool) {
-    kit.place(mut v, key, x, y) { mut v => v.rect("b", ui.Box { w: .Fixed(w), h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(if mine { t.accent.with_alpha(0.85) } else { t.ink.with_alpha(0.16) }), radius: 4.0 }) }) }
+    kit.place(mut v, key, x, y) { mut v => v.rect("b", ui.Box { w: .Fixed(w), h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(if mine { t.accent.with_alpha(0.85) } else { t.ink.with_alpha(0.16) }), radius: t.rad(4.0) }) }) }
 }
 
 /// A laptop and a phone with the same conversation on both.
@@ -57,13 +57,13 @@ fn devices(t: kit.Theme, mut v: ui.View<Msg>) {
     let glass = ui.Color.mix_srgb(t.bg, t.ink, 0.06)
     v.stack("art", ui.Box { w: .Fixed(216.0), h: .Fixed(118.0) }) { mut v =>
         v.decorative()
-        kit.place(mut v, "lap", 14.0, 0.0) { mut v => v.rect("s", ui.Box { w: .Fixed(164.0), h: .Fixed(104.0), style: v.style(ui.Style { bg: .Some(glass), border: .Some(edge), border_w: 2.0, radius: 9.0 }) }) }
+        kit.place(mut v, "lap", 14.0, 0.0) { mut v => v.rect("s", ui.Box { w: .Fixed(164.0), h: .Fixed(104.0), style: v.style(ui.Style { bg: .Some(glass), border: .Some(edge), border_w: 2.0, radius: t.rad(9.0) }) }) }
         kit.place(mut v, "base", 0.0, 104.0) { mut v => v.rect("s", ui.Box { w: .Fixed(192.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(edge), radii: .Some(ui.CornerRadii { tl: 1.0, tr: 1.0, br: 7.0, bl: 7.0 }) }) }) }
         bubble(t, mut v, "a", 30.0, 20.0, 62.0, false)
         bubble(t, mut v, "b", 30.0, 35.0, 44.0, false)
         bubble(t, mut v, "c", 84.0, 54.0, 56.0, true)
         bubble(t, mut v, "d", 30.0, 73.0, 72.0, false)
-        kit.place(mut v, "cell", 156.0, 26.0) { mut v => v.rect("s", ui.Box { w: .Fixed(50.0), h: .Fixed(90.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.10)), border: .Some(edge), border_w: 2.0, radius: 10.0 }) }) }
+        kit.place(mut v, "cell", 156.0, 26.0) { mut v => v.rect("s", ui.Box { w: .Fixed(50.0), h: .Fixed(90.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.10)), border: .Some(edge), border_w: 2.0, radius: t.rad(10.0) }) }) }
         bubble(t, mut v, "e", 164.0, 44.0, 24.0, false)
         bubble(t, mut v, "f", 174.0, 60.0, 24.0, true)
         bubble(t, mut v, "g", 164.0, 76.0, 30.0, false)

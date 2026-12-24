@@ -11,6 +11,8 @@ pub struct Field {
     pub disabled: bool = false
     pub loading: bool = false
     pub round: bool = false
+    /// A password: only its first five characters and dots are painted.
+    pub secret: bool = false
     pub keys: str = ""
     pub h: f32 = 36.0
     /// Name for `find`, to focus the field.
@@ -27,9 +29,9 @@ pub fn field<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, f: ui.Text
             let left: f32 = if x.icon.is_some() { 36.0 } else { 12.0 }
             let air: f32 = if x.disabled { 0.0 } else { (x.h - Size.Body.line()) * 0.5 }
             let st = v.style(ui.Style {
-                font: font(.Body), color: .Some(if f.value.is_empty() && !x.disabled { t.soft } else { t.ink }), caret_ink: .Some(t.accent), bg: .Some(t.well)
+                font: font(.Body), color: .Some(if f.value.is_empty() && !x.disabled { t.soft } else if x.secret { ui.Color.clear() } else { t.ink }), caret_ink: .Some(if x.secret && !f.value.is_empty() { ui.Color.clear() } else { t.accent }), bg: .Some(t.well)
                 border_w: 1.0, border: .Some(if bad { t.red } else { t.line }), hover_border: .Some(if bad { t.red } else { t.line_strong }), pressed_border: .Some(if bad { t.red } else { t.accent })
-                radius: if x.round { x.h * 0.5 } else { R }, pad: ui.Insets { left, right: 34.0, top: air, bottom: air }
+                radius: if x.round { x.h * 0.5 } else { t.rad(R) }, pad: ui.Insets { left, right: 34.0, top: air, bottom: air }
             })
             if x.disabled {
                 v.row("in", ui.Box { h: .Fixed(x.h), align: .Center, style: st }) { mut v =>
@@ -42,6 +44,7 @@ pub fn field<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, f: ui.Text
             }
             v.row("over", ui.Box { h: .Fixed(x.h), align: .Center, pad: ui.Insets { left: 12.0, right: 6.0 } }) { mut v =>
                 if x.icon is .Some(i) { icon(mut v, "i", i, 17.0, t.soft); v.spacer("g", .Fixed(7.0), .Fixed(1.0)) }
+                if x.secret && !f.value.is_empty() { v.row("dots", ui.Box { w: .Hug, style: v.style(ui.Style { blocks_input: false }) }) { mut v => text(mut v, t, "s", veil(f.value), Txt {}) } }
                 fill(mut v, "f")
                 if x.loading { spinner(mut v, "wait", 15.0, t.soft); v.spacer("g2", .Fixed(6.0), .Fixed(1.0)) }
                 else if clear is .Some(m) && !f.value.is_empty() { icon_button(mut v, t, "x", .X, IconBtn { size: 24.0, icon: 13.0, round: true }, m.clone()) }
@@ -57,4 +60,11 @@ pub fn field<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, f: ui.Text
             }
         } else if !x.hint.is_empty() { para(mut v, t, "hint", x.hint, Txt { size: .Small, color: .Some(t.soft) }) }
     }
+}
+
+fn veil(s: str) -> str {
+    let n: u64 = 0
+    let shown = ""
+    for ch in s.chars() { if n < 5 { shown.push_char(ch) } else if n < 29 { shown.push("•") }; n += 1 }
+    shown
 }

@@ -182,7 +182,7 @@ fn head(s: State, st: store.Store, c: bloody.base.Ctx, place: bloody.base.Place,
                 let name = st.account(a).info.name
                 if side {
                     v.row("ws", ui.Box { w: .Fill, h: .Fixed(36.0) }) { mut v =>
-                        v.row("hit", ui.Box { w: .Hug, max_w: w - 70.0, h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+                        v.row("hit", ui.Box { w: .Hug, max_w: w - 70.0, h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
                             v.describe(ui.SELECTABLE, name)
                             let most = w - 70.0 - 40.0
                             let wide = v.measure_text(name, kit.font(.Head, .Semi)) > most
@@ -329,7 +329,7 @@ fn extra(x: Extra, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, full
             v.col("pad", ui.Box { w: .Fixed(full), h: .Fill, justify: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { opacity: q }) }) { mut v =>
                 match x {
                     .Paused => kit.notice(mut v, t, "n", .Quiet, .BellZ, if st.account(a).pause.until > 0 { l.t("Paused ${c.now.until(st.account(a).pause.until / model.SECOND)}", "Pausadas ${c.now.until(st.account(a).pause.until / model.SECOND)}") } else { l.t("Notifications are paused", "Notificações pausadas") }) { mut v => kit.button(mut v, t, "r", l.t("Resume", "Retomar"), kit.Btn { small: true, kind: .Ghost }, .Do(.Pause(0))) }
-                    .Sync(p) => v.col("sync", ui.Box { gap: 6.0, pad: ui.Insets.xy(12.0, 8.0), style: v.style(ui.Style { bg: .Some(t.accent_ink.with_alpha(0.09)), radius: kit.R }) }) { mut v =>
+                    .Sync(p) => v.col("sync", ui.Box { gap: 6.0, pad: ui.Insets.xy(12.0, 8.0), style: v.style(ui.Style { bg: .Some(t.accent_ink.with_alpha(0.09)), radius: t.rad(kit.R) }) }) { mut v =>
                         kit.text(mut v, t, "a", sync_words(x, l), kit.Txt { size: .Small, weight: .Medium, w: .Fill })
                         v.stack("bar", ui.Box { h: .Fixed(3.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.ink.with_alpha(0.12)), clip_children: true }) }) { mut v => v.rect("p", ui.Box { w: .Fixed((full - 48.0) * v.spring("p", p.to_f32() / 100.0, kit.REFLOW)), h: .Fill, style: v.style(ui.Style { bg: .Some(t.accent), corners: .Capsule }) }) }
                         kit.text(mut v, t, "b", l.t("Keep your phone connected.", "Deixe o celular conectado."), kit.Txt { size: .Tiny, color: .Some(t.soft), w: .Fill })
@@ -430,11 +430,15 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, near: b
 /// Hover card of a portrait while the list has no text.
 pub fn card(st: store.Store, c: bloody.base.Ctx, i: u64, at: ui.Rect, side: kit.Side, mut v: ui.View<Msg>) {
     let t = c.t
-    kit.card(mut v, t, "chat", at, side, 280.0, 78.0) { mut v =>
+    let said = last_line(st, i, c)
+    let wide = v.measure_text(said, kit.font(.Small))
+    if wide > 760.0 { said = "${said[0..said.floor_char_boundary((said.len().to_f32() * 720.0 / wide).to_u64())]}…" }
+    let lines = std.f32.ceil(std.num.min(wide, 760.0) / 236.0)
+    kit.card(mut v, t, "chat", at, side, 280.0, 46.0 + 18.0 * std.num.max(lines, 1.0)) { mut v =>
         v.row("a", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
             kit.text(mut v, t, "n", bloody.base.title(st, i), kit.Txt { weight: .Semi, w: .Fill })
             if st.chats[i].chat.at > 0 { kit.text(mut v, t, "t", c.now.short(st.chats[i].chat.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
         }
-        kit.para(mut v, t, "p", last_line(st, i, c), kit.Txt { size: .Small, color: .Some(t.soft) })
+        kit.para(mut v, t, "p", said, kit.Txt { size: .Small, color: .Some(t.soft) })
     }
 }

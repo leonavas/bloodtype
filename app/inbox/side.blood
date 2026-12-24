@@ -214,7 +214,7 @@ fn side_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p
             v.row("pad", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 0.0 } }) { mut v =>
                 let base = kit.row_style(t, x.on)
                 let fill: Option<ui.Color> = if c.set.unread_fill && x.bold && !x.on { .Some(t.accent.with_alpha(0.10)) } else { base.bg }
-                v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 8.0, clip_children: true, bg: fill, ..base }) }) { mut v =>
+                v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { radius: t.rad(8.0), clip_children: true, bg: fill, ..base }) }) { mut v =>
                     v.describe(if x.on { ui.SELECTED } else { ui.SELECTABLE }, x.name)
                     side_body(st, c, a, line, x, full - 12.0, q, mut v)
                 }
@@ -306,7 +306,7 @@ fn lead(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, i: u64, ink: ui
     let x = st.chats[i].chat
     if x.kind.is_channel() || x.external { kit.icon(mut v, "k", if x.external { .Globe } else if x.kind == .PrivateChannel { .Lock } else { .Hash }, 17.0, ink); return }
     if x.kind == .GroupDirect && !x.pic.is_some() {
-        v.row("many", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.12)), radius: 5.0 }) }) { mut v => kit.text(mut v, t, "n", "${std.num.max(if x.members > 0 { x.members - 1 } else { x.faces.len().to_u32() }, 2)}", kit.Txt { size: .Tiny, weight: .Bold, color: .Some(ink) }) }
+        v.row("many", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.12)), radius: t.rad(5.0) }) }) { mut v => kit.text(mut v, t, "n", "${std.num.max(if x.members > 0 { x.members - 1 } else { x.faces.len().to_u32() }, 2)}", kit.Txt { size: .Tiny, weight: .Bold, color: .Some(ink) }) }
         return
     }
     let here = bloody.base.chat_presence(st, i)
@@ -322,7 +322,7 @@ fn section_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId
     if q < 1.0 { v.row("line", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: std.num.clamp(1.0 - q * 2.0, 0.0, 1.0), blocks_input: false }) }) { mut v => if k > 0 { v.rect("l", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line_strong) }) }) } } }
     if q <= 0.05 { return }
     v.row("pad", ui.Box { w: .Fixed(full), h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: above }, style: v.style(ui.Style { opacity: q }) }) { mut v =>
-        v.row("hit", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0, right: 4.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+        v.row("hit", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0, right: 4.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
             v.describe(ui.SELECTABLE, x.name)
             let near = v.hover_within(v.scope_id()) && s.pull.is_none()
             let ink = if x.bold || near { t.ink } else { t.soft }
@@ -360,7 +360,7 @@ fn ghost(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     v.stack("ghost", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         v.decorative()
         kit.place(mut v, "at", p.x + 10.0, p.y + 6.0) { mut v =>
-            v.row("pill", ui.Box { w: .Hug, h: .Fixed(30.0), max_w: 260.0, gap: 7.0, align: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.raise), border: .Some(if ok { t.accent } else { t.line }), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(10.0, 0.0), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.32, opacity: if ok { 1.0 } else { 0.8 } }) }) { mut v =>
+            v.row("pill", ui.Box { w: .Hug, h: .Fixed(30.0), max_w: 260.0, gap: 7.0, align: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.raise), border: .Some(if ok { t.accent } else { t.line }), border_w: 1.0, radius: t.rad(8.0), pad: ui.Insets.xy(10.0, 0.0), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.32, opacity: if ok { 1.0 } else { 0.8 } }) }) { mut v =>
                 kit.icon(mut v, "i", icon, 15.0, t.soft)
                 kit.text(mut v, t, "n", name, kit.Txt { weight: .Medium })
             }

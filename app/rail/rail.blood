@@ -3,7 +3,7 @@ namespace bloody.rail
 
 @derive(Eq) pub enum Act { Go(bloody.base.Place), Browse, People, Invite, Channel, Compose, Add, Open(u64), Shortcuts, Settings, About, Pause(i64), PauseMore, Stack(bool) }
 pub enum Msg {
-    Inbox, Account(model.AccountId), Go(bloody.base.Place), Settings, Menu(kit.MenuMsg), More(ui.Rect), Create(ui.Rect), Moon(ui.Rect)
+    Inbox, Account(model.AccountId), Go(bloody.base.Place), Settings, Menu(kit.MenuMsg), AccountMenu(model.AccountId, ui.Rect), More(ui.Rect), Create(ui.Rect), Moon(ui.Rect)
     /// The card with every account, when they stand in one pile.
     Pile(ui.Rect), PileKey(kit.MenuKey), PileHot(u64), PilePick(u64), PileShut
     /// The pointer over a place, and over the card that it opens.
@@ -67,6 +67,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, now: u
     match move m {
         .Inbox => { s.peek.shut(); out.push(.Go { account: .None, place: .Home }) }
         .Account(a) => { s.peek.shut(); s.pile = .None; out.push(.Go { account: .Some(a), place: .Home }) }
+        .AccountMenu(a, at) => { s.peek.shut(); out.push(.AccountMenu { account: a, at }) }
         .Go(p) => { s.peek.shut(); s.go(p, st, mut out) }
         .Settings => out.push(.Settings(""))
         .Menu(x) => if s.menu.on(x) is .Some(a) { s.act(move a, st, c, mut out) }
@@ -150,7 +151,13 @@ pub fn due(s: State) -> u64 { s.peek.due() }
 pub fn heard(mut s: State, move _h: bloody.base.Heard, st: store.Store, now: u64, mut out: Vec<bloody.base.Ask>) { if s.peek.tick(now) is .Some(p) { s.load(p, st, mut out) } }
 
 /// Accounts in the order of the rail and of Ctrl+2 to Ctrl+9.
-pub fn accounts(st: store.Store) -> Vec<model.AccountId> { [a.info.id for a in st.accounts if !a.gone] }
+pub fn accounts(st: store.Store) -> Vec<model.AccountId> { [id for id in st.account_list() if here(st.account(id))] }
+
+/// An account that a phone never read does not have a place yet: the sign-in shows it.
+fn here(a: store.AccountState) -> bool { !a.info.me.is_empty() || !(a.conn is .Off | .Preparing | .Starting | .Pairing(_) | .Connecting) }
+
+/// The middle of an account's portrait in the window.
+pub fn spot(st: store.Store, id: model.AccountId) -> (f32, f32) { (bloody.base.RAIL * 0.5, 94.0 + (accounts(st).find_index { x => x == id } ?? 0).to_f32() * 50.0) }
 
 /// The places on the rail; the second list goes in the menu "More".
 fn places(k: model.Caps) -> (Vec<bloody.base.Place>, Vec<bloody.base.Place>) {
@@ -225,7 +232,7 @@ pub fn draw(s: State, c: bloody.base.Ctx, st: store.Store, mut v: ui.View<Msg>) 
             bar(t, "r", mut v)
             v.spacer("g1", .Fill, .Fixed(9.0))
             if pile { if top_of(s, st) is .Some(a) { pile_tile(st, a, s.account == .Some(a), c, mut v) } }
-            else { for i in 0..all.len() { account(st, all[i], i, s.account == .Some(all[i]), c, mut v) } }
+            else { for i in 0..all.len() { account(st, all[i], i, s.account == .Some(all[i]), s.place == .Home, c, mut v) } }
             if s.account is .Some(a) {
                 v.spacer("g2", .Fill, .Fixed(2.0))
                 bar(t, "r2", mut v)
@@ -295,7 +302,7 @@ fn place(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p: b
 
 fn inbox_button(on: bool, n: store.Tally, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
-    let st = v.style(ui.Style { radius: 12.0, bg: if on { .Some(ui.Color.mix_srgb(t.frame, t.accent, 0.16)) } else { .None }, hover_bg: .Some(if on { ui.Color.mix_srgb(t.frame, t.accent, 0.22) } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
+    let st = v.style(ui.Style { radius: t.rad(12.0), bg: if on { .Some(ui.Color.mix_srgb(t.frame, t.accent, 0.16)) } else { .None }, hover_bg: .Some(if on { ui.Color.mix_srgb(t.frame, t.accent, 0.22) } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
     v.stack("inbox", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: st }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, "Inbox")
         v.row("i", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => kit.icon_live(mut v, "i", .Tray, 23.0, if on { t.accent_ink } else { t.soft }, if on { t.accent_ink } else { t.ink }, if on { .Fill } else { .Line }) }
@@ -310,15 +317,26 @@ fn face(st: store.Store, c: bloody.base.Ctx, id: model.AccountId, size: f32) -> 
     bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, size)
 }
 
-fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+/// A mark on the portrait of an account that needs you.
+fn troubled(t: kit.Theme, a: store.AccountState, mut v: ui.View<Msg>) {
+    if a.conn.needs_user() || a.conn is .Failed { .. } {
+        kit.place(mut v, "warn", 28.0, 27.0) { mut v =>
+            v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
+        }
+    }
+}
+
+fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, home: bool, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
     let n = st.badge(id)
-    v.row_ix(i, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 12.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row_ix(i, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(12.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
         kit.portrait(mut v, t, "p", face(st, c, id, 34.0), kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
+        troubled(t, a, mut v)
     }
-    v.on_click(.Account(id))
+    v.on_click(if on && home { .AccountMenu(id, ui.Rect { x: 10.0, y: 72.0 + i.to_f32() * TILE, w: 44.0, h: 44.0 }) } else { .Account(id) })
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.AccountMenu(id, kit.pointer(e))), _ => .Pass } }
     kit.tip(mut v, "${a.info.name} · ${bloody.base.net_name(bloody.base.net(st, id))}", .Right, "Ctrl+${i + 2}")
     v.spacer("s$i", .Fill, .Fixed(6.0))
 }

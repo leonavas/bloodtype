@@ -1,0 +1,232 @@
+namespace slack
+
+/// A Slack account and the store that hears it, with one channel, one direct chat and one message of each side.
+struct Both { w: Space, st: store.Store }
+
+fn both() -> Both {
+    let st = store.Store.new(1766000000000000)
+    let id = st.add_account(.Slack, "T0TEST", model.Caps.slack())
+    let w = Space.new(id, "T0TEST", true)
+    w.clock(1766000000000000, SEC)
+    w.start()
+    w.me = "U0ME"
+    w.phase = .Up
+    w.convs_done = true
+    w.calls.clear()
+    w.timers.clear()
+    let b = Both { w: move w, st: move st }
+    b.hear("\"type\":\"user_change\",\"user\":{\"id\":\"U2\",\"name\":\"ana\",\"profile\":{\"display_name\":\"Ana\"}}")
+    b.hear("\"type\":\"channel_joined\",\"channel\":{\"id\":\"C1\",\"name\":\"one\",\"is_channel\":true,\"is_member\":true}")
+    b.hear("\"type\":\"im_created\",\"channel\":{\"id\":\"D1\",\"is_im\":true,\"user\":\"U2\"}")
+    b.st.go(b.chat("C1"))
+    b.w.issue(model.Request { id: model.RequestId { n: 900 }, account: id, command: .Open(model.ChatKey.new(id, "C1").place()) })
+    let h = b.pending("conversations.history")
+    b.w.line("{\"id\":$h,\"ok\":true,\"body\":{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U0ME\",\"text\":\"mine\",\"ts\":\"1766000002.000100\"},{\"type\":\"message\",\"user\":\"U2\",\"text\":\"theirs\",\"ts\":\"1766000001.000100\"}]}}")
+    b.flow()
+    b
+}
+fn Both.flow(mut b: Both) { for e in move std.mem.take(mut b.w.up) { let _ = b.st.apply(move e) } }
+fn Both.hear(mut b: Both, fields: str) { b.w.line("{\"ws\":\"msg\",\"data\":{$fields}}"); b.flow() }
+fn Both.chat(b: Both, id: str) -> u64 { b.st.find_chat(model.ChatKey.new(b.w.id, id)) ?? 999 }
+fn Both.pending(b: Both, method: str) -> u64 { for k in b.w.calls.keys() { if b.w.calls.get_view(k) is .Some(c) { if c.method == method { return k } } }; 0 }
+/// Whether `method` goes out in the next three seconds.
+fn Both.asks(mut b: Both, method: str) -> bool {
+    for _ in 0..30 { b.w.clock(b.w.now + 100000, b.w.mono + 100 * MS); b.w.tick(); b.w.pump() }
+    b.pending(method) != 0
+}
+fn Both.plain(b: Both, id: str, ts: str) -> str { if b.st.find_message(model.ChatKey.new(b.w.id, id).msg(ts)) is .Some(m) { b.st.message(m).plain.clone() } else { "-" } }
+fn Both.person(b: Both, id: str) -> u64 { b.st.find_person(model.PersonKey.new(b.w.id, id)) ?? 999 }
+
+const THEIRS: str = "1766000001.000100"
+const MINE: str = "1766000002.000100"
+
+test "message events write, edit, thread and delete" {
+    let b = both()
+    b.hear("\"type\":\"user_typing\",\"channel\":\"C1\",\"user\":\"U2\"")
+    assert b.st.typing_in(b.chat("C1"), "").len() == 1
+    b.hear("\"type\":\"message\",\"channel\":\"C1\",\"user\":\"U2\",\"text\":\"new\",\"ts\":\"1766000005.000100\"")
+    assert b.plain("C1", "1766000005.000100") == "new"
+    assert b.st.typing_in(b.chat("C1"), "").is_empty()
+    b.hear("\"type\":\"message\",\"subtype\":\"message_changed\",\"channel\":\"C1\",\"message\":{\"type\":\"message\",\"user\":\"U2\",\"text\":\"changed\",\"ts\":\"1766000005.000100\",\"edited\":{\"ts\":\"1766000006.000100\"}}")
+    assert b.plain("C1", "1766000005.000100") == "changed"
+    b.hear("\"type\":\"message\",\"subtype\":\"message_replied\",\"channel\":\"C1\",\"message\":{\"type\":\"message\",\"user\":\"U2\",\"text\":\"theirs\",\"ts\":\"$THEIRS\",\"thread_ts\":\"$THEIRS\",\"reply_count\":2,\"latest_reply\":\"1766000007.000100\",\"reply_users\":[\"U2\"]}")
+    let m = b.st.find_message(model.ChatKey.new(b.w.id, "C1").msg(THEIRS)) ?? 0
+    let count: u32 = 0
+    if b.st.message(m).replies is .Some(r) { count = r.count }
+    assert count == 2
+    b.hear("\"type\":\"message\",\"subtype\":\"message_deleted\",\"channel\":\"C1\",\"deleted_ts\":\"1766000005.000100\"")
+    assert b.plain("C1", "1766000005.000100") == "-"
+    b.hear("\"type\":\"message\",\"channel\":\"D1\",\"user\":\"U2\",\"text\":\"psst\",\"ts\":\"1766000008.000100\"")
+    assert b.st.chats[b.chat("D1")].chat.unread.any
+    assert b.st.chats[b.chat("D1")].chat.last.text.contains("psst")
+}
+
+test "reaction events move the count and tell about my message" {
+    let b = both()
+    b.st.set_focused(false)
+    b.hear("\"type\":\"reaction_added\",\"user\":\"U2\",\"reaction\":\"tada\",\"item_user\":\"U0ME\",\"item\":{\"type\":\"message\",\"channel\":\"C1\",\"ts\":\"$MINE\"}")
+    let m = b.st.find_message(model.ChatKey.new(b.w.id, "C1").msg(MINE)) ?? 0
+    assert b.st.message(m).reactions.len() == 1
+    assert b.st.notes.any({ n => n.kind == .Reaction })
+    b.hear("\"type\":\"reaction_removed\",\"user\":\"U2\",\"reaction\":\"tada\",\"item\":{\"type\":\"message\",\"channel\":\"C1\",\"ts\":\"$MINE\"}")
+    assert b.st.message(m).reactions.is_empty()
+}
+
+test "presence and pause events reach the person and me" {
+    let b = both()
+    b.hear("\"type\":\"presence_change\",\"users\":[\"U2\"],\"presence\":\"active\"")
+    assert b.st.people[b.person("U2")].presence == .Active
+    b.hear("\"type\":\"presence_change\",\"user\":\"U2\",\"presence\":\"away\"")
+    assert b.st.people[b.person("U2")].presence == .Away
+    b.hear("\"type\":\"manual_presence_change\",\"presence\":\"away\"")
+    assert b.st.account(b.w.id).presence == .Away
+    b.hear("\"type\":\"dnd_updated_user\",\"user\":\"U2\",\"dnd_status\":{\"dnd_enabled\":true,\"next_dnd_start_ts\":1765990000,\"next_dnd_end_ts\":1766009000}")
+    assert b.st.people[b.person("U2")].pause.is_on(b.w.now)
+    b.hear("\"type\":\"dnd_updated\",\"dnd_status\":{\"snooze_enabled\":true,\"snooze_endtime\":1766003600}")
+    assert b.st.account(b.w.id).pause.is_on(b.w.now)
+}
+
+test "read marks from another device clear the chat, for every kind of chat" {
+    for x in [("channel_marked", "C1"), ("group_marked", "C1"), ("im_marked", "D1"), ("mpim_marked", "D1")] {
+        let b = both()
+        b.st.leave()
+        b.hear("\"type\":\"message\",\"channel\":\"${x.1}\",\"user\":\"U2\",\"text\":\"<@U0ME> hi\",\"ts\":\"1766000005.000100\"")
+        assert b.st.chats[b.chat(x.1)].chat.unread.any
+        b.hear("\"type\":\"${x.0}\",\"channel\":\"${x.1}\",\"ts\":\"1766000005.000100\",\"unread_count_display\":0,\"mention_count_display\":0")
+        assert !b.st.chats[b.chat(x.1)].chat.unread.any
+        assert b.asks("client.counts")
+    }
+}
+
+test "thread events follow and unfollow, and ask for the threads" {
+    let b = both()
+    let sub = "\"subscription\":{\"type\":\"thread\",\"channel\":\"C1\",\"thread_ts\":\"$THEIRS\",\"last_read\":\"$THEIRS\",\"active\":true}"
+    for t in ["thread_subscribed", "thread_marked", "update_thread_state"] {
+        b.hear("\"type\":\"$t\",$sub")
+        let on = false
+        if b.st.thread(b.chat("C1"), THEIRS) is .Some(x) { on = x.followed }
+        assert on
+    }
+    b.hear("\"type\":\"thread_unsubscribed\",$sub")
+    let on = true
+    if b.st.thread(b.chat("C1"), THEIRS) is .Some(x) { on = x.followed }
+    assert !on
+    assert b.asks("subscriptions.thread.getView")
+}
+
+test "channel events change the list" {
+    let b = both()
+    b.hear("\"type\":\"channel_rename\",\"channel\":{\"id\":\"C1\",\"name\":\"two\"}")
+    assert b.st.chat_name(b.chat("C1")) == "two"
+    b.hear("\"type\":\"channel_archive\",\"channel\":\"C1\"")
+    assert b.st.chats[b.chat("C1")].chat.shelf == .Retired
+    b.hear("\"type\":\"channel_unarchive\",\"channel\":\"C1\"")
+    assert b.st.chats[b.chat("C1")].chat.shelf == .Active
+    b.hear("\"type\":\"im_close\",\"channel\":\"D1\"")
+    assert !b.st.chats[b.chat("D1")].chat.open
+    b.hear("\"type\":\"im_open\",\"channel\":\"D1\"")
+    assert b.st.chats[b.chat("D1")].chat.open
+    b.hear("\"type\":\"channel_left\",\"channel\":\"C1\"")
+    assert b.st.chats[b.chat("C1")].chat.membership != .Member
+    b.hear("\"type\":\"channel_created\",\"channel\":{\"id\":\"C2\",\"name\":\"three\",\"is_channel\":true}")
+    assert b.st.chats[b.chat("C2")].chat.membership != .Member
+    b.hear("\"type\":\"channel_deleted\",\"channel\":\"C2\"")
+    assert b.st.chats[b.chat("C2")].gone
+    b.hear("\"type\":\"group_joined\",\"channel\":{\"id\":\"G1\",\"name\":\"secret\",\"is_group\":true,\"is_private\":true,\"is_member\":true}")
+    assert b.st.chats[b.chat("G1")].chat.kind == .PrivateChannel
+    b.hear("\"type\":\"group_rename\",\"channel\":{\"id\":\"G1\",\"name\":\"quiet\"}")
+    assert b.st.chat_name(b.chat("G1")) == "quiet"
+    b.hear("\"type\":\"group_left\",\"channel\":\"G1\"")
+    assert b.st.chats[b.chat("G1")].gone
+    b.hear("\"type\":\"mpim_open\",\"channel\":\"G2\"")
+    assert b.asks("conversations.info")
+}
+
+test "user events change the person" {
+    let b = both()
+    for t in ["user_change", "user_status_changed", "user_profile_changed", "team_join"] {
+        b.hear("\"type\":\"$t\",\"user\":{\"id\":\"U3\",\"name\":\"x\",\"profile\":{\"display_name\":\"$t\",\"status_text\":\"$t\",\"status_emoji\":\":tada:\"}}")
+        assert b.st.people[b.person("U3")].person.name == t
+        assert b.st.people[b.person("U3")].person.status.text == t
+    }
+    b.hear("\"type\":\"user_invalidated\",\"user\":{\"id\":\"U3\"}")
+    assert b.asks("users.info")
+}
+
+test "preference events change the preferences or ask for them" {
+    let b = both()
+    b.hear("\"type\":\"pref_change\",\"name\":\"show_sidebar_avatars\",\"value\":false")
+    assert !b.st.account(b.w.id).prefs.dm_photos
+    b.hear("\"type\":\"pref_change\",\"name\":\"enable_slackbot_view\",\"value\":true")
+    assert b.st.account(b.w.id).prefs.hide_slackbot
+    b.hear("\"type\":\"team_pref_change\",\"name\":\"admin_customized_quick_reactions\",\"value\":[\"tada\",\"eyes\",\"heart\"]")
+    assert b.st.account(b.w.id).prefs.quick_reactions.any({ e => e.name == "eyes" })
+    b.hear("\"type\":\"pref_change\",\"name\":\"muted_channels\",\"value\":\"C1\"")
+    assert b.asks("users.prefs.get")
+}
+
+test "events that only say that something changed ask for it one time" {
+    for x in [("badge_counts_updated", "client.counts"), ("emoji_changed", "emoji.list"), ("star_added", "stars.list"), ("star_removed", "stars.list"), ("channel_section_upserted", "users.channelSections.list"), ("channel_section_deleted", "users.channelSections.list"), ("channel_sections_channels_upserted", "users.channelSections.list"), ("channel_sections_channels_removed", "users.channelSections.list")] {
+        let b = both()
+        for _ in 0..5 { b.hear("\"type\":\"${x.0}\"") }
+        assert b.asks(x.1)
+        let n: u32 = 0
+        for k in b.w.calls.keys() { if b.w.calls.get_view(k) is .Some(c) { if c.method == x.1 { n += 1 } } }
+        assert n == 1
+    }
+    let b = both()
+    b.hear("\"type\":\"search_frecency\",\"value\":\"updated\"")
+    assert b.asks("users.prefs.get")
+}
+
+test "pin events mark the message" {
+    let b = both()
+    let item = "\"channel_id\":\"C1\",\"user\":\"U2\",\"item\":{\"type\":\"message\",\"message\":{\"ts\":\"$THEIRS\"}}"
+    let m = b.st.find_message(model.ChatKey.new(b.w.id, "C1").msg(THEIRS)) ?? 0
+    b.hear("\"type\":\"pin_added\",$item")
+    assert b.st.message(m).pinned
+    b.hear("\"type\":\"pin_removed\",$item")
+    assert !b.st.message(m).pinned
+}
+
+test "a window that Slack opens is told only after an action here" {
+    let b = both()
+    b.w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"view_opened\"}}")
+    assert !b.w.up.any({ e => e.event is .OpenOutside { .. } })
+    for t in ["view_opened", "dialog_opened"] {
+        b.w.acted_at = b.w.mono
+        b.w.acted = ("C1", THEIRS)
+        b.w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"$t\"}}")
+        assert b.w.up.any({ e => e.event is .OpenOutside { .. } })
+        b.w.up.clear()
+    }
+}
+
+test "hello and goodbye" {
+    let b = both()
+    b.w.watched = ["U2"]
+    b.w.socket = .Up
+    b.w.out.clear()
+    b.hear("\"type\":\"hello\"")
+    assert b.w.out.any({ l => l.contains("presence_sub") })
+    b.hear("\"type\":\"goodbye\"")
+    assert b.w.out.any({ l => l.contains("ws_close") })
+}
+
+test "a page never undoes what events said while it came, asked by a command or not" {
+    for command in [true, false] {
+        let b = both()
+        let place = model.ChatKey.new(b.w.id, "C1").place()
+        if command { let q = b.st.issue(b.w.id, .Open(place)); b.w.issue(move q) } else { b.w.load_newest("C1", model.RequestId {}, "") }
+        b.flow()
+        b.hear("\"type\":\"message\",\"channel\":\"C1\",\"user\":\"U2\",\"text\":\"live\",\"ts\":\"1766000005.000100\"")
+        b.hear("\"type\":\"message\",\"subtype\":\"message_changed\",\"channel\":\"C1\",\"message\":{\"type\":\"message\",\"user\":\"U2\",\"text\":\"edited\",\"ts\":\"$THEIRS\"}")
+        b.hear("\"type\":\"message\",\"subtype\":\"message_deleted\",\"channel\":\"C1\",\"deleted_ts\":\"$MINE\"")
+        let h = b.pending("conversations.history")
+        b.w.line("{\"id\":$h,\"ok\":true,\"body\":{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U0ME\",\"text\":\"mine\",\"ts\":\"$MINE\"},{\"type\":\"message\",\"user\":\"U2\",\"text\":\"theirs\",\"ts\":\"$THEIRS\"}]}}")
+        b.flow()
+        assert b.plain("C1", "1766000005.000100") == "live"
+        assert b.plain("C1", THEIRS) == "edited"
+        assert b.plain("C1", MINE) == "-"
+    }
+}
