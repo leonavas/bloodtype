@@ -132,13 +132,16 @@ fn md_cells(line: str) -> Vec<str> {
     out
 }
 
-fn is_table_rule(line: str) -> bool {
-    if !line.contains("--") { return false }
+/// `head` is the line above. One dash is enough when both have the same number of columns.
+fn is_table_rule(line: str, head: str) -> bool {
+    if !line.contains("--") && !(line.contains("-") && line.contains("|")) { return false }
     for c in line.chars() { if !(c == 45 || c == 58 || c == 124 || is_space(c)) { return false } }
-    for cell in md_cells(line) {
+    let cells = md_cells(line)
+    let least: u64 = if cells.len() == md_cells(head).len() { 1 } else { 2 }
+    for cell in cells {
         let dashes = cell[if cell.starts_with(":") { 1 } else { 0 }..cell.len()].clone()
         if dashes.ends_with(":") { dashes = dashes[0..dashes.len() - 1].clone() }
-        if dashes.len() < 2 || dashes.contains(":") || dashes.contains(" ") { return false }
+        if dashes.len() < least || dashes.contains(":") || dashes.contains(" ") { return false }
     }
     true
 }
@@ -226,7 +229,7 @@ fn markdown_into(mut out: Vec<model.Block>, text: str, names: Names, mut m: Mete
             i += 1
             continue
         }
-        if line.contains("|") && i + 1 < lines.len() && is_table_rule(lines[i + 1]) {
+        if line.contains("|") && i + 1 < lines.len() && is_table_rule(lines[i + 1], line) {
             md_flush(mut out, mut f)
             let align: Vec<model.Align> = [if x.starts_with(":") && x.ends_with(":") { .Center } else if x.ends_with(":") { .Right } else { .Left } for x in md_cells(lines[i + 1])]
             let rows: Vec<Vec<model.Rich>> = []

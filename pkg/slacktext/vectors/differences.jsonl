@@ -13,7 +13,6 @@
 {"id":"flat/433","got":["label):wave::skin-tone-3:<@U1<!here"],"why":"the preview shows code as it is written"}
 {"id":"flat/m5","got":["Deploy🚀Build#1okwithstarsby@AnaLimaplain"],"why":"the preview has the emoji of a header, and no table rules"}
 {"id":"flat/m13","got":["Haab12HR1"],"why":"the preview has the emoji of a header, and no table rules"}
-{"id":"markdown/48","got":["p 0{https://b.example}https://b.example0{}```","p 0{}a","p 0{}|--|:-:|","p 0{}bc|**","p 0{}|--|:-:|","h1 0{}*bc0{https://a.example}x0{https://b.example}https://b.example0{}_"],"why":"no empty line before a rule, a heading or a table"}
 {"id":"markdown/295","got":["p 0{}*||a","divider","p 0{}*|*","h1 0{}-","divider"],"why":"no empty line before a rule, a heading or a table"}
 {"id":"mention/96","got":["false","false"],"why":"a mention inside code does not call"}
 {"id":"mention/117","got":["false","false"],"why":"a mention inside code does not call"}
@@ -93,3 +92,6 @@
 {"id":"whatsapp/535","got":["0{}_> 0{mention:5511999@s.whatsapp.net}@Ana0{}*~0{https://a.example/x_y_z}https://a.example/x_y_z0{}``` 0{mailto:www.a.comjo@a.com}www.a.comjo@a.com0{}@all"],"why":"three back quotes without a pair stay as they are"}
 {"id":"whatsapp/539","got":["0{}▎ ","0{}(a``` 0{mention:5511999@s.whatsapp.net}@Ana0{}@all* "],"why":"three back quotes without a pair stay as they are"}
 {"id":"whatsapp/548","got":["0{}  •  , wordword```@all "],"why":"three back quotes without a pair stay as they are"}
+{"id":"markdown/11","got":["table left,center","row","cell","p 0{}a","cell","p 0{}b","row","cell","p 0{}1","cell","p 1{}2","row","cell","p 0{}3 | 4","cell","p 0{}5"],"why":"one dash is enough in the rule of a table, as in GFM"}
+{"id":"markdown/48","got":["p 0{https://b.example}https://b.example0{}```","p 0{}a","p 0{}|--|:-:|","table left,center","row","cell","p 0{}bc","cell","p 0{}**","h1 0{}*bc0{https://a.example}x0{https://b.example}https://b.example0{}_"],"why":"one dash is enough in the rule of a table, as in GFM"}
+{"id":"markdown/236","got":["table left,center","row","cell","p 0{}***","cell","p 0{}- [x]","row","cell","p 0{}# *# `> word"],"why":"one dash is enough in the rule of a table, as in GFM"}
