@@ -121,7 +121,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.net_at > 0 { sh.at("net", s.net_at, .Net) }
     let due = s.x.due()
     if due > 0 { sh.at("due", due, .Due) }
-    if s.x.chat.feed.gliding || s.x.thread.feed.gliding { sh.every("glide", std.time.millis(4), .Glide) }
+    if s.x.chat.feed.gliding || s.x.thread.feed.gliding || s.x.palette.pre.feed.gliding { sh.every("glide", std.time.millis(4), .Glide) }
 }
 
 fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
@@ -132,6 +132,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         if bloody.login.first(s.x.login, s.st) { v.scope("first", { move m => .View(.Login(move m)) }) { mut v => bloody.login.welcome(s.x.login, s.st, s.c, mut v) } }
         else { columns(s, f, mut v) }
         if s.probe.card() is .Some((id, at, side)) { if id.starts_with("chat:") { let i = std.num.parse_u64(id[5..id.len()]) ?? 0; if i < s.st.chats.len() { v.scope("card", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.card(s.st, s.c, i, at, side, mut v) } } } }
+        bloody.palette.layer(s.x.palette, s.st, s.c, s.x.blocks, s.ns, mut v, { move m => .View(.Palette(move m)) })
         v.scope("layers", { move m => .View(move m) }) { mut v => s.x.layers(s.c.set, s.st, s.c, mut v) }
         kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) }
         s.probe.draw(t, mut v)
@@ -380,7 +381,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Go { account, place } => { s.returning = false; s.go(account, place); if place == .Home { if account is .Some(a) { s.resume(a) } }; bloody.pages.enter(mut s.x.pages, account, place, s.st, s.c, mut more) }
                 .Dialog(x) => bloody.dialogs.show(mut s.x.dialogs, move x, s.st, s.c, mut more)
                 .Look(x) => bloody.viewer.show(mut s.x.viewer, move x, s.st, s.c, mut more)
-                .Find(text) => bloody.palette.show(mut s.x.palette, bloody.palette.Show { text }, s.st, s.c, mut more)
+                .Find(text) => bloody.palette.show(mut s.x.palette, bloody.palette.Show { text }, s.ns, s.st, s.c, mut more)
                 .AccountMenu { account, at } => bloody.login.menu(mut s.x.login, account, at, s.st, s.c)
                 .NameAccount { account, name } => { s.st.set_alias(account, name); let k = s.pref_of(account); s.c.set.accounts[k].name = name.trim().clone(); s.save() }
                 .MoveAccount { account, to } => s.move_account(account, to)
@@ -463,11 +464,11 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         let _ = s.net.pump(mut s.st, us, s.ns, mut answers, mut problems)
         let more: Vec<bloody.base.Ask> = []
         for p in problems { more.push(.Toast { text: bloody.base.problem(s.c.l, p), tone: .Alert, undo: .None }) }
-        for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a; s.x.heard(from, .Answer { tag, outcome: move outcome }, s.st, s.c, s.ns, mut more) }
+        for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a; s.x.heard(from, .Answer { tag, outcome: move outcome }, s.ns, s.st, s.c, mut more) }
         let signing = s.net.sign_in()
         if signing != s.signing || s.net.made.is_some() {
             s.signing = signing.clone()
-            s.x.heard(.Login, .SignIn { state: move signing, made: s.net.made }, s.st, s.c, s.ns, mut more)
+            s.x.heard(.Login, .SignIn { state: move signing, made: s.net.made }, s.ns, s.st, s.c, mut more)
             s.net.made = .None
         }
         let notes = std.mem.replace(mut s.st.notes, [])
@@ -485,6 +486,7 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
     bloody.rail.follow(mut s.x.rail, s.st)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
+    bloody.palette.follow(mut s.x.palette, s.st, s.c, s.ns)
     s.net_at = s.net.deadline(s.st, s.ns)
 }
 
@@ -501,6 +503,7 @@ fn State.restyle(mut s: State) needs { std.sys.Env, std.sys.Fs } {
     s.c.now.clock24 = s.c.set.clock24
     s.c.t.reduced = s.c.set.reduced
     s.x.chat.feed.reduced = s.c.set.reduced
+    s.x.palette.pre.feed.reduced = s.c.set.reduced
     s.x.thread.feed.reduced = s.c.set.reduced
     s.c.t.rev += 1
     s.zoomed = true
@@ -524,7 +527,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
     let asks: Vec<bloody.base.Ask> = []
     s.ns = ui.WindowHost.now_ns()
     match move msg {
-        .Glide => { s.x.chat.feed.step(s.ns); s.x.thread.feed.step(s.ns); return }
+        .Glide => { s.x.chat.feed.step(s.ns); s.x.thread.feed.step(s.ns); s.x.palette.pre.feed.step(s.ns); return }
         .Redraw => return
         .Focus(id) => { c.focus(id); return }
         .View(m) => if s.x.on(move m, s.c.set, s.st, s.c, s.ns, mut asks) { s.fold() }
@@ -532,7 +535,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         .Account(i) => { let all = bloody.rail.accounts(s.st); asks.push(.Go { account: if i == 0 { .None } else { .Some(all[i - 1]) }, place: .Home }) }
         .Prefs => asks.push(.Settings(""))
         .Find => asks.push(.Find(""))
-        .Compose => asks.push(.Dialog(.NewChat))
+        .Compose => asks.push(.Find("@"))
         .Keys => asks.push(.Dialog(.Shortcuts))
         .PaneFlip => if s.st.front != store.NONE { asks.push(.Pane(.Chat(s.st.chats[s.st.front].chat.key.clone()))) }
         .ListGrip(g) => {
@@ -566,7 +569,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             return
         }
         .Fold => s.fold()
-        .Esc => if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
+        .Esc => if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
         .Zoom(by) => {
             s.c.set.zoom = if by == 0 { 100 } else { std.num.clamp(s.c.set.zoom.to_i64() + by, 70, 180).to_u64() }
             s.restyle()
@@ -605,7 +608,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             let l = s.c.l
             if rc == 127 { asks.push(bloody.base.toast(l.t("The file chooser needs a newer Omarchy (omarchy-file-select).", "O seletor de arquivos precisa de um Omarchy mais novo (omarchy-file-select)."))) }
             else if rc > 1 { asks.push(bloody.base.toast(l.t("The file chooser didn't open.", "O seletor de arquivos não abriu."))) }
-            else if !paths.is_empty() && s.picker.chat == s.st.front { s.x.heard(s.picker.from, .Files { tag: s.picker.tag, paths: move paths }, s.st, s.c, s.ns, mut asks) }
+            else if !paths.is_empty() && s.picker.chat == s.st.front { s.x.heard(s.picker.from, .Files { tag: s.picker.tag, paths: move paths }, s.ns, s.st, s.c, mut asks) }
         }
         .Poke => { let us = s.wall_us(); s.net.poke(us, s.ns) }
     }
@@ -686,6 +689,7 @@ pub fn main() -> u8 {
                 if keep && s.ns > was && s.ns - was > 100000 { times.push(s.ns - was) }
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
+                if bloody.palette.open(s.x.palette) { if s.x.palette.pre.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
                 let wanted = s.c.pics.jobs(s.probe.wishes)
                 for j in move wanted { let _ = jobs.try_send(move j) }
@@ -698,6 +702,7 @@ pub fn main() -> u8 {
                 let asks: Vec<bloody.base.Ask> = []
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
+                bloody.palette.tend(mut s.x.palette, s.st, mut asks)
                 if !s.probe.remotes.is_empty() { s.fetch(mut asks) }
                 if !asks.is_empty() { s.run(move asks); s.pump(); r.invalidate(.Main) }
                 if s.probe.cursor != cursor { cursor = s.probe.cursor; let _ = r.with_window(.Main) { mut w => let _ = w.set_cursor(cursor) } }
