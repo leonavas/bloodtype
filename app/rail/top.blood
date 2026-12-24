@@ -1,6 +1,9 @@
 /// The bar over the columns: where you were, the search, and help.
 namespace bloody.rail
 
+/// The search button. A toast takes its place.
+pub fn find_w(w: f32) -> f32 { std.num.min(w * 0.48, 720.0) }
+
 pub fn top(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
@@ -11,7 +14,7 @@ pub fn top(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View
             kit.icon_button_at(mut v, t, "past", .ClockCounterClockwise, kit.IconBtn { size: 30.0, icon: 17.0, tip: l.t("Recent", "Recentes") }) { r => .Recent(r) }
         }
         kit.fill(mut v, "a")
-        v.row("find", ui.Box { w: .Fixed(std.num.min(w * 0.48, 720.0)), h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0, right: 10.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.07)), hover_bg: .Some(t.ink.with_alpha(0.12)), pressed_bg: .Some(t.ink.with_alpha(0.16)), radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v =>
+        v.row("find", ui.Box { w: .Fixed(find_w(w)), h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0, right: 10.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.07)), hover_bg: .Some(t.ink.with_alpha(0.12)), pressed_bg: .Some(t.ink.with_alpha(0.16)), radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v =>
             let name = if s.account is .Some(a) { l.t("Search ${st.account(a).info.name}", "Buscar em ${st.account(a).info.name}") } else { l.t("Search everything", "Buscar em tudo") }
             v.describe(0, name)
             kit.icon(mut v, "i", .MagnifyingGlass, 15.0, t.soft)

@@ -1249,6 +1249,8 @@ pub struct Shown {
     /// Count of live rows in `0..exiting_from` carrying `fade_exit` on ghost-eligible kinds.
     fade_exit_count: u64 = 0u64
     focus_anchor: u32 = ui.NO_NODE
+    /// Color of the focus ring: the nearest `caret_ink` at or above the focused node.
+    focus_ink: Option<ui.Color> = Option.None
     /// True when logical focus should render visible focus chrome on this committed frame.
     focus_visible: bool = false
     /// True when any live node in this committed frame declares `hover_opacity`, `pressed_opacity`, or `inherit_hover`.

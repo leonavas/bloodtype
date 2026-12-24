@@ -56,9 +56,6 @@ pub fn State.new(me: bloody.base.View, tags: u64 = 0) -> State needs { std.sys.E
 /// The name for `Ask.Focus`.
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
 
-/// How much more than a small box it takes from the bottom of the window: toasts go up by this.
-pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
-
 /// The emoji card for another view, with the names, the pictures and the skin tone of this place.
 pub fn emoji_open(s: State, mut p: composer.Picker, at: ui.Rect, st: store.Store, c: bloody.base.Ctx) -> bool { let .Some(k) = s.ctx(st, c, s.w) else { return false }; p.open_at(at, k, s.b); true }
 pub fn emoji_use(mut s: State, mut p: composer.Picker, move m: composer.PickMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> Option<model.Emoji> {

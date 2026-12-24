@@ -101,6 +101,9 @@ Número solto depois de `radius:` é erro. Caixas usam `t.rad(n)`; chips, reaç�
 ## Conta e janela
 `bloody.base.label(st, conta)` é o nome curto da conta. `c.shown` é falso com a janela escondida: nada anima nem lê mensagens. `bloody.chat.find_here` abre a busca na conversa do jeito de cada rede.
 
+## Foco e avisos
+O nó focado pelo teclado ganha sozinho o anel de 2 px em `caret_ink` (herdado, acento por padrão). Uma área que só ouve entrada, sem cor de hover, não ganha anel. O aviso (`Ask.Toast`) toma o lugar da busca na barra do topo; sem botão, some quando a página muda.
+
 ## Linhas com memória
 `v.col_rev` e `v.row_rev` guardam o desenho enquanto `rev` não muda. Comece de `c.rev()` e misture o resto com `bloody.base.mix`. **Dentro de `v.scope` nada é guardado**: em lista longa, chame `col_rev` na view de fora com um `wrap` e use `v.scope` só dentro da linha, como em `chat.draw`. Dentro da linha, a roda do mouse precisa ser repassada (`touch` em `rows.blood`).
 
