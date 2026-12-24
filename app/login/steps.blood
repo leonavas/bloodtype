@@ -3,7 +3,7 @@ namespace bloody.login
 /// The mark of a network in its own shape: the thing the user picks, and what waits in the next step.
 fn mark(t: kit.Theme, net: kit.Net, z: f32, lit: bool, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style {
-        radius: kit.portrait_radius(z, kit.shape_of(net)), bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, if t.dark { 0.10 } else { 0.07 }))
+        radius: kit.portrait_radius(z, kit.shape_of(net)), bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, if t.dark { 0.08 } else { 0.09 }))
         transition: .Curve(kit.ROUTINE.enter)
     })
     v.row("mark", ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center, style: st }) { mut v =>
@@ -180,7 +180,7 @@ fn workspace(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
                 let words = match s.signing {
                     .Starting => l.t("Opening the window…", "Abrindo a janela…")
                     .Checking => l.t("Checking the session…", "Conferindo a sessão…")
-                    .Waiting(x) => if x.is_empty() { l.t("Sign in to Slack in the window that opened", "Entre no Slack na janela que abriu") } else { x.clone() }
+                    .Waiting(x) => if x.is_empty() { l.t("Go on in the window that opened", "Continue na janela que abriu") } else { x.clone() }
                     _ => ""
                 }
                 v.col("w", ui.Box { w: .Fill }) { mut v => kit.para(mut v, t, "s", words, kit.Txt { size: .Body }) }

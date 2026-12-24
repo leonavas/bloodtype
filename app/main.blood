@@ -527,7 +527,7 @@ fn setup(is_demo: bool, lang: str, many: u64) -> bloody.net.Setup needs { std.sy
     let helpers = std.sys.Env.var("BLOODY_HELPERS") ?? "helpers"
     if is_demo {
         let d = "$run/bloody-chat-demo"
-        return bloody.net.Setup { demo: true, config: "$d/config", data: "$d/data", cache: "$d/cache", runtime: d.clone(), helpers, lang: lang.clone(), fake: many > 0, many }
+        return bloody.net.Setup { demo: true, config: "$d/config/bloody-chat-demo", data: "$d/data/bloody-chat-demo", cache: "$d/cache/bloody-chat-demo", runtime: d.clone(), helpers, lang: lang.clone(), fake: many > 0, many }
     }
     bloody.net.Setup { demo: false, config: "${dir_of("XDG_CONFIG_HOME", ".config")}/bloody-chat", data: "${dir_of("XDG_DATA_HOME", ".local/share")}/bloody-chat", cache: "${dir_of("XDG_CACHE_HOME", ".cache")}/bloody-chat", runtime: "$run/bloody-chat", helpers, lang: lang.clone() }
 }
@@ -615,7 +615,7 @@ pub fn main() -> u8 {
                     if kit.find(mut r, .Main, s.focus) is .Some(f) {
                         if s.probe.focus == f.id || s.focus_tries > 4 { s.focus = ""; s.focus_over = false; s.focus_tries = 0 }
                         else { s.focus_tries += 1; let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) }
-                    } else if s.st.front == store.NONE { s.focus = "" }
+                    } else if s.st.front == store.NONE && !s.focus_over { s.focus = "" }
                 }
                 if !script.step(mut r, .Main) { break }
                 was = ui.WindowHost.now_ns()

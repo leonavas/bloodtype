@@ -48,7 +48,7 @@ pub fn trouble(st: store.Store, id: model.AccountId, l: bloody.base.Lang) -> (st
         .Expired { reason } => (if reason == "keyring" { l.t("The system keyring did not open the session", "O chaveiro do sistema não abriu a sessão") } else { l.t("The session expired", "A sessão expirou") }, again)
         .LoggedOut => (l.t("Signed out by the phone", "Desconectada pelo celular"), again)
         .Pairing(_) => (l.t("Waiting for the phone", "Aguardando o celular"), l.t("Link", "Conectar"))
-        .Replaced => (l.t("Open in another app", "Aberta em outro app"), l.t("Use here", "Usar aqui"))
+        .Replaced => (l.t("Open in another place", "Aberta em outro lugar"), l.t("Use here", "Usar aqui"))
         .Failed { code } => (start_problem(l, code).0, retry)
         _ => ("", "")
     }

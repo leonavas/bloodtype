@@ -86,7 +86,7 @@ fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.bas
         kit.portrait(mut v, t, "p", who, kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
         v.shared("account-${id.n}")
         if a.conn.needs_user() || a.conn is .Failed { .. } {
-            kit.place(mut v, "warn", 25.0, 1.0) { mut v =>
+            kit.place(mut v, "warn", 28.0, 27.0) { mut v =>
                 v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
             }
         }
