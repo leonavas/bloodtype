@@ -1,67 +1,198 @@
 /// The bubble style. The time goes at the end of the last line of text when it fits, else under it.
 namespace bloody.chat
 
-const PAD: f32 = 12.0
+const PAD: f32 = 10.0
+const TAIL: f32 = 8.0
+const ROUND: f32 = 10.0
+/// Room for the photo of who wrote, in a group.
+const FACE: f32 = 36.0
+
+fn mine_fill(t: kit.Theme) -> ui.Color { ui.Color.mix_srgb(t.bg, t.accent, if t.dark { 0.3 } else { 0.2 }) }
+
+/// Name in a group: the saved one, or the number with the name they gave.
+fn sender(x: Row, m: model.Message) -> (str, str) {
+    let name = x.st.author_name(m)
+    if x.st.find_person(model.PersonKey.new(m.key.chat.account, m.author.id)) is .Some(p) {
+        let q: view model.Person = x.st.people[p].person
+        if q.name.is_empty() && !q.phone.is_empty() { return (if q.phone.starts_with("+") { q.phone.clone() } else { bloody.base.phone(q.phone) }, if q.push_name.is_empty() { "" } else { "~ ${q.push_name}" }) }
+    }
+    (name, "")
+}
 
 fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let c = x.c
     let t = c.t
     let st = x.st
-    let chat = st.chats[st.find_chat(m.key.chat) ?? 0].chat
-    let named = !m.mine && x.r.head && !chat.kind.is_direct()
+    let kind = st.chats[st.find_chat(m.key.chat) ?? 0].chat.kind
+    let group = !kind.is_direct()
+    let faced = group && !m.mine
+    let named = faced && x.r.head
+    let side = 14.0 + (if faced { FACE } else { 0.0 }) + TAIL
+    let fill = if m.mine { mine_fill(t) } else { t.raise }
+    let bare = m.kind is .Sticker | .VideoNote
+    let most = std.num.max(std.num.min(x.w * 0.72, 620.0) - PAD * 2.0 - (if faced { FACE } else { 0.0 }), 160.0)
     let clock = c.now.clock(m.at / 1000000)
-    let stamp_w = v.measure_text(clock, kit.font(.Tiny)) + (if m.mine { 20.0 } else { 0.0 })
-    let fill = if m.mine { ui.Color.mix_srgb(t.bg, t.accent, if t.dark { 0.26 } else { 0.18 }) } else { t.raise }
-    let most = std.num.min(x.w * 0.72, 560.0) - PAD * 2.0
+    let sw = stamp_width(m, clock, c, mut v)
     let n = m.body.len()
-    let inner = if named { std.num.min(v.measure_text(st.author_name(m), kit.font(.Small, .Semi)) + 2.0, most) } else { 0.0 }
+    let (name, given) = if named { sender(x, m) } else { ("", "") }
+    let inner: f32 = if named { std.num.min(v.measure_text(name, kit.font(.Small, .Semi)) + (if given.is_empty() { 0.0 } else { v.measure_text(given, kit.font(.Small)) + 8.0 }) + 2.0, most) } else { 0.0 }
     let last = bloody.content.Extent { w: 0.0 }
-    for i in 0..n { last = bloody.content.measure(mut v, m.body[i], env(x, m, most, fill, false), x.blocks, st, c); inner = std.num.max(inner, last.w) }
+    for i in 0..n { last = bloody.content.measure(mut v, m.body[i], env(x, m, i, most, fill, false), x.blocks, st, c); inner = std.num.max(inner, last.w) }
     let beside = false
-    if last.end is .Some(e) { if e + PAD + stamp_w <= most && last.h > 0.0 { beside = true; inner = std.num.max(inner, e + PAD + stamp_w) } }
-    if m.quote is .Some(_) { inner = std.num.max(inner, std.num.min(220.0, most)) }
-    inner = std.num.min(std.num.max(inner + 1.0, stamp_w), most)
-    let r: f32 = 14.0
-    let far: f32 = if x.r.tail { 4.0 } else { r }
-    let radii = ui.CornerRadii { tl: r, tr: r, br: if m.mine { far } else { r }, bl: if m.mine { r } else { far } }
-    v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 18.0, right: 18.0, top: if x.r.head { 8.0 } else { 2.0 } } }) { mut v =>
-        v.col("b", ui.Box { w: .Fixed(inner + PAD * 2.0), gap: 2.0, style: v.style(ui.Style { bg: .Some(fill), radii: .Some(radii), pad: ui.Insets.xy(PAD, 7.0) }) }) { mut v =>
-            if named { kit.text(mut v, t, "n", st.author_name(m), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.hue(m.author.id)), w: .Fill }) ; v.on_click(.Person(m.author.id.clone())) }
-            if m.quote is .Some(q) { quote(x, q, fill, mut v) }
-            for i in 0..n {
-                v.stack_at("k", i, ui.Box {}) { mut v =>
-                    v.col("c", ui.Box {}) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, inner, fill, false), x.blocks, st, c) } }
-                    if beside && i + 1 == n { kit.place(mut v, "st", inner - stamp_w, last.h - 17.0) { mut v => stamp(m, clock, c, mut v) } }
+    if last.end is .Some(e) { if e + 12.0 + sw <= most && last.h > 0.0 { beside = true; inner = std.num.max(inner, e + 12.0 + sw) } }
+    let over = !beside && n > 0 && m.body[n - 1] is .File(f) && (f.kind is .Image | .Video | .Gif)
+    if m.quote is .Some(q) { inner = std.num.max(inner, std.num.min(std.num.max(v.measure_text(q.text, kit.font(.Small)) + 26.0, 160.0), std.num.min(most, 360.0))) }
+    if m.forwarded > 0 { inner = std.num.max(inner, 170.0) }
+    inner = std.num.min(std.num.max(inner + 1.0, sw), most)
+    let radii = ui.CornerRadii { tl: if x.r.head && !m.mine { 0.0 } else { ROUND }, tr: if x.r.head && m.mine { 0.0 } else { ROUND }, br: ROUND, bl: ROUND }
+    let acts = st.message_actions(x.r.msg, x.thread)
+    v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 14.0, right: 14.0, top: if x.r.head { 10.0 } else { 2.0 } } }) { mut v =>
+        v.row("line", ui.Box { w: .Hug, align: .Start }) { mut v =>
+            if m.mine { if acts.react && !x.k.choosing { quick_react(x, mut v) } }
+            else if faced { v.row("face", ui.Box { w: .Fixed(FACE) }) { mut v => if x.r.head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 28.0), kit.Portrait { size: 28.0 }, "", .Person(m.author.id.clone())) } } }
+            if !m.mine { tail(x, fill, false, bare, mut v) }
+            v.stack("bub", ui.Box { w: .Fixed(inner + PAD * 2.0) }) { mut v =>
+                v.col("b", ui.Box { gap: 2.0, style: v.style(if bare { ui.Style {} } else { ui.Style { bg: .Some(fill), radii: .Some(radii), pad: ui.Insets { left: PAD, right: PAD, top: 6.0, bottom: 7.0 }, shadow_blur: 1.5, shadow_dy: 1.0, shadow_alpha: if t.dark { 0.26 } else { 0.14 } } }) }) { mut v =>
+                    if named {
+                        v.row("n", ui.Box { w: .Hug, gap: 8.0, style: v.style(ui.Style { hover_opacity: .Some(0.8), caret_ink: .Some(t.accent) }) }) { mut v =>
+                            kit.text(mut v, t, "n", name, kit.Txt { size: .Small, weight: .Semi, color: .Some(kit.readable(t.hue(m.author.id), [fill], 4.5)) })
+                            if !given.is_empty() { kit.text(mut v, t, "g", given, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+                        }
+                        v.on_click(.Person(m.author.id.clone()))
+                        kit.hand(mut v)
+                    }
+                    if m.forwarded > 0 { v.row("fwd", ui.Box { h: .Fixed(18.0), gap: 5.0, align: .Center }) { mut v =>
+                        kit.icon(mut v, "i", if m.forwarded >= 5 { .ArrowBendDoubleUpRight } else { .ArrowBendUpRight }, 13.0, t.soft)
+                        kit.text(mut v, t, "s", if m.forwarded >= 5 { c.l.t("Forwarded many times", "Encaminhada com frequência") } else { c.l.t("Forwarded", "Encaminhada") }, kit.Txt { size: .Small, weight: .Italic, color: .Some(t.soft) })
+                    } }
+                    if m.quote is .Some(q) { quote(x, q, fill, inner, mut v) }
+                    for i in 0..n {
+                        v.stack_at("k", i, ui.Box {}) { mut v =>
+                            v.col("c", ui.Box {}) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, i, inner, fill, false), x.blocks, st, c) } }
+                            if beside && i + 1 == n { kit.place(mut v, "st", inner - sw, last.h - 16.0) { mut v => stamp(m, clock, c, false, mut v) } }
+                            if over && i + 1 == n { v.col("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                                v.row("g", ui.Box { h: .Fixed(28.0), justify: .End, align: .Center, pad: ui.Insets { right: 8.0 }, style: v.style(ui.Style { radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 6.0, bl: 6.0 }), gradient: .Some(ui.Gradient { from: ui.Color.clear(), to: ui.Color.srgb(0, 0, 0, 0.55) }) }) }) { mut v => stamp(m, clock, c, true, mut v) }
+                            } }
+                        }
+                    }
+                    if !beside && !over { v.row("st", ui.Box { h: .Fixed(if bare { 24.0 } else { 15.0 }), justify: .End, align: .Center }) { mut v =>
+                        if bare { v.row("p", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { bg: .Some(fill), corners: .Capsule }) }) { mut v => stamp(m, clock, c, false, mut v) } }
+                        else { stamp(m, clock, c, false, mut v) }
+                    } }
                 }
+                if !x.k.choosing { chevron(x, fill, bare, mut v) }
             }
-            if !beside { v.row("st", ui.Box { h: .Fixed(16.0), justify: .End, align: .Center }) { mut v => stamp(m, clock, c, mut v) } }
+            if m.mine { tail(x, fill, true, bare, mut v) }
+            else if acts.react && !x.k.choosing { quick_react(x, mut v) }
         }
-        touch(x, mut v)
-        reactions(x, m, t.bg, mut v)
+        if !m.reactions.is_empty() || m.delivery is .Failed(_) | .Unsure {
+            v.col("under", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: if m.mine { 0.0 } else { side - 8.0 }, right: if m.mine { TAIL + 6.0 } else { 0.0 }, top: 2.0, bottom: 2.0 } }) { mut v =>
+                reactions(x, m, t.bg, mut v)
+                if m.delivery is .Failed(_) | .Unsure { state(x, m, mut v) }
+            }
+        }
+    }
+    touch(x, mut v)
+}
+
+fn tip_at(right: bool, a: f32, b: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(if right { a } else { TAIL - a }, b) }
+
+/// The point beside the first bubble of a run.
+fn tail(x: Row, fill: ui.Color, right: bool, bare: bool, mut v: ui.View<Msg>) {
+    if !x.r.head || bare { v.spacer("tail", .Fixed(TAIL), .Fixed(1.0)); return }
+    v.canvas_static("tail", ui.Size { w: TAIL, h: 13.0 }) { mut g =>
+        g.tri_solid(tip_at(right, -0.5, 0.0), tip_at(right, TAIL - 1.5, 0.0), tip_at(right, -0.5, 12.5), fill, 0)
+        g.tri_solid(tip_at(right, TAIL - 1.5, 0.0), tip_at(right, TAIL - 0.6, 1.8), tip_at(right, -0.5, 12.5), fill, 0)
     }
 }
 
-fn quote(x: Row, q: model.Quote, ground: ui.Color, mut v: ui.View<Msg>) {
+fn quick_react(x: Row, mut v: ui.View<Msg>) {
     let t = x.c.t
-    let hue = if q.mine { t.accent_ink } else { t.hue(q.author) }
-    v.row("q", ui.Box { h: .Fixed(44.0), gap: 9.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.06)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.11)), radius: 7.0, clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
-        v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hue) }) })
-        v.col("w", ui.Box { w: .Fill }) { mut v =>
-            kit.text(mut v, t, "n", if q.mine { x.c.l.t("You", "Você") } else { q.name.clone() }, kit.Txt { size: .Small, weight: .Semi, color: .Some(hue), w: .Fill })
-            kit.text(mut v, t, "x", q.text, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+    let slot = x.r.msg
+    v.row("smile", ui.Box { w: .Fixed(42.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v =>
+        v.row("b", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: .Some(t.raise), hover_bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, 0.12)), caret_ink: .Some(t.accent), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.14 }) }) { mut v => kit.icon(mut v, "i", .Smiley, 17.0, t.soft) }
+        kit.anchor_input(mut v) { r => .Emoji(slot, r) }
+        kit.tip(mut v, x.c.l.t("React", "Reagir"), .Above)
+    }
+}
+
+/// Opens the menu, at the top right corner of the bubble.
+fn chevron(x: Row, fill: ui.Color, bare: bool, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    let slot = x.r.msg
+    v.row("chev", ui.Box { justify: .End, pad: ui.Insets { top: 2.0, right: 3.0 } }) { mut v =>
+        v.row("b", ui.Box { w: .Fixed(26.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 7.0, bg: .Some(if bare { t.raise } else { fill }), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, caret_ink: .Some(t.accent) }) }) { mut v => kit.icon(mut v, "i", .CaretDown, 14.0, t.soft, .Bold) }
+        kit.anchor_input(mut v) { r => .Menu(slot, r) }
+        v.describe(0, "Menu")
+    }
+}
+
+fn kind_icon(k: model.Kind) -> Option<kit.Icon> {
+    match k {
+        .Image => .Some(.Image), .Video | .VideoNote => .Some(.VideoCamera), .Gif => .Some(.Gif), .Audio | .Voice => .Some(.Microphone), .Document => .Some(.File), .Sticker => .Some(.Sticker)
+        .Location | .LiveLocation => .Some(.MapPin), .Contact => .Some(.User), .Poll => .Some(.ListChecks), .Event => .Some(.CalendarBlank), .Call => .Some(.Phone), _ => .None
+    }
+}
+fn kind_name(k: model.Kind, l: bloody.base.Lang) -> str {
+    match k {
+        .Image => l.t("Photo", "Foto"), .Video | .VideoNote => l.t("Video", "Vídeo"), .Gif => "GIF", .Audio => l.t("Audio", "Áudio"), .Voice => l.t("Voice message", "Mensagem de voz"), .Document => l.t("Document", "Documento"), .Sticker => l.t("Sticker", "Figurinha")
+        .Location | .LiveLocation => l.t("Location", "Localização"), .Contact => l.t("Contact", "Contato"), .Poll => l.t("Poll", "Enquete"), .Event => l.t("Event", "Evento"), .Call => l.t("Call", "Ligação"), .Deleted => l.t("Deleted message", "Mensagem apagada"), _ => l.t("Message", "Mensagem")
+    }
+}
+
+fn quote(x: Row, q: model.Quote, ground: ui.Color, w: f32, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    let a = x.st.message(x.r.msg).key.chat.account
+    let back = ui.Color.mix_srgb(ground, t.ink, 0.07)
+    let hue = kit.readable(if q.mine { t.accent_ink } else { t.hue(q.author) }, [back], 4.5)
+    let thumb = bloody.base.picture(x.st, a, q.thumb)
+    let icon = kind_icon(q.kind)
+    let room = std.num.max(w - 3.0 - 18.0 - (if thumb.is_some() { 50.0 } else { 0.0 }) - (if icon.is_some() { 18.0 } else { 0.0 }), 40.0)
+    let words: Vec<rich.Span> = [rich.Span { text: if q.text.is_empty() { kind_name(q.kind, x.c.l) } else { q.text.clone() }, font: kit.font(.Small), color: kit.readable(t.soft, [back], 4.5) }]
+    let l = rich.layout(mut v, words, room, 17.0, 3)
+    let h = std.num.max(l.h + 17.0 + 12.0, if thumb.is_some() { 50.0 } else { 0.0 })
+    v.row("q", ui.Box { h: .Fixed(h), gap: 9.0, style: v.style(ui.Style { bg: .Some(back), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.12)), radius: 7.0, clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
+        v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hue) }) })
+        v.col("w", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+            kit.text(mut v, t, "n", if q.mine { x.c.l.t("You", "Você") } else if q.name.is_empty() { x.st.person_name(a, q.author, "") } else { q.name.clone() }, kit.Txt { size: .Small, weight: .Semi, color: .Some(hue), w: .Fill })
+            v.row("l", ui.Box { gap: 4.0 }) { mut v =>
+                if icon is .Some(i) { v.row("i", ui.Box { w: .Fixed(14.0), h: .Fixed(17.0), align: .Center }) { mut v => kit.icon(mut v, "i", i, 14.0, t.soft) } }
+                v.stack("x", ui.Box { w: .Fixed(room), h: .Fixed(l.h) }) { mut v => rich.paint(mut v, words, l, (0u32, 0u32), t.sel) }
+            }
+        }
+        if thumb is .Some(path) {
+            let img = x.c.pics.get(path, 50.0, 50.0)
+            v.col("th", ui.Box { w: .Fixed(50.0), h: .Fill }) { mut v => if !img.is_none() { v.image("i", ui.Size { w: 50.0, h: h }, img) } }
+            kit.wish(mut v, path, 50.0, 50.0)
         }
     }
     v.on_click(.Quote(q.id.clone()))
+    kit.hand(mut v)
 }
 
-fn stamp(m: model.Message, clock: str, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+fn ticks(m: model.Message) -> bool { m.mine && !(m.kind is .Call | .Deleted) && !(m.delivery is .None) }
+
+fn stamp_width(m: model.Message, clock: str, c: bloody.base.Ctx, mut v: ui.View<Msg>) -> f32 {
+    let f = kit.font(.Tiny)
+    let w = v.measure_text(clock, f)
+    if m.edited > 0 { w += v.measure_text(c.l.t("Edited", "Editada"), f) + 4.0 }
+    if m.starred { w += 15.0 }
+    if ticks(m) { w += 20.0 }
+    w
+}
+
+fn stamp(m: model.Message, clock: str, c: bloody.base.Ctx, over: bool, mut v: ui.View<Msg>) {
     let t = c.t
+    let ground = if m.mine { mine_fill(t) } else { t.raise }
+    let ink = if over { ui.Color.srgb(255, 255, 255, 1.0) } else { kit.readable(if m.mine { ui.Color.mix_srgb(ground, t.ink, 0.72) } else { t.soft }, [ground], 4.5) }
     v.row("s", ui.Box { w: .Hug, h: .Fixed(16.0), gap: 4.0, align: .Center }) { mut v =>
-        kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(if m.mine { t.ink } else { t.soft }), opacity: if m.mine { 0.8 } else { 1.0 } })
-        if m.mine {
+        if m.starred { kit.icon(mut v, "star", .Star, 11.0, ink, .Fill) }
+        if m.edited > 0 { kit.text(mut v, t, "e", c.l.t("Edited", "Editada"), kit.Txt { size: .Tiny, color: .Some(ink) }) }
+        kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(ink) })
+        if ticks(m) {
             let bad = m.delivery is .Failed(_) | .Unsure
             let seen = m.delivery is .Read | .Played
-            kit.icon(mut v, "k", match m.delivery { .Pending => .Clock, .Failed(_) | .Unsure => .WarningCircle, .Sent | .None => .Check, _ => .Checks }, 16.0, if bad { t.red_ink } else if seen { t.accent_ink } else { t.ink })
+            kit.icon(mut v, "k", match m.delivery { .Pending => .Clock, .Failed(_) | .Unsure => .WarningCircle, .Sent | .None => .Check, _ => .Checks }, 16.0, if bad { t.red_ink } else if seen { kit.readable(t.accent_ink, [ground], 3.0) } else { ink }, if bad { .Fill } else { .Line })
         }
     }
 }

@@ -1,19 +1,66 @@
 /// One row of the timeline. The day and the "New" line are part of the row below them.
 namespace bloody.chat
 
-struct Row { st: view store.Store, c: view bloody.base.Ctx, blocks: view bloody.content.State, r: store.Row, line: u64, w: f32, lit: bool, picked: bool, fresh: bool, first: bool, thread: bool }
+/// What the conversation says about a row. All of it is in the row's `rev`.
+@derive(Copy, Eq) struct Look {
+    /// The jump landed here.
+    lit: bool = false
+    picked: bool = false
+    /// It came while the user was here.
+    fresh: bool = false
+    first: bool = false
+    /// The first row has the first message of the chat.
+    start: bool = false
+    /// Under the pointer, or with the toolbar.
+    hot: bool = false
+    /// The pointer was here last: it does not have to say it again.
+    over: bool = false
+    /// The keyboard is on it.
+    ring: bool = false
+    choosing: bool = false
+    whole: bool = false
+    editing: bool = false
+    reach: bloody.content.Reach = bloody.content.Reach {}
+    /// Block of the message that `reach` is about, or all when `u32.MAX`.
+    reach_in: u32 = 0
+}
 
-fn row(x: Row, mut v: ui.View<Msg>) {
+struct Row { st: view store.Store, c: view bloody.base.Ctx, blocks: view bloody.content.State, r: store.Row, line: u64, w: f32, k: Look, thread: bool }
+
+const LEAD: f32 = 12.0
+const DAY: f32 = 44.0
+const FRESH: f32 = 34.0
+/// Space of the checkboxes in selection mode.
+const CHECKS: f32 = 44.0
+
+/// Points above the message itself.
+fn above(r: store.Row, first: bool, start: bool, lines: bool) -> f32 { (if start && lines { INTRO } else { 0.0 }) + (if first { LEAD } else { 0.0 }) + (if r.day { DAY } else { 0.0 }) + (if r.fresh { FRESH } else { 0.0 }) + (if lines { 0.0 } else if r.head { 10.0 } else { 2.0 }) }
+
+fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
     let c = x.c
     let t = c.t
     let m = x.st.message(x.r.msg)
-    if x.first { v.spacer("lead", .Fill, .Fixed(12.0)) }
-    if x.r.day { day(c, m.at / 1000000, mut v) }
-    if x.r.fresh { fresh_line(c, mut v) }
-    let enter = v.style(ui.Style { bg: if x.lit { .Some(t.accent.with_alpha(0.16)) } else if x.picked { .Some(t.sel) } else { .None }, fade_enter: x.fresh, enter_dy: if x.fresh && !t.reduced { 14.0 } else { 0.0 }, transition: .Curve(kit.REFLOW.enter) })
-    v.col("in", ui.Box { style: enter }) { mut v =>
-        if x.r.kind == .Moves || m.kind.is_notice() { notice(x, m, mut v) }
-        else { match x.st.caps(m.key.chat.account).layout { .Bubbles => bubble(x, m, mut v), .Lines => flat(x, m, mut v) } }
+    let lines = x.st.caps(m.key.chat.account).layout == .Lines
+    if x.k.start { if x.st.find_chat(m.key.chat) is .Some(i) { if lines { intro(x.st, c, i, x.w, mut v) } else { sealed(c, x.w, mut v) } } }
+    if x.k.first { v.spacer("lead", .Fill, .Fixed(LEAD)) }
+    if x.r.day { day(c, c.now.day(m.at / 1000000), lines, mut v) }
+    if x.r.fresh && !x.thread { fresh_line(c, lines, news, mut v) }
+    let enter = v.style(ui.Style { fade_enter: x.k.fresh, enter_dy: if x.k.fresh && !t.reduced { 14.0 } else { 0.0 }, transition: .Curve(kit.REFLOW.enter) })
+    v.stack("in", ui.Box { style: enter }) { mut v =>
+        if x.k.lit || x.k.picked && x.k.choosing { v.rect("lit", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, if x.k.lit && lines { t.yellow } else { t.accent }, if x.k.lit { 0.18 } else { 0.12 })), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) }
+        if x.r.kind == .Moves && lines { moved(x, m, mut v) }
+        else if m.kind.is_notice() && !lines { chip(x, notice_text(x.st, c.l, m), mut v) }
+        else if x.k.choosing && !m.kind.is_notice() {
+            v.row("pick", ui.Box { align: .Center }) { mut v =>
+                v.row("c", ui.Box { w: .Fixed(CHECKS), justify: .End }) { mut v => kit.check_mark(mut v, t, "c", x.k.picked, 20.0) }
+                v.col("b", ui.Box { w: .Fill }) { mut v => let near = Row { w: x.w - CHECKS, ..x }; if lines { flat(near, m, mut v) } else { bubble(near, m, mut v) } }
+            }
+            let slot = x.r.msg
+            v.rect("cover", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.ink.with_alpha(0.018)) }) })
+            v.describe(if x.k.picked { ui.CHECKED } else { 0 }, m.plain)
+            v.on_input() { move e => match e.kind { .Down { button: .Left, clicks: _ } => .Send(.Pick(slot)), .Key { key: .Space, repeat: _ } => .Send(.Pick(slot)), .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise)), _ => .Pass } }
+        }
+        else if lines { flat(x, m, mut v) } else { bubble(x, m, mut v) }
     }
 }
 
@@ -21,46 +68,56 @@ fn row(x: Row, mut v: ui.View<Msg>) {
 /// from inside a scope an input that passes does not reach the list.
 fn touch(x: Row, mut v: ui.View<Msg>) {
     let slot = x.r.msg
-    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.Menu(slot, kit.pointer(e))), .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise)), _ => .Pass } }
+    let over = x.k.over
+    v.on_input() { move e => match e.kind {
+        .Down { button: .Right, clicks: _ } => .Send(.Menu(slot, kit.pointer(e)))
+        .Down { button: .Left, clicks: _ } => .Send(.Blank)
+        .Move => if over { .Pass } else { .Send(.Over(slot)) }
+        .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise))
+        _ => .Pass
+    } }
 }
 
-fn day(c: bloody.base.Ctx, at: i64, mut v: ui.View<Msg>) {
-    v.row("day", ui.Box { h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
-        v.row("p", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(c.t.raise), corners: .Capsule }) }) { mut v =>
-            kit.text(mut v, c.t, "d", c.now.day(at), kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.soft) })
+fn day(c: bloody.base.Ctx, s: str, lines: bool, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.stack("day", ui.Box { h: .Fixed(DAY) }) { mut v =>
+        if lines { v.col("rule", ui.Box { h: .Fill, justify: .Center }) { mut v => kit.rule(mut v, t, "l") } }
+        v.row("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => day_chip(t, s, lines, mut v) }
+    }
+}
+fn day_chip<M>(t: kit.Theme, s: str, lines: bool, mut v: ui.View<M>) {
+    v.row("p", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { bg: .Some(if lines { t.bg } else { t.raise }), border: .Some(t.line), border_w: if lines { 1.0 } else { 0.0 }, corners: .Capsule, shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: if lines { 0.0 } else { 0.14 } }) }) { mut v =>
+        kit.text(mut v, t, "d", s, kit.Txt { size: .Small, weight: if lines { .Semi } else { .Medium }, color: .Some(if lines { t.ink } else { t.soft }) })
+    }
+}
+
+fn fresh_line(c: bloody.base.Ctx, lines: bool, n: u32, mut v: ui.View<Msg>) {
+    let t = c.t
+    if lines {
+        v.row("new", ui.Box { h: .Fixed(FRESH), gap: 8.0, align: .Center, pad: ui.Insets { left: 20.0, right: 14.0 } }) { mut v =>
+            v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.red.with_alpha(0.6)) }) })
+            kit.text(mut v, t, "n", c.l.t("New", "Novas"), kit.Txt { size: .Small, weight: .Bold, color: .Some(t.red_ink) })
         }
+        return
+    }
+    v.row("new", ui.Box { h: .Fixed(FRESH), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.05)) }) }) { mut v =>
+        kit.text(mut v, t, "n", if n > 0 { c.l.n(n.to_u64(), "unread message", "unread messages", "mensagem não lida", "mensagens não lidas") } else { c.l.t("New messages", "Mensagens novas") }, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.ink) })
     }
 }
 
-fn fresh_line(c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    v.row("new", ui.Box { h: .Fixed(26.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
-        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c.t.red.with_alpha(0.55)) }) })
-        kit.text(mut v, c.t, "n", c.l.t("New", "Novas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(c.t.red_ink) })
-    }
-}
-
-/// A line the app writes: someone joined, the name changed.
-fn notice(x: Row, m: model.Message, mut v: ui.View<Msg>) {
-    let names = ""
-    for i in x.st.row_messages(x.line, x.r) { if !names.is_empty() { names.push(", ") }; names.push(x.st.author_name(x.st.message(i))) }
-    let what = if m.plain.is_empty() { match m.kind { .Join => x.c.l.t("joined", "entrou"), .Leave => x.c.l.t("left", "saiu"), _ => x.c.l.t("changed the conversation", "mudou a conversa") } } else { m.plain.clone() }
-    v.col("note", ui.Box { pad: ui.Insets.xy(40.0, 6.0) }) { mut v => kit.centered(mut v, x.c.t, "s", "$names $what", x.w - 80.0, kit.Txt { size: .Small, color: .Some(x.c.t.soft) }) }
-}
-
-fn reactions(x: Row, m: model.Message, ground: ui.Color, mut v: ui.View<Msg>) {
-    if m.reactions.is_empty() { return }
+fn row_bg(x: Row, mention: bool) -> Option<ui.Color> {
     let t = x.c.t
-    v.row("react", ui.Box { w: .Hug, gap: 4.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
-        for i in 0..m.reactions.len() {
-            let r: view model.Reaction = m.reactions[i]
-            let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.22 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.3 } else { 0.13 })), corners: .Capsule, caret_ink: .Some(t.accent) })
-            v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
-                kit.text(mut v, t, "e", if r.emoji.glyph.is_empty() { ":${r.emoji.name}:" } else { r.emoji.glyph.clone() }, kit.Txt {})
-                if r.count > 1 || x.st.caps(m.key.chat.account).react_many { kit.text(mut v, t, "n", "${r.count}", kit.Txt { size: .Small, weight: .Medium, color: .Some(if r.mine { t.accent_ink } else { t.soft }) }) }
-            }
-            v.on_click(.React(x.r.msg, i))
-        }
-    }
+    if x.k.lit { return .None }
+    if x.k.editing { return .Some(ui.Color.mix_srgb(t.bg, t.yellow, 0.07)) }
+    let hot = x.k.hot || x.k.ring
+    if mention { return .Some(ui.Color.mix_srgb(t.bg, t.yellow, if hot { 0.12 } else { 0.07 })) }
+    if hot { .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.055)) } else { .None }
 }
 
-fn env(x: Row, m: model.Message, w: f32, ground: ui.Color, lines: bool) -> bloody.content.Env { bloody.content.Env { msg: x.r.msg, account: m.key.chat.account, mine: m.mine, lines, w, ground } }
+fn env(x: Row, m: model.Message, i: u64, w: f32, ground: ui.Color, lines: bool) -> bloody.content.Env {
+    let hand = m.body[i] is .Text(_) && !x.k.choosing
+    let z = x.k.reach
+    if x.k.reach_in != std.u32.MAX && x.k.reach_in != i.to_u32() { z = bloody.content.Reach { hot: z.hot, held: z.held } }
+    let last = m.body.len() == i + 1
+    bloody.content.Env { msg: x.r.msg, account: m.key.chat.account, mine: m.mine, lines, w, ground, hand, block: i.to_u32(), reach: z, whole: x.k.whole || lines, edited: lines && last && m.edited > 0 && hand }
+}

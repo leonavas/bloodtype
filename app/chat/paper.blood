@@ -1,0 +1,77 @@
+/// Behind the bubbles, and at the start of the history.
+namespace bloody.chat
+
+const DOODLES: [kit.Icon; 28] = [.ChatCircle, .Coffee, .Heart, .PaperPlaneTilt, .Cat, .Camera, .MusicNote, .Balloon, .Bicycle, .Sun, .IceCream, .Key, .GameController, .Plant, .Star, .Guitar, .Umbrella, .Pizza, .Airplane, .Moon, .Headphones, .Dog, .Gift, .Lightning, .Book, .Smiley, .Anchor, .Rocket]
+const STEP: f32 = 58.0
+
+/// Small drawings in the ink of the theme, so faint that text over them reads the same.
+fn paper<M: std.Clone>(t: kit.Theme, w: f32, h: f32, mut v: ui.View<M>) {
+    let cols = (w / STEP).to_u64() + 2
+    let rows = (h / STEP).to_u64() + 2
+    v.col_rev("paper", bloody.base.mix(bloody.base.mix(t.rev, cols), rows), ui.Box { h: .Fill }) { mut v =>
+        let ink = t.ink.with_alpha(if t.dark { 0.022 } else { 0.05 })
+        for r in 0..rows { for k in 0..cols {
+            let n = r * 11 + k * 5 + (r * k) % 3
+            let size = 19.0 + ((n * 7) % 4).to_f32() * 2.5
+            let x = k.to_f32() * STEP + (if r % 2 == 1 { STEP * 0.5 } else { 0.0 }) - 16.0 + ((n * 13) % 9).to_f32()
+            let y = r.to_f32() * STEP - 12.0 + ((n * 17) % 11).to_f32()
+            kit.paint_icon(mut v, DOODLES[n % 28], x, y, size, ink)
+        } }
+    }
+}
+
+const NOTE: f32 = 64.0
+
+/// Over the first message of a WhatsApp chat.
+fn sealed(c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let s = c.l.t("Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them.", "As mensagens e as chamadas são protegidas com a criptografia de ponta a ponta. Somente as pessoas que fazem parte da conversa podem ler, ouvir e compartilhar esse conteúdo.")
+    let most = std.num.min(w - 80.0, 460.0)
+    let ink = kit.readable(ui.Color.mix_srgb(t.yellow_ink, t.ink, 0.35), [t.raise], 4.5)
+    v.row("sealed", ui.Box { justify: .Center, pad: ui.Insets { top: 12.0, bottom: 4.0 } }) { mut v =>
+        v.col("chip", ui.Box { w: .Fixed(most + 28.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.raise, t.yellow, 0.08)), radius: 9.0, pad: ui.Insets.xy(14.0, 7.0), shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v => kit.centered(mut v, t, "s", "🔒 $s", most, kit.Txt { size: .Small, color: .Some(ink) }) }
+    }
+}
+
+const INTRO: f32 = 204.0
+
+/// The start of a channel or of a direct conversation.
+fn intro(st: store.Store, c: bloody.base.Ctx, i: u64, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let x = st.chats[i].chat
+    let a = x.key.account
+    let acts = st.chat_actions(i)
+    let name = st.chat_name(i)
+    let words = std.num.min(w - 40.0, 620.0)
+    v.col("intro", ui.Box { h: .Fixed(INTRO), gap: 8.0, justify: .End, pad: ui.Insets { left: 20.0, right: 20.0, bottom: 14.0 } }) { mut v =>
+        if x.kind.is_channel() {
+            kit.text(mut v, t, "n", bloody.base.title(st, i), kit.Txt { size: .Huge, weight: .Bold, w: .Fill })
+            let by = if x.creator.is_empty() { "" } else if x.creator == st.account(a).info.me { l.t("You", "Você") } else { "@${st.person_name(a, x.creator, "")}" }
+            let when = if x.created > 0 { c.now.day(x.created / 1000000) } else { "" }
+            let first = if by.is_empty() || when.is_empty() { "" } else { l.t("$by created this channel on $when. ", "$by criou este canal em $when. ") }
+            v.col("w", ui.Box { w: .Fixed(words) }) { mut v => kit.para(mut v, t, "a", "$first${l.t("This is the very beginning of the #$name channel.", "Este é o começo do canal #$name.")} ${x.purpose.to_plain()}", kit.Txt { color: .Some(t.soft) }) }
+            v.row("do", ui.Box { gap: 8.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                if acts.add_people { kit.button(mut v, t, "p", l.t("Add people", "Adicionar pessoas"), kit.Btn { icon: .Some(.UserPlus), small: true }, .Do(store.NONE, .People)) }
+                if acts.edit && x.purpose.is_blank() { kit.button(mut v, t, "d", l.t("Add description", "Adicionar descrição"), kit.Btn { icon: .Some(.PencilSimple), small: true }, .Do(store.NONE, .Topic)) }
+            }
+            return
+        }
+        if x.kind == .GroupDirect {
+            kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 72.0), kit.Portrait { size: 72.0 })
+            v.col("w", ui.Box { w: .Fixed(words) }) { mut v => kit.para(mut v, t, "a", l.t("This is the very beginning of your direct message history with $name.", "Este é o começo da sua conversa com $name."), kit.Txt {}) }
+            return
+        }
+        let me = x.kind == .Myself || x.person == st.account(a).info.me
+        let job = if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) { st.people[p].person.title.clone() } else { "" }
+        v.row("who", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+            kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 72.0), kit.Portrait { size: 72.0 })
+            v.col("n", ui.Box { w: .Fill }) { mut v =>
+                kit.text(mut v, t, "n", name, kit.Txt { size: .Head, weight: .Bold, w: .Fill })
+                if !job.is_empty() { kit.text(mut v, t, "j", job, kit.Txt { color: .Some(t.soft), w: .Fill }) }
+            }
+        }
+        v.col("w", ui.Box { w: .Fixed(words) }) { mut v => kit.para(mut v, t, "a", if me { l.t("This is your space. Draft messages, list your to-dos, or keep links and files handy. You can also talk to yourself here, but please bear in mind you'll have to supply both sides of the conversation.", "Este é o seu espaço. Rascunhe mensagens, liste tarefas ou guarde links e arquivos. Você também pode falar sozinho aqui, mas vai ter que cuidar dos dois lados da conversa.") } else { l.t("This conversation is just between @$name and you. Check out their profile to learn more about them.", "Esta conversa é só entre @$name e você. Veja o perfil para saber mais.") }, kit.Txt { color: .Some(t.soft) }) }
+        if !me { v.row("do", ui.Box { pad: ui.Insets { top: 4.0 } }) { mut v => kit.button(mut v, t, "p", l.t("View profile", "Ver perfil"), kit.Btn { small: true }, .Do(store.NONE, .Profile)) } }
+    }
+}
