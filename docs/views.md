@@ -92,6 +92,15 @@ O mesmo módulo desenha a thread e pode desenhar uma prévia: `bloody.chat.State
 ## Fotos
 Por caminho. `c.pics.get(caminho, w, h)` devolve a imagem se está pronta, e `kit.wish(mut v, caminho, w, h)` no mesmo nó pede que seja decodificada. Portrait já faz os dois. Use `bloody.base.picture(st, conta, pic)` para o caminho: ele leva a versão da foto. Arquivo que ainda não baixou: `kit.wish_remote(mut v, conta.n, endereço)`.
 
+## Emoji
+Um só lugar: `app/base/emoji.blood`. `smile(...)` acha o texto ou a figura (emoji do workspace, apelido, figura do Slack), `Smile.span` entra numa linha de `pkg/rich`, `Smile.mark` pede a figura e `emoji(...)` desenha sozinho.
+
+## Cantos
+Número solto depois de `radius:` é erro. Caixas usam `t.rad(n)`; chips, reações, dias e botões redondos de ícone usam `t.pill(altura)`: os dois ficam retos quando o Hyprland usa cantos retos. Sempre redondos: portraits, selos, presença, chaves, trilhos, balão e campo do WhatsApp (`kit.BUBBLE`).
+
+## Conta e janela
+`bloody.base.label(st, conta)` é o nome curto da conta. `c.shown` é falso com a janela escondida: nada anima nem lê mensagens. `bloody.chat.find_here` abre a busca na conversa do jeito de cada rede.
+
 ## Linhas com memória
 `v.col_rev` e `v.row_rev` guardam o desenho enquanto `rev` não muda. Comece de `c.rev()` e misture o resto com `bloody.base.mix`. **Dentro de `v.scope` nada é guardado**: em lista longa, chame `col_rev` na view de fora com um `wrap` e use `v.scope` só dentro da linha, como em `chat.draw`. Dentro da linha, a roda do mouse precisa ser repassada (`touch` em `rows.blood`).
 
@@ -100,4 +109,5 @@ Por caminho. `c.pics.get(caminho, w, h)` devolve a imagem se está pronta, e `ki
 - `--demo --fake`: contas inventadas em `app/net/fake.blood`, sem processo. Ctrl+J traz uma mensagem. `--many` põe 10.000 mensagens em "histórico".
 - `--demo --first-run`: sem contas salvas. `--demo --wa="--build-fail no_go"`: argumentos para as contas falsas de WhatsApp.
 - `--demo --keep`: guarda configurações e memória (última conversa, lugar, rascunhos) na pasta do demo, para testar o reinício.
-- `--script ARQ`: sem janela, com cliques e PNG. `--lang=en`, `--size=1280x800`, `--thin`, `--reduced`, `--stats` (tempo de cada volta).
+- `--script ARQ`: sem janela, com cliques e PNG. `--lang=en`, `--size=1280x800`, `--thin`, `--reduced`, `--stats` (tempo de cada volta; `start` é a primeira, antes da janela).
+- `BLOODY_DEMO_DIR`: outra pasta para o demo, para rodar dois ao mesmo tempo. O nome da pasta precisa ser `bloody-chat-demo`.
