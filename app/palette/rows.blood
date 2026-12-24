@@ -1,0 +1,218 @@
+/// Which rows the list has, in what order, and how high they are.
+namespace bloody.palette
+
+fn State.key(s: State, st: store.Store, r: Row) -> str {
+    match r {
+        .Chat(i) => "c$i"
+        .Person(p) => if st.people[p].direct != store.NONE { "c${st.people[p].direct}" } else { "p$p" }
+        .Msg(l, i) => { let k = s.hit(l, i).key; "m${k.chat.account.n}/${k.chat.id}/${k.id}" }
+        .File(l, i) => "f${s.lanes[l].account.n}/${s.lanes[l].page.files[i].id}"
+        .Act(i) => "a$i"
+        .Number(a) => "n${a.n}"
+        .Value(i) => "v$i"
+        .More(x) => "+${TABS.find_index { y => y == x } ?? 0}"
+        .AllUnread => "+u"
+        _ => ""
+    }
+}
+
+fn State.height(s: State, r: Row) -> f32 {
+    match r {
+        .Letter(_) => 28.0
+        .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You => 32.0
+        .Chat(_) | .Person(_) | .Number(_) => 50.0
+        .Act(_) | .Value(_) => 42.0
+        .Msg(l, i) => if s.hit(l, i).plain.len() > 44 { 76.0 } else { 58.0 }
+        .File(_, _) => 54.0
+        .More(_) | .AllUnread => 34.0
+        .Wait => 126.0
+        .Fault(_) => 40.0
+        .Nothing => if s.rows.len() <= 1 { 220.0 } else { 40.0 }
+        .Narrow => 40.0
+    }
+}
+
+/// Messages or files of all the lanes in one order.
+fn State.merged(s: State, files: bool, c: bloody.base.Ctx) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for l in 0..s.lanes.len() {
+        if s.lanes[l].files != files { continue }
+        let n = if files { s.lanes[l].page.files.len() } else { s.lanes[l].page.messages.len() }
+        for i in 0..n { out.push((l, i)) }
+    }
+    if State.sort(c) == .Relevant { out.sort_by { a, b => if a.1 != b.1 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } } }
+    else if files { out.sort_by { a, b => s.lanes[b.0].page.files[b.1].created.cmp(s.lanes[a.0].page.files[a.1].created) } }
+    else { out.sort_by { a, b => s.lanes[b.0].page.messages[b.1].at.cmp(s.lanes[a.0].page.messages[a.1].at) } }
+    out
+}
+
+fn State.net_rows(s: State, files: bool, most: u64, c: bloody.base.Ctx, mut rows: Vec<Row>) {
+    let any = s.lanes.any { l => l.files == files }
+    if !any { return }
+    let list = s.merged(files, c)
+    let busy = s.lanes.any { l => l.files == files && l.phase is .Rest | .Busy }
+    let bad = s.lanes.any { l => l.files == files && l.phase is .Bad(_) }
+    if files && most < 100 && list.is_empty() && !bad { return }
+    rows.push(if files { .Files } else { .Messages })
+    for k in 0..std.num.min(list.len(), most) { let (l, i) = list[k]; rows.push(if files { .File(l, i) } else { .Msg(l, i) }) }
+    if list.len() > most { rows.push(.More(if files { .Files } else { .Messages })) }
+    if list.is_empty() && busy { rows.push(.Wait) }
+    for l in 0..s.lanes.len() { if s.lanes[l].files == files && s.lanes[l].phase is .Bad(_) { rows.push(.Fault(l)) } }
+    if list.is_empty() && !busy && !bad { rows.push(.Nothing) }
+}
+
+fn State.count(s: State, files: bool) -> u64 {
+    let n: u64 = 0
+    for l in s.lanes { if l.files == files { n += std.num.max(l.page.total.to_u64(), if files { l.page.files.len() } else { l.page.messages.len() }) } }
+    n
+}
+
+/// `reset` puts the selection on the best row. Without it the selected row stays the same, and at the same
+/// height on the screen, whatever comes in above it.
+fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
+    let old = if s.at < s.rows.len() { s.key(st, s.rows[s.at]) } else { "" }
+    let gap = if s.at < s.tops.tops.len() { s.tops.tops[s.at] - s.scroll.to } else { 0.0 }
+    let first = store.NONE
+    let rows: Vec<Row> = []
+    s.counts = [0; 6]
+    s.back = store.NONE
+    let words = s.words()
+    if s.edit.is_some() {
+        for i in 0..s.values.len() { rows.push(.Value(i)) }
+        if rows.is_empty() { rows.push(.Nothing) }
+    }
+    else if words.is_empty() && s.pills.is_empty() { s.quiet(st, c, mut rows) }
+    else {
+        let plain = s.pills.is_empty()
+        let found = if plain { st.find_split(store.Query { text: words.clone() }, 150) } else { store.Found { people: [], groups: [] } }
+        let acts: Vec<(i64, u64)> = []
+        if plain { for i in 0..s.acts.len() { let n = store.rank(s.acts[i].title, "${s.acts[i].words} ${s.acts[i].note}", words); if n > 0 { acts.push((n, i)) } } }
+        acts.sort_by { a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } }
+        s.counts = [0, s.count(false), found.people_n, found.groups_n, s.count(true), acts.len()]
+        let phone = if plain && s.tab is .All | .People { a_phone(words) } else { "" }
+        if !phone.is_empty() { for a in st.accounts { if !a.gone && a.info.caps.number_lookup && !known(st, a.info.id, phone) { rows.push(.Number(a.info.id)) } } }
+        match s.tab {
+            .All => {
+                let few_people: u64 = if found.groups.is_empty() { 8 } else { 3 }
+                let few_groups: u64 = if found.people.is_empty() { 8 } else { 5 }
+                let parts: Vec<(i64, u8)> = []
+                if !found.people.is_empty() { parts.push((found.people[0].score, 0)) }
+                if !found.groups.is_empty() { parts.push((found.groups[0].score, 1)) }
+                if !acts.is_empty() { parts.push((acts[0].0, 2)) }
+                parts.sort_by { a, b => b.0.cmp(a.0) }
+                for (_, k) in parts {
+                    if k == 0 { section(.People, .People, found.people, found.people_n, few_people, mut rows) }
+                    else if k == 1 { section(.Groups, .Channels, found.groups, found.groups_n, few_groups, mut rows) }
+                    else {
+                        rows.push(.Orders)
+                        for i in 0..std.num.min(acts.len(), 3) { rows.push(.Act(acts[i].1)) }
+                        if acts.len() > 3 { rows.push(.More(.Actions)) }
+                    }
+                }
+                s.net_rows(false, 20, c, mut rows)
+                s.net_rows(true, 4, c, mut rows)
+                if !rows.any({ r => r.can() || r is .Wait | .Fault(_) }) { rows = [.Nothing] }
+            }
+            .Messages => s.net_rows(false, 5000, c, mut rows)
+            .Files => s.net_rows(true, 5000, c, mut rows)
+            .People => { for h in found.people { rows.push(row_of(h)) }; if found.people_n > found.people.len() { rows.push(.Narrow) } }
+            .Channels => { for h in found.groups { rows.push(row_of(h)) }; if found.groups_n > found.groups.len() { rows.push(.Narrow) } }
+            .Actions => for (_, i) in acts { rows.push(.Act(i)) }
+        }
+        if rows.is_empty() || rows == [Row.Messages, .Nothing] || rows == [Row.Files, .Nothing] { rows = [.Nothing] }
+    }
+    s.rows = move rows
+    s.tops = kit.Rows.of([s.height(r) for r in s.rows])
+    s.tops.total += 8.0
+    s.scroll.view = body_h(c)
+    let keep = store.NONE
+    if !reset && !old.is_empty() { keep = s.rows.find_index { r => r.can() && s.key(st, r) == old } ?? store.NONE }
+    if keep != store.NONE {
+        s.at = keep
+        let to = std.num.clamp(s.tops.tops[keep] - gap, 0.0, std.num.max(s.tops.total - s.scroll.view, 0.0))
+        if to != s.scroll.to { s.scroll.to = to; s.turn += 1 }
+    } else {
+        if s.back != store.NONE { let b = s.back; first = s.rows.find_index { r => r == Row.Chat(b) } ?? store.NONE }
+        s.at = if first != store.NONE { first } else { s.rows.find_index { r => r.can() } ?? 0 }
+        if s.scroll.to != 0.0 { s.scroll.to = 0.0; s.turn += 1 }
+        if s.at > 0 { s.scroll.reveal(s.tops, s.at) }
+    }
+    s.same = twice(st, s.rows)
+}
+
+fn row_of(h: store.Hit) -> Row { match h.kind { .Chat => .Chat(h.slot), .Person => .Person(h.slot) } }
+
+fn section(head: Row, tab: Tab, hits: Vec<store.Hit>, all: u64, few: u64, mut rows: Vec<Row>) {
+    rows.push(head)
+    for i in 0..std.num.min(hits.len(), few) { rows.push(row_of(hits[i])) }
+    if all > few { rows.push(.More(tab)) }
+}
+
+/// Nothing is typed: what waits, then the last ones. The chat before this one is chosen, so Ctrl+K and
+/// Enter goes back and forth.
+fn State.quiet(mut s: State, st: store.Store, c: bloody.base.Ctx, mut rows: Vec<Row>) {
+    match s.tab {
+        .All | .Messages | .Files => {
+            let q = st.quick(.All, 60)
+            if q.back && q.pick < q.hits.len() { s.back = q.hits[q.pick].slot }
+            let most: u64 = if s.all_unread { 60 } else { 6 }
+            if q.unread > 0 {
+                rows.push(.Unread)
+                for i in 0..q.unread { if i < most || q.hits[i].slot == s.back { rows.push(row_of(q.hits[i])) } }
+                if q.unread > most { rows.push(.AllUnread) }
+            }
+            if q.unread < q.hits.len() {
+                rows.push(.Recent)
+                for i in q.unread..std.num.min(q.hits.len(), q.unread + 20) { rows.push(row_of(q.hits[i])) }
+            }
+        }
+        .People => {
+            for a in st.accounts { if !a.gone && a.info.caps.contacts { if st.find_person(model.PersonKey.new(a.info.id, a.info.me)) is .Some(p) { if rows.is_empty() { rows.push(.You) }; rows.push(.Person(p)) } } }
+            let q = st.quick(.People, 5)
+            if !q.hits.is_empty() { rows.push(.Recent); for h in q.hits { rows.push(row_of(h)) } }
+            if s.book_of != st.people.len() || s.book.is_empty() { s.book = by_name(st); s.book_of = st.people.len() }
+            let letter: u32 = 0
+            for (name, p) in s.book {
+                let b: u32 = if name.is_empty() { 35 } else { let x = name.byte(0); if x >= 97 && x <= 122 { (x - 32).to_u32() } else { 35 } }
+                if b != letter { letter = b; rows.push(.Letter(b)) }
+                rows.push(.Person(p))
+            }
+            if st.accounts.any({ a => !a.gone && a.info.caps.contacts && !(st.feed(a.info.id, .Contacts) is .Some(f) && f.loaded) }) && s.book.is_empty() { rows.push(.Wait) }
+        }
+        .Channels => { let q = st.quick(.Channels, 40); if !q.hits.is_empty() { rows.push(.Recent) }; for h in q.hits { rows.push(row_of(h)) } }
+        .Actions => for i in 0..s.acts.len() { rows.push(.Act(i)) }
+    }
+    let _ = c
+    if rows.is_empty() { rows.push(.Nothing) }
+}
+
+/// Letters first, and then the names that begin with something else.
+fn by_name(st: store.Store) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for p in 0..st.people.len() {
+        let x: view store.PersonState = st.people[p]
+        let a: view store.AccountState = st.accounts[x.account]
+        if a.gone || x.person.deleted || x.person.kind != .Human || x.person.id == a.info.me { continue }
+        if a.info.caps.contacts && !x.person.saved { continue }
+        let name = store.fold(x.person.shown())
+        if name.is_empty() || !(name.byte(0) >= 97 && name.byte(0) <= 122) { name = "~$name" }
+        out.push((name, p))
+    }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    out
+}
+
+fn known(st: store.Store, a: model.AccountId, phone: str) -> bool { st.find_chat(model.ChatKey.new(a, "$phone@s.whatsapp.net")).is_some() }
+
+fn twice(st: store.Store, rows: Vec<Row>) -> Vec<str> {
+    let names: Vec<str> = []
+    let out: Vec<str> = []
+    for r in rows {
+        if names.len() >= 60 { break }
+        let n = match r { .Chat(i) => st.chat_name(i), .Person(p) => st.people[p].person.shown(), _ => "" }
+        if n.is_empty() { continue }
+        let f = store.fold(n)
+        if names.contains(f) { out.push(f) } else { names.push(f) }
+    }
+    out
+}
