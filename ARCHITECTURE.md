@@ -56,7 +56,8 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 `$XDG_CONFIG_HOME/bloody-chat` (contas sem segredo, preferências), `$XDG_DATA_HOME/bloody-chat/wa/<conta>`, `$XDG_CACHE_HOME/bloody-chat/<rede>/<conta>`, `$XDG_RUNTIME_DIR/bloody-chat` (socket, perfil do login).
 
 ## Trabalho em paralelo
-- Cada agente só escreve nas pastas da sua fatia. Mudança em pkg/model ou pkg/kit de outro dono é pedida, não feita.
-- Só o coordenador commita e altera PLAN.md. O agente marca `tools/matrix.py set done` nas linhas que fez; `ok` só depois da validação.
-- Use `blood --db /tmp/bloody-db-<fatia>` para não disputar o banco do compilador.
+- Cada fatia trabalha em `git worktree` próprio, em `/work/bloody-wt/<fatia>`, no branch `slice/<fatia>`, e commita lá em passos pequenos. Só o coordenador junta na `main` e altera PLAN.md.
+- Cada agente só escreve nas pastas da sua fatia. Mudança em pacote de outro dono é pedida, não feita.
+- O agente marca `tools/matrix.py set done` nas linhas que fez; `ok` só depois da validação do coordenador.
 - Verificações independentes rodam ao mesmo tempo, e cada script de checagem termina em cerca de um minuto.
+- `blood check` não pega tudo: rode também um `build`.
