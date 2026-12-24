@@ -12,49 +12,62 @@ pub struct Paused { pub key: str, pub until: i64 }
 
 @derive(std.Json, Eq)
 pub struct Settings {
+    // The window
     /// "", "pt" or "en"; empty follows the system.
     pub lang: str = ""
     pub clock24: bool = true
+    pub theme_font: bool = true
     pub reduced: bool = false
     pub zoom: u64 = 100
     pub window_w: u64 = 1280
     pub window_h: u64 = 820
+    pub seen_hint: bool = false
+
+    // Accounts and the rail
+    /// In the order of the rail.
+    pub accounts: Vec<AccountPref> = []
+    /// The accounts of the rail in one pile.
+    pub rail_stacked: bool = false
+    /// Key of an account that pauses on this side, and until when, for the next start.
+    pub paused: Vec<Paused> = []
+
+    // The list
     /// 0 lets the window decide.
     pub list_w: u64 = 0
     pub list_thin: bool = false
-    pub pane_w: u64 = 0
-    pub activity_w: u64 = 0
     /// Sections of the sidebar that are closed: "account key/section id". For "silenced" it means open.
     pub folded: Vec<str> = []
-    /// The accounts of the rail in one pile.
-    pub rail_stacked: bool = false
+    /// "comfortable" or "compact".
+    pub spacing: str = "comfortable"
     /// Mark of an unread row of the sidebar: a bar at its left.
     pub unread_bar: bool = true
-    /// In the order of the rail.
-    pub accounts: Vec<AccountPref> = []
+    pub unread_tint: bool = false
+    /// Photos, and not only presence, in the Slack lists: "" follows Slack, "on" or "off".
+    pub list_photos: str = ""
+
+    // Pages and search
+    pub pane_w: u64 = 0
+    pub activity_w: u64 = 0
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "newest"
     /// Order of the channel browser: "az", "members" or "newest".
     pub browse_sort: str = "az"
 
-    pub theme_font: bool = true
-    /// "comfortable" or "compact".
-    pub spacing: str = "comfortable"
+    // The conversation
+    pub doodle: bool = true
     /// Draws the pictures of Slack's emoji; off uses those of the system font.
     pub slack_emoji: bool = true
-    pub unread_tint: bool = false
-    /// Photos, and not only presence, in the Slack lists: "" follows Slack, "on" or "off".
-    pub list_photos: str = ""
-    pub doodle: bool = true
-
-    pub enter_sends: bool = true
-    pub format_bar: bool = true
     /// Of emoji, as Slack counts: 0 or 2 to 6.
     pub skin_tone: u32 = 0
+    pub enter_sends: bool = true
+    pub format_bar: bool = true
+
+    // Privacy of WhatsApp and pictures from outside
     pub read_receipts: bool = true
     pub auto_photos: bool = true
     pub link_images: bool = true
 
+    // Notifications
     pub notify: bool = true
     pub notify_preview: bool = true
     pub notify_reactions: bool = true
@@ -64,7 +77,7 @@ pub struct Settings {
     /// Own file for the "system" sound. No screen changes it.
     pub sound_file: str = ""
 
-    pub update_check: bool = true
+    // The desktop
     /// Special workspace of Hyprland where the window hides.
     pub special_name: str = "scratchpad"
     pub open_in_special: bool = false
@@ -72,12 +85,12 @@ pub struct Settings {
     pub hide_mode: bool = true
     pub launch_foreground: bool = true
     pub auto_start: bool = false
-    pub seen_hint: bool = false
+
+    // New versions
+    pub update_check: bool = true
     /// Where new versions are: "owner/name" on GitHub or an https address. Empty turns updates off.
     pub update_source: str = ""
     pub update_dev: bool = false
-    /// Key of an account that pauses on this side, and until when, for the next start.
-    pub paused: Vec<Paused> = []
 }
 
 pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }

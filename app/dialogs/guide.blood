@@ -1,0 +1,83 @@
+/// The list of shortcuts, with search in both languages.
+namespace bloody.dialogs
+
+const GUIDE_LINE: f32 = 32.0
+const GUIDE_HEAD: f32 = 36.0
+
+fn found(q: str) -> Vec<bloody.prefs.Group> {
+    let ws = words(q)
+    let out: Vec<bloody.prefs.Group> = []
+    for g in bloody.prefs.guide() {
+        let lines: Vec<bloody.prefs.Line> = []
+        let head = store.fold("${g.en} ${g.pt}")
+        for x in g.lines { if ws.is_empty() || has("$head ${store.fold("${x.en} ${x.pt} ${std.text.join(x.keys, " ")} ${std.text.join(x.keys, " ").replace("+", " ")}")}", ws) { lines.push(x.clone()) } }
+        if !lines.is_empty() { out.push(bloody.prefs.Group { en: g.en.clone(), pt: g.pt.clone(), lines: move lines }) }
+    }
+    out
+}
+fn group_h(g: bloody.prefs.Group) -> f32 { GUIDE_HEAD + g.lines.len().to_f32() * GUIDE_LINE + 14.0 }
+
+/// Text with what was looked for in yellow.
+fn marked(mut v: ui.View<Msg>, t: kit.Theme, key: str, s: str, q: str) {
+    let parts = if q.is_empty() { [] } else { store.highlight(s, q) }
+    if parts.is_empty() { kit.text(mut v, t, key, s, kit.Txt { size: .Small, w: .Fill }); return }
+    v.row(key, ui.Box { h: .Fixed(18.0), align: .Center }) { mut v =>
+        let at: u64 = 0
+        for i in 0..parts.len() {
+            let (a, b) = (parts[i].0.to_u64(), parts[i].1.to_u64())
+            if a > at { kit.text(mut v, t, "a$i", s[at..a].clone(), kit.Txt { size: .Small }) }
+            v.row("m$i", ui.Box { w: .Hug, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(0.32)), radius: t.rad(3.0) }) }) { mut v => kit.text(mut v, t, "s", s[a..b].clone(), kit.Txt { size: .Small }) }
+            at = b
+        }
+        if at < s.len() { kit.text(mut v, t, "z", s[at..s.len()].clone(), kit.Txt { size: .Small, w: .Fill }) }
+    }
+}
+
+fn State.keys(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let q = s.f[0].value.trim().clone()
+    let all = found(q)
+    let n: u64 = 0
+    for g in all { n += g.lines.len() }
+    let w = std.num.min(960.0, v.width() - 32.0)
+    let wide = w > 760.0
+    let left: Vec<u64> = []
+    let right: Vec<u64> = []
+    let (lh, rh) = (0.0f32, 0.0f32)
+    for i in 0..all.len() { if !wide || lh <= rh { left.push(i); lh += group_h(all[i]) } else { right.push(i); rh += group_h(all[i]) } }
+    kit.modal(mut v, c.t, "keys", sheet(c, l.t("Keyboard shortcuts", "Atalhos do teclado"), l.n(n, "shortcut", "shortcuts", "atalho", "atalhos"), 960.0, 700.0), .Shut) { mut v =>
+        v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { cmd: true }, .Shut)
+        v.key(ui.KeyIn.F { n: 1 }, ui.Mods {}, .Shut)
+        if !q.is_empty() { v.key(.Escape, ui.Mods {}, .Clear(0)) }
+        clear_key(s, 0, mut v)
+        v.key(.Up, ui.Mods {}, .Roll(.Wheel(-80.0, false, s.roll.view)))
+        v.key(.Down, ui.Mods {}, .Roll(.Wheel(80.0, false, s.roll.view)))
+        v.key(.PageUp, ui.Mods {}, .Roll(.Wheel(-340.0, false, s.roll.view)))
+        v.key(.PageDown, ui.Mods {}, .Roll(.Wheel(340.0, false, s.roll.view)))
+        s.field(0, mut v, c, kit.Field { placeholder: l.t("Action or key, as in Ctrl+K", "Ação ou tecla, como Ctrl+K"), icon: .Some(.MagnifyingGlass) }, true)
+        let h = std.num.min(700.0, v.height() - 32.0) - 156.0
+        if all.is_empty() { v.col("none", ui.Box { h: .Fill }) { mut v => kit.empty(mut v, t, "e", .Keyboard, l.t("No shortcuts match “$q”", "Nenhum atalho combina com “$q”"), "", only) }; return }
+        let g = kit.open_list(mut v, "list", kit.Rows.of([std.num.max(lh, rh)]), s.roll, h)
+        v.row("cols", ui.Box { h: .Fixed(std.num.max(lh, rh)), gap: 28.0, pad: ui.Insets { right: 12.0 } }) { mut v =>
+            v.col("l", ui.Box { w: .Fill }) { mut v => for i in left { guide_group(mut v, c, i, all[i], q) } }
+            if wide { v.col("r", ui.Box { w: .Fill }) { mut v => for i in right { guide_group(mut v, c, i, all[i], q) } } }
+        }
+        kit.end_list(mut v, t, move g, { m => .Roll(m) })
+    }
+}
+
+fn guide_group(mut v: ui.View<Msg>, c: bloody.base.Ctx, i: u64, g: bloody.prefs.Group, q: str) {
+    let t = c.t
+    v.col_ix(i, ui.Box { h: .Fixed(group_h(g)) }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(GUIDE_HEAD), align: .Center }) { mut v => kit.text(mut v, t, "t", c.l.t(g.en, g.pt), kit.Txt { weight: .Semi }) }
+        for k in 0..g.lines.len() {
+            let x = g.lines[k]
+            v.row_ix(k, ui.Box { h: .Fixed(GUIDE_LINE), gap: 6.0, align: .Center }) { mut v =>
+                marked(mut v, t, "s", c.l.t(x.en, x.pt), q)
+                let low = store.fold(q)
+                for j in 0..x.keys.len() { kit.keys(mut v, t, "k$j", x.keys[j], if !q.is_empty() && store.fold(x.keys[j]).contains(low) { t.yellow_ink } else { t.ink }) }
+            }
+        }
+    }
+}

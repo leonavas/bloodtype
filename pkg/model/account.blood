@@ -105,6 +105,7 @@ namespace model
     pub edit_name: bool = false
     pub edit_about: bool = false
     pub edit_photo: bool = false
+    pub remove_photo: bool = false
     pub edit_title: bool = false
 
     pub search_messages: bool = false
@@ -126,7 +127,7 @@ pub fn Caps.whatsapp() -> Caps {
         preview_before_send: true, vote: true
         attach: true, max_files: 30, caption_per_file: true, voice_notes: true, stickers: true, media_list: true
         receipts: true, quiet_read: true, typing: true, typing_secs: 15, recording: true, presence: true, last_seen: true, group_mentions: true
-        edit_name: true, edit_about: true, edit_photo: true, search_messages: true
+        edit_name: true, edit_about: true, edit_photo: true, remove_photo: true, search_messages: true
     }
 }
 

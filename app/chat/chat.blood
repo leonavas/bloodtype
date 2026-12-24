@@ -270,7 +270,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
     match move m {
         .Do(slot, act) => if slot == store.NONE { s.act_chat(move act, st, c, mut out) } else { s.act(move act, slot, st, c, now, mut out) }
         .Person(id) => { s.people = .None; if !id.is_empty() { out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: p.chat.id.clone() })) } }
-        .Search => if st.caps(a).layout == .Bubbles { out.push(.Pane(.Search { chat: p.chat.clone(), text: "" })) } else if st.find_chat(p.chat) is .Some(i) { out.push(.Find(scope_of(st, i))) }
+        .Search => if st.find_chat(p.chat) is .Some(i) { find_here(st, i, mut out) }
         .Close => out.push(.ClosePane)
         .Wheel(dy, precise) => s.scrolled(dy, precise, now)
         .Bar(x) => { s.feed.scroll_part(x); s.day_until = now + DAY_NS }
@@ -336,6 +336,12 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
 }
 
 /// Filter of the search for one conversation.
+/// Search in one conversation: beside it in WhatsApp, in Ctrl+K in Slack, as each one does.
+pub fn find_here(st: store.Store, i: u64, mut out: Vec<bloody.base.Ask>) {
+    let k = st.chats[i].chat.key.clone()
+    if st.caps(k.account).layout == .Bubbles { out.push(.Pane(.Search { chat: k, text: "" })) } else { out.push(.Find(scope_of(st, i))) }
+}
+
 fn scope_of(st: store.Store, i: u64) -> str {
     let x = st.chats[i].chat
     if x.kind.is_channel() { return "in:#${x.name} " }

@@ -1,7 +1,7 @@
 /// Scripted runs: `APP --script FILE` opens a headless window and plays FILE one line per turn;
 /// `--live` keeps the same script on a real window. Lines: `move X Y`, `click X Y`, `rclick X Y`,
 /// `down X Y`, `up X Y`, `wheel X Y DY`, `text TXT`, `key NAME [ctrl|shift|alt|super]...`,
-/// `wait MS`, `shot PATH`, `resize W H`, `quit`. Coordinates are logical points.
+/// `wait MS`, `shot PATH`, `resize W H`, `show NAME [slack|wa]` (a dialog of `dialogs/sample.blood`), `quit`. Coordinates are logical points.
 namespace bloody.harness
 
 pub struct Script {
@@ -11,6 +11,7 @@ pub struct Script {
     until_ns: u64 = 0
     settle: u64 = 0
     done: bool = false
+    pub show: str = ""
 }
 
 pub fn Script.from_args() -> Script needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -109,6 +110,7 @@ pub fn Script.step<W: std.Copy + std.Eq, Msg>(mut s: Script, mut r: ui.app.Runne
         "wait" => s.until_ns = now + (num(p, 1) * 1000000.0).to_u64()
         "resize" => { let _ = ui.WindowHost.set_logical_size(handle, num(p, 1).to_u32(), num(p, 2).to_u32()) }
         "shot" => { let _ = r.with_window(win) { mut w => let _ = w.screenshot(p[1]) } }
+        "show" => s.show = line[5..line.len()].clone()
         "quit" => return false
         _ => {}
     }
