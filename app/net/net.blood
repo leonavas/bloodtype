@@ -142,6 +142,9 @@ pub fn Net.focus(mut n: Net, on: bool, idle_secs: u64) {
 /// Only one voice at a time, on any account.
 pub fn Net.silence(mut n: Net, except: Option<model.AccountId>) { for h in mut n.wa { h.silence(except) } }
 
+/// Only for WhatsApp accounts, whose bridge can show notifications.
+pub fn Net.notify(mut n: Net, id: model.AccountId, title: str, body: str, icon: str, exec: Vec<str>) { for h in mut n.wa { h.notify(id, title, body, icon, exec) } }
+
 /// Before the end of the program: what was seen last goes to memory, and the processes stop.
 pub fn Net.close(mut n: Net) needs { native.Sys, std.sys.Fs } {
     for h in mut n.slack { h.close() }

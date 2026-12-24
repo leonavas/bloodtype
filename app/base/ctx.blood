@@ -10,6 +10,8 @@ pub struct Ctx {
     pub w: f32 = 1280.0
     pub h: f32 = 820.0
     pub demo: bool = false
+    /// Read only: change a copy and ask `Settle`.
+    pub set: bloody.config.Settings = bloody.config.Settings {}
 }
 
 /// Everything outside the store that a row can show. Mix it in the `rev` of a memoized row.

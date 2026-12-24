@@ -16,6 +16,8 @@ pub struct Settings {
     pub list_thin: bool = false
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// Order of search results: "relevant" or "newest".
+    pub search_sort: str = "relevant"
 }
 
 pub fn dir() -> str needs { std.sys.Env } {

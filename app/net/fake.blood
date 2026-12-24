@@ -20,7 +20,7 @@ const PAGE: u64 = 40
 
 pub fn Fake.new(s: Setup) -> Fake {
     let f = Fake { setup: s.clone() }
-    if s.demo { f.found = [Found { net: .WhatsApp, key: "wa1" }, Found { net: .Slack, key: "sl1" }, Found { net: .Slack, key: "sl2" }, Found { net: .WhatsApp, key: "wa2" }] }
+    if s.fake { f.found = [Found { net: .WhatsApp, key: "wa1" }, Found { net: .Slack, key: "sl1" }, Found { net: .Slack, key: "sl2" }, Found { net: .WhatsApp, key: "wa2" }] }
     f
 }
 
