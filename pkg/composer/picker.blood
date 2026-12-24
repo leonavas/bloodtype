@@ -1,7 +1,7 @@
 /// Emoji and stickers over the box. One grid for both networks: with stickers it stays open after a pick.
 namespace composer
 
-pub enum PickMsg { Find(ui.FieldChange), Clear, Tab(u64), Jump(u64), Roll(kit.ScrollMsg), Hot(u64), Take(u64), TakeHot, Move(i64), Tones, Tone(u32), Sticker(u64), Add, Shut }
+pub enum PickMsg { Find(ui.FieldChange), Clear, Tab(u64), Jump(u64), Roll(kit.ScrollMsg), Hot(u64), Take(u64), TakeHot, Move(i64), Tones, Tone(u32), Sticker(u64), Over(u64, bool), Add, Shut }
 
 @derive(Copy) struct Sec { group: u64, row: u64 }
 @derive(Copy) enum PRow { Title(u64), Cells { from: u64, n: u64 } }
@@ -24,6 +24,8 @@ pub struct Picker {
     rows: Vec<PRow> = []
     secs: Vec<Sec> = []
     hot: Option<u64> = .None
+    /// Sticker under the pointer.
+    over: Option<u64> = .None
     tones: bool = false
     roll: kit.Scroll = kit.Scroll {}
     n: u64 = 0
@@ -171,6 +173,7 @@ fn Picker.on(mut p: Picker, move m: PickMsg, c: Ctx, b: Book, mut out: Vec<Ask>)
             let k: view model.Sticker = all[i]
             return .Sticker(if k.hash.is_empty() { .Recent { chat: k.chat.clone(), msg: k.msg.clone() } } else { .Favorite { hash: k.hash.clone() } })
         } }
+        .Over(i, on) => if on { p.over = .Some(i) } else if p.over == .Some(i) { p.over = .None }
         .Add => { p.open = false; return .Add }
         .Shut => if p.tones { p.tones = false } else { p.open = false; return .Shut }
     }
@@ -364,11 +367,13 @@ fn stickers(p: Picker, c: Ctx, b: Book, art: Art, h: f32, mut v: ui.View<PickMsg
                     let k: view model.Sticker = all[i]
                     let path = art.file(k.pic)
                     v.stack_ix(i, ui.Box { w: .Fixed(STICKER), h: .Fixed(STICKER), style: v.style(ui.Style { radius: t.rad(10.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press) }) }) { mut v =>
-                        let id = art.get(path, 72.0, 72.0)
+                        let here = p.over == .Some(i) && v.hover_within(v.scope_id())
+                        let id = if here && !c.t.reduced { art.reel(path) } else { ui.ImageId.none() }
+                        if id.is_none() { id = art.get(path, 72.0, 72.0) }
                         kit.place(mut v, "at", 4.0, 4.0) { mut v => if id.is_none() { kit.skeleton(mut v, t, "w", 72.0, 72.0, 10.0) } else { v.image("i", ui.Size { w: 72.0, h: 72.0 }, id) } }
                         if k.favorite { kit.place(mut v, "h", STICKER - 20.0, STICKER - 20.0) { mut v => kit.icon(mut v, "i", .Heart, 15.0, t.red_ink, .Fill) } }
                     }
-                    v.on_click(.Sticker(i))
+                    v.on_input() { move e => match e.kind { .Move => if p.over == .Some(i) { .Pass } else { .Send(.Over(i, true)) }, .Down { button: .Left, clicks: _ } => .Send(.Sticker(i)), _ => .Pass } }
                     art.wish(mut v, c, k.pic, 72.0, 72.0)
                 }
             }

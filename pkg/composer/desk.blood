@@ -224,6 +224,12 @@ pub fn Desk.films<W: std.Copy + std.Eq, M>(mut d: Desk, s: State, b: Book, mut a
     if d.roller.is_none() && !d.waiting.is_empty() {
         let path = d.waiting[0].clone()
         let _ = try { d.waiting.remove(0)?; true } catch { std.NotFound { .. } => false }
-        d.roller = .Some(Roller { path: path.clone(), px: std.bytes.Bytes.new(), c: native.Child.spawn(["ffmpeg", "-hide_banner", "-loglevel", "quiet", "-nostdin", "-f", "gif", "-i", "file:$path", "-vf", "fps=1000/60,scale=48:48:force_original_aspect_ratio=decrease,pad=48:48:-1:-1:color=0x00000000,format=rgba", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]) })
+        let reel = ext_of(path) == "webp"
+        let side = if reel { REEL_SIDE } else { FILM_SIDE }
+        let read: Vec<str> = if reel { ["-protocol_whitelist", "file"] } else { ["-f", "gif"] }
+        let args: Vec<str> = ["ffmpeg", "-hide_banner", "-loglevel", "quiet", "-nostdin"]
+        for x in read { args.push(x.clone()) }
+        for x in ["-i", "file:$path", "-vf", "fps=1000/60,scale=$side:$side:force_original_aspect_ratio=decrease,pad=$side:$side:-1:-1:color=0x00000000,format=rgba", "-frames:v", "${if reel { REEL_FRAMES } else { FILM_FRAMES }}", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"] { args.push(x.clone()) }
+        d.roller = .Some(Roller { path: path.clone(), px: std.bytes.Bytes.new(), c: native.Child.spawn(args) })
     }
 }

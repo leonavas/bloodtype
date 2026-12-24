@@ -66,7 +66,6 @@ pub struct State {
     words: ui.TextField = ui.TextField {}
     /// The topic and the description, which can have more lines than one.
     area: Vec<composer.Area> = []
-    typed: bool = false
     find: ui.TextField = ui.TextField {}
     mark: u64 = store.NONE
     adding: bool = false
@@ -289,9 +288,7 @@ pub fn State.step(mut s: State, now: u64) {
 pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, t: kit.Theme) -> bool needs { ui.WindowHost } {
     if s.at.is_none() || s.parts.is_empty() { return false }
     if s.edit is .Some(.Topic) | .Some(.Purpose) { if !s.area.is_empty() { s.area[0].settle(mut r, win, t, "profile:edit") } }
-    let again = s.typed
-    s.typed = false
-    s.roll.feed.sync(mut r, win) || again
+    s.roll.feed.sync(mut r, win)
 }
 
 /// The portrait that was clicked leaves its place and grows into the pane. `pane`: its width when it is open.

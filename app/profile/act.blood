@@ -61,7 +61,6 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
             if s.edit == .Some(.Name) { let n = tidy(s.words.value); if n != s.words.value { s.words.set(n) } }
         }
         .Lines(x) => {
-            s.typed = true
             let sent = !s.area.is_empty() && s.area[0].on(move x)
             if sent { s.save_words(key, sub, st, l, mut out) }
         }

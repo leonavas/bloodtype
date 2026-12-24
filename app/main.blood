@@ -144,7 +144,8 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         if s.probe.card() is .Some((id, at, side)) { if id.starts_with("chat:") { let i = std.num.parse_u64(id[5..id.len()]) ?? 0; if i < s.st.chats.len() { v.scope("card", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.card(s.st, s.c, i, at, side, mut v) } } } }
         bloody.palette.layer(s.x.palette, s.st, s.c, s.x.blocks, s.ns, mut v, { move m => .View(.Palette(move m)) })
         v.scope("layers", { move m => .View(move m) }) { mut v => s.x.layers(s.c.set, s.st, s.c, mut v) }
-        kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) }
+        let lift = bloody.write.height(s.x.write, s.c.h)
+        v.col("over-box", ui.Box { h: .Fixed(s.c.h - lift), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) } }
         s.probe.draw(t, mut v)
     }
 }
