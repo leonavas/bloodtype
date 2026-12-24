@@ -1,0 +1,5 @@
+/// Cards both networks have: links, places, contacts, polls, events, calls, and what cannot be shown.
+namespace bloody.content
+
+fn cards_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) -> Extent { plain_measure(mut v, b, e, c) }
+fn cards_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) { plain_draw(mut v, b, e, c) }

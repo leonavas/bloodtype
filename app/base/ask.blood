@@ -1,0 +1,80 @@
+/// What a view may want from the rest of the app. `on` and `heard` push these to `out`; only the
+/// loop in `main.blood` carries them out.
+namespace bloody.base
+
+/// Every view that can get an answer. A new view adds its name here and one line in each `match` of `views.blood`.
+@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Content, System, Bar }
+
+/// Lists of one account that take the place of the inbox, chosen in the rail.
+@derive(Copy, Eq, Show) pub enum Place { Home, Dms, Activity, Later, Threads, Drafts, Files, Starred, Archived }
+
+/// Column: in place of the list. Main: in place of the conversation. Full: both. Beside: a wide list, and the conversation.
+@derive(Copy, Eq) pub enum Space { Column, Main, Full, Beside }
+
+pub enum Ask {
+    /// Sends a command. A problem shows a toast.
+    Do { account: model.AccountId, command: model.Command }
+    /// The same, and the answer comes to `heard` of `from` with `tag`.
+    Want { from: View, tag: u64, account: model.AccountId, command: model.Command }
+    Open(model.ChatKey)
+    /// Opens the chat at a message, and shows it for a moment.
+    Jump(model.MsgKey)
+    /// Brings a loaded message to the screen, when it is in another part of the history.
+    Show { place: model.Place, id: str }
+    /// Leaves the open chat.
+    Leave
+    /// Opens a thread in the right pane.
+    Thread(model.Place)
+    /// Any other right pane. It covers an open thread until it closes.
+    Pane(bloody.profile.Show)
+    ClosePane
+    Go { account: Option<model.AccountId>, place: Place }
+    Dialog(bloody.dialogs.Show)
+    /// Media over the whole window.
+    Look(bloody.viewer.Show)
+    /// Ctrl+K, with these words already there.
+    Find(str)
+    AddAccount
+    /// An account that must sign in again.
+    SignIn(model.AccountId)
+    /// Settings, at a section.
+    Settings(str)
+    Toast { text: str, tone: kit.Tone, undo: Option<(str, Vec<Ask>)> }
+    Copy(str)
+    /// Only http, https, mailto and tel are opened.
+    Link(str)
+    /// The desktop's file chooser; `Heard.Files` brings the paths. `exts` such as "png jpg".
+    PickFiles { from: View, tag: u64, title: str, many: bool, exts: str }
+    /// Keyboard to the node with this `kit.tag` or `Field.tag`, when it is on the screen.
+    Focus(str)
+    /// To the composer of a place: quote, edit, attach.
+    Write { place: model.Place, show: bloody.write.Show }
+    Draft { place: model.Place, text: model.Rich, reply: str }
+    Filter(store.Filter)
+    /// Changed settings: save them and draw again.
+    Settle(bloody.config.Settings)
+}
+
+/// What comes to a view without the user.
+pub enum Heard {
+    /// The answer of a `Want`.
+    Answer { tag: u64, outcome: model.Outcome }
+    Files { tag: u64, paths: Vec<str> }
+    /// The time that `due` gave has come.
+    Due
+}
+
+pub fn toast(s: str) -> Ask { .Toast { text: s.clone(), tone: .Quiet, undo: .None } }
+
+/// Words for a problem of the network. `code` is only for the log, except where it says more.
+pub fn problem(l: Lang, p: model.Problem) -> str {
+    match p.kind {
+        .Offline => l.t("No connection. Try again when it is back.", "Sem conexão. Tente de novo quando voltar.")
+        .Limited => l.t("Too many requests. Wait a little and try again.", "Pedidos demais. Espere um pouco e tente de novo.")
+        .NotAllowed => l.t("Your account cannot do this.", "Sua conta não pode fazer isso.")
+        .Unsupported => l.t("This cannot be done here.", "Isso não pode ser feito aqui.")
+        .Unknown => l.t("No answer from the network. It may have worked: check before you try again.", "A rede não respondeu. Pode ter dado certo: confira antes de tentar de novo.")
+        .Canceled => l.t("Canceled.", "Cancelado.")
+        .Refused => l.t("It did not work. Try again.", "Não deu certo. Tente de novo.")
+    }
+}

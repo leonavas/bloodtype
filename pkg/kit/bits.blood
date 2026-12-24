@@ -1,0 +1,60 @@
+/// Pieces that several views share: a person in a list, the header of a drawer, a pill over an edge.
+namespace kit
+
+pub struct Person {
+    pub who: Who
+    pub name: str
+    pub line: str = ""
+    pub presence: Presence = .None
+    pub seal: bool = false
+    pub badge: str = ""
+    /// `.None` shows no checkbox.
+    pub picked: Option<bool> = .None
+    /// The keyboard is on it.
+    pub mark: bool = false
+    pub disabled: bool = false
+}
+
+pub const PERSON_ROW: f32 = 52.0
+
+pub fn person_row<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, p: Person, move msg: Msg) {
+    let st = v.style(ui.Style { opacity: if p.disabled { OFF } else { 1.0 }, pad: ui.Insets { left: 10.0, right: 12.0 }, ..row_style(t, false, p.mark) })
+    v.row(key, ui.Box { h: .Fixed(PERSON_ROW), gap: S3, align: .Center, style: st }) { mut v =>
+        v.describe(if p.picked == .Some(true) { ui.CHECKED } else { 0 }, p.name)
+        if p.picked is .Some(on) { check_mark(mut v, t, "c", on) }
+        portrait(mut v, t, "p", p.who, Portrait { size: 36.0, presence: p.presence, seal: p.seal })
+        v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            text(mut v, t, "n", p.name, Txt { weight: .Medium, w: .Fill })
+            if !p.line.is_empty() { text(mut v, t, "l", p.line, Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+        }
+        if !p.badge.is_empty() { label(mut v, t, "b", p.badge, .Quiet) }
+    }
+    if !p.disabled { v.on_click(move msg) }
+}
+
+/// Top of a drawer that covers the list: an arrow that goes back, and its name.
+@inline
+pub fn sub_header<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, title: str, back: str, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed(HEADER), gap: S1, align: .Center, pad: ui.Insets { left: 10.0, right: S3 } }) { mut v =>
+        icon_button(mut v, t, "back", .ArrowLeft, IconBtn { tip: back.clone(), keys: "Esc" }, move msg)
+        text(mut v, t, "t", title, Txt { size: .Title, weight: .Semi, w: .Fill })
+        body(mut v)
+    }
+}
+
+/// Over the edge of a list: there is more in that direction. `hot` for a mention.
+pub fn edge_pill<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, up: bool, s: str, hot: bool, move msg: Msg) {
+    let bg = if hot { t.red } else { t.accent }
+    let ink = if hot { t.on_red } else { t.on_accent }
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.12)), pressed_bg: .Some(ui.Color.mix_srgb(bg, t.bg, 0.16)), corners: .Capsule, caret_ink: .Some(t.accent), pad: ui.Insets { left: 9.0, right: 12.0 }, shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.28, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else if up { -8.0 } else { 8.0 } })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(30.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+        icon(mut v, "i", if up { .ArrowUp } else { .ArrowDown }, 14.0, ink, .Bold)
+        text(mut v, t, "s", s, Txt { size: .Small, weight: .Semi, color: .Some(ink) })
+    }
+    v.on_click(move msg)
+}
+
+/// A button of the format bar. `dim`: not possible here, but still says why in its `tip`.
+pub fn format_button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, i: Icon, on: bool, dim: bool, tip: str, keys: str, move msg: Msg) {
+    icon_button(mut v, t, key, i, IconBtn { size: 28.0, icon: 16.0, active: on, disabled: dim, ink: if on { .Bold } else { .Line }, tip: tip.clone(), keys: keys.clone(), side: .Above }, move msg)
+}

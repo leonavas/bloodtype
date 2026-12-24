@@ -1,57 +1,57 @@
 /// The left edge: inbox, accounts, the places of the chosen account, add and settings.
 namespace bloody.rail
 
-@derive(Copy, Eq) pub enum Place { Home, Dms, Activity, Later, Files, Calls, Status, Starred, Archived }
-@derive(Copy, Eq) pub struct State { pub account: Option<u64> = .None, pub place: Place = .Home }
-@derive(Copy, Eq) pub enum Msg { Inbox, Account(u64), Go(Place), Add, Settings }
-@derive(Copy, Eq) pub enum Out { Moved, Add, Settings }
+@derive(Copy) pub struct State { pub account: Option<model.AccountId> = .None, pub place: bloody.base.Place = .Home }
+@derive(Copy, Eq) pub enum Msg { Inbox, Account(model.AccountId), Go(bloody.base.Place), Add, Settings }
 
-pub fn on(mut s: State, m: Msg) -> Out {
+pub fn on(s: State, m: Msg, mut out: Vec<bloody.base.Ask>) {
     match m {
-        .Inbox => { s.account = .None; s.place = .Home; .Moved }
-        .Account(i) => { s.account = .Some(i); s.place = .Home; .Moved }
-        .Go(p) => { s.place = p; .Moved }
-        .Add => .Add
-        .Settings => .Settings
+        .Inbox => out.push(.Go { account: .None, place: .Home })
+        .Account(a) => out.push(.Go { account: .Some(a), place: .Home })
+        .Go(p) => out.push(.Go { account: s.account, place: p })
+        .Add => out.push(.AddAccount)
+        .Settings => out.push(.Settings(""))
     }
 }
 
-pub fn places(net: kit.Net) -> Vec<Place> {
-    match net { .Slack => [.Home, .Dms, .Activity, .Later, .Files], .WhatsApp => [.Home, .Calls, .Status, .Starred, .Archived] }
-}
-pub fn Place.icon(p: Place) -> kit.Icon {
-    match p { .Home => .House, .Dms => .ChatsCircle, .Activity => .Bell, .Later => .BookmarkSimple, .Files => .Files, .Calls => .Phone, .Status => .CircleDashed, .Starred => .Star, .Archived => .Archive }
-}
-pub fn Place.name(p: Place, l: bloody.base.Lang, net: kit.Net) -> str {
-    match p {
-        .Home => if net == .Slack { l.t("Home", "Início") } else { l.t("Chats", "Conversas") }
-        .Dms => l.t("Direct messages", "Mensagens diretas"), .Activity => l.t("Activity", "Atividade"), .Later => l.t("Later", "Mais tarde"), .Files => l.t("Files", "Arquivos")
-        .Calls => l.t("Calls", "Ligações"), .Status => l.t("Status", "Status"), .Starred => l.t("Starred", "Favoritas"), .Archived => l.t("Archived", "Arquivadas")
-    }
+/// Accounts in the order of the rail and of Ctrl+2 to Ctrl+9.
+pub fn accounts(st: store.Store) -> Vec<model.AccountId> { [a.info.id for a in st.accounts if !a.gone] }
+
+pub fn places(k: model.Caps) -> Vec<bloody.base.Place> {
+    let out: Vec<bloody.base.Place> = [.Home]
+    if k.sections { out.push(.Dms) }
+    if k.activity { out.push(.Activity) }
+    if k.save_later { out.push(.Later) }
+    if k.threads { out.push(.Threads) }
+    if k.sent_list { out.push(.Drafts) }
+    if k.file_browser { out.push(.Files) }
+    if k.star_message { out.push(.Starred) }
+    if k.archive_chat { out.push(.Archived) }
+    out
 }
 
-pub fn draw(s: State, c: bloody.base.Ctx, d: bloody.demo.Data, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
+pub fn draw(s: State, c: bloody.base.Ctx, st: store.Store, mut v: ui.View<Msg>) {
+    let t = c.t
     v.stack("rail", ui.Box { w: .Fixed(bloody.base.RAIL), h: .Fill, style: v.style(ui.Style { bg: .Some(t.frame) }) }) { mut v =>
-        let at: f32 = match s.account { .None => 0.0, .Some(i) => 62.0 + i.to_f32() * 50.0 }
+        let all = accounts(st)
+        let at: f32 = match s.account { .None => 0.0, .Some(a) => 62.0 + (all.find_index { x => x == a } ?? 0).to_f32() * 50.0 }
         let y = v.spring("mark", at, kit.ROUTINE)
         kit.place(mut v, "mark", 0.0, 10.0 + y + 11.0) { mut v => v.rect("m", ui.Box { w: .Fixed(3.0), h: .Fixed(22.0), style: v.style(ui.Style { bg: .Some(t.ink), radii: .Some(ui.CornerRadii { tl: 0.0, tr: 3.0, br: 3.0, bl: 0.0 }) }) }) }
         v.col("c", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: 10.0, bottom: 12.0 } }) { mut v =>
-            inbox_button(s.account.is_none(), d.waiting(.None), c, mut v)
+            inbox_button(s.account.is_none(), st.badge_all(), c, mut v)
             v.spacer("g", .Fill, .Fixed(8.0))
             v.rect("r", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
             v.spacer("g1", .Fill, .Fixed(9.0))
-            for i in 0..d.accounts.len() { account(d, i, s.account == .Some(i), c, mut v) }
+            for i in 0..all.len() { account(st, all[i], i, s.account == .Some(all[i]), c, mut v) }
             if s.account is .Some(a) {
-                let net = d.accounts[a].net
-                v.spacer("g2", .Fill, .Fixed(2.0))
+                                v.spacer("g2", .Fill, .Fixed(2.0))
                 v.rect("r2", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
                 v.spacer("g3", .Fill, .Fixed(8.0))
-                let ps = places(net)
+                let ps = places(st.caps(a))
                 for i in 0..ps.len() {
-                    v.row("p$a-$i", ui.Box { w: .Hug, h: .Fixed(40.0), align: .Center, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -6.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+                    v.row("p${a.n}-$i", ui.Box { w: .Hug, h: .Fixed(37.0), align: .Center, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -6.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
                         let on = s.place == ps[i]
-                        kit.icon_button(mut v, t, "b", ps[i].icon(), kit.IconBtn { size: 36.0, icon: 20.0, active: on, ink: if on { .Fill } else { .Line }, tip: ps[i].name(c.l, net), side: .Right }, .Go(ps[i]))
+                        kit.icon_button(mut v, t, "b", bloody.pages.icon(ps[i]), kit.IconBtn { size: 34.0, icon: 19.0, active: on, ink: if on { .Fill } else { .Line }, tip: bloody.pages.name(ps[i], c.l), side: .Right }, .Go(ps[i]))
                     }
                 }
             }
@@ -63,26 +63,28 @@ pub fn draw(s: State, c: bloody.base.Ctx, d: bloody.demo.Data, mut v: ui.View<Ms
     }
 }
 
-fn inbox_button(on: bool, n: u32, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    let st = v.style(ui.Style { radius: 12.0, bg: if on { .Some(t.accent.with_alpha(0.16)) } else { .None }, hover_bg: .Some(if on { t.accent.with_alpha(0.22) } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
+fn inbox_button(on: bool, n: store.Tally, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let st = v.style(ui.Style { radius: 12.0, bg: if on { .Some(ui.Color.mix_srgb(t.frame, t.accent, 0.16)) } else { .None }, hover_bg: .Some(if on { ui.Color.mix_srgb(t.frame, t.accent, 0.22) } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
     v.stack("inbox", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: st }) { mut v =>
-        v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, c.l.t("Inbox", "Inbox"))
+        v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, "Inbox")
         v.row("i", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => kit.icon_live(mut v, "i", .Tray, 23.0, if on { t.accent_ink } else { t.soft }, if on { t.accent_ink } else { t.ink }, if on { .Fill } else { .Line }) }
-        if n > 0 { let w = kit.badge_width(mut v, n); kit.place(mut v, "n", 48.0 - w, 0.0) { mut v => kit.badge(mut v, t, "b", n, .Accent, .Some(t.frame)) } }
+        if n.chats > 0 { let w = kit.badge_width(mut v, n.chats); kit.place(mut v, "n", 48.0 - w, 0.0) { mut v => kit.badge(mut v, t, "b", n.chats, .Accent, .Some(t.frame)) } }
     }
     v.on_click(.Inbox)
     kit.tip(mut v, c.l.t("Inbox: all accounts", "Inbox: todas as contas"), .Right, "Ctrl+1")
 }
 
-fn account(d: bloody.demo.Data, i: u64, on: bool, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    let a: view bloody.demo.Account = d.accounts[i]
+fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let a = st.account(id)
+    let n = st.badge(id)
     v.row_ix(i, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 12.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
-        v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.name)
-        kit.portrait(mut v, t, "p", kit.Who { id: a.id.clone(), name: a.name.clone(), net: a.net }, kit.Portrait { size: 34.0, seal: true, badge: d.waiting(.Some(i)), ground: .Some(t.frame), off: !a.online })
+        v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
+        let who = bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, 34.0)
+        kit.portrait(mut v, t, "p", who, kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
     }
-    v.on_click(.Account(i))
-    kit.tip(mut v, "${a.name} · ${match a.net { .Slack => "Slack", .WhatsApp => "WhatsApp" }}", .Right, "Ctrl+${i + 2}")
+    v.on_click(.Account(id))
+    kit.tip(mut v, "${a.info.name} · ${bloody.base.net_name(bloody.base.net(st, id))}", .Right, "Ctrl+${i + 2}")
     v.spacer("s$i", .Fill, .Fixed(6.0))
 }

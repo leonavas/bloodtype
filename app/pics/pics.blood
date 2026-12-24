@@ -1,0 +1,100 @@
+/// Pictures from disk, decoded away from the window's thread and kept at the size they are drawn.
+/// `draw` calls `get` and marks its wish with `kit.wish`; the loop reads the wishes of the frame.
+namespace bloody.pics
+
+struct Pic { id: ui.ImageId, seen: u64 }
+
+pub struct Pics {
+    ready: Map<str, Pic>
+    asked: Set<str>
+    turn: u64 = 0
+    /// Moves when a picture is ready: part of the `rev` of rows with pictures.
+    pub rev: u64 = 0
+}
+
+pub struct Job { key: str, path: str, w: u32, h: u32, gray: bool }
+pub struct Done { key: str, w: u32, h: u32, px: Vec<u8> }
+
+const SCALE: u32 = 2
+/// The window holds 4096; the ones not seen lately go first.
+const MOST: u64 = 1500
+
+pub fn Pics.new() -> Pics { Pics { ready: Map.new(), asked: Set.new() } }
+
+pub fn Pics.get(p: Pics, path: str, w: f32, h: f32, gray: bool = false) -> ui.ImageId {
+    if p.ready.get_view(kit.wish_key(path, w, h, gray)) is .Some(x) { x.id } else { ui.ImageId.none() }
+}
+
+/// Jobs for the wishes that nobody asked yet. Also remembers what is still on the screen.
+pub fn Pics.jobs(mut p: Pics, wishes: Vec<str>) -> Vec<Job> {
+    p.turn += 1
+    let turn = p.turn
+    let out: Vec<Job> = []
+    for k in wishes {
+        let have = p.ready.modify(k) { mut x => x.seen = turn }
+        if have || p.asked.contains(k) { continue }
+        let part = k.split("\u{1}")
+        if part.len() < 4 { continue }
+        p.asked.insert(k.clone())
+        out.push(Job { key: k.clone(), path: part[3].clone(), w: (std.num.parse_u64(part[0]) ?? 1).to_u32() * SCALE, h: (std.num.parse_u64(part[1]) ?? 1).to_u32() * SCALE, gray: part[2] == "1" })
+    }
+    out
+}
+
+/// Uploads what is ready. A picture that did not open stays asked, so it is not tried in each frame.
+pub fn Pics.take(mut p: Pics, d: Done, mut w: ui.Window) needs { ui.WindowHost } {
+    if d.px.is_empty() { return }
+    let id = w.upload_image(d.px.view_of(), d.w.to_u64(), d.h.to_u64())
+    p.ready.insert(d.key.clone(), Pic { id, seen: p.turn })
+    let _ = p.asked.remove(d.key)
+    p.rev += 1
+    if p.ready.len() > MOST { p.drop_old(mut w) }
+}
+
+fn Pics.drop_old(mut p: Pics, mut w: ui.Window) needs { ui.WindowHost } {
+    let old: Vec<(u64, str)> = []
+    p.ready.for_each { k, x => old.push((x.seen, k.clone())) }
+    old.sort_by { a, b => a.0.cmp(b.0) }
+    for i in 0..old.len() / 4 { if p.ready.remove(old[i].1) is .Some(x) { w.release_image(x.id) } }
+}
+
+fn decode(j: Job) -> Done needs { std.sys.Fs } {
+    try {
+        let raw = std.sys.Fs.read(j.path)?
+        if j.path.ends_with(".svg") {
+            let s = svg.render(raw.view_of(), j.w.to_u64(), j.h.to_u64())?
+            return Done { key: j.key.clone(), w: j.w, h: j.h, px: move s.pixels }
+        }
+        let img = image.decode(raw.view_of(), image.Caps.default())?
+        let k = std.num.max(j.w.to_f64() / img.w.to_f64(), j.h.to_f64() / img.h.to_f64())
+        let iw = std.num.max((img.w.to_f64() * k + 0.5).to_u32(), j.w)
+        let ih = std.num.max((img.h.to_f64() * k + 0.5).to_u32(), j.h)
+        let s = image.resample(img, iw, ih, .Box)?
+        let x0 = ((iw - j.w) / 2).to_u64()
+        let y0 = ((ih - j.h) / 2).to_u64()
+        let px: Vec<u8> = Vec.with_capacity((j.w * j.h * 4).to_u64())
+        for y in 0..j.h.to_u64() {
+            let from = ((y + y0) * iw.to_u64() + x0) * 4
+            for i in from..from + j.w.to_u64() * 4 { px.push(s.pixels[i]) }
+        }
+        if j.gray {
+            for i in 0..px.len() / 4 {
+                let g = ((px[i * 4].to_u32() * 54 + px[i * 4 + 1].to_u32() * 183 + px[i * 4 + 2].to_u32() * 19) / 256).to_u8()
+                px[i * 4] = g
+                px[i * 4 + 1] = g
+                px[i * 4 + 2] = g
+            }
+        }
+        Done { key: j.key.clone(), w: j.w, h: j.h, px: move px }
+    } catch { _ => Done { key: j.key.clone(), w: 0, h: 0, px: [] } }
+}
+
+pub fn worker(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, waker: native.Waker) needs { std.sys.Fs, native.Sys } {
+    loop {
+        try {
+            let d = decode(jobs.recv()?)
+            let _ = done.try_send(move d)
+            waker.notify()
+        } catch { std.sync.ChannelClosed { .. } => return }
+    }
+}

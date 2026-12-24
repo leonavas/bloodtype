@@ -11,10 +11,11 @@ pub struct Settings {
     pub zoom: u64 = 100
     pub window_w: u64 = 1280
     pub window_h: u64 = 820
-    /// 0 is a third of the window.
+    /// 0 lets the window decide.
     pub list_w: u64 = 0
     pub list_thin: bool = false
     pub pane_w: u64 = 0
+    pub activity_w: u64 = 0
 }
 
 pub fn dir() -> str needs { std.sys.Env } {

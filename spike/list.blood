@@ -20,7 +20,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 
 fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
     let t = ui.Theme.dark()
-    let at = s.f.list.shown()
+    let at = s.f.at()
     v.key(ui.KeyIn.Char { ch: 'p' }, ui.Mods { cmd: true }, .Prepend)
     v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, .Push)
     v.key(ui.KeyIn.Char { ch: 'j' }, ui.Mods { cmd: true }, .Jump)
@@ -29,6 +29,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         v.list("feed", ui.Box { w: .Fill, h: .Fixed(800.0), style: clip }, at) { mut v =>
             for i in at.first..at.end { row(s.rows[i], mut v) }
         }
+        feed.mark(mut v, s.f)
         v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise)), _ => .Pass } }
     }
 }
@@ -71,7 +72,7 @@ pub fn main() -> u8 {
         let n: u64 = 10000
         let rows: Vec<Row> = [make(i) for i in 0..n]
         let hs: Vec<f32> = [60.0 for _ in 0..n]
-        let s = State { f: feed.Feed.new(hs, 800.0), rows }
+        let s = State { f: feed.Feed.new("spike", hs, 800.0), rows }
         let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
         defer r.close()
         let worst: u64 = 0

@@ -1,0 +1,72 @@
+/// The adapters, the store's clock and the way of each request. `Net` owns one hub for each network; a
+/// request goes to the hub of its account, and what hubs say goes to the store by `pump`.
+namespace bloody.net
+
+/// Folders are the final ones: adapters do not add the name of the app.
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub many: u64 = 0 }
+
+/// A command that wants its answer back.
+struct Wait { from: bloody.base.View, tag: u64, loud: bool }
+
+pub struct Net {
+    fake: bloody.net.Fake
+    demo: bool
+    waits: Map<u64, Wait>
+}
+
+pub struct Answer { pub from: bloody.base.View, pub tag: u64, pub outcome: model.Outcome }
+
+pub fn Net.new(s: Setup) -> Net { Net { fake: Fake.new(s), demo: s.demo, waits: Map.new() } }
+
+fn caps(n: model.Network) -> model.Caps { match n { .WhatsApp => model.Caps.whatsapp(), .Slack => model.Caps.slack() } }
+
+/// Accounts that the adapters found on disk or that just signed in.
+fn Net.join(mut n: Net, mut st: store.Store, mono: u64) {
+    for x in n.fake.found() {
+        let id = st.add_account(x.net, x.key, caps(x.net))
+        n.fake.add(id, x.key, st.now, mono)
+    }
+}
+
+/// Files to listen to. They can change after any call.
+pub fn Net.fds(_n: Net) -> Vec<i32> { [] }
+pub fn Net.ready(mut _n: Net, _fd: i32, _now: i64, _mono: u64) {}
+
+/// The next moment of the store or of an adapter, in nanoseconds of `ui.WindowHost.now_ns`; 0 for none.
+pub fn Net.deadline(n: Net, st: store.Store, mono: u64) -> u64 {
+    let at = n.fake.deadline()
+    let s = st.next_deadline()
+    if s > 0 { let m = mono + std.num.max(s - st.now, 0).to_u64() * 1000 + 1000000; if at == 0 || m < at { at = m } }
+    at
+}
+
+/// Sends a command. `from`: who gets the answer; without it a problem comes back as a toast.
+pub fn Net.issue(mut n: Net, mut st: store.Store, account: model.AccountId, move c: model.Command, from: Option<(bloody.base.View, u64)>, mono: u64) {
+    let loud = !(c is .Typing { .. } | .Read { .. } | .Watch(_) | .Load { .. } | .Open(_) | .Fetch { .. } | .Send { .. } | .Profile { .. })
+    let r = st.issue(account, move c)
+    if from is .Some((view_, tag)) { n.waits.insert(r.id.n, Wait { from: view_, tag, loud: false }) }
+    else { n.waits.insert(r.id.n, Wait { from: .Chat, tag: 0, loud }) }
+    n.fake.send(move r, st.now, mono)
+}
+
+/// Takes the clock forward and applies everything the hubs have. True when the store changed.
+pub fn Net.pump(mut n: Net, mut st: store.Store, now: i64, mono: u64, mut answers: Vec<Answer>, mut problems: Vec<model.Problem>) -> bool {
+    let was = st.rev
+    st.tick(now)
+    n.fake.tick(now, mono)
+    n.join(mut st, mono)
+    let news = n.fake.take()
+    for e in move news {
+        if st.apply(move e) is .Some(x) {
+            if x.outcome is .Progress { .. } { if n.waits.lookup(x.request.n) is .Some(w) { if w.tag > 0 { answers.push(Answer { from: w.from, tag: w.tag, outcome: x.outcome.clone() }) } }; continue }
+            if n.waits.remove(x.request.n) is .Some(w) {
+                if w.tag > 0 { answers.push(Answer { from: w.from, tag: w.tag, outcome: x.outcome.clone() }) }
+                else if w.loud { if x.outcome is .Problem(p) { problems.push(p.clone()) } }
+            }
+        }
+    }
+    st.rev != was
+}
+
+/// Something new from the invented people: Ctrl+J in demo mode.
+pub fn Net.poke(mut n: Net, now: i64, mono: u64) { n.fake.poke(now, mono) }

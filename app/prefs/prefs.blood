@@ -1,28 +1,34 @@
-/// Preferences of the app itself. Those of the networks join as sections.
+/// Preferences of the app itself. Those of the networks and accounts join as sections.
 namespace bloody.prefs
 
 @derive(Copy, Eq) pub enum Act { Lang(u64) }
 pub enum Msg { Close, Clock, Reduced, Zoom(f32), LangMenu(ui.Rect), Menu(kit.MenuMsg) }
-pub enum Out { Close, Changed }
-pub struct State { pub open: bool = false, menu: kit.Menu<Act> = kit.Menu.new<Act>() }
+pub struct State { shown: bool = false, section: str = "", menu: kit.Menu<Act> = kit.Menu.new<Act>() }
 
-pub fn on(mut s: State, move m: Msg, mut set: bloody.config.Settings, l: bloody.base.Lang) -> Option<Out> {
+pub fn open(s: State) -> bool { s.shown }
+pub fn shut(mut s: State) { s.shown = false }
+/// `section`: empty, or the key of an account.
+pub fn show(mut s: State, section: str) { s.shown = true; s.section = section.clone() }
+
+pub fn on(mut s: State, move m: Msg, now: bloody.config.Settings, _st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let set = now.clone()
+    let l = c.l
     match move m {
-        .Close => { s.open = false; .Some(.Close) }
-        .Clock => { set.clock24 = !set.clock24; .Some(.Changed) }
-        .Reduced => { set.reduced = !set.reduced; .Some(.Changed) }
-        .Zoom(x) => { set.zoom = x.to_u64(); .Some(.Changed) }
-        .LangMenu(at) => {
-            s.menu.show(at, [kit.item<Act>(l.t("Same as the system", "Igual ao sistema"), .Lang(0)).check(set.lang.is_empty()), kit.item<Act>("English", .Lang(1)).check(set.lang == "en"), kit.item<Act>("Português (Brasil)", .Lang(2)).check(set.lang == "pt")], .Below, at.w)
-            .None
-        }
-        .Menu(x) => if s.menu.on(x) is .Some(.Lang(i)) { set.lang = match i { 1 => "en", 2 => "pt", _ => "" }; .Some(.Changed) } else { .None }
+        .Close => s.shown = false
+        .Clock => set.clock24 = !set.clock24
+        .Reduced => set.reduced = !set.reduced
+        .Zoom(x) => set.zoom = x.to_u64()
+        .LangMenu(at) => s.menu.show(at, [kit.item<Act>(l.t("Same as the system", "Igual ao sistema"), .Lang(0)).check(set.lang.is_empty()), kit.item<Act>("English", .Lang(1)).check(set.lang == "en"), kit.item<Act>("Português (Brasil)", .Lang(2)).check(set.lang == "pt")], .Below, at.w)
+        .Menu(x) => if s.menu.on(x) is .Some(.Lang(i)) { set.lang = match i { 1 => "en", 2 => "pt", _ => "" } }
     }
+    if set != now { out.push(.Settle(move set)) }
 }
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(_s: State) -> u64 { 0 }
 
 pub fn layer(s: State, c: bloody.base.Ctx, set: bloody.config.Settings, mut v: ui.View<Msg>) {
-    let t: view kit.Theme = c.t
-    if s.open {
+    let t = c.t
+    if s.shown {
         kit.modal(mut v, t, "prefs", kit.Dialog { title: c.l.t("Settings", "Configurações"), w: 480.0, close: c.l.t("Close", "Fechar") }, .Close) { mut v =>
             v.col("b", ui.Box { gap: 14.0 }) { mut v =>
                 kit.select(mut v, t, "lang", match set.lang { "pt" => "Português (Brasil)", "en" => "English", _ => c.l.t("Same as the system", "Igual ao sistema") }, kit.Field { label: c.l.t("Language", "Idioma"), icon: .Some(.Globe) }) { r => .LangMenu(r) }
