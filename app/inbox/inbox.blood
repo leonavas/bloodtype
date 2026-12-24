@@ -57,7 +57,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     let next: Vec<u64> = if s.fav { [i for i in st.inbox(s.list) if st.chats[i].chat.favorite > 0] } else { [x for x in st.inbox(s.list)] }
     if s.seen > 0 && next.len() + 1 >= s.order.len() && s.order.len() + 1 >= next.len() {
         for i in 0..std.num.min(next.len(), s.order.len()) { if next[i] != s.order[i] {
-            if now >= s.travel_until || s.mover == store.NONE { s.mover = if i + 1 < next.len() && next[i + 1] == s.order[i] { next[i] } else { s.order[i] } }
+            if now >= s.travel_until || s.mover == store.NONE { s.mover = if st.chats[next[i]].chat.at >= st.chats[s.order[i]].chat.at { next[i] } else { s.order[i] } }
             s.travel_until = now + 450000000
             break
         } }
@@ -216,6 +216,11 @@ fn head(s: State, st: store.Store, c: bloody.base.Ctx, place: bloody.base.Place,
         if side { return }
         v.row("f", ui.Box { h: .Fixed(36.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 14.0, right: 12.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             let n = if f.account is .Some(a) { st.badge(a).chats } else { st.badge_all().chats }
+            if f.account is .Some(a) {
+                let need: f32 = 18.0
+                for x in [tab_name(.All, l), tab_name(.Unread, l), l.t("Favorites", "Favoritas"), l.t("Groups", "Grupos")] { need += v.measure_text(x, kit.font(.Small, .Medium)) + 28.0 }
+                if need + 26.0 > w && !st.caps(a).sections { n = 0 }
+            }
             kit.chip(mut v, t, "all", kit.Chip { label: tab_name(.All, l), on: f.tab == .All && !s.fav }, .Do(.Show(.All)))
             kit.chip(mut v, t, "unread", kit.Chip { label: tab_name(.Unread, l), on: f.tab == .Unread, count: n }, toggle(f, .Unread))
             if f.account is .Some(a) {
