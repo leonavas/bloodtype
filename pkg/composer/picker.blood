@@ -153,6 +153,8 @@ fn Picker.take(p: Picker, i: u64, c: Ctx, b: Book, mut out: Vec<Ask>) -> Picked 
 }
 
 fn Picker.on(mut p: Picker, move m: PickMsg, c: Ctx, b: Book, mut out: Vec<Ask>) -> Picked {
+    let click = m is .Jump(_) || m is .Tones || m is .Tone(_) || m is .Clear || m is .Tab(0)
+    if click { out.push(.Focus("composer-find")) }
     match move m {
         .Find(x) => { let was = p.f.value.clone(); let _ = p.f.apply_change(x); if was != p.f.value { p.fill(c, b) } }
         .Clear => { p.f.set(""); p.fill(c, b) }

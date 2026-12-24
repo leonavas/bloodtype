@@ -242,3 +242,9 @@ test "whatsapp both ways" {
     let m = model.Rich { paras: [model.Para { spans: [model.Span { text: "wo", marks: model.Marks { bits: model.BOLD } }, model.Span.plain("rd")] }] }
     assert to_whatsapp(m).text == "word"
 }
+
+test "typed references next to letters of more than one byte" {
+    let find = "é"
+    let r = link_refs(from_markup("ação #geral é @here 🎉 fim$find", Names.new())) { sign, name => if sign == "@" && name == "here" { .Some(model.Atom.Broadcast(.Here)) } else { .None } }
+    assert to_markup(r) == "ação #geral é <!here> 🎉 fimé"
+}

@@ -68,29 +68,45 @@ pub fn draw(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
     let use = s.wants_now(c)
     v.col("composer", ui.Box { h: .Hug, pad: if c.note { ui.Insets.all(0.0) } else { ui.Insets { left: SIDE, right: SIDE } } }) { mut v =>
         if p.going > 0.0 { going(b, c, p.going, mut v) }
-        let all = p.box()
-        let h = v.spring("grow", all, kit.QUICK)
         let lit = v.spring("lit", if s.pad.focused || s.over { 1.0 } else { 0.0 }, kit.QUICK)
         let edge = if s.over { t.accent } else { ui.Color.mix_srgb(t.line, t.line_strong, 0.4 + 0.6 * lit) }
-        v.stack("box", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(if c.round() { t.raise } else { t.bg }), radius: radius(c), border: .Some(edge), border_w: 1.0, clip_children: true }) }) { mut v =>
-            // One item that hangs from the foot: the words stay still and the new part comes from above.
-            v.list("hang", ui.Box { h: .Fixed(h) }, ui.ListAt { first: 0, end: 1, anchor: 0, top: h - all, sticky: .None, count: 1 }) { mut v =>
-                v.col_ix(0, ui.Box { h: .Fixed(all), pad: ui.Insets.all(1.0) }) { mut v =>
-                    if p.files > 0.0 { sheet(s, c, art, p.files, mut v) }
-                    if p.quote > 0.0 { quote(s, c, b, art, p.quote, mut v) }
-                    if p.card > 0.0 { card(s, c, art, p.card, mut v) }
-                    if s.rec.is_some() { recorder(s, c, p.bar + p.text + p.tray + p.foot, mut v) }
-                    else if c.rich() || c.note {
-                        if p.bar > 0.0 { bar(s, c, mut v) }
-                        v.col("words", ui.Box { h: .Fixed(p.text), pad: ui.Insets { left: 13.0, right: 13.0, top: 10.0 } }) { mut v => pad_box(mut v, t, "pad", s.pad, s.look(c), p.text - 18.0, use) { move m => .Pad(move m) } }
-                        if p.tray > 0.0 { tray(s, c, art, mut v) }
-                        if p.foot > 0.0 { foot(s, c, mut v) }
-                    } else { slim(s, c, p.text, use, mut v) }
+        let hq = Parts {
+            going: 0.0, files: v.spring("h-files", p.files, kit.QUICK), quote: v.spring("h-quote", p.quote, kit.QUICK), card: v.spring("h-card", p.card, kit.QUICK)
+            bar: v.spring("h-bar", p.bar, kit.QUICK), text: v.spring("h-text", p.text, kit.QUICK), tray: v.spring("h-tray", p.tray, kit.QUICK), foot: p.foot
+        }
+        v.stack("box", ui.Box { h: .Fixed(hq.box()), style: v.style(ui.Style { bg: .Some(if c.round() { t.raise } else { t.bg }), radius: radius(c), border: .Some(edge), border_w: 1.0, clip_children: true }) }) { mut v =>
+            v.col("in", ui.Box { h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                fold(mut v, "files", hq.files, p.files) { mut v => sheet(s, c, art, p.files, mut v) }
+                fold(mut v, "quote", hq.quote, p.quote) { mut v => quote(s, c, b, art, p.quote, mut v) }
+                fold(mut v, "card", hq.card, p.card) { mut v => card(s, c, art, p.card, mut v) }
+                if s.rec.is_some() { recorder(s, c, p.bar + p.text + p.tray + p.foot, mut v) } else {
+                    fold(mut v, "bar", hq.bar, p.bar) { mut v => bar(s, c, mut v) }
+                    fold(mut v, "text", hq.text, p.text) { mut v =>
+                        if c.rich() || c.note {
+                            v.col("words", ui.Box { h: .Fixed(p.text), pad: ui.Insets { left: 13.0, right: 13.0, top: 10.0 } }) { mut v => pad_box(mut v, t, "pad", s.pad, s.look(c), p.text - 18.0, use) { move m => .Pad(move m) } }
+                        } else { slim(s, c, p.text, use, mut v) }
+                    }
+                    fold(mut v, "tray", hq.tray, p.tray) { mut v => tray(s, c, art, mut v) }
+                    if p.foot > 0.0 { foot(s, c, mut v) }
                 }
             }
+            v.on_click(.Poke)
         }
         kit.tag(mut v, "composer-box")
         if !c.note { under(s, c, mut v) }
+    }
+}
+
+/// A part of the box that opens and closes. Its content hangs from the lower edge, so what is under it only slides.
+@inline
+fn fold(mut v: ui.View<Msg>, key: str, now: f32, full: f32, body: |mut ui.View<Msg>| -> ()) {
+    if now < 0.5 && full == 0.0 { return }
+    v.stack(key, ui.Box { h: .Fixed(now), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        if full > 0.0 {
+            v.list("hang", ui.Box { h: .Fixed(now) }, ui.ListAt { first: 0, end: 1, anchor: 0, top: now - full, sticky: .None, count: 1 }) { mut v =>
+                v.col_ix(0, ui.Box { h: .Fixed(full) }) { mut v => body(mut v) }
+            }
+        }
     }
 }
 

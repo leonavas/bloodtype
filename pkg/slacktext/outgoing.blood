@@ -469,8 +469,9 @@ pub fn link_refs(text: model.Rich, find: (str, str) -> Option<model.Atom>) -> mo
         let shift: i64 = 0
         while i < mask.len() {
             let c = mask.byte(i)
+            if c != 64 && c != 35 { i += 1; continue }
             let before = cp_before(mask, i)
-            if !(c == 64 || c == 35) || !(i == 0 || is_space(before) || before == 40) { i += 1; continue }
+            if !(i == 0 || is_space(before) || before == 40) { i += 1; continue }
             let j = i + 1
             while j < mask.len() && j < i + 81 && (is_word_byte(mask.byte(j)) || mask.byte(j) == 95 || mask.byte(j) == 46 || mask.byte(j) == 45) { j += 1 }
             while j > i + 1 && (mask.byte(j - 1) == 46 || mask.byte(j - 1) == 45) { j -= 1 }

@@ -12,6 +12,8 @@ pub enum Msg {
     SugHot(u64), SugPick(u64), SugRoll(kit.ScrollMsg)
     NoReply, NoEdit, LoadCard, NoCard
     NoFile(u64), ShowFile(u64), Cancel(str)
+    /// A click on the ground of the box.
+    Poke
     Mic, RecDrop, RecSend, Join
     Pick(PickMsg)
     Shut, Address(ui.FieldChange), Words(ui.FieldChange), Name(ui.FieldChange), Lang(ui.Rect), Ok, ChooseEmoji
@@ -68,7 +70,6 @@ pub struct State {
     rec_told: u64 = 0
     films: bool = false
     film_at: u64 = 0
-    focusing: bool = false
 }
 
 pub fn State.new() -> State { State { pad: Pad.new(.Slack), note: Pad.new(.Slack) } }
@@ -146,7 +147,8 @@ pub fn edit(mut s: State, msg: str, text: model.Rich, c: Ctx, mut out: Vec<Ask>)
 /// Words from elsewhere in the app, at the caret.
 pub fn insert(mut s: State, text: str, c: Ctx, mut out: Vec<Ask>) { s.pad.ed.insert_text(text, 0); s.changed(c, mut out); s.focus(mut out) }
 
-fn State.focus(mut s: State, mut out: Vec<Ask>) { if s.place is .Some(p) { s.focusing = true; out.push(.Focus(tag(p))) } }
+fn State.focus(mut s: State, mut out: Vec<Ask>) { if s.pad.focused { return }
+    if s.place is .Some(p) { out.push(.Focus(tag(p))) } }
 
 fn State.end_edit(mut s: State, c: Ctx) {
     s.edit = ""
@@ -245,6 +247,7 @@ pub fn on(mut s: State, move m: Msg, c: Ctx, b: Book, art: Art, mut out: Vec<Ask
         .NoFile(i) => { s.drop_file(i, mut out); s.focus(mut out) }
         .ShowFile(i) => s.file_at = i
         .Cancel(id) => out.push(.Cancel(id))
+        .Poke => s.focus(mut out)
         .Mic => if s.rec.is_none() { s.rec = .Some(Rec { from: c.ns }); s.rec_told = c.ns; out.push(.Do(.Record { for_place: s.key_of() })); out.push(.Typing(.Recording)); s.pick.open = false }
         .RecDrop => s.end_rec(false, mut out)
         .RecSend => s.end_rec(true, mut out)
@@ -272,7 +275,6 @@ fn State.end_rec(mut s: State, send: bool, mut out: Vec<Ask>) {
 fn State.pad_on(mut s: State, move p: PadMsg, c: Ctx, b: Book, mut out: Vec<Ask>) needs { ui.WindowHost } {
     let key: Option<(ui.KeyIn, ui.Mods)> = if p is .Key { key, mods } { .Some((key, mods)) } else { .None }
     let rev = s.pad.ed.rev
-    if p is .Focus(_) { s.focusing = false }
     if p is .Focus(false) { s.sug.shut() }
     s.pad.on(move p, c.now(), c.ns, s.host)
     if key is .Some(k) { if s.key(k.0, k.1, c, b, mut out) { return } }
