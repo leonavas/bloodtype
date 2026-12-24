@@ -163,7 +163,7 @@ fn State.act(mut s: State, move a: Act, slot: u64, st: store.Store, c: bloody.ba
         .Link => out.push(.Want { from: s.me, tag: TO_COPY, account: id, command: .LinkTo(k) })
         .Download => {
             let files: Vec<bloody.files.Item> = []
-            for i in s.row_of(st, slot) { let x = st.message(i); for b in x.body { if b is .File(f) { files.push(bloody.content.item(f, x.at, l)) } } }
+            for i in s.row_of(st, slot) { let x = st.message(i); for b in x.body { if b is .File(f) { files.push(bloody.content.item(f, x.at, c.now)) } } }
             if !files.is_empty() { out.push(.Save { account: id, files: move files }) }
         }
         .Sticker => { out.push(.Do { account: id, command: .FavoriteSticker { msg: k, on: true } }); out.push(say(l.t("Added to favorites", "Adicionada às favoritas"))) }

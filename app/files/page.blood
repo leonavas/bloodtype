@@ -123,11 +123,11 @@ fn Page.act(mut p: Page, move m: Act, st: store.Store, c: bloody.base.Ctx, mut o
         .Open(id) => if p.file(st, id) is .Some(f) {
             if f.external || f.kind is .Canvas | .List { out.push(.Link(f.link.clone())) }
             else if kind_of(f) == .Image || f.kind == .Video { out.push(.Look(.File { account: a, file: f })) }
-            else { out.push(.OpenDoc { account: a, file: bloody.content.item(f, f.created, l) }) }
+            else { out.push(.OpenDoc { account: a, file: bloody.content.item(f, f.created, c.now) }) }
         }
         .Browser(id) => if p.file(st, id) is .Some(f) { out.push(.Link(f.link.clone())) }
         .Link(id) => if p.file(st, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
-        .Save(id) => if p.file(st, id) is .Some(f) { out.push(.Save { account: a, files: [bloody.content.item(f, f.created, l)] }) }
+        .Save(id) => if p.file(st, id) is .Some(f) { out.push(.Save { account: a, files: [bloody.content.item(f, f.created, c.now)] }) }
         .Star(id, on) => {
             p.stars.retain() { x => x.0 != id }
             p.stars.push((id.clone(), on))

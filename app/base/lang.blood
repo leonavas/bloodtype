@@ -68,6 +68,8 @@ fn Now.clock_of(n: Now, d: Civil, seconds: bool) -> str {
     let h = if d.hour % 12 == 0 { 12 } else { d.hour % 12 }
     "$h:${two(d.minute)}$tail ${if d.hour < 12 { "AM" } else { "PM" }}"
 }
+/// "2027-01-15 14.05.09", for a file name.
+pub fn Now.stamp(n: Now, s: i64) -> str { let d = civil(s, n.zone); "${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}.${two(d.minute)}.${two(d.second)}" }
 /// "14:05" or "2:05 PM".
 pub fn Now.clock(n: Now, s: i64, seconds: bool = false) -> str { n.clock_of(n.of(s).0, seconds) }
 
