@@ -246,7 +246,7 @@ fn wanted<W: std.Copy + std.Eq, Msg>(mut r: ui.app.Runner<W, Msg>, win: W, h: f3
 fn shot_of(key: str) -> Option<Shot> {
     let p = key.split("\u{1}")
     if p.len() < 4 { return .None }
-    .Some(Shot { key: key.clone(), mode: match p[0] { "l" => .Loop, "c" => .Clip, _ => .Full }, w: std.num.parse_u64(p[1]) ?? 1, h: std.num.parse_u64(p[2]) ?? 1, path: p[3].clone() })
+    .Some(Shot { key: key.clone(), mode: match p[0] { "l" => .Loop, "c" => .Clip, _ => .Full }, w: std.num.parse_u64(p[1]) ?? 1, h: std.num.parse_u64(p[2]) ?? 1, path: p[3][0..p[3].find("\u{2}") ?? p[3].len()].clone() })
 }
 
 /// Call after each turn of the loop. True asks for a new frame. `focused`: loops run only then.

@@ -319,6 +319,12 @@ pub fn Store.tick(mut s: Store, now: i64) {
     let n = s.typing.len()
     s.typing.retain { t => t.until > now }
     if s.typing.len() != n { s.typing_rev = s.bump() }
+    let over: Vec<CellKey> = [x.1.clone() for x in s.fading if x.0 <= now]
+    if !over.is_empty() {
+        s.fading.retain { x => x.0 > now }
+        for k in over { s.on_removed(k.chat, [k.id.clone()]) }
+    }
+    for c in 0..s.chats.len() { let x = s.chats[c].chat.last; if x.expires > 0 && x.expires <= now { let id = x.id.clone(); s.fix_last(c, id) } }
     for c in 0..s.chats.len() { let m = s.chats[c].chat.mute; if m > was && m <= now { s.resettle(c) } }
     for a in 0..s.accounts.len() { let u = s.accounts[a].pause.until; if u > was && u <= now { s.accounts[a].rev = s.bump() } }
     for p in 0..s.people.len() {
@@ -331,6 +337,8 @@ pub fn Store.tick(mut s: Store, now: i64) {
 /// When `tick` has something to do next, or 0. Declare one timer for it, and no other.
 pub fn Store.next_deadline(s: Store) -> i64 {
     let best = std.i64.MAX
+    for x in s.fading { if x.0 > s.now { best = std.num.min(best, x.0) } }
+    for c in s.chats { if c.chat.last.expires > s.now { best = std.num.min(best, c.chat.last.expires) } }
     for t in s.typing { if t.until > s.now { best = std.num.min(best, t.until) } }
     for c in s.chats { if c.chat.mute > s.now && !c.gone { best = std.num.min(best, c.chat.mute) } }
     for a in s.accounts { if a.pause.until > s.now { best = std.num.min(best, a.pause.until) } }

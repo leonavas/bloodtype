@@ -175,6 +175,10 @@ const CUT: f32 = 220.0
 fn attachment(mut v: ui.View<Msg>, x: model.Attachment, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
     let t = c.t
     let l = c.l
+    if x.removable && !c.set.link_images && (x.image.is_some() || x.thumb.is_some()) {
+        let from = if x.image is .Some(i) { address(i.pic) } else { address(x.thumb) }
+        if !from.contains(".slack.com/") && !from.contains(".slack-edge.com/") { attachment(mut v, model.Attachment { image: .None, thumb: .None, ..x.clone() }, w, e, s, st, c); return }
+    }
     let side = x.thumb.is_some() && x.image.is_none()
     let iw = w - 16.0
     let tw = if side && iw > 300.0 { iw - 86.0 } else { iw }

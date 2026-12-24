@@ -16,6 +16,9 @@ pub enum Hand {
     Wheel(f32, bool)
     /// A character or code that a click copies.
     Take(str)
+    /// The pointer is on this emoji.
+    Near(str, ui.Rect)
+    Far
 }
 
 enum Target { None, Link(str), Person(str), Chat(str), Copy(str) }
@@ -284,7 +287,7 @@ fn spread(p: Piece, l: rich.Layout, para: u32, w: f32, e: Env, c: bloody.base.Ct
         for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(4.0) }) } }
         rich.paint(mut v, p.spans, l, e.reach.of(para), t.accent.with_alpha(0.35))
         rich.pictures(mut v, p.spans, l)
-        for k in p.smiles { k.mark(mut v, e.msg) }
+        for k in 0..p.smiles.len() { v.stack_at("smile", k, ui.Box { w: .Fixed(0.0), h: .Fill }) { mut v => p.smiles[k].mark(mut v, e.msg) } }
         for k in 0..l.frags.len() {
             let f = l.frags[k]
             let s: view rich.Span = p.spans[f.span.to_u64()]
@@ -296,7 +299,14 @@ fn spread(p: Piece, l: rich.Layout, para: u32, w: f32, e: Env, c: bloody.base.Ct
                     .Link(url) => { v.on_click(.Link(url.clone())); if url != s.text { kit.tip(mut v, url, .Above) } }
                     .Person(id) => v.on_click(.Person(id.clone()))
                     .Chat(id) => v.on_click(.Chat(id.clone()))
-                    .Copy(x) => { v.on_click(.Hand(.Take(x.clone()))); kit.tip(mut v, name_of(x), .Above) }
+                    .Copy(x) => v.on_input() { move ev => match ev.kind {
+                        .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } => .Send(.Hand(.Take(x.clone())))
+                        .Down { button: .Right, clicks: _ } => .Send(.Hand(.Menu(kit.pointer(ev))))
+                        .Move => .Send(.Hand(.Near(x.clone(), ev.rect)))
+                        .Leave => .Send(.Hand(.Far))
+                        .Wheel { dx: _, dy, precise } => .Send(.Hand(.Wheel(dy, precise)))
+                        _ => .Pass
+                    } }
                     .None => {}
                 }
                 kit.hand(mut v)
@@ -318,7 +328,7 @@ fn spread(p: Piece, l: rich.Layout, para: u32, w: f32, e: Env, c: bloody.base.Ct
     } }
 }
 
-fn name_of(x: str) -> str {
+pub fn name_of(x: str) -> str {
     if x.starts_with(":") { return x.clone() }
     if slacktext.emoji_of_glyph(x) is .Some(g) { ":${g.0.name()}:" } else { x.clone() }
 }

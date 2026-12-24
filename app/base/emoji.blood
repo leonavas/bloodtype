@@ -42,12 +42,13 @@ pub fn smile(st: store.Store, c: Ctx, account: model.AccountId, e: model.Emoji, 
     s
 }
 
-/// Asks for the picture. Call it on a node of the row that shows it. `row`: the message around it, so that it is
+/// Asks for the picture. Call it inside a stack of the row that shows it: a node keeps one wish only. `row`: the message around it, so that it is
 /// drawn again when the picture starts to move.
 pub fn Smile.mark<M>(s: Smile, mut v: ui.View<M>, row: u64 = bloody.film.NO_ROW) {
-    if s.moves { bloody.film.wish(mut v, .Loop, s.path, s.side, s.side, row) }
-    if !s.path.is_empty() { kit.wish(mut v, s.path, s.side, s.side) }
-    if !s.remote.is_empty() { kit.wish_remote(mut v, s.account, s.remote) }
+    let line = ui.Box { w: .Fixed(0.0), h: .Fill }
+    if s.moves { v.rect("film", line); bloody.film.wish(mut v, .Loop, s.path, s.side, s.side, row) }
+    if !s.path.is_empty() { v.rect("pic", line); kit.wish(mut v, s.path, s.side, s.side) }
+    if !s.remote.is_empty() { v.rect("away", line); kit.wish_remote(mut v, s.account, s.remote) }
 }
 
 /// As a run of `pkg/rich`. Call `mark` too, on the node that paints.
