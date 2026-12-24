@@ -56,6 +56,7 @@ pub struct ThreadState {
     pub read_to: i64 = 0
     pub unread: u32 = 0
     pub mentions: u32 = 0
+    held: Held<(u32, u32)> = free()
     line: u64
 }
 

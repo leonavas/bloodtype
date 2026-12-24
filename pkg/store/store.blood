@@ -33,6 +33,7 @@ pub struct AccountState {
     pub slash: Vec<model.SlashCommand> = []
     pub threads_unread: bool = false
     pub threads_mentions: u32 = 0
+    held: Held<(bool, u32)> = free()
     pub activity_unread: u32 = 0
     pub gone: bool = false
     /// Name that the network gives. `info.name` is the alias when there is one.
@@ -47,6 +48,14 @@ pub struct AccountState {
     tally: Tally = Tally {}
 }
 
+/// A read that the network has not confirmed. Old numbers from it wait in `told`.
+struct Held<T> { by: u64 = NONE, was: Option<T> = .None, told: Option<T> = .None }
+
+fn free<T>() -> Held<T> { Held {} }
+
+/// `Held.by` of a read that no command carries yet.
+const AHEAD: u64 = NONE - 1
+
 /// Where a chat is in every inbox: pins first, then the newest.
 @derive(Copy, Eq) struct Rank { pin: i64, at: i64, slot: u64 }
 
@@ -58,6 +67,9 @@ pub struct ChatState {
     pub rev: u64 = 0
     /// Mentions the store counted, when the network does not.
     mentions: u32 = 0
+    held: Held<model.Unread> = free()
+    /// Newest message that the held read includes.
+    mark: i64 = 0
     line: u64
     rank: Rank
     tally: Tally = Tally {}

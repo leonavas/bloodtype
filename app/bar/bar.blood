@@ -33,6 +33,7 @@ pub struct State {
     turn: u64 = 0
     now: u64 = 0
     seen: Seen = Seen {}
+    look: bloody.os.Look = bloody.os.Look {}
     again: u64 = 0
     minute: i64 = 0
     /// Settings that the widget shows too, as both sides know them.
@@ -111,7 +112,7 @@ fn State.request(mut s: State, from: u64, line: str, st: store.Store, c: bloody.
             let .Chat { account, chat, root, .. } = bloody.system.read(bloody.os.text_of(n, "link"), st) else { out.push(fault(from, "no such conversation")); return }
             out.push(.Do { account, command: .Read { place: model.ChatKey.new(account, chat).thread(root), to: 0, how: .Tell } })
         }
-        "readAll" => for a in bloody.rail.accounts(st) { if who.is_none() || who == .Some(a) { read_all(st, a, mut out) } }
+        "readAll" => if s.look.mapped && s.look.on_screen && !s.look.parked { out.push(.ReadAll(who)) } else { for a in bloody.rail.accounts(st) { if who.is_none() || who == .Some(a) { read_all(st, a, mut out) } } }
         "away" => for a in bloody.rail.accounts(st) { if st.caps(a).set_presence { out.push(.Do { account: a, command: .SetPresence { away: bloody.os.flag_of(n, "on") } }) } }
         "pause" => {
             let m = bloody.os.whole_of(n, "minutes")
@@ -208,6 +209,7 @@ pub fn news(mut s: State, notes: Vec<store.Note>, st: store.Store, _c: bloody.ba
 /// After each turn of the store: what changed goes to who asked for it.
 pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, look: bloody.os.Look, now: u64, mut out: Vec<bloody.base.Ask>) {
     s.share(c, mut out)
+    s.look = look
     if !s.linked { return }
     let key = Seen { rev: st.rev, tick: st.now.to_u64() / 20000000, rest: s.epoch * 4096 + bits(look) * 8 + phase_n(c.update) + c.t.rev * 1048576 }
     if key == s.seen { return }

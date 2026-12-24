@@ -507,3 +507,56 @@ test "an answer in a control stays while an update shows the same control" {
     s.tell(w.sl, .Patch { chat: "c1", ids: [m.key.id.clone()], field: .Body { body: [.Actions([reset.clone()])], plain: "", edited: T0 + 2 } })
     assert s.pick(i, env) == .One("preview")
 }
+
+fn counts(a: model.AccountId, u: model.Unread) -> model.Event {
+    let c = group(a, "c1", "Time de Produto")
+    c.unread = u
+    .Chats { chats: [move c], full: false }
+}
+
+test "old counts do not bring back what a waiting read cleared" {
+    let w = world()
+    let a = w.sl
+    let c1 = w.s.slot(a, "c1")
+    let was = model.Unread { any: true, mentions: .Some(1), read_to: T0, latest: T0 + 5 * model.SECOND }
+    let more = model.Unread { any: true, mentions: .Some(2), read_to: T0, latest: T0 + 5 * model.SECOND }
+    let newer = model.Unread { any: true, mentions: .Some(3), read_to: T0, latest: T0 + 9 * model.SECOND }
+
+    w.s.tell(a, counts(a, was))
+    w.s.tell(a, .ThreadTotals { unread: true, mentions: 2 })
+    let ahead = w.s.read_ahead([a])
+    w.s.tell(a, counts(a, more))
+    w.s.tell(a, .ThreadTotals { unread: true, mentions: 1 })
+    std.test.assert_eq("pending", w.s.waits(c1), false)
+    std.test.assert_eq("pending threads", w.s.accounts[a.n.to_u64()].threads_mentions, 0)
+    w.s.unread_again(ahead)
+    std.test.assert_eq("undone", w.s.chats[c1].chat.unread, more)
+    std.test.assert_eq("undone threads", w.s.accounts[a.n.to_u64()].threads_mentions, 1)
+
+    let again = w.s.read_ahead([a])
+    w.s.tell(a, .Message { msg: msg(a, "c1", 7, "ana"), fresh: true })
+    std.test.assert_eq("newer message", w.s.waits(c1), true)
+    std.test.assert_eq("newer message, mentions", w.s.mentions(c1), 0)
+    w.s.unread_again(again)
+    std.test.assert_eq("undone with a newer message", w.s.mentions(c1), 2)
+
+    let _ = w.s.read_ahead([a])
+    let sent = w.s.issue(a, .ReadAll)
+    w.s.tell(a, .Chat { id: "c1", field: .Unread(more) })
+    std.test.assert_eq("sent", w.s.waits(c1), false)
+    let _ = w.s.apply(model.Envelope.answer(a, sent.id, .Done))
+    std.test.assert_eq("done", w.s.waits(c1), false)
+
+    let late = w.s.read_ahead([a])
+    w.s.tell(a, counts(a, newer))
+    std.test.assert_eq("newer counts", w.s.mentions(c1), 3)
+    w.s.unread_again(late)
+    std.test.assert_eq("newer counts, undone", w.s.chats[c1].chat.unread, newer)
+
+    let lost = w.s.issue(a, .ReadAll)
+    w.s.tell(a, counts(a, newer))
+    std.test.assert_eq("sent again", w.s.waits(c1), false)
+    let _ = w.s.apply(model.Envelope.answer(a, lost.id, .Problem(model.Problem { kind: .Unsupported, code: "x" })))
+    std.test.assert_eq("problem", w.s.chats[c1].chat.unread, newer)
+    std.test.assert_eq("sound", w.s.unsound(), "")
+}
