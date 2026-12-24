@@ -18,7 +18,7 @@
 
 ## Ctrl+K
 Um só campo para todas as contas das duas redes.
-- Vazio: a conversa anterior primeiro (Ctrl+K e Enter leva a ela), depois não lidas, depois recentes. Sem conversa anterior, a mais recente já lida fica no topo.
+- Vazio: a conversa anterior primeiro (Ctrl+K e Enter leva a ela), depois não lidas, depois recentes. Sem conversa anterior, até 5 recentes vêm antes das não lidas, a partir da mais nova já lida.
 - Busca pessoas, conversas, canais, mensagens, arquivos e ações (pausar, status, trocar conta, preferências).
 - Resultado local a cada tecla, no mesmo quadro. Resultado do servidor entra abaixo, sem mover a seleção.
 - Ranking: qualidade do match, frequência e recência de uso, não lidas. Ignora acentos, aceita iniciais e erro de digitação.

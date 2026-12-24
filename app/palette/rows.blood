@@ -161,29 +161,30 @@ fn section(head: Row, tab: Tab, hits: Vec<store.Hit>, all: u64, few: u64, mut ro
 }
 
 /// Nothing is typed: the chat before this one, so Ctrl+K and Enter goes back and forth, then what waits, then
-/// the last ones. With no chat before, the newest one without unread messages is first: Enter must not read
-/// what waits by accident.
+/// the last ones. With no chat before, a few of the last ones come first, from the newest without unread
+/// messages: Enter must not read what waits by accident.
 fn State.quiet(mut s: State, st: store.Store, c: bloody.base.Ctx, mut rows: Vec<Row>) {
     match s.tab {
         .All | .Messages | .Files => {
             let q = st.quick(.All, 60)
             let top = if q.back && q.pick < q.hits.len() { q.hits[q.pick].slot } else { store.NONE }
-            if top != store.NONE { rows.push(.Before); rows.push(.Chat(top)) }
-            else {
-                for i in q.unread..q.hits.len() { let h = q.hits[i]; if !st.waits(h.slot) && !st.chats[h.slot].chat.is_muted(st.now) { top = h.slot; break } }
-                if top != store.NONE { rows.push(.Recent); rows.push(.Chat(top)) }
-            }
-            let most: u64 = if s.all_unread { 60 } else { 6 }
+            let real = top != store.NONE
+            if real { rows.push(.Before); rows.push(.Chat(top)) }
+            else { for i in q.unread..q.hits.len() { let h = q.hits[i]; if !st.waits(h.slot) && !st.chats[h.slot].chat.is_muted(st.now) { top = h.slot; break } } }
             let wait: Vec<store.Hit> = []
             for i in 0..q.unread { if q.hits[i].slot != top { wait.push(q.hits[i]) } }
+            let rest: Vec<Row> = []
+            if !real && top != store.NONE { rest.push(.Chat(top)) }
+            let few: u64 = if !real && top != store.NONE && !wait.is_empty() { 5 } else { 20 }
+            for i in q.unread..q.hits.len() { if q.hits[i].slot != top && rest.len() < few { rest.push(row_of(q.hits[i])) } }
+            if !real && top != store.NONE { rows.push(.Recent); rows.append_copy(rest); rest = [] }
             if !wait.is_empty() {
+                let most: u64 = if s.all_unread { 60 } else { 6 }
                 rows.push(.Unread)
                 for i in 0..std.num.min(wait.len(), most) { rows.push(row_of(wait[i])) }
                 if wait.len() > most { rows.push(.AllUnread) }
             }
-            let rest: Vec<store.Hit> = []
-            for i in q.unread..q.hits.len() { if q.hits[i].slot != top && rest.len() < 20 { rest.push(q.hits[i]) } }
-            if !rest.is_empty() { rows.push(.Recent); for h in rest { rows.push(row_of(h)) } }
+            if !rest.is_empty() { rows.push(.Recent); rows.append_copy(rest) }
         }
         .People => {
             for a in st.accounts { if !a.gone && a.info.caps.contacts { if st.find_person(model.PersonKey.new(a.info.id, a.info.me)) is .Some(p) { if rows.is_empty() { rows.push(.You) }; rows.push(.Person(p)) } } }
