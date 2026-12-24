@@ -37,6 +37,8 @@ pub struct State {
     pub edit: str = ""
     was: model.Rich = model.Rich {}
     stash: Option<model.Rich> = .None
+    /// The keyboard was on the list of messages when the edit began.
+    back: bool = false
     pub also: bool = false
     pub files: Vec<Attached> = []
     file_at: u64 = 0
@@ -135,7 +137,7 @@ fn State.wake(mut s: State, c: Ctx) { s.pad.wake(c.ns) }
 pub fn reply(mut s: State, id: str, c: Ctx, mut out: Vec<Ask>) { s.reply = id.clone(); s.draft_at = c.ns + DRAFT_NS; s.focus(mut out) }
 
 pub fn edit(mut s: State, msg: str, text: model.Rich, c: Ctx, mut out: Vec<Ask>) {
-    if s.edit.is_empty() { s.stash = .Some(s.pad.ed.doc.clone()) }
+    if s.edit.is_empty() { s.back = !s.pad.focused; s.stash = .Some(s.pad.ed.doc.clone()) }
     s.edit = msg.clone()
     s.pad.ed.load(text)
     s.was = s.pad.ed.doc.clone()
@@ -150,12 +152,16 @@ pub fn insert(mut s: State, text: str, c: Ctx, mut out: Vec<Ask>) { s.pad.ed.ins
 fn State.focus(mut s: State, mut out: Vec<Ask>) { if s.pad.focused { return }
     if s.place is .Some(p) { out.push(.Focus(tag(p))) } }
 
-fn State.end_edit(mut s: State, c: Ctx) {
+fn State.end_edit(mut s: State, c: Ctx, mut out: Vec<Ask>) {
     s.edit = ""
     if std.mem.replace(mut s.stash, .None) is .Some(x) { s.pad.ed.load(x) } else { s.pad.ed.clear() }
     s.sug.shut()
     s.wake(c)
+    if s.back { out.push(.Focus(list_tag(c.place))) } else { s.focus(mut out) }
+    s.back = false
 }
+
+fn list_tag(p: model.Place) -> str { "list:${p.chat.account.n}:${p.chat.id}:${p.root}" }
 
 /// After each change of the text.
 fn State.changed(mut s: State, c: Ctx, mut out: Vec<Ask>) {
@@ -179,11 +185,13 @@ fn State.changed(mut s: State, c: Ctx, mut out: Vec<Ask>) {
 
 fn State.stop_telling(mut s: State, mut out: Vec<Ask>) { if s.quiet_at > 0 { out.push(.Typing(.Stopped)) }; s.quiet_at = 0; s.told_at = 0 }
 
+/// The first http address. Only the line that has one is read as a message.
 fn State.first_link(s: State) -> str {
-    if !s.pad.ed.doc.to_plain().contains(".") { return "" }
-    let r = slacktext.from_whatsapp(slacktext.to_whatsapp(s.pad.ed.doc).text, [])
-    let all = r.links()
-    if all.is_empty() { "" } else { all[0].clone() }
+    for p in s.pad.ed.doc.paras {
+        if !p.spans.any({ x => x.text.contains("://") }) { continue }
+        for u in slacktext.from_whatsapp(slacktext.to_whatsapp(model.Rich { paras: [p.clone()] }).text, []).links() { if u.starts_with("http") { return u.clone() } }
+    }
+    ""
 }
 fn State.card_url(s: State) -> str { match s.card { .None => "", .Offer(u) | .Loading(u) | .Refused(u) => u.clone(), .Ready(k) => k.url.clone() } }
 
@@ -241,7 +249,7 @@ pub fn on(mut s: State, move m: Msg, c: Ctx, b: Book, art: Art, mut out: Vec<Ask
         .SugPick(i) => { s.sug.hot = i; s.take(c, b, mut out); s.focus(mut out) }
         .SugRoll(x) => s.sug.roll.on(x, s.sug.rows.len().to_f32() * s.sug.row_h())
         .NoReply => { s.reply = ""; s.draft_at = c.ns + DRAFT_NS; s.focus(mut out) }
-        .NoEdit => { s.end_edit(c); s.focus(mut out) }
+        .NoEdit => { s.end_edit(c, mut out) }
         .LoadCard => if s.card is .Offer(u) { let url = u.clone(); out.push(.LinkPreview(url.clone())); s.card = .Loading(url); s.focus(mut out) }
         .NoCard => { s.card = .Refused(s.card_url()); s.focus(mut out) }
         .NoFile(i) => { s.drop_file(i, mut out); s.focus(mut out) }
@@ -295,7 +303,7 @@ fn State.key(mut s: State, k: ui.KeyIn, m: ui.Mods, c: Ctx, b: Book, mut out: Ve
     let empty = s.pad.ed.is_empty()
     match k {
         .Escape => {
-            if s.pick.open { s.pick.open = false } else if !s.edit.is_empty() { s.end_edit(c) } else if !s.files.is_empty() { while !s.files.is_empty() { s.drop_file(0, mut out) } } else if !s.reply.is_empty() { s.reply = ""; s.draft_at = c.ns + DRAFT_NS }
+            if s.pick.open { s.pick.open = false } else if !s.edit.is_empty() { s.end_edit(c, mut out) } else if !s.files.is_empty() { while !s.files.is_empty() { s.drop_file(0, mut out) } } else if !s.reply.is_empty() { s.reply = ""; s.draft_at = c.ns + DRAFT_NS }
             return true
         }
         .Enter => {
@@ -305,7 +313,7 @@ fn State.key(mut s: State, k: ui.KeyIn, m: ui.Mods, c: Ctx, b: Book, mut out: Ve
         }
         .Up => if (m.cmd || !m.shift) && empty && s.edit.is_empty() && s.files.is_empty() && !c.note {
             // Slack keeps plain Up for walking the messages.
-            if c.rich() && !m.cmd { out.push(.Focus("list:${c.place.chat.account.n}:${c.place.chat.id}:${c.place.root}")) } else { out.push(.EditLast) }
+            if c.rich() && !m.cmd { out.push(.Focus(list_tag(c.place))) } else { out.push(.EditLast) }
             return true
         }
         .Char { ch } => if (ch == 'u' || ch == 'U') && m.cmd && !m.shift && c.caps.attach && !c.note && s.edit.is_empty() { s.act(.Attach(if c.rich() { .Any } else { .Document }), c, b, mut out); return true }
@@ -436,7 +444,7 @@ pub fn attach(mut s: State, paths: Vec<str>, what: Choice, temp: bool, c: Ctx, m
         if s.files.any({ f => f.path == p }) { continue }
         if s.files.len() >= std.num.max(c.caps.max_files, 1).to_u64() { over = true; if temp { out.push(.Do(.Forget(p.clone()))) }; continue }
         s.file_n += 1
-        s.files.push(Attached { path: p.clone(), name: base_name(p), kind: if c.rich() { .Auto } else { kind_of(p, what) }, temp, n: s.file_n })
+        s.files.push(Attached { path: p.clone(), name: if temp { "image.${ext_of(p)}" } else { base_name(p) }, kind: if c.rich() { .Auto } else { kind_of(p, what) }, temp, n: s.file_n })
         if is_photo(p) { out.push(.Do(.Measure(p.clone()))) }
     }
     if s.files.len() > had { s.file_at = had }
@@ -468,8 +476,7 @@ fn State.send(mut s: State, c: Ctx, b: Book, when: Option<i64>, mut out: Vec<Ask
     if !s.edit.is_empty() {
         let msg = s.edit.clone()
         if s.pad.ed.is_blank() { out.push(.Delete { msg }) } else if text != s.was { out.push(.Edit { msg, text }) }
-        s.end_edit(c)
-        s.focus(mut out)
+        s.end_edit(c, mut out)
         return
     }
     if !s.ready(c) { return }
@@ -648,5 +655,5 @@ pub fn tick(mut s: State, c: Ctx, mut art: Art, mut out: Vec<Ask>) {
     if s.card_at > 0 && c.ns >= s.card_at { s.card_at = 0; let u = s.first_link(); if !u.is_empty() { s.card = .Offer(u) } }
     if s.rec is .Some(r) { if c.ns >= s.rec_told + 250000000 { let sec = (c.ns - r.from) / 5000000000; if sec != (s.rec_told - std.num.min(r.from, s.rec_told)) / 5000000000 && !r.ending { out.push(.Typing(.Recording)) }; s.rec_told = c.ns } }
     if s.ghost is .Some(g) { if c.ns >= g.until { s.ghost = .None } }
-    if s.films && c.ns >= s.film_at { art.clock = c.ns; s.film_at = c.ns + FILM_MS * 1000000 }
+    if s.films && c.ns >= s.film_at { art.clock = c.ns; s.pad.page.play(art); s.film_at = c.ns + FILM_MS * 1000000 }
 }

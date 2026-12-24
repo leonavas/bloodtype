@@ -605,7 +605,8 @@ pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>,
         let top = std.num.clamp(y - p.roll.to, 0.0, p.view)
         let _ = r.with_window(win) { mut w => let _ = w.set_ime_cursor(ui.ImeCursor.at(ui.Rect { x: at.x + x, y: at.y + top, w: 2.0, h }, 0, 0)) }
     }
-    s.films = art.any_film_in(s)
+    s.films = !c.t.reduced && art.any_film_in(s)
+    if s.films { s.pad.page.play(art); if s.film_at == 0 { s.film_at = c.ns } } else { s.film_at = 0 }
     if moved { r.invalidate(win) }
 }
 

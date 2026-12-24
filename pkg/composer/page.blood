@@ -119,6 +119,15 @@ fn Page.fit(mut p: Page, paras: Vec<model.Para>, w: f32, host: u64, rev: u64, t:
     p.h = y
 }
 
+/// The next picture of each film. The layout does not change with it.
+fn Page.play(mut p: Page, art: Art) {
+    for i in 0..p.lines.len() {
+        for k in 0..p.lines[i].para.spans.len() {
+            if p.lines[i].para.spans[k].atom is .Emoji(e) { if e.animated && k < p.lines[i].spans.len() { let id = art.emoji(e, EMOJI + 4.0); p.lines[i].spans[k].image = id } }
+        }
+    }
+}
+
 fn Page.at_y(p: Page, y: f32) -> u64 {
     let lo: u64 = 0
     let hi = p.lines.len()
