@@ -404,6 +404,7 @@ fn clock(sec: u64) -> str { let m = "${sec % 60}"; if m.len() < 2 { "${sec / 60}
 fn recorder(s: State, c: Ctx, h: f32, mut v: ui.View<Msg>) {
     let t: view kit.Theme = c.t
     let .Some(r) = s.rec else { return }
+    v.key(.Enter, ui.Mods {}, .RecSend)
     v.row("rec", ui.Box { h: .Fixed(h), gap: 10.0, align: .Center, pad: ui.Insets { left: 5.0, right: 5.0 } }) { mut v =>
         kit.icon_button(mut v, t, "bin", .Trash, kit.IconBtn { size: 36.0, icon: 19.0, round: c.round(), danger: true, tip: c.say("Discard", "Descartar"), side: .Above }, .RecDrop)
         v.canvas("dot", ui.Size { w: 12.0, h: 12.0 }) { mut g, tm =>
