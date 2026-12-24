@@ -204,7 +204,8 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
 fn State.jump(s: State, by: i64, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let _ = s
     let to = c.films.clip.at.to_i64() + by * 1000
-    out.push(.Film(.Seek(std.num.max(to, 0).to_u64())))
+    let end = std.num.max(c.films.clip.total.to_i64() - 300, 0)
+    out.push(.Film(.Seek(std.num.clamp(to, 0, end).to_u64())))
 }
 
 pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}

@@ -23,6 +23,7 @@ fn sound_of(f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx
 
 fn file_measure(f: model.File, e: Env) -> Extent {
     if is_picture(f) { let z = media_size(f, e); return Extent { w: z.w, h: z.h, over: true } }
+    if is_sound(f) && !e.lines { return Extent { w: std.num.min(e.w, VOICE_W), h: 54.0, end: .Some(150.0) } }
     Extent { w: std.num.min(e.w, if is_sound(f) { VOICE_W } else { 330.0 }) }
 }
 

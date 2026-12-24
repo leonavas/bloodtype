@@ -35,13 +35,21 @@ fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 fn dot<M>(mut v: ui.View<M>, key: str) { v.rect(key, ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) }
 
+/// Pictures of other sites load only when the setting says so; those of Slack always.
+fn may_load(p: model.Pic, c: bloody.base.Ctx) -> bool {
+    let .Remote(u) = p else { return true }
+    if c.set.link_images { return true }
+    let host = host_of(u)
+    host == "slack.com" || host.ends_with(".slack.com") || host.ends_with("slack-edge.com") || host.ends_with("slack-files.com")
+}
+
 /// One picture that fills a box: a small blur first, then the sharp one over it. True when something shows.
 fn picture_in<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, small: model.Pic, sharp: Option<str>, z: ui.Size, blur: bool) -> bool {
     let done = false
     let soft = ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }
     v.stack("pic", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) }) { mut v =>
         let full = if sharp is .Some(p) { c.pics.get(p, z.w, z.h) } else { ui.ImageId.none() }
-        if full.is_none() {
+        if full.is_none() && may_load(small, c) {
             if bloody.base.picture(st, a, small) is .Some(p) {
                 let sw = if blur { std.num.max(z.w / 8.0, 12.0) } else { z.w }
                 let sh = if blur { std.num.max(z.h / 8.0, 12.0) } else { z.h }
@@ -50,7 +58,7 @@ fn picture_in<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: mode
                 dot(mut v, "w")
                 kit.wish(mut v, p, sw, sh)
             } else if small is .Remote(url) { if st.fetch(a, url) is .Idle { dot(mut v, "r"); kit.wish_remote(mut v, a.n, url) } }
-        } else { v.stack("full", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(soft) }) { mut v => v.image("i", z, full) }; done = true }
+        } else if !full.is_none() { v.stack("full", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(soft) }) { mut v => v.image("i", z, full) }; done = true }
         if sharp is .Some(p) { dot(mut v, "wf"); kit.wish(mut v, p, z.w, z.h) }
     }
     done
@@ -178,7 +186,7 @@ pub fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, big: bool, c: bloody.base
     let t = c.t
     let l = c.l
     let clip: view bloody.film.Clip = c.films.clip
-    let near = v.hover_within(v.scope_id()) || !clip.playing
+    let near = big || v.hover_within(v.scope_id()) || !clip.playing
     let a = v.spring("bar", if near { 1.0 } else { 0.0 }, kit.ROUTINE)
     if a < 0.02 { return }
     v.col("bar", ui.Box { h: .Fill, justify: .End, style: v.style(ui.Style { opacity: a }) }) { mut v =>
@@ -194,6 +202,7 @@ pub fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, big: bool, c: bloody.base
                 }
                 over_button(mut v, t, "mute", if c.films.muted { .SpeakerSlash } else { .SpeakerHigh }, if c.films.muted { l.t("Sound on", "Ativar som") } else { l.t("Mute", "Silenciar") }, .Mute)
                 v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise: _ } => .Send(.Volume(if dy > 0.0 { -10 } else { 10 })), _ => .Pass } }
+                if big && w > 300.0 { let loud = c.films.volume; seek_line(mut v, t, "loud", 72.0, if c.films.muted { 0 } else { loud.to_u64() }, 100, WHITE) { p => .Volume((p * 100.0).to_i32() - loud) }; v.describe(0, "Volume") }
                 if !big { over_button(mut v, t, "big", .ArrowsOut, l.t("Open", "Abrir"), .Expand(id.clone())) }
             }
         }

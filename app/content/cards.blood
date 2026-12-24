@@ -48,6 +48,8 @@ fn line_of(b: model.Block, e: Env, l: bloody.base.Lang) -> (kit.Icon, str) {
         .Waiting => (.Clock, l.t("Waiting for this message. This may take a while.", "Aguardando mensagem. Isso pode levar um tempo."))
         .Huddle => (.Headphones, "Huddle")
         .System(x) => (.Info, x.text.clone())
+        .Unsupported("file_deleted") => (.File, l.t("This file was deleted", "Este arquivo foi apagado"))
+        .Unsupported("file_hidden_by_limit") => (.LockSimple, l.t("This file is older than the free plan of the workspace keeps", "Este arquivo é mais antigo do que o plano gratuito do workspace guarda"))
         _ => (.Info, if e.lines { l.t("This content can't be shown here", "Este conteúdo não pode ser mostrado aqui") } else { l.t("This message can't be shown here · see it on your phone", "Esta mensagem não pode ser mostrada aqui · veja no celular") })
     }
 }
