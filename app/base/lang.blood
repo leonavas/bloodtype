@@ -96,7 +96,7 @@ pub fn Now.short(n: Now, s: i64) -> str {
     if ago < 7 { return match n.l { .En => DAY_EN[d.weekday][0..3].clone(), .Pt => DAY3_PT[d.weekday].clone() } }
     n.date(d)
 }
-fn Now.date(n: Now, d: Civil) -> str {
+pub fn Now.date(n: Now, d: Civil) -> str {
     let y = n.this_year(d)
     match n.l {
         .En => if y { n.month_day(d, false, false) } else { "${n.month_day(d, false, false)}, ${d.year}" }

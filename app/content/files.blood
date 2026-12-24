@@ -105,7 +105,7 @@ pub fn extension(f: model.File) -> str {
 }
 
 /// WhatsApp says only "document": the name tells the rest.
-fn sort_of(f: model.File) -> model.FileKind {
+pub fn sort_of(f: model.File) -> model.FileKind {
     if f.kind != .Document { return f.kind }
     match extension(f) {
         "pdf" => .Pdf, "csv" | "tsv" | "xls" | "xlsx" | "ods" => .Sheet, "ppt" | "pptx" | "odp" | "key" => .Slides

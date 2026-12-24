@@ -174,11 +174,11 @@ fn sticker(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: blood
 }
 
 /// The controls of a video: over its lower edge, while the pointer is on it or it is paused.
-fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, always: bool, c: bloody.base.Ctx) {
+pub fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, big: bool, c: bloody.base.Ctx) {
     let t = c.t
     let l = c.l
     let clip: view bloody.film.Clip = c.films.clip
-    let near = always || v.hover_within(v.scope_id()) || !clip.playing
+    let near = v.hover_within(v.scope_id()) || !clip.playing
     let a = v.spring("bar", if near { 1.0 } else { 0.0 }, kit.ROUTINE)
     if a < 0.02 { return }
     v.col("bar", ui.Box { h: .Fill, justify: .End, style: v.style(ui.Style { opacity: a }) }) { mut v =>
@@ -194,11 +194,13 @@ fn video_bar(mut v: ui.View<Msg>, id: str, w: f32, always: bool, c: bloody.base.
                 }
                 over_button(mut v, t, "mute", if c.films.muted { .SpeakerSlash } else { .SpeakerHigh }, if c.films.muted { l.t("Sound on", "Ativar som") } else { l.t("Mute", "Silenciar") }, .Mute)
                 v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise: _ } => .Send(.Volume(if dy > 0.0 { -10 } else { 10 })), _ => .Pass } }
-                over_button(mut v, t, "big", .ArrowsOut, l.t("Open", "Abrir"), .Expand(id.clone()))
+                if !big { over_button(mut v, t, "big", .ArrowsOut, l.t("Open", "Abrir"), .Expand(id.clone())) }
             }
         }
     }
 }
+/// A picture that fills a square, for lists of media.
+pub fn thumb<M>(mut v: ui.View<M>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, small: model.Pic, sharp: Option<str>, side: f32) -> bool { picture_in(mut v, st, c, a, small, sharp, ui.Size { w: side, h: side }, false) }
 fn over_look(t: kit.Theme) -> ui.Style { ui.Style { radius: t.rad(7.0), hover_bg: .Some(WHITE.with_alpha(0.18)), pressed_bg: .Some(WHITE.with_alpha(0.28)), caret_ink: .Some(WHITE) } }
 pub fn over_button<M>(mut v: ui.View<M>, t: kit.Theme, key: str, i: kit.Icon, tip: str, move m: M) {
     v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(over_look(t)) }) { mut v => kit.icon(mut v, "i", i, 17.0, WHITE, .Fill) }

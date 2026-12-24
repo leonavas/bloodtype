@@ -63,6 +63,8 @@ pub enum Ask {
     Copy(str)
     /// The answer in a control of a message, kept until the app reads it.
     Pick { slot: u64, control: model.Control, pick: model.Pick }
+    /// The same as a click on a block of this message, such as play or save.
+    Block { slot: u64, msg: bloody.content.Msg }
     /// The one clip of the app: play, pause, seek. It stops the voice notes of the bridges.
     Film(bloody.film.Do)
     /// Saves files of an account to Downloads, with a card that follows each.

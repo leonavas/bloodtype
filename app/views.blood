@@ -18,7 +18,7 @@ pub struct Views {
     write: bloody.write.State
     reply: bloody.write.State
     blocks: bloody.content.State
-    files: bloody.files.State = bloody.files.State {}
+    files: bloody.files.State
     profile: bloody.profile.State = bloody.profile.State {}
     palette: bloody.palette.State
     dialogs: bloody.dialogs.State = bloody.dialogs.State {}
@@ -29,7 +29,7 @@ pub struct Views {
     bar: bloody.bar.State = bloody.bar.State {}
 }
 
-pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { blocks: bloody.content.State.new(), write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), palette: bloody.palette.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
+pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { blocks: bloody.content.State.new(), files: bloody.files.State.new(), write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), palette: bloody.palette.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
 
 /// Runs the message of a view. True asks the frame to fold or unfold the list.
 fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
@@ -48,7 +48,7 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
         .Viewer(m) => bloody.viewer.on(mut x.viewer, move m, st, c, mut out)
         .Login(m) => bloody.login.on(mut x.login, move m, st, c, mut out)
         .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, now, mut out)
-        .Files(m) => bloody.files.on(mut x.files, m, st, c, mut out)
+        .Files(m) => bloody.files.on(mut x.files, move m, now, st, c, mut out)
         .Blocks(m) => bloody.content.act(mut x.blocks, move m, st, c, mut out)
         .System(m) => bloody.system.on(mut x.system, m, st, c, mut out)
         .Bar(m) => bloody.bar.on(mut x.bar, m, st, c, mut out)

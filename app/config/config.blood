@@ -52,6 +52,8 @@ pub struct Settings {
     pub search_sort: str = "newest"
     /// Order of the channel browser: "az", "members" or "newest".
     pub browse_sort: str = "az"
+    /// Order of the files: "viewed", "updated", "created" or "name".
+    pub files_sort: str = "viewed"
 
     // The conversation
     pub doodle: bool = true
