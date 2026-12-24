@@ -19,39 +19,37 @@ pub fn layer<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks
     let lw = list_w(c)
     let bh = body_h(c)
     let wide = split(c)
-    v.stack("palette", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+    v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(t.scrim), fade_enter: true, fade_exit: true, transition: .Curve(kit.QUICK.enter) }) })
+    v.on_click(wrap(.Shut))
+    v.decorative()
+    v.col("mid", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: std.num.max(((c.h - h) * 0.42).floor(), 12.0) }, style: v.style(ui.Style { overlay: true, blocks_input: false, enter_dy: if t.reduced { 0.0 } else { -12.0 }, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
         v.scope("keys", { move m => wrap(move m) }) { mut v => keys(s, mut v) }
-        v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.scrim), fade_enter: true, fade_exit: true, transition: .Curve(kit.QUICK.enter) }) })
-        v.on_click(wrap(.Shut))
-        v.decorative()
-        v.col("mid", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: std.num.max(((c.h - h) * 0.42).floor(), 12.0) } }) { mut v =>
-            let look = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: 16.0, clip_children: true, shadow_blur: 56.0, shadow_dy: 20.0, shadow_alpha: if t.dark { 0.55 } else { 0.28 }, fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -10.0 }, transition: .Curve(kit.ROUTINE.exit) })
-            v.col("card", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
-                v.describe_dialog()
-                v.scope("top", { move m => wrap(move m) }) { mut v => field(s, c, w, mut v); tabs(s, c, mut v) }
-                v.row("body", ui.Box { h: .Fixed(bh) }) { mut v =>
-                    if wide || !s.writing { v.scope("list", { move m => wrap(move m) }) { mut v => v.stack("l", ui.Box { w: .Fixed(lw), h: .Fill }) { mut v => list(s, st, c, lw, bh, now, mut v) } } }
-                    if wide { kit.rule_v(mut v, t, "r") }
-                    if wide || s.writing {
-                        let pw = if wide { w - lw - 3.0 } else { w - 2.0 }
-                        v.col("pre", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v =>
-                            if s.target(st) is .Some(i) {
-                                v.scope("head", { move m => wrap(move m) }) { mut v => pre_head(s, st, c, i, pw, mut v) }
-                                let key = st.chats[i].chat.key.id.clone()
-                                v.stack("log-$i-$key", ui.Box { h: .Fill, pad: ui.Insets { bottom: 6.0 }, style: v.style(ui.Style { clip_children: true, fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
-                                    let empty = if s.pre.line is .Some(x) { st.rows(x).is_empty() } else { true }
-                                    if s.alone { v.scope("one", { move m => wrap(move m) }) { mut v => alone(s, st, c, pw, mut v) } }
-                                    else if empty && s.looked { v.col("no", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => kit.text(mut v, t, "s", c.l.t("No messages here yet", "Ainda não há mensagens aqui"), kit.Txt { size: .Small, color: .Some(t.soft) }) } }
-                                    else if empty { bloody.chat.waiting(t, mut v) }
-                                    else { bloody.chat.timeline(s.pre, st, c, blocks, now, pw, mut v, { move m => wrap(.Feed(move m)) }) }
-                                }
-                                if s.can_reply(st) { v.scope("write", { move m => wrap(move m) }) { mut v => composer(s, st, c, pw, mut v) } }
-                            } else { v.scope("what", { move m => wrap(move m) }) { mut v => what_it_is(s, st, c, pw, bh, mut v) } }
-                        }
+        let look = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: 16.0, clip_children: true, shadow_blur: 56.0, shadow_dy: 20.0, shadow_alpha: if t.dark { 0.55 } else { 0.28 } })
+        v.col("card", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
+            v.describe_dialog()
+            v.scope("top", { move m => wrap(move m) }) { mut v => field(s, c, w, mut v); tabs(s, c, mut v) }
+            v.row("body", ui.Box { h: .Fixed(bh) }) { mut v =>
+                if wide || !s.writing { v.scope("list", { move m => wrap(move m) }) { mut v => v.stack("l", ui.Box { w: .Fixed(lw), h: .Fill }) { mut v => list(s, st, c, lw, bh, now, mut v) } } }
+                if wide { kit.rule_v(mut v, t, "r") }
+                if wide || s.writing {
+                    let pw = if wide { w - lw - 3.0 } else { w - 2.0 }
+                    v.col("pre", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v =>
+                        if s.target(st) is .Some(i) {
+                            v.scope("head", { move m => wrap(move m) }) { mut v => pre_head(s, st, c, i, pw, mut v) }
+                            let key = st.chats[i].chat.key.id.clone()
+                            v.stack("log-$i-$key", ui.Box { h: .Fill, pad: ui.Insets { bottom: 6.0 }, style: v.style(ui.Style { clip_children: true, fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+                                let empty = if s.pre.line is .Some(x) { st.rows(x).is_empty() } else { true }
+                                if s.alone { v.scope("one", { move m => wrap(move m) }) { mut v => alone(s, st, c, pw, mut v) } }
+                                else if empty && s.looked { v.col("no", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => kit.text(mut v, t, "s", c.l.t("No messages here yet", "Ainda não há mensagens aqui"), kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+                                else if empty { bloody.chat.waiting(t, mut v) }
+                                else { bloody.chat.timeline(s.pre, st, c, blocks, now, pw, mut v, { move m => wrap(.Feed(move m)) }) }
+                            }
+                            if s.can_reply(st) { v.scope("write", { move m => wrap(move m) }) { mut v => composer(s, st, c, pw, mut v) } }
+                        } else { v.scope("what", { move m => wrap(move m) }) { mut v => what_it_is(s, st, c, pw, bh, mut v) } }
                     }
                 }
-                v.scope("foot", { move m => wrap(move m) }) { mut v => foot(s, st, c, mut v) }
             }
+            v.scope("foot", { move m => wrap(move m) }) { mut v => foot(s, st, c, mut v) }
         }
     }
 }
@@ -210,7 +208,7 @@ fn list(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, h: f32, now: u64,
         v.col(id, ui.Box { h: .Fixed(s.height(r)), pad: ui.Insets { left: 8.0, right: 8.0, top: 1.0, bottom: 1.0 }, style: v.style(if fresh && r is .Msg(_, _) | .File(_, _) { ui.Style { fade_enter: true, transition: .Curve(kit.ROUTINE.enter) } } else { ui.Style {} }) }) { mut v =>
             if !r.can() { quiet_row(s, st, c, r, w - 16.0, mut v) }
             else {
-                v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 }, style: v.style(ui.Style { hover_bg: .Some(if on { t.sel } else { t.ink.with_alpha(0.045) }), pressed_bg: .Some(if on { t.sel } else { t.press }), bg: if on { .Some(t.sel) } else { .None }, radius: 10.0, caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 }, style: v.style(ui.Style { hover_bg: .Some(if on { t.sel } else { ui.Color.mix_srgb(t.raise, t.ink, 0.04) }), pressed_bg: .Some(if on { t.sel } else { t.press }), bg: if on { .Some(t.sel) } else { .None }, radius: 10.0, caret_ink: .Some(t.accent) }) }) { mut v =>
                     v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, name_of(s, st, c, r))
                     full_row(s, st, c, r, ground, w - 38.0, mut v)
                 }
@@ -475,14 +473,14 @@ fn found_message(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, i: u64, 
         let text = m.plain.replace("\n", " ")
         if text.is_empty() { text = l.t("Attachment", "Anexo") }
         let hits = store.highlight(text, q)
-        if !hits.is_empty() && hits[0].1.to_u64() + 6 > s.cols * 2 {
+        if !hits.is_empty() && hits[0].1.to_u64() + 6 > s.cols * 3 {
             let from = text.floor_char_boundary(hits[0].0.to_u64() - 24)
             while from < hits[0].0.to_u64() && text.byte(from - 1) != 32 { from += 1 }
             text = "…${text[from..text.len()]}"
             hits = store.highlight(text, q)
         }
         let spans: Vec<rich.Span> = [rich.Span { text, font: kit.font(.Body), color: t.ink }]
-        let r = rich.layout(mut v, spans, tw, 18.0, 2)
+        let r = rich.layout(mut v, spans, tw, 18.0, 3)
         v.stack("x", ui.Box { w: .Fixed(tw), h: .Fixed(r.h) }) { mut v =>
             for (x, y) in hits { for f in r.frags {
                 let from = std.num.max(x, f.from)

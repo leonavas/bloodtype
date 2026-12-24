@@ -23,7 +23,7 @@ fn State.height(s: State, r: Row) -> f32 {
         .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You | .Pick => 32.0
         .Chat(_) | .Person(_) | .Number(_) => 50.0
         .Act(_) | .Value(_) => 42.0
-        .Msg(l, i) => if s.hit(l, i).plain.len() > s.cols { 76.0 } else { 58.0 }
+        .Msg(l, i) => { let n = s.hit(l, i).plain.len(); if n > s.cols * 2 { 94.0 } else if n > s.cols { 76.0 } else { 58.0 } }
         .File(_, _) => 54.0
         .More(_) | .AllUnread => 34.0
         .Wait => 126.0
