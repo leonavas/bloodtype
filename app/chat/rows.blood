@@ -8,12 +8,21 @@ fn row(x: Row, mut v: ui.View<Msg>) {
     let t = c.t
     let m = x.st.message(x.r.msg)
     if x.first { v.spacer("lead", .Fill, .Fixed(12.0)) }
-    if x.r.day { day(c, m.at / 1000000, mut v) }
+    if x.r.day && !x.thread { day(c, m.at / 1000000, mut v) }
     if x.r.fresh { fresh_line(c, mut v) }
     let enter = v.style(ui.Style { bg: if x.lit { .Some(t.accent.with_alpha(0.16)) } else if x.picked { .Some(t.sel) } else { .None }, fade_enter: x.fresh, enter_dy: if x.fresh && !t.reduced { 14.0 } else { 0.0 }, transition: .Curve(kit.REFLOW.enter) })
     v.col("in", ui.Box { style: enter }) { mut v =>
         if x.r.kind == .Moves || m.kind.is_notice() { notice(x, m, mut v) }
         else { match x.st.caps(m.key.chat.account).layout { .Bubbles => bubble(x, m, mut v), .Lines => flat(x, m, mut v) } }
+    }
+    if x.thread { if x.st.timeline(x.line).root == m.key.id { if m.replies is .Some(r) { if r.count > 0 { replies_line(c, r.count.to_u64(), mut v) } } } }
+}
+
+/// Between the message a thread is about and what others said.
+fn replies_line(c: bloody.base.Ctx, n: u64, mut v: ui.View<Msg>) {
+    v.row("count", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+        kit.text(mut v, c.t, "n", c.l.n(n, "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.soft) })
+        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c.t.line) }) })
     }
 }
 

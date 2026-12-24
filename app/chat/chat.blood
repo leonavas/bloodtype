@@ -187,24 +187,26 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     let .Some(i) = st.find_chat(p.chat) else { return }
     let writing = bloody.base.typing(st, i, p.root, c.l)
     v.col("top", ui.Box { h: .Fill }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 12.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
-            if s.me == .Chat {
-                v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v =>
-                    kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 34.0), kit.Portrait { size: 34.0, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), wrap(.Profile))
+        if s.me != .Thread {
+            v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 12.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+                if s.me == .Chat {
+                    v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v =>
+                        kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 34.0), kit.Portrait { size: 34.0, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), wrap(.Profile))
+                    }
+                    if !pane { v.shared("face-$i") }
                 }
-                if !pane { v.shared("face-$i") }
+                v.col("n", ui.Box { w: .Fill }) { mut v =>
+                    kit.text(mut v, t, "n", if s.me == .Thread { c.l.t("Thread", "Thread") } else { bloody.base.title(st, i) }, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                    kit.text(mut v, t, "s", if s.me == .Thread { bloody.base.title(st, i) } else if writing.is_empty() { subtitle(st, i, c.l) } else { writing }, kit.Txt { size: .Small, color: .Some(if writing.is_empty() || s.me == .Thread { t.soft } else { t.accent_ink }), w: .Fill })
+                }
+                if s.me == .Thread { kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, wrap(.Close)) }
+                else {
+                    kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, wrap(.Search))
+                    kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Ctrl+I" }, wrap(.Profile))
+                }
             }
-            v.col("n", ui.Box { w: .Fill }) { mut v =>
-                kit.text(mut v, t, "n", if s.me == .Thread { c.l.t("Thread", "Thread") } else { bloody.base.title(st, i) }, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
-                kit.text(mut v, t, "s", if s.me == .Thread { bloody.base.title(st, i) } else if writing.is_empty() { subtitle(st, i, c.l) } else { writing }, kit.Txt { size: .Small, color: .Some(if writing.is_empty() || s.me == .Thread { t.soft } else { t.accent_ink }), w: .Fill })
-            }
-            if s.me == .Thread { kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, wrap(.Close)) }
-            else {
-                kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, wrap(.Search))
-                kit.icon_button(mut v, t, "i", .Info, kit.IconBtn { active: pane, tip: c.l.t("Details", "Detalhes"), keys: "Ctrl+I" }, wrap(.Profile))
-            }
+            kit.rule(mut v, t, "l")
         }
-        kit.rule(mut v, t, "l")
         v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             timeline(s, st, c, blocks, now, w, mut v, { move m => wrap(move m) })
         }
