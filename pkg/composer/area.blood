@@ -1,0 +1,145 @@
+/// A text area for forms: the box of the composer with words only, in the look of `kit.field`. The host keeps an
+/// `Area`, draws it with `area`, gives its messages to `Area.on` and calls `Area.settle` once after each `Runner.next`.
+namespace composer
+
+const AIR: f32 = 9.0
+
+pub struct Area {
+    pad: Pad
+    art: Art
+    host: u64 = 0
+    w: f32 = 0.0
+    at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// Most characters; 0 is no limit.
+    pub most: u64 = 0
+    /// Enter sends and Shift+Enter breaks the line. Off: Enter breaks the line and Ctrl+Enter sends.
+    pub enter_sends: bool = false
+    pub h: f32 = 84.0
+    /// Grows with the words up to this height; under `h` it stays at `h`.
+    pub grow: f32 = 0.0
+}
+
+pub struct AreaSpec {
+    /// Name for `Ask.Focus` and `kit.find`. `Area.settle` needs the same.
+    pub tag: str
+    pub placeholder: str = ""
+    pub label: str = ""
+    pub hint: str = ""
+    pub error: str = ""
+    pub disabled: bool = false
+}
+
+/// Height for words, and the height where they start to scroll.
+fn Area.high(a: Area) -> (f32, f32) {
+    let low = std.num.max(a.h - AIR * 2.0, LINE)
+    let most = std.num.max(a.grow - AIR * 2.0, low)
+    (std.num.clamp(a.pad.page.h, low, most), most)
+}
+
+pub fn Area.new(most: u64 = 0, enter_sends: bool = false) -> Area {
+    let pad = Pad.new(.WhatsApp)
+    pad.ed.plain = true
+    Area { pad, art: Art.new(), most, enter_sends }
+}
+
+pub fn Area.text(a: Area) -> str { a.pad.ed.doc.to_plain() }
+pub fn Area.focused(a: Area) -> bool { a.pad.focused }
+
+/// Puts other words, with the caret at the end and nothing to undo.
+pub fn Area.set(mut a: Area, text: str) {
+    a.pad.ed.clear()
+    a.pad.roll.to = 0.0
+    a.put(text)
+    let doc = a.pad.ed.doc.clone()
+    a.pad.ed.load(doc)
+}
+
+fn letters(s: str) -> u64 { let n: u64 = 0; for _ in s.chars() { n += 1 }; n }
+
+fn Area.put(mut a: Area, text: str) {
+    if a.most == 0 { a.pad.ed.insert_text(text, 0); return }
+    let have = letters(a.text()) - letters(a.pad.ed.selected_text())
+    let left = if have >= a.most { 0 } else { a.most - have }
+    let end: u64 = 0
+    while end < text.len() && left > 0 { end += std.text.scalar_len(text.byte(end)); left -= 1 }
+    if end > 0 { a.pad.ed.insert_text(text[0..end], 0) }
+}
+
+/// True when the user sends: Enter or Ctrl+Enter.
+pub fn Area.on(mut a: Area, move m: PadMsg) -> bool needs { ui.WindowHost } {
+    let ns = ui.WindowHost.now_ns()
+    let now = (ns / 1000).to_i64()
+    if m is .Key { key, mods } {
+        if key == .Enter && a.pad.preedit.is_empty() && (mods.cmd || (a.enter_sends && !mods.shift)) { return true }
+        if key == .Enter || key == .Space { if a.most > 0 && !a.pad.ed.has_selection() && letters(a.text()) >= a.most { return false } }
+        a.pad.wake(ns)
+        a.pad.key(key, mods, now, a.host, slacktext.Names.new())
+        return false
+    }
+    if m is .Text(s) { if a.most > 0 { a.pad.goal = .None; a.pad.preedit = ""; a.pad.wake(ns); a.put(s); return false } }
+    a.pad.on(move m, now, ns, a.host)
+    false
+}
+
+/// When the caret blinks next; 0 is never.
+pub fn Area.due(a: Area) -> u64 { a.pad.due() }
+
+/// Layout, clipboard, caret and input method. Not while the area is not drawn.
+pub fn Area.settle<W: std.Copy + std.Eq, M>(mut a: Area, mut r: ui.app.Runner<W, M>, win: W, t: kit.Theme, tag: str) needs { ui.WindowHost } {
+    a.host = r.window_handle(win)
+    let moved = false
+    let lit = a.pad.lit
+    a.pad.tick(ui.WindowHost.now_ns())
+    if lit != a.pad.lit { moved = true }
+    if kit.find(mut r, win, tag) is .Some(f) { if f.rect != a.at { a.at = f.rect; moved = true } }
+    if a.at.w < 1.0 { return }
+    if a.pad.copy is .Some(x) { let _ = r.with_window(win) { mut w => let _ = w.clipboard_write(x) }; a.pad.copy = .None }
+    if a.pad.paste {
+        a.pad.paste = false
+        let text = ""
+        let _ = r.with_window(win) { mut w => text = w.clipboard_read() ?? "" }
+        a.put(text)
+        moved = true
+    }
+    let was = a.pad.page.h
+    let (_, most) = a.high()
+    a.pad.settle(a.at.w, most, a.host, t, a.art)
+    if a.pad.page.h != was { moved = true }
+    if a.pad.focused {
+        let (x, y, h) = a.pad.caret(a.host)
+        let top = std.num.clamp(y - a.pad.roll.to, 0.0, most)
+        let (ox, oy) = (a.at.x, a.at.y)
+        let _ = r.with_window(win) { mut w => let _ = w.set_ime_cursor(ui.ImeCursor.at(ui.Rect { x: ox + x, y: oy + top, w: 2.0, h }, 0, 0)) }
+    }
+    if moved { r.invalidate(win) }
+}
+
+pub fn area<Msg>(mut v: ui.View<Msg>, t: kit.Theme, key: str, a: Area, x: AreaSpec, send: |move PadMsg| -> Msg) {
+    let bad = !x.error.is_empty()
+    let (h, _) = a.high()
+    v.col(key, ui.Box { gap: 6.0, h: .Hug }) { mut v =>
+        if !x.label.is_empty() { kit.text(mut v, t, "label", x.label, kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft), w: .Fill }) }
+        let line = if bad { t.red } else if a.pad.focused { t.accent } else { t.line }
+        v.col("box", ui.Box { h: .Fixed(h + AIR * 2.0), pad: ui.Insets { left: 12.0, right: 8.0, top: AIR, bottom: AIR }, style: v.style(ui.Style {
+            bg: .Some(t.well), radius: t.rad(kit.R), border_w: 1.0, border: .Some(line), hover_border: .Some(if a.pad.focused || bad { line } else { t.line_strong }), opacity: if x.disabled { 0.45 } else { 1.0 }
+        }) }) { mut v =>
+            if x.disabled {
+                v.describe(ui.DISABLED, x.placeholder)
+                v.col("still", ui.Box { h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v => kit.para(mut v, t, "s", a.text(), kit.Txt { w: .Fill }) }
+            } else {
+                pad_box(mut v, t, "pad", a.pad, PadLook { tag: x.tag.clone(), hint: x.placeholder.clone(), min: h, max: h }, h, Wants { sug: false, esc: false, attach: false }, send)
+            }
+        }
+        if bad {
+            v.row("err", ui.Box { gap: 5.0, align: .Center, h: .Hug }) { mut v =>
+                kit.icon(mut v, "i", .WarningCircle, 14.0, t.red_ink, .Fill)
+                kit.para(mut v, t, "s", x.error, kit.Txt { size: .Small, color: .Some(t.red_ink) })
+            }
+        } else if !x.hint.is_empty() || a.most > 0 {
+            v.row("foot", ui.Box { gap: 8.0, h: .Hug }) { mut v =>
+                v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v => if !x.hint.is_empty() { kit.para(mut v, t, "hint", x.hint, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+                if a.most > 0 { kit.text(mut v, t, "n", "${letters(a.text())}/${a.most}", kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            }
+        }
+    }
+}
