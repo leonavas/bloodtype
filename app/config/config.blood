@@ -48,6 +48,9 @@ pub struct Settings {
     // Pages and search
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// Activity and the direct messages show only what waits.
+    pub activity_unread: bool = false
+    pub dms_unread: bool = false
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "newest"
     /// Order of the channel browser: "az", "members" or "newest".

@@ -1,0 +1,311 @@
+/// The lists that belong to a chat: search, media, starred, pinned, and who saw a message.
+namespace bloody.profile
+
+fn State.field_words(s: State, x: Show, st: store.Store, l: bloody.base.Lang) -> str {
+    if s.adding { return l.t("Find people", "Buscar pessoas") }
+    match x { .Search { .. } => { let _ = st.rev; l.t("Search messages", "Buscar mensagens") }, _ => "" }
+}
+
+/// Finds the messages of this chat in the open list: an account can keep one list for all its chats.
+fn State.pick_list(mut s: State, x: Show, st: store.Store) {
+    s.list = []
+    s.pics = []
+    let .Some(k) = s.kind(st) else { return }
+    let .Some(f) = st.feed(k.0, k.1) else { return }
+    let chat = subject(x, st).chat
+    for i in 0..f.items.len() {
+        if f.items[i].entry is .Message { msg, .. } {
+            if msg.key.chat.id != chat { continue }
+            s.list.push(i)
+            for j in 0..msg.body.len() { if msg.body[j] is .File(y) { if y.kind is .Image | .Video | .Gif | .VideoNote { s.pics.push((i, j)) } } }
+        }
+    }
+}
+fn State.entry(s: State, st: store.Store, i: u64) -> Option<model.Message> {
+    let .Some(k) = s.kind(st) else { return .None }
+    let .Some(f) = st.feed(k.0, k.1) else { return .None }
+    if i < f.items.len() { if f.items[i].entry is .Message { msg, .. } { return .Some(msg.clone()) } }
+    .None
+}
+
+fn State.list_parts(s: State, x: Show, st: store.Store) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let n = s.list.len()
+    match x {
+        .Media(_) => match s.media {
+            0 => { let many = s.pics.len(); let k: u64 = 0; while k * 3 < many { out.push(.Tiles(k)); k += 1 } }
+            1 => for i in 0..n { out.push(.Doc(i)) }
+            _ => for i in 0..n { out.push(.Url(i)) }
+        }
+        .Starred(_) => for i in 0..n { out.push(.Star(i)) }
+        _ => for i in 0..n { out.push(.Pin(i)) }
+    }
+    if s.kind(st) is .Some(k) { if st.feed(k.0, k.1) is .Some(f) { if !f.next.is_empty() && f.problem.is_none() && !out.is_empty() { out.push(.More) } } }
+    out
+}
+
+/// Words, or the wait, while a list has no rows.
+fn State.nothing(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let wait = s.wait
+    let bad = s.bad.clone()
+    if s.kind(st) is .Some(k) { if st.feed(k.0, k.1) is .Some(f) { if f.problem is .Some(p) { bad = .Some(p.clone()) } else { wait = !f.loaded } } else { wait = true } }
+    if bad is .Some(p) { kit.empty(mut v, t, "bad", .CloudSlash, l.t("It did not load", "Não carregou"), bloody.base.problem(l, p)) { mut v => kit.button(mut v, t, "again", l.t("Try again", "Tentar de novo"), kit.Btn { icon: .Some(.ArrowClockwise) }, .Again) }; return }
+    let name = name_of(st, subject(x, st))
+    if wait {
+        if x is .Media(_) && s.media == 0 { v.row("w", ui.Box { gap: 3.0, pad: ui.Insets.all(3.0) }) { mut v => for i in 0..3u64 { v.col_ix(i, ui.Box { w: .Fill }) { mut v => kit.skeleton(mut v, t, "s", (s.roll_w(c) - 12.0) / 3.0, (s.roll_w(c) - 12.0) / 3.0, 4.0) } } } }
+        else { v.col("w", ui.Box { gap: 18.0, pad: ui.Insets.all(SIDE) }) { mut v => for i in 0..4u64 { v.col_ix(i, ui.Box { gap: 8.0 }) { mut v => kit.skeleton(mut v, t, "a", 120.0, 10.0); kit.skeleton(mut v, t, "b", 230.0 - 24.0 * i.to_f32(), 11.0) } } } }
+        return
+    }
+    let (i, a, b) = match x {
+        .Search { .. } => if s.asked.is_empty() { (kit.Icon.MagnifyingGlass, l.t("Search messages with $name", "Busque mensagens com $name"), l.t("Type a word or a part of a sentence.", "Digite uma palavra ou parte de uma frase.")) } else { (kit.Icon.MagnifyingGlass, l.t("No messages found", "Nenhuma mensagem encontrada"), l.t("Try fewer or other words.", "Tente menos palavras, ou outras.")) }
+        .Media(_) => match s.media { 0 => (kit.Icon.ImagesSquare, l.t("No media", "Nenhuma mídia"), l.t("Photos and videos of this chat show up here.", "Fotos e vídeos desta conversa aparecem aqui.")), 1 => (kit.Icon.File, l.t("No documents", "Nenhum documento"), l.t("Files of this chat show up here.", "Arquivos desta conversa aparecem aqui.")), _ => (kit.Icon.Link, l.t("No links", "Nenhum link"), l.t("Links of this chat show up here.", "Links desta conversa aparecem aqui.")) }
+        .Starred(_) => (kit.Icon.Star, l.t("No starred messages", "Nenhuma mensagem favorita"), l.t("Star a message of this chat to find it here.", "Favorite uma mensagem desta conversa para achá-la aqui."))
+        .Pinned(_) => (kit.Icon.PushPin, l.t("No pinned messages", "Nenhuma mensagem fixada"), l.t("Pin what everyone needs to find again.", "Fixe o que todo mundo precisa achar de novo."))
+        _ => (kit.Icon.Info, l.t("Nothing here", "Nada aqui"), "")
+    }
+    kit.empty(mut v, t, "none-${s.media}", i, a, b) { mut _v => }
+}
+
+fn State.hit(s: State, i: u64, k: u64, x: Subject, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let m = s.hits[i]
+    let crowd = x.crowd()
+    let who = if m.mine { c.l.t("You", "Você") } else { st.author_name(m) }
+    v.col("hit", ui.Box { pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
+        v.row("r", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 9.0, bottom: 10.0 }, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 9.0, bottom: 10.0 }, ..kit.row_style(t, false, s.mark == k) }) }) { mut v =>
+            if crowd { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 32.0), kit.Portrait { size: 32.0 }, c.l.t("Open profile", "Abrir perfil"), .Who(m.author.id.clone())) }
+            v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.row("a", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    kit.text(mut v, t, "n", who, kit.Txt { size: .Small, weight: .Semi, w: .Fill })
+                    kit.text(mut v, t, "t", c.now.at(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                }
+                let spans = bloody.pages.brief(m, st, c, .Body, t.ink)
+                spans.spans = found(spans.spans, s.asked, t)
+                bloody.pages.lines(mut v, "l", spans, w - 40.0 - (if crowd { 44.0 } else { 0.0 }), .Body, 2)
+            }
+        }
+        v.on_click(.To(m.key.clone()))
+    }
+}
+
+/// The words that were searched stand out.
+fn found(spans: Vec<rich.Span>, q: str, t: kit.Theme) -> Vec<rich.Span> {
+    let out: Vec<rich.Span> = []
+    for s in spans {
+        let at: u64 = 0
+        for (a, b) in store.highlight(s.text, q) {
+            let (from, to) = (a.to_u64(), b.to_u64())
+            if from < at || to > s.text.len() || s.atom { continue }
+            if from > at { let x = s.clone(); x.text = s.text[at..from].clone(); out.push(x) }
+            let y = s.clone()
+            y.text = s.text[from..to].clone()
+            y.font = kit.font(.Body, .Bold)
+            y.color = t.accent_ink
+            out.push(y)
+            at = to
+        }
+        if at < s.text.len() || s.atom { let z = s.clone(); if at > 0 { z.text = s.text[at..s.text.len()].clone() }; out.push(z) }
+    }
+    out
+}
+
+fn State.tiles(s: State, row: u64, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let z = std.f32.floor((w - 12.0) / 3.0)
+    v.row("tiles", ui.Box { gap: 3.0, pad: ui.Insets { left: 3.0, right: 3.0, top: 3.0 } }) { mut v =>
+        for i in row * 3..std.num.min(row * 3 + 3, s.pics.len()) {
+            let .Some(m) = s.entry(st, s.pics[i].0) else { continue }
+            let .File(f) = m.body[s.pics[i].1] else { continue }
+            let film = f.kind is .Video | .VideoNote | .Gif
+            v.stack_ix(i, ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(4.0), clip_children: true, hover_opacity: .Some(0.86), caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.describe(0, if film { c.l.t("Video", "Vídeo") } else { c.l.t("Photo", "Foto") })
+                tile_picture(mut v, st, c, m.key.chat.account, f, z)
+                if film { v.row("over", ui.Box { h: .Fill, align: .End, pad: ui.Insets.all(6.0) }) { mut v => v.row("b", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 1.0).with_alpha(0.62)), radius: t.pill(20.0) }) }) { mut v => kit.icon(mut v, "i", .Play, 11.0, ui.Color.srgb(255, 255, 255, 1.0), .Fill); if f.millis > 0 { kit.text(mut v, t, "t", "${f.millis / 60000}:${two(((f.millis / 1000) % 60).to_u32())}", kit.Txt { size: .Tiny, color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }) } } } }
+            }
+            v.on_click(.Look { msg: m.key.clone(), file: f.id.clone() })
+        }
+    }
+}
+fn tile_picture(mut v: ui.View<Msg>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, f: model.File, z: f32) {
+    let path = ""
+    if f.kind == .Image { if st.fetch(a, f.id) is .Ready(p) { path = p.clone() } }
+    if path.is_empty() { for pic in [f.thumb.clone(), f.poster.clone()] { if path.is_empty() { if bloody.base.picture(st, a, pic) is .Some(p) { path = p } } } }
+    if path.is_empty() {
+        v.row("none", ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", if f.kind == .Image { .Image } else { .VideoCamera }, 26.0, c.t.soft) }
+        for pic in [f.thumb.clone(), f.poster.clone()] { if pic is .Remote(u) { if st.fetch(a, u) is .Idle { kit.wish_remote(mut v, a.n, u); return } } }
+        return
+    }
+    let img = c.pics.get(path, z, z)
+    if img.is_none() { v.rect("wait", ui.Box { w: .Fixed(z), h: .Fixed(z) }) } else { v.stack("ph", ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { fade_enter: true }) }) { mut v => v.image("img", ui.Size { w: z, h: z }, img) } }
+    kit.wish(mut v, path, z, z)
+}
+
+fn State.doc(s: State, i: u64, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    if i >= s.list.len() { return }
+    let .Some(m) = s.entry(st, s.list[i]) else { return }
+    for j in 0..m.body.len() { if m.body[j] is .File(f) {
+        let kind = if f.type_label.is_empty() { let p = f.name.split("."); if p.len() > 1 { std.text.upper(p[p.len() - 1]) } else { c.l.t("File", "Arquivo") } } else { f.type_label.clone() }
+        v.col_ix(j, ui.Box { pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
+            v.row("r", ui.Box { h: .Fixed(60.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(kit.row_style(t, false)) }) { mut v =>
+                v.row("i", ui.Box { w: .Fixed(38.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(6.0) }) }) { mut v => kit.icon(mut v, "i", if kind == "PDF" { .FilePdf } else { .File }, 22.0, t.soft) }
+                v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    kit.text(mut v, t, "n", if f.title.is_empty() { f.name } else { f.title }, kit.Txt { weight: .Medium, w: .Fill })
+                    kit.text(mut v, t, "l", "$kind · ${bloody.base.size(f.size, c.l)} · ${c.now.short(m.at / 1000000)}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                }
+            }
+            v.on_click(.Look { msg: m.key.clone(), file: f.id.clone() })
+            kit.tip(mut v, f.name, .Above)
+        }
+    } }
+}
+
+fn State.url(s: State, i: u64, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    if i >= s.list.len() { return }
+    let .Some(m) = s.entry(st, s.list[i]) else { return }
+    let url = ""
+    let name = ""
+    for b in m.body { match b { .Link(k) => { url = k.url.clone(); name = k.title.clone() }, .Text(r) => if url.is_empty() { let u = r.links(); if !u.is_empty() { url = u[0].clone() } }, _ => {} } }
+    if url.is_empty() { for word in m.plain.replace("\n", " ").split(" ") { if url.is_empty() && word.starts_with("http") { url = word.clone() } } }
+    let said = ""
+    for b in m.body { if b is .Text(r) { said = r.to_plain().replace("\n", " ").replace(url, "").trim().clone() } }
+    let host = url.replace("https://", "").replace("http://", "").split("/")[0].clone()
+    v.col("url", ui.Box { pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
+        v.row("r", ui.Box { gap: 14.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 11.0 }, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 11.0 }, ..kit.row_style(t, false) }) }) { mut v =>
+            v.row("i", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(6.0) }) }) { mut v => kit.icon(mut v, "i", .LinkSimple, 19.0, t.soft) }
+            v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.row("a", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    kit.text(mut v, t, "n", if name.is_empty() { host } else { name }, kit.Txt { weight: .Medium, w: .Fill })
+                    kit.text(mut v, t, "t", c.now.short(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                }
+                kit.text(mut v, t, "u", url, kit.Txt { size: .Small, color: .Some(t.accent_ink), w: .Fill })
+                if !said.is_empty() { bloody.pages.words(mut v, "p", said, w - 92.0, .Small, t.soft, 2) }
+            }
+        }
+        v.on_click(.Web(url.clone()))
+        kit.hand(mut v)
+    }
+}
+
+/// A starred or a pinned message.
+fn State.kept(s: State, x: Show, i: u64, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    if i >= s.list.len() { return }
+    let .Some(m) = s.entry(st, s.list[i]) else { return }
+    let star = x is .Starred(_)
+    v.stack("kept", ui.Box { pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
+        v.row("r", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 12.0 }, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 12.0 }, ..kit.row_style(t, false) }) }) { mut v =>
+            kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 32.0), kit.Portrait { size: 32.0 }, l.t("Open profile", "Abrir perfil"), .Who(if m.mine { st.account(m.key.chat.account).info.me.clone() } else { m.author.id.clone() }))
+            v.col("w", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.row("a", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    kit.text(mut v, t, "n", if m.mine { l.t("You", "Você") } else { st.author_name(m) }, kit.Txt { weight: .Semi, w: .Fill })
+                    kit.text(mut v, t, "t", c.now.short(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                }
+                bloody.pages.lines(mut v, "l", bloody.pages.brief(m, st, c, .Body, t.ink), w - 84.0, .Body, 6)
+            }
+        }
+        v.on_click(.To(m.key.clone()))
+        v.row("over", ui.Box { justify: .End, pad: ui.Insets { top: 5.0, right: 6.0 } }) { mut v =>
+            v.row("q", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true, pad: ui.Insets.all(2.0) }) }) { mut v =>
+                kit.icon_button(mut v, t, "off", if star { .Star } else { .PushPinSlash }, kit.IconBtn { size: 28.0, icon: 16.0, ink: if star { .Fill } else { .Line }, tip: if star { l.t("Remove star", "Remover estrela") } else { l.t("Unpin", "Desafixar") } }, .Run(if star { .Unstar(m.key.clone()) } else { .Unpin(m.key.clone()) }))
+            }
+        }
+    }
+}
+
+// Who saw it
+
+fn State.info_parts(s: State, m: model.MsgKey, st: store.Store) -> Vec<Part> {
+    let out: Vec<Part> = [.Copy]
+    if s.bad.is_some() { out.push(.Bad); return out }
+    if s.wait && s.receipts.is_empty() { out.push(.Wait); return out }
+    let crowd = s.others > 0
+    let voice = is_voice(st, m)
+    let played: Vec<str> = []
+    let read: Vec<str> = []
+    let got: Vec<str> = []
+    for r in s.receipts { if r.played > 0 { played.push(r.person.clone()) }; if r.read > 0 { read.push(r.person.clone()) } else if r.delivered > 0 { got.push(r.person.clone()) } }
+    if voice { out.push(.Readers(0)); if crowd { for p in played { out.push(.Reader { kind: 0, person: p.clone() }) } } }
+    out.push(.Readers(1))
+    if crowd { for p in read { out.push(.Reader { kind: 1, person: p.clone() }) } }
+    if !crowd || read.len() < s.others.to_u64() { out.push(.Readers(2)); if crowd { for p in got { out.push(.Reader { kind: 2, person: p.clone() }) } } }
+    out
+}
+fn is_voice(st: store.Store, m: model.MsgKey) -> bool { if st.find_message(m) is .Some(i) { for b in st.message(i).body { if b is .File(f) { if f.kind == .Voice { return true } } } }; false }
+fn seen_at(r: model.Receipt, kind: u64) -> i64 { match kind { 0 => r.played, 1 => r.read, _ => r.delivered } }
+
+fn State.bubble(s: State, k: model.MsgKey, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let .Some(i) = st.find_message(k) else { return }
+    let m = st.message(i)
+    let bubbles = st.caps(k.chat.account).layout == .Bubbles
+    let ground = if bubbles { ui.Color.mix_srgb(t.bg, t.accent, 0.2) } else { t.raise }
+    let most = std.num.min(w - 64.0, 360.0)
+    let env = bloody.content.Env { msg: i, account: k.chat.account, mine: m.mine, lines: false, w: most - 24.0, ground }
+    let wide: f32 = 90.0
+    for b in m.body { let e = bloody.content.measure(mut v, b, env, blocks, st, c); wide = std.num.max(wide, e.w) }
+    wide = std.num.min(wide + 25.0, most)
+    v.row("copy", ui.Box { justify: .End, pad: ui.Insets.all(20.0), style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        v.col("b", ui.Box { w: .Fixed(wide), gap: 4.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 }, style: v.style(ui.Style { bg: .Some(ground), radius: t.rad(14.0), pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 7.0 } }) }) { mut v =>
+            for j in 0..m.body.len() { let key = k.clone(); v.col_at("k", j, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[j], env, blocks, st, c) } } }
+            v.row("t", ui.Box { justify: .End, gap: 4.0, align: .Center }) { mut v =>
+                kit.text(mut v, t, "c", c.now.clock(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                let r = m.delivery.rank()
+                kit.icon(mut v, "d", if m.delivery is .Pending { .Clock } else if r >= model.Delivery.Delivered.rank() { .Checks } else { .Check }, 15.0, if m.delivery is .Read | .Played { t.accent_ink } else { t.soft })
+            }
+        }
+    }
+    kit.rule(mut v, t, "l")
+}
+
+fn State.readers(s: State, kind: u64, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let _ = x is .MessageInfo(_)
+    let crowd = s.others > 0
+    let ic: kit.Icon = match kind { 0 => .Microphone, _ => .Checks }
+    let ink = if kind == 2 { t.soft } else { t.accent_ink }
+    if !crowd {
+        let at: i64 = 0
+        for r in s.receipts { at = std.num.max(at, seen_at(r, kind)) }
+        let _ = st.rev
+        v.row("one", ui.Box { h: .Fixed(58.0), gap: 14.0, align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+            kit.icon(mut v, "i", ic, 20.0, ink)
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                kit.text(mut v, t, "a", match kind { 0 => l.t("Played", "Reproduzida"), 1 => l.t("Read", "Lida"), _ => l.t("Delivered", "Entregue") }, kit.Txt { weight: .Medium })
+                kit.text(mut v, t, "b", if at == 0 { "—" } else { c.now.at(at / 1000000) }, kit.Txt { size: .Small, color: .Some(t.soft) })
+            }
+        }
+        return
+    }
+    let n: u64 = 0
+    for p in s.parts { if p is .Reader { kind: q, .. } { if q == kind { n += 1 } } }
+    let done: u64 = 0
+    for r in s.receipts { if seen_at(r, kind) > 0 || (kind == 2 && r.read > 0) { done += 1 } }
+    let rest = if s.others.to_u64() > done { s.others.to_u64() - done } else { 0 }
+    v.row("many", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .End, pad: ui.Insets { left: SIDE, right: SIDE, bottom: 8.0 } }) { mut v =>
+        kit.icon(mut v, "i", ic, 18.0, ink)
+        kit.text(mut v, t, "a", match kind { 0 => l.t("Played by", "Reproduzida por"), 1 => l.t("Read by", "Lida por"), _ => l.t("Delivered to", "Entregue a") }, kit.Txt { weight: .Semi, w: .Fill })
+        if rest > 0 { kit.text(mut v, t, "r", l.t("$rest remaining", if rest == 1 { "falta 1" } else { "faltam $rest" }), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+    }
+    if n == 0 { v.row("none", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets { left: SIDE + 28.0 } }) { mut v => kit.text(mut v, t, "s", "—", kit.Txt { color: .Some(t.soft) }) } }
+}
+
+fn State.reader(s: State, kind: u64, id: str, x: Subject, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    for r in s.receipts {
+        if r.person != id { continue }
+        let at = seen_at(r, kind)
+        v.row("r", ui.Box { h: .Fixed(kit.PERSON_ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+            kit.portrait_button(mut v, t, "p", bloody.base.person(st, c, x.account, id, r.name, 36.0), kit.Portrait { size: 36.0 }, c.l.t("Open profile", "Abrir perfil"), .Who(id.clone()))
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                kit.text(mut v, t, "n", st.person_name(x.account, id, r.name), kit.Txt { weight: .Medium, w: .Fill })
+                kit.text(mut v, t, "t", c.now.at(at / 1000000), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+        }
+    }
+}

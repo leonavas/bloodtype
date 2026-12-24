@@ -1,5 +1,5 @@
 /// The composer in the app: `pkg/composer` between the store and the asks. There are two at the same time:
-/// `View.Write` under the chat, `View.Reply` under a thread. `turn` changes the place, `tend` runs after each frame.
+/// `View.Write` under the chat, `View.Reply` under a thread. The page of threads has a third. `turn` changes the place, `tend` runs after each frame.
 namespace bloody.write
 
 /// What the rest of the app may put in the composer.
@@ -49,8 +49,8 @@ pub struct State {
 const SLASH_NS: u64 = 20000000000
 const NAMES_NS: u64 = 150000000
 
-pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHost } {
-    State { me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else { 0 }), match std.sys.Env.var("BLOODY_MIC") { .Some(x) => x.split(" "), .None => [] }) }
+pub fn State.new(me: bloody.base.View, tags: u64 = 0) -> State needs { std.sys.Env, ui.WindowHost } {
+    State { n: tags, me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else if me == .Pages { 2 } else { 0 }), match std.sys.Env.var("BLOODY_MIC") { .Some(x) => x.split(" "), .None => [] }) }
 }
 
 /// The name for `Ask.Focus`.

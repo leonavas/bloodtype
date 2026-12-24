@@ -1,0 +1,256 @@
+/// The threads you follow, one card each, and the header of a thread in the right pane.
+namespace bloody.pages
+
+const CARD_AIR: f32 = 28.0
+
+/// The thread of an entry, from "chat/root".
+fn thread_of(a: model.AccountId, id: str) -> Option<model.Place> {
+    let n = id.find("/") ?? id.len()
+    if n >= id.len() { return .None }
+    let chat = id[0..n].clone()
+    let root = id[n + 1..id.len()].clone()
+    .Some(model.ChatKey.new(a, chat).thread(root))
+}
+
+fn State.card_at(s: State, k: u64) -> Option<model.Place> {
+    if k >= s.rows.len() { return .None }
+    if s.rows[k] is .Item { account, id, .. } { return thread_of(account, id) }
+    .None
+}
+
+/// Waiting ones first, then the others. A card that was seen keeps its place until a refresh.
+fn State.cards(mut s: State, st: store.Store) -> Vec<Row> {
+    let all = s.merged(st, .Threads, false, false)
+    let busy = false
+    for a in s.homes(st) { if st.feed(a, .Threads) is .Some(f) { if f.loading || !f.loaded { busy = true } } }
+    if s.threads.is_empty() && busy && !all.is_empty() && s.fresh { busy = false }
+    for r in all {
+        if r is .Item { account, id, kind } {
+            if s.threads.any({ x => x.account == account && x.id == id }) { continue }
+            if find_item(st, account, kind, id) is .Some(x) { if x.entry is .Thread { unread, read_to, .. } { s.threads.push(Seen { account, id: id.clone(), unread: unread > 0, read_to }) } }
+        }
+    }
+    let out: Vec<Row> = []
+    for round in 0..2u8 {
+        let first = round == 0
+        for r in all { if r is .Item { account, id, .. } { if s.threads.any({ x => x.account == account && x.id == id && x.unread == first }) { out.push(r.clone()) } } }
+        if first && !out.is_empty() && out.len() < all.len() { out.push(.Caught) }
+    }
+    out
+}
+
+fn State.seen_of(s: State, a: model.AccountId, id: str) -> i64 { for x in s.threads { if x.account == a && x.id == id { return if x.unread { x.read_to } else { std.i64.MAX } } }; std.i64.MAX }
+
+/// Cards that wait and stay on the screen for a moment are read. The time starts again when they change.
+fn State.watch(mut s: State, st: store.Store, now: u64) {
+    if !st.focused || st.front != store.NONE { s.watch_at = 0; s.watched = []; return }
+    let list: Vec<str> = []
+    let f = s.roll.feed
+    let at = f.at()
+    for k in at.first..std.num.min(at.end, s.rows.len()) {
+        if s.rows[k] is .Item { account, id, kind } {
+            let (top, h) = f.span(k)
+            if top + std.num.min(h, 120.0) > f.top() + f.view || top + h < f.top() + 60.0 { continue }
+            if find_item(st, account, kind, id) is .Some(x) { if x.entry is .Thread { unread, .. } { if unread > 0 && still_unread(st, account, id, unread) { list.push("${account.n}:$id") } } }
+        }
+    }
+    if list == s.watched { return }
+    s.watch_at = if list.is_empty() { 0 } else { now + 1200000000 }
+    s.watched = move list
+}
+fn still_unread(st: store.Store, a: model.AccountId, id: str, was: u32) -> bool {
+    if thread_of(a, id) is .Some(p) { if st.find_chat(p.chat) is .Some(i) { if st.thread(i, p.root) is .Some(x) { return x.unread > 0 } } }
+    was > 0
+}
+fn State.seen(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if !st.focused { return }
+    for r in s.rows { if r is .Item { account, id, kind } {
+        if !s.watched.contains("${account.n}:$id") { continue }
+        if find_item(st, account, kind, id) is .Some(x) { if thread_of(account, id) is .Some(p) {
+            let to = last_of(st, p, x)
+            out.push(.Do { account, command: .Read { place: move p, to, how: .Tell } })
+        } }
+    } }
+}
+fn last_of(st: store.Store, p: model.Place, x: model.FeedItem) -> i64 {
+    let at = x.at
+    for m in talk(st, p, x) { at = std.num.max(at, m.at) }
+    at
+}
+
+/// The replies that are known: from the list, and those the store has since.
+fn talk(st: store.Store, p: model.Place, x: model.FeedItem) -> Vec<model.Message> {
+    let out: Vec<model.Message> = []
+    if x.entry is .Thread { replies, .. } { for m in replies { out.push(now_of(st, m)) } }
+    if st.line(p) is .Some(l) { if st.stretch(l) is .Some(z) { if z.end { for i in z.ids {
+        let m = st.message(i)
+        if m.key.id != p.root && !(out.any { y => y.key.id == m.key.id }) { out.push(m.to_owned()) }
+    } } } }
+    out.retain { m => m.kind != .Deleted }
+    out.sort_by { (a: model.Message, b: model.Message) -> std.Ordering => a.at.cmp(b.at) }
+    out
+}
+
+/// "Ana and you", "Ana, Bruno, and you", "Ana, Bruno, and 3 others".
+fn people_line(names: Vec<str>, me: bool, l: bloody.base.Lang) -> str {
+    let all: Vec<str> = []
+    let most: u64 = if me { 2 } else { 3 }
+    for n in names { if all.len() < most { all.push(n.clone()) } }
+    let rest = names.len() - all.len()
+    if rest > 0 { all.push(l.n(rest, "other", "others", "outra pessoa", "outras pessoas")) }
+    if me { all.push(if all.is_empty() { l.t("Only you", "Só você") } else { l.t("you", "você") }) }
+    if all.is_empty() { return "" }
+    if all.len() == 1 { return all[0].clone() }
+    let end = all[all.len() - 1].clone()
+    if all.len() == 2 { return l.t("${all[0]} and $end", "${all[0]} e $end") }
+    let head = ""
+    for i in 0..all.len() - 1 { if i > 0 { head.push(", ") }; head.push(all[i]) }
+    l.t("$head, and $end", "$head e $end")
+}
+
+fn caught(c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.row("caught", ui.Box { h: .Fixed(56.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        v.rect("a", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
+        kit.icon(mut v, "i", .CheckCircle, 16.0, t.green_ink, .Fill)
+        kit.text(mut v, t, "s", c.l.t("You're up to date", "Você está em dia"), kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft) })
+        v.rect("b", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
+    }
+}
+
+fn card(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: u64, a: model.AccountId, x: model.FeedItem, w: f32, mut v: ui.View<Msg>) {
+    let .Thread { chat, root, parent, unread, total, replies, .. } = x.entry else { return }
+    let t = c.t
+    let l = c.l
+    let p = model.ChatKey.new(a, chat).thread(root)
+    let room = slot_of(st, a, chat)
+    let me = st.account(a).info.me.clone()
+    let msgs = talk(st, p, x)
+    let whole = s.whole.contains("${a.n}:${x.id}")
+    let fold = std.num.max(replies.len(), 2)
+    let from: u64 = if whole || msgs.len() <= fold { 0 } else { msgs.len() - fold }
+    let all = std.num.max(total.to_u64(), msgs.len())
+    let hidden = all - (msgs.len() - from)
+    let waits = still_unread(st, a, x.id, unread)
+    let names: Vec<str> = []
+    let ids: Vec<str> = []
+    let here = false
+    let meet: Vec<model.Message> = msgs.clone()
+    if parent is .Some(m) { let _ = meet.insert(0, m.clone()) ?? () }
+    for m in meet { if ids.contains(m.author.id) { continue }; ids.push(m.author.id.clone()); if m.mine || m.author.id == me { here = true } else { names.push(st.author_name(m).split(" ")[0].clone()) } }
+    let inner = w - CARD_AIR
+    let ground = t.raise
+    v.col("card", ui.Box { pad: ui.Insets { left: 14.0, right: 14.0, bottom: 14.0 } }) { mut v =>
+        v.col("c", ui.Box { style: v.style(ui.Style { bg: .Some(ground), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R_CARD), pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 10.0 } }) }) { mut v =>
+            v.row("h", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
+                v.col("w", ui.Box { w: .Fill }) { mut v =>
+                    v.row("n", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
+                        v.row("open", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 5.0, align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), hover_opacity: .Some(0.8), caret_ink: .Some(t.accent) }) }) { mut v =>
+                            if room != store.NONE { if bloody.base.chat_icon(st.chats[room].chat.kind) is .Some(i) { kit.icon(mut v, "i", i, 15.0, t.soft) } }
+                            kit.text(mut v, t, "t", if room == store.NONE { l.t("Conversation", "Conversa") } else { st.chat_name(room) }, kit.Txt { weight: .Semi })
+                        }
+                        v.on_click(.Up(k))
+                        kit.hand(mut v)
+                        if waits { v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Circle, fade_exit: true }) }) }
+                    }
+                    kit.text(mut v, t, "p", s.where_from(st, a, people_line(names, here, l)), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                }
+                kit.icon_button(mut v, t, "side", .SidebarSimple, kit.IconBtn { tip: l.t("Open in thread", "Abrir na lateral") }, .Beside(k))
+            }
+            if parent is .Some(m) { post(st, c, blocks, now_of(st, m), true, inner, ground, mut v) }
+            if hidden > 0 {
+                v.row("more", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 54.0 } }) { mut v =>
+                    kit.button(mut v, t, "b", l.t("Show ${l.n(hidden, "more reply", "more replies", "", "")}", "Mostrar mais ${l.n(hidden, "", "", "resposta", "respostas")}"), kit.Btn { kind: .Ghost, small: true, loading: whole && st.line(p) is .Some(q) && st.timeline(q).loading }, .Whole(k))
+                }
+            }
+            let line = s.seen_of(a, x.id)
+            let drawn = false
+            for i in from..msgs.len() {
+                let m = msgs[i].clone()
+                if !drawn && m.at > line && !m.mine {
+                    drawn = true
+                    v.row("new", ui.Box { h: .Fixed(24.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.red.with_alpha(0.55)) }) })
+                        kit.text(mut v, t, "n", l.t("New", "Novas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.red_ink) })
+                    }
+                }
+                let head = i == from || msgs[i - 1].author.id != m.author.id || m.at - msgs[i - 1].at > 300 * model.SECOND
+                post(st, c, blocks, m, head, inner, ground, mut v)
+            }
+            if room != store.NONE { if st.chat_actions(room).write {
+                if s.answers(p) { v.scope("reply", { move m => .Write(move m) }) { mut v => v.col("r", ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => bloody.write.draw(s.reply, st, c, inner, mut v) } } }
+                else { v.row("ask", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 4.0 } }) { mut v =>
+                    v.row("b", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if st.draft(p) is .Some(d) { d.text.to_plain() } else { l.t("Reply…", "Responder…") }, kit.Txt { color: .Some(t.soft), w: .Fill }) }
+                    v.on_click(.Answer(k))
+                } }
+            } }
+        }
+    }
+}
+
+/// One message of a card, as in the conversation but without its toolbar.
+fn post(st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, m: model.Message, head: bool, w: f32, ground: ui.Color, mut v: ui.View<Msg>) {
+    let t = c.t
+    let a = m.key.chat.account
+    let clock = if st.day_of(m.at) == st.day_of(st.now) { c.now.clock(m.at / 1000000) } else { c.now.shared(m.at / 1000000) }
+    let inner = w - 16.0 - 34.0 - 12.0 - 16.0
+    v.row("p${m.key.id}", ui.Box { gap: 12.0, pad: ui.Insets { left: 16.0, right: 16.0, top: if head { 7.0 } else { 1.0 }, bottom: 2.0 } }) { mut v =>
+        if head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 34.0), kit.Portrait { size: 34.0, ground: .Some(ground) }, c.l.t("Open profile", "Abrir perfil"), .Who { account: a, id: m.author.id.clone(), chat: m.key.chat.id.clone() }) }
+        else { v.spacer("g", .Fixed(34.0), .Fixed(1.0)) }
+        v.col("b", ui.Box { w: .Fill, style: v.style(ui.Style { opacity: if m.delivery is .Pending { 0.6 } else { 1.0 } }) }) { mut v =>
+            if head { v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v =>
+                kit.text(mut v, t, "n", st.author_name(m), kit.Txt { weight: .Bold })
+                kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(t.soft) })
+            } }
+            let slot = st.find_message(m.key) ?? store.NONE
+            for i in 0..m.body.len() {
+                let key = m.key.clone()
+                v.col_at("k", i, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(key.clone(), move b) }) { mut v => bloody.content.draw(mut v, m.body[i], bloody.content.Env { msg: slot, account: a, mine: m.mine, lines: true, w: inner, ground }, blocks, st, c) } }
+            }
+            if m.body.is_empty() && !m.plain.is_empty() { words(mut v, "x", m.plain, inner, .Body, t.ink, 20) }
+        }
+    }
+}
+
+// The thread in the right pane
+
+fn followed(p: model.Place, st: store.Store) -> bool { if st.find_chat(p.chat) is .Some(i) { if st.thread(i, p.root) is .Some(x) { return x.followed } }; false }
+
+fn head_items(p: model.Place, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let caps = st.caps(p.chat.account)
+    let out: Vec<kit.Item<Act>> = []
+    if caps.follow_threads { out.push(if followed(p, st) { kit.item<Act>(l.t("Turn off notifications for replies", "Desativar notificações de respostas"), .Follow).with_icon(.BellSlash) } else { kit.item<Act>(l.t("Get notified about new replies", "Ativar notificações de respostas"), .Follow).with_icon(.Bell) }) }
+    if caps.message_link { out.push(kit.item<Act>(l.t("Copy link", "Copiar link"), .Link).with_icon(.Link)) }
+    out.push(kit.item<Act>(l.t("Mark as read", "Marcar como lida"), .Read).with_icon(.Check))
+    out
+}
+fn head_act(a: Act, p: model.Place, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let account = p.chat.account
+    match a {
+        .Follow => out.push(.Do { account, command: .Follow { place: p.clone(), on: !followed(p, st) } })
+        .Link => out.push(.Want { from: .Pages, tag: LINK, account, command: .LinkTo(p.chat.msg(p.root)) })
+        .Read => {
+            let to = st.now
+            if st.line(p) is .Some(l) { if st.stretch(l) is .Some(z) { if !z.ids.is_empty() { to = st.message(z.ids[z.ids.len() - 1]).at } } }
+            out.push(.Do { account, command: .Read { place: p.clone(), to, how: .Tell } })
+        }
+        _ => {}
+    }
+}
+
+pub fn thread_head(_s: State, st: store.Store, c: bloody.base.Ctx, p: model.Place, mut v: ui.View<Msg>) {
+    let t = c.t
+    let .Some(i) = st.find_chat(p.chat) else { return }
+    v.row("h", ui.Box { h: .Fixed(kit.HEADER), gap: 4.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+        v.col("w", ui.Box { w: .Fill, align: .Start }) { mut v =>
+            kit.text(mut v, t, "t", "Thread", kit.Txt { size: .Lead, weight: .Semi })
+            v.row("c", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", bloody.base.title(st, i), kit.Txt { size: .Small, color: .Some(t.soft), lit: .Some(t.ink) }) }
+            v.on_click(.HeadOpen(p.clone()))
+            kit.hand(mut v)
+        }
+        kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { tip: c.l.t("More actions", "Mais ações") }) { r => .HeadMenu(p.clone(), r) }
+        kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Ctrl+." }, .HeadShut)
+    }
+    kit.rule(mut v, t, "l")
+    v.key(ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true }, .HeadShut)
+}

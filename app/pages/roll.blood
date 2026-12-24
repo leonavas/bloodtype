@@ -1,0 +1,81 @@
+/// A list that starts at the top and holds rows of any height. The profile pane uses it too.
+namespace bloody.pages
+
+@derive(Copy) pub enum RollMsg { Wheel(f32, bool), Bar(f32) }
+
+/// `keys` names each row: a row that keeps its key keeps its place on the screen when others come.
+pub struct Roll { pub feed: feed.Feed, pub keys: Vec<str> = [] }
+
+pub fn Roll.new(key: str) -> Roll { Roll { feed: feed.Feed.from_top(key) } }
+
+/// `guess` is the height of each new row until the layout knows it.
+pub fn Roll.set(mut r: Roll, move keys: Vec<str>, guess: f32, fresh: bool) {
+    let old = r.keys.len()
+    let new = keys.len()
+    if fresh || r.feed.len() != old {
+        r.feed.reset([guess for _ in 0..new])
+        r.keys = move keys
+        return
+    }
+    let a: u64 = 0
+    while a < old && a < new && r.keys[a] == keys[a] { a += 1 }
+    if a == old && a == new { return }
+    let b: u64 = 0
+    while b < old - a && b < new - a && r.keys[old - 1 - b] == keys[new - 1 - b] { b += 1 }
+    r.feed.splice(a, old - a - b, [guess for _ in 0..new - a - b])
+    r.keys = move keys
+}
+
+pub fn Roll.on(mut r: Roll, m: RollMsg) { match m { .Wheel(dy, precise) => r.feed.wheel(dy, precise), .Bar(p) => r.feed.scroll_part(p) } }
+
+/// Moves the least that brings row `k` into view.
+pub fn Roll.reveal(mut r: Roll, k: u64) {
+    if k >= r.feed.len() { return }
+    let (top, h) = r.feed.span(k)
+    if top < r.feed.top() + 4.0 { r.feed.glide_to(top - 8.0) }
+    else if top + h > r.feed.top() + r.feed.view - 4.0 { r.feed.glide_to(top + h - r.feed.view + 8.0) }
+}
+
+pub linear struct RollGroup { pub first: u64, pub end: u64, outer: ui.Group, inner: ui.Group }
+
+/// Draw one node, with `row`, for each of `first..end`, then give the group to `close`.
+pub fn Roll.open<M>(r: Roll, mut v: ui.View<M>) -> RollGroup {
+    let outer = v.open_stack("roll", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) })
+    let at = r.feed.at()
+    let inner = v.open_list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }, at)
+    RollGroup { first: at.first, end: std.num.min(at.end, r.keys.len()), outer: move outer, inner: move inner }
+}
+
+pub fn Roll.row<M>(r: Roll, mut v: ui.View<M>, k: u64, send: |RollMsg| -> M, body: |mut ui.View<M>| -> ()) {
+    v.col("k:${r.keys[k]}", ui.Box {}) { mut v => body(mut v) }
+    v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(send(.Wheel(dy, precise))), _ => .Pass } }
+}
+
+pub fn Roll.close<M>(r: Roll, t: kit.Theme, mut v: ui.View<M>, move g: RollGroup, send: |RollMsg| -> M) {
+    let RollGroup { first: _, end: _, outer, inner } = move g
+    v.end(move inner)
+    feed.mark(mut v, r.feed)
+    v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(send(.Wheel(dy, precise))), _ => .Pass } }
+    let h = r.feed.view
+    let most = r.feed.max_top()
+    if most > 1.0 {
+        let a = v.spring("bar", if r.feed.gliding || v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, kit.ROUTINE)
+        if a > 0.01 {
+            let len = std.num.max(h * h / (most + h), 28.0)
+            let y = (h - len - 4.0) * std.num.clamp(r.feed.top() / most, 0.0, 1.0) + 2.0
+            v.row("bar", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.col("lane", ui.Box { w: .Fixed(10.0), h: .Fill, pad: ui.Insets { left: 2.0, top: y } }) { mut v =>
+                    v.rect("thumb", ui.Box { w: .Fixed(6.0), h: .Fixed(len), style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.ink.with_alpha(0.22)), hover_bg: .Some(t.ink.with_alpha(0.38)), pressed_bg: .Some(t.ink.with_alpha(0.5)), opacity: a }) })
+                    v.on_drag() { e =>
+                        if e.kind != .Move { .None } else {
+                            let grab = e.start_y - e.rect.y
+                            let lane = e.rect.y - y
+                            .Some(send(.Bar(std.num.clamp((e.y - grab - lane - 2.0) / std.num.max(h - len - 4.0, 1.0), 0.0, 1.0))))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    v.end(move outer)
+}
