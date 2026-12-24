@@ -86,3 +86,10 @@ Juntar um branch por vez na main, build e PNG a cada junção; revisão independ
 - slice/base, slice/composer e slice/contas estão na main. Faltam slice/conteudo e os últimos commits de slice/conversa.
 - d1c6292: slice/conversa e slice/palette na main. Só slice/conteudo falta. Revisão final começou (navegação e telas; depois conversa e mídia).
 - `resize` em roteiro sem janela não chega ao layout: usar `--size`.
+
+## Ponto em 24/12, a7b825c: pronto para o teste real
+- Todos os branches na main. Matriz: 1.822 done, 19 na, 0 todo. docs/revisao.md sem linha aberta. Prévia em a7b825c.
+- Testes: store 28 (29 com o último), slack 24 (25), wa 8, composer 9, slacktext 71; demo check 0 problemas.
+- Tempos (carga 6): rolar 10.000 mensagens mediana 1,2 ms, p99 2,7, máx 7,8. Passeio por telas mediana 1,3 a 1,4, p99 3,3, máx 14,5 a 17,4 (primeira abertura de uma tela). Digitar mediana 1,4, p99 3,2, máx 13,6. Ctrl+K com 10.000 pessoas: busca 0,5 a 0,7 ms, máx 2,0; tecla até o quadro máx 3,2.
+- Aberto: primeiro quadro de cada tela acima de 10 ms; etiqueta flutuante do dia cobre aviso de grupo; cancelar download do WhatsApp não para a transferência (falta comando na bridge); "ler tudo" pela barra sem teste em janela real.
+- Só o dono testa: fcitx, touchpad, pinça, soltar arquivo, microfone, contas reais (docs/teste-real.md), instalação.
