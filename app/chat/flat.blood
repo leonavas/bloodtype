@@ -1,0 +1,57 @@
+/// The flat style: portrait, name and time on one baseline, then the text. Rows of the same author follow
+/// without a name, and show their time while the pointer is over them.
+namespace bloody.chat
+
+fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    let st = x.st
+    let head = x.r.head
+    let clock = c.now.clock(m.at / 1000000)
+    let w = x.w - 16.0 - 12.0 - 36.0 - 12.0 - 16.0
+    let off = m.delivery is .Pending
+    v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 2.0 }, bottom: 2.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.hover) }) }) { mut v =>
+            if head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 36.0), kit.Portrait { size: 36.0, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Person(m.author.id.clone())) }
+            else { v.row("side", ui.Box { w: .Fixed(36.0), h: .Fixed(20.0), align: .Center, justify: .End }) { mut v =>
+                let ts = v.style(ui.Style { font: kit.font(.Tiny), color: .Some(t.soft.with_alpha(0.0)), hover_color: .Some(t.soft), inherit_hover: true })
+                v.text_box("t", clock, .Hug, .Fixed(14.0), ts)
+            } }
+            v.col("b", ui.Box { w: .Fill, style: v.style(ui.Style { opacity: if off { 0.6 } else { 1.0 } }) }) { mut v =>
+                if head { v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v =>
+                    kit.text(mut v, t, "n", st.author_name(m), kit.Txt { weight: .Bold })
+                    kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                } }
+                for i in 0..m.body.len() {
+                    v.col_at("k", i, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, w, t.bg, true), x.blocks, st, c) } }
+                }
+                if m.delivery is .Failed(_) | .Unsure { state(x, m, mut v) }
+                reactions(x, m, t.bg, mut v)
+                if m.replies is .Some(rs) { if rs.count > 0 && m.root.is_empty() { replies(x, m, rs, mut v) } }
+            }
+        }
+    }
+}
+
+fn unsent(m: model.Message, l: bloody.base.Lang) -> str {
+    match m.delivery { .Unsure => l.t("It may have been sent", "Pode ter sido enviada"), _ => l.t("Not sent", "Não enviada") }
+}
+
+fn state(x: Row, m: model.Message, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    v.row("bad", ui.Box { h: .Fixed(20.0), gap: 5.0, align: .Center }) { mut v =>
+        kit.icon(mut v, "i", .WarningCircle, 14.0, t.red_ink)
+        kit.text(mut v, t, "s", unsent(m, x.c.l), kit.Txt { size: .Small, color: .Some(t.red_ink) })
+    }
+}
+
+fn replies(x: Row, m: model.Message, r: model.Replies, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    v.row("thread", ui.Box { w: .Hug, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 4.0, right: 10.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+        for i in 0..std.num.min(r.people.len(), 3) { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.person(x.st, c, m.key.chat.account, r.people[i], "", 20.0), kit.Portrait { size: 20.0, ground: .Some(t.bg) }) } }
+        kit.text(mut v, t, "n", c.l.n(r.count.to_u64(), "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink) })
+        kit.text(mut v, t, "t", c.now.relative(r.latest / 1000000), kit.Txt { size: .Small, color: .Some(t.soft) })
+    }
+    v.on_click(.Thread(m.key.id.clone()))
+}

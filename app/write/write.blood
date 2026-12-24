@@ -1,0 +1,78 @@
+/// The composer. There are two at the same time: `View.Write` under the chat, `View.Reply` under a thread.
+namespace bloody.write
+
+/// What the rest of the app may put in the composer.
+pub enum Show { Reply(str), Edit(str), Files(Vec<str>), Insert(str) }
+
+pub enum Msg { Text(ui.FieldChange), Send, NoReply }
+pub struct State { f: ui.TextField = ui.TextField {}, place: Option<model.Place> = .None, reply: str = "" }
+
+/// The name for `Ask.Focus`.
+pub fn tag(place: model.Place) -> str { "write:${place.chat.account.n}:${place.chat.id}:${place.root}" }
+
+/// Another chat or thread: the draft of the old one is already in the store.
+pub fn turn(mut s: State, place: Option<model.Place>, st: store.Store) {
+    if s.place == place { return }
+    s.f.set("")
+    s.reply = ""
+    if place is .Some(p) { if st.draft(p) is .Some(d) { s.f.set(d.text.to_plain()); s.reply = d.reply.clone() } }
+    s.place = place.clone()
+}
+
+pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move x {
+        .Reply(id) => { s.reply = move id; s.keep(mut out) }
+        .Insert(x) => { let all = "${s.f.value}$x"; s.f.set(all); s.keep(mut out) }
+        .Edit(_) | .Files(_) => {}
+    }
+    if s.place is .Some(p) { out.push(.Focus(tag(p))) }
+}
+
+fn State.keep(s: State, mut out: Vec<bloody.base.Ask>) { if s.place is .Some(p) { out.push(.Draft { place: p.clone(), text: model.Rich.plain(s.f.value), reply: s.reply.clone() }) } }
+
+pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move m {
+        .Text(x) => { let _ = s.f.apply_change(x); s.keep(mut out) }
+        .NoReply => { s.reply = ""; s.keep(mut out) }
+        .Send => if s.place is .Some(p) {
+            let text = s.f.value.trim().clone()
+            if text.is_empty() { return }
+            out.push(.Do { account: p.chat.account, command: .Send { out: model.Outgoing { place: p.clone(), text: model.Rich.plain(text), reply: s.reply.clone() }, local: "" } })
+            s.f.set("")
+            s.reply = ""
+            s.keep(mut out)
+        }
+    }
+}
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(_s: State) -> u64 { 0 }
+
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let .Some(p) = s.place else { return }
+    let .Some(i) = st.find_chat(p.chat) else { return }
+    if !st.chat_actions(i).write { return }
+    let round = st.caps(p.chat.account).layout == .Bubbles
+    let ready = !s.f.value.trim().is_empty()
+    let to = bloody.base.title(st, i)
+    v.col("write", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, bottom: 14.0 } }) { mut v =>
+        if !s.reply.is_empty() { if st.find_message(p.chat.msg(s.reply)) is .Some(q) {
+            let m = st.message(q)
+            v.row("q", ui.Box { h: .Fixed(44.0), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, right: 6.0 } }) { mut v =>
+                kit.icon(mut v, "i", .ArrowBendUpLeft, 17.0, t.accent_ink)
+                v.col("w", ui.Box { w: .Fill }) { mut v =>
+                    kit.text(mut v, t, "n", st.author_name(m), kit.Txt { size: .Small, weight: .Semi, w: .Fill })
+                    kit.text(mut v, t, "x", m.plain, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                }
+                kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 15.0, tip: c.l.t("Do not reply", "Não responder") }, .NoReply)
+            }
+        } }
+        v.row("line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.row("f", ui.Box { w: .Fill }) { mut v =>
+                kit.field(mut v, t, "text", s.f, kit.Field { placeholder: if p.root.is_empty() { c.l.t("Message $to", "Mensagem para $to") } else { c.l.t("Reply…", "Responder…") }, h: 42.0, round, tag: tag(p) }, .None, { move x => .Text(move x) }, .Some(.Send))
+            }
+            kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 42.0, icon: 19.0, ink: .Fill, round, primary: ready, disabled: !ready, tip: c.l.t("Send", "Enviar"), keys: "Enter", side: .Above }, .Send)
+        }
+    }
+}
+pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}

@@ -1,0 +1,66 @@
+/// The bubble style. The time goes at the end of the last line of text when it fits, else under it.
+namespace bloody.chat
+
+const PAD: f32 = 12.0
+
+fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    let st = x.st
+    let chat = st.chats[st.find_chat(m.key.chat) ?? 0].chat
+    let named = !m.mine && x.r.head && !chat.kind.is_direct()
+    let clock = c.now.clock(m.at / 1000000)
+    let stamp_w = v.measure_text(clock, kit.font(.Tiny)) + (if m.mine { 20.0 } else { 0.0 })
+    let fill = if m.mine { ui.Color.mix_srgb(t.bg, t.accent, if t.dark { 0.26 } else { 0.18 }) } else { t.raise }
+    let most = std.num.min(x.w * 0.72, 560.0) - PAD * 2.0
+    let n = m.body.len()
+    let inner = if named { std.num.min(v.measure_text(st.author_name(m), kit.font(.Small, .Semi)) + 2.0, most) } else { 0.0 }
+    let last = bloody.content.Extent { w: 0.0 }
+    for i in 0..n { last = bloody.content.measure(mut v, m.body[i], env(x, m, most, fill, false), x.blocks, st, c); inner = std.num.max(inner, last.w) }
+    let beside = false
+    if last.end is .Some(e) { if e + PAD + stamp_w <= most && last.h > 0.0 { beside = true; inner = std.num.max(inner, e + PAD + stamp_w) } }
+    if m.quote is .Some(_) { inner = std.num.max(inner, std.num.min(220.0, most)) }
+    inner = std.num.min(std.num.max(inner + 1.0, stamp_w), most)
+    let r: f32 = 14.0
+    let far: f32 = if x.r.tail { 4.0 } else { r }
+    let radii = ui.CornerRadii { tl: r, tr: r, br: if m.mine { far } else { r }, bl: if m.mine { r } else { far } }
+    v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 18.0, right: 18.0, top: if x.r.head { 8.0 } else { 2.0 } } }) { mut v =>
+        v.col("b", ui.Box { w: .Fixed(inner + PAD * 2.0), gap: 2.0, style: v.style(ui.Style { bg: .Some(fill), radii: .Some(radii), pad: ui.Insets.xy(PAD, 7.0) }) }) { mut v =>
+            if named { kit.text(mut v, t, "n", st.author_name(m), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.hue(m.author.id)), w: .Fill }) ; v.on_click(.Person(m.author.id.clone())) }
+            if m.quote is .Some(q) { quote(x, q, fill, mut v) }
+            for i in 0..n {
+                v.stack_at("k", i, ui.Box {}) { mut v =>
+                    v.col("c", ui.Box {}) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, inner, fill, false), x.blocks, st, c) } }
+                    if beside && i + 1 == n { kit.place(mut v, "st", inner - stamp_w, last.h - 17.0) { mut v => stamp(m, clock, c, mut v) } }
+                }
+            }
+            if !beside { v.row("st", ui.Box { h: .Fixed(16.0), justify: .End, align: .Center }) { mut v => stamp(m, clock, c, mut v) } }
+        }
+        reactions(x, m, t.bg, mut v)
+    }
+}
+
+fn quote(x: Row, q: model.Quote, ground: ui.Color, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    let hue = if q.mine { t.accent_ink } else { t.hue(q.author) }
+    v.row("q", ui.Box { h: .Fixed(44.0), gap: 9.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.06)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.11)), radius: 7.0, clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
+        v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hue) }) })
+        v.col("w", ui.Box { w: .Fill }) { mut v =>
+            kit.text(mut v, t, "n", if q.mine { x.c.l.t("You", "Você") } else { q.name.clone() }, kit.Txt { size: .Small, weight: .Semi, color: .Some(hue), w: .Fill })
+            kit.text(mut v, t, "x", q.text, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+        }
+    }
+    v.on_click(.Quote(q.id.clone()))
+}
+
+fn stamp(m: model.Message, clock: str, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.row("s", ui.Box { w: .Hug, h: .Fixed(16.0), gap: 4.0, align: .Center }) { mut v =>
+        kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(if m.mine { t.ink } else { t.soft }), opacity: if m.mine { 0.8 } else { 1.0 } })
+        if m.mine {
+            let bad = m.delivery is .Failed(_) | .Unsure
+            let seen = m.delivery is .Read | .Played
+            kit.icon(mut v, "k", match m.delivery { .Pending => .Clock, .Failed(_) | .Unsure => .WarningCircle, .Sent | .None => .Check, _ => .Checks }, 16.0, if bad { t.red_ink } else if seen { t.accent_ink } else { t.ink })
+        }
+    }
+}

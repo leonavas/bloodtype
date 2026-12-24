@@ -1,0 +1,5 @@
+/// What Slack apps send: sections, controls, tables, attachments, shared messages, work objects.
+namespace bloody.content
+
+fn blockkit_measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) -> Extent { plain_measure(mut v, b, e, c) }
+fn blockkit_draw(mut v: ui.View<Msg>, b: model.Block, e: Env, _s: State, _st: store.Store, c: bloody.base.Ctx) { plain_draw(mut v, b, e, c) }
