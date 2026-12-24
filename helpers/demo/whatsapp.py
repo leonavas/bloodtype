@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from bisect import insort
 from pathlib import Path
 
@@ -1485,6 +1486,10 @@ class Bridge:
         for i in range(s.get("missed", 0)):
             self.incoming({"chat": s.get("chat", "rafa"), "text": "Mensagem recebida enquanto você estava sem rede (%d)" % (i + 1)})
         self.emit("offline_sync", total=s.get("missed", 0), done=True)
+
+    def step_refused(self, s):
+        self.connected = False
+        self.emit("state", state="refused", why=s["why"], until=int(time.time()) + s["secs"] if s.get("secs") else 0)
 
     def step_replaced(self, s):
         self.connected = False

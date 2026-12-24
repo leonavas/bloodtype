@@ -170,6 +170,7 @@ pub fn Hub.add(mut h: Hub, id: model.AccountId, key: str) needs { native.Sys, st
     w.previews = h.previews
     w.auto_max = h.auto_max
     w.cache = "${h.setup.cache}/slack"
+    for f in std.sys.Fs.list("${w.cache}/files/$key") ?? [] { w.on_disk.insert(f.name.clone()) }
     w.clock(h.now, h.mono)
     w.tell_account()
     let seat = Seat { space: move w }

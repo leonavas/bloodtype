@@ -107,7 +107,7 @@ pub fn Now.at(n: Now, s: i64, lower: bool = false) -> str {
     let day = if ago == 0 { if lower { n.l.t("today", "hoje") } else { n.l.t("Today", "Hoje") } }
         else if ago == 1 { if lower { n.l.t("yesterday", "ontem") } else { n.l.t("Yesterday", "Ontem") } }
         else if ago > 1 && ago < 7 { n.weekday(d) }
-        else { n.month_day(d, true, false) }
+        else if n.this_year(d) { n.month_day(d, true, false) } else { n.l.t("${n.month_day(d, true, false)}, ${d.year}", "${n.month_day(d, true, false)} de ${d.year}") }
     n.l.t("$day at $c", "$day às $c")
 }
 /// In the middle of a sentence: "today at 10:20", "yesterday at 9:00", "on October 3rd".

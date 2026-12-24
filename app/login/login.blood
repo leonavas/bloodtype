@@ -87,7 +87,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
             s.turn(.Phone)
             s.id = id
             s.has = true
-            if !(a.conn is .Pairing(_)) { out.push(.Do { account: id, command: .Connect }) }
+            if !(a.conn is .Pairing(_) | .Failed { .. }) { out.push(.Do { account: id, command: .Connect }) }
         }
     }
     let _ = c
@@ -211,7 +211,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
 
 /// The way out of each bad state.
 fn fix(id: model.AccountId, st: store.Store, mut out: Vec<bloody.base.Ask>) {
-    if st.account(id).conn is .Expired { .. } | .LoggedOut | .Pairing(_) { out.push(.SignIn(id)) } else { out.push(.Do { account: id, command: .Connect }) }
+    if st.account(id).conn is .Expired { .. } | .LoggedOut | .Pairing(_) | .Failed { .. } { out.push(.SignIn(id)) } else { out.push(.Do { account: id, command: .Connect }) }
 }
 
 fn State.act(mut s: State, x: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {

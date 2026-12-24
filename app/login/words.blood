@@ -27,7 +27,15 @@ fn number_problem(l: bloody.base.Lang, code: str) -> str {
 }
 
 /// Title and way out for a WhatsApp account that did not start.
-fn start_problem(l: bloody.base.Lang, code: str) -> (str, str) {
+fn start_problem(c: bloody.base.Ctx, code: str) -> (str, str) {
+    let l = c.l
+    if code.starts_with("banned") {
+        let until = std.num.parse_i64(if code.len() > 7 { code[7..code.len()].clone() } else { "0" }) ?? 0
+        let title = l.t("WhatsApp blocked this account for now", "O WhatsApp bloqueou esta conta por enquanto")
+        if until <= c.now.s { return (title, l.t("Open WhatsApp on the phone to see why. Then try again.", "Abra o WhatsApp no celular para ver o motivo. Depois, tente de novo.")) }
+        let when = c.now.until(until)
+        return (title, l.t("The block lasts $when. Open WhatsApp on the phone to see why, and try again after that.", "O bloqueio vale $when. Abra o WhatsApp no celular para ver o motivo e tente de novo depois."))
+    }
     match code {
         "no_go" => (l.t("Go is missing", "Falta o Go"), l.t("The WhatsApp bridge is compiled on this computer, and neither mise nor Go is here. Install one of them and try again.", "O bridge do WhatsApp é compilado neste computador, e não há mise nem Go. Instale um deles e tente de novo."))
         "build" => (l.t("The bridge did not compile", "O bridge não compilou"), l.t("The reason is in ~/.local/share/bloody-chat/bin/build.log. A download that failed is the usual cause, so try again with a good connection.", "O motivo está em ~/.local/share/bloody-chat/bin/build.log. O mais comum é um download que falhou: tente de novo com uma boa conexão."))
@@ -35,28 +43,44 @@ fn start_problem(l: bloody.base.Lang, code: str) -> (str, str) {
         "process" => (l.t("The bridge keeps stopping", "O bridge não para de cair"), l.t("It stopped four times. The reason is in ~/.local/share/bloody-chat/wa.", "Ele parou quatro vezes. O motivo está em ~/.local/share/bloody-chat/wa."))
         "clock" => (l.t("The clock of this computer is wrong", "O relógio deste computador está errado"), l.t("WhatsApp refuses a wrong time. Turn on the automatic clock (timedatectl set-ntp true) and try again.", "O WhatsApp recusa uma hora errada. Ligue o relógio automático (timedatectl set-ntp true) e tente de novo."))
         "outdated" => (l.t("This version is too old", "Esta versão é antiga demais"), l.t("WhatsApp no longer accepts it. Update Bloody Chat and try again.", "O WhatsApp não aceita mais. Atualize o Bloody Chat e tente de novo."))
-        "banned" => (l.t("WhatsApp blocked this account for now", "O WhatsApp bloqueou esta conta por enquanto"), l.t("Open WhatsApp on the phone to see why and until when.", "Abra o WhatsApp no celular para ver o motivo e até quando."))
         _ => (l.t("WhatsApp couldn't start", "Não foi possível iniciar o WhatsApp"), l.t("Try again. If it goes on, look at ~/.local/share/bloody-chat/wa.", "Tente de novo. Se continuar, veja ~/.local/share/bloody-chat/wa."))
     }
 }
 
+/// The same in few words, for a narrow line.
+fn short_problem(c: bloody.base.Ctx, code: str) -> str {
+    let l = c.l
+    if code.starts_with("banned:") {
+        let until = std.num.parse_i64(code[7..code.len()].clone()) ?? 0
+        return if until > c.now.s { l.t("Blocked ${c.now.until(until)}", "Bloqueada ${c.now.until(until)}") } else { l.t("Blocked for now", "Bloqueada por enquanto") }
+    }
+    match code {
+        "clock" => l.t("Wrong clock", "Relógio errado")
+        "outdated" => l.t("Version too old", "Versão antiga demais")
+        "locked" => l.t("In use by another app", "Em uso por outro app")
+        "no_go" => l.t("Go is missing", "Falta o Go")
+        _ => l.t("Did not start", "Não iniciou")
+    }
+}
+
 /// One line about an account that does not work, and what its button does. Empty when it works.
-pub fn trouble(st: store.Store, id: model.AccountId, l: bloody.base.Lang) -> (str, str) {
-    let retry = l.t("Try again", "Tentar de novo")
+pub fn trouble(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> (str, str) {
+    let l = c.l
     let again = l.t("Sign in", "Entrar")
     match st.account(id).conn {
         .Expired { reason } => (if reason == "keyring" { l.t("The system keyring did not open the session", "O chaveiro do sistema não abriu a sessão") } else { l.t("The session expired", "A sessão expirou") }, again)
         .LoggedOut => (l.t("Signed out by the phone", "Desconectada pelo celular"), again)
         .Pairing(_) => (l.t("Waiting for the phone", "Aguardando o celular"), l.t("Link", "Conectar"))
         .Replaced => (l.t("Open in another place", "Aberta em outro lugar"), l.t("Use here", "Usar aqui"))
-        .Failed { code } => (start_problem(l, code).0, retry)
+        .Failed { code } => (short_problem(c, code), l.t("See", "Ver"))
         _ => ("", "")
     }
 }
 
 /// The state of any account, in one line.
-pub fn state(st: store.Store, id: model.AccountId, l: bloody.base.Lang) -> str {
-    let bad = trouble(st, id, l).0
+pub fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
+    let l = c.l
+    let bad = trouble(st, id, c).0
     if !bad.is_empty() { return bad }
     match st.account(id).conn {
         .Preparing => l.t("Compiling the bridge", "Compilando o bridge")

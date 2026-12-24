@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -301,6 +302,10 @@ func main() {
 	// What a device couldn't decrypt, asked of the phone, as WhatsApp Web does.
 	b.cli.AutomaticMessageRerequestFromPhone = true
 	b.cli.AddEventHandler(b.handle)
+	b.cli.AutoReconnectHook = func(err error) bool {
+		clockRefused(err)
+		return true
+	}
 	if b.cli.Store.ID == nil {
 		b.wipe()
 	}
@@ -322,7 +327,7 @@ func main() {
 		go b.pair()
 	} else {
 		emit(map[string]any{"t": "state", "state": "connecting", "me": b.meInfo()})
-		if err := b.cli.Connect(); err != nil {
+		if err := b.cli.Connect(); err != nil && !clockRefused(err) {
 			fail("connect", err)
 		}
 	}
@@ -332,6 +337,24 @@ func main() {
 func fatal(err error) {
 	emit(map[string]any{"t": "error", "code": "fatal", "text": err.Error(), "fatal": true})
 	os.Exit(1)
+}
+
+// refused says that WhatsApp doesn't take this client now: why, and until
+// when if it told (Unix seconds).
+func refused(why string, until int64) {
+	emit(map[string]any{"t": "state", "state": "refused", "why": why, "until": until})
+}
+
+// clockRefused reports a certificate outside its dates, of TLS or of the
+// handshake: the sign of a wrong clock on this computer.
+func clockRefused(err error) bool {
+	text := err.Error()
+	if !strings.Contains(text, "certificate") || !(strings.Contains(text, "expired") || strings.Contains(text, "not valid yet") || strings.Contains(text, "not yet valid")) {
+		return false
+	}
+	logf("clock: %v", err)
+	refused("clock", 0)
+	return true
 }
 
 // meInfo is who's linked: the number, the name and the hidden id.
@@ -482,6 +505,14 @@ func (b *Bridge) handle(raw any) {
 		emit(map[string]any{"t": "state", "state": "offline"})
 	case *events.KeepAliveRestored:
 		emit(map[string]any{"t": "state", "state": "ready", "me": b.meInfo()})
+	case *events.ClientOutdated:
+		refused("outdated", 0)
+	case *events.TemporaryBan:
+		var until int64
+		if e.Expire > 0 {
+			until = time.Now().Add(e.Expire).Unix()
+		}
+		refused("banned", until)
 	case *events.StreamReplaced:
 		emit(map[string]any{"t": "state", "state": "replaced"})
 	case *events.LoggedOut:

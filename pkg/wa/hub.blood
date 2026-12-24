@@ -393,7 +393,7 @@ pub fn Hub.send(mut h: Hub, move r: model.Request, now: i64, mono: u64) needs { 
         return
     }
     if r.command is .Connect {
-        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced
+        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced | .Failed { .. }
         if stuck {
             if h.tool is .Failed(_) { h.tool = .Wanted }
             h.dismiss(k)

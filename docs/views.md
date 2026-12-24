@@ -98,4 +98,5 @@ Por caminho. `c.pics.get(caminho, w, h)` devolve a imagem se está pronta, e `ki
 - `--demo`: adapters reais com serviços falsos (`helpers/demo`), sem tocar em conta, config ou cache.
 - `--demo --fake`: contas inventadas em `app/net/fake.blood`, sem processo. Ctrl+J traz uma mensagem. `--many` põe 10.000 mensagens em "histórico".
 - `--demo --first-run`: sem contas salvas. `--demo --wa="--build-fail no_go"`: argumentos para as contas falsas de WhatsApp.
+- `--demo --keep`: guarda configurações e memória (última conversa, lugar, rascunhos) na pasta do demo, para testar o reinício.
 - `--script ARQ`: sem janela, com cliques e PNG. `--lang=en`, `--size=1280x800`, `--thin`, `--reduced`, `--stats` (tempo de cada volta).
