@@ -6,53 +6,148 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let c = x.c
     let t = c.t
     let st = x.st
-    let head = x.r.head
+    let gone = m.kind == .Deleted
+    let head = x.r.head || gone
     let clock = c.now.clock(m.at / 1000000)
-    let w = x.w - 16.0 - 12.0 - 36.0 - 12.0 - 16.0
-    let off = m.delivery is .Pending
+    let mention = !m.mine && (m.mention is .Direct | .Broadcast | .Group | .Keyword)
+    let bg = row_bg(x, mention)
+    let ground = if bg is .Some(b) { ui.Color.mix_srgb(t.bg, b.with_alpha(1.0), b.a) } else { t.bg }
+    let w = std.num.max(x.w - 16.0 - 12.0 - 36.0 - 12.0 - 16.0, 80.0)
     v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
-        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 2.0 }, bottom: 2.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(ui.Color.mix_srgb(t.bg, t.hover.with_alpha(1.0), t.hover.a * 0.4)) }) }) { mut v =>
-            if head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 36.0), kit.Portrait { size: 36.0, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Person(m.author.id.clone())) }
-            else { v.row("side", ui.Box { w: .Fixed(36.0), h: .Fixed(20.0), align: .Center, justify: .End }) { mut v =>
-                let ts = v.style(ui.Style { font: kit.font(.Tiny), color: .Some(t.soft.with_alpha(0.0)), hover_color: .Some(t.soft), inherit_hover: true })
-                v.text_box("t", clock, .Hug, .Fixed(14.0), ts)
-            } }
-            v.col("b", ui.Box { w: .Fill, style: v.style(ui.Style { opacity: if off { 0.6 } else { 1.0 } }) }) { mut v =>
-                if head { v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v =>
-                    kit.text(mut v, t, "n", st.author_name(m), kit.Txt { weight: .Bold })
-                    kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(t.soft) })
-                } }
-                for i in 0..m.body.len() {
-                    v.col_at("k", i, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, w, t.bg, true), x.blocks, st, c) } }
+        v.stack("ring", ui.Box { style: v.style(ui.Style { radius: t.rad(8.0), bg, border: if x.k.ring { .Some(t.accent) } else { .None }, border_w: if x.k.ring { 2.0 } else { 0.0 } }) }) { mut v =>
+            if mention { v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.yellow), corners: .Capsule }) }) }
+            v.col("hit", ui.Box { pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 3.0 }, bottom: 3.0 } }) { mut v =>
+                marks(x, m, mut v)
+                v.row("r", ui.Box { gap: 12.0 }) { mut v =>
+                    if gone { v.row("bin", ui.Box { w: .Fixed(36.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", .Trash, 17.0, t.faint) } }
+                    else if head { face_of(x, m, mut v) }
+                    else { v.row("side", ui.Box { w: .Fixed(36.0), h: .Fixed(20.0), align: .Center, justify: .End }) { mut v =>
+                        if x.k.hot || x.k.ring { kit.text(mut v, t, "t", if c.now.clock24 { clock.clone() } else { clock.split(" ")[0].clone() }, kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+                    } }
+                    let dim: f32 = if m.delivery is .Pending || m.ephemeral { 0.6 } else { 1.0 }
+                    v.col("b", ui.Box { w: .Fill }) { mut v =>
+                        if head && !gone { name_line(x, m, clock, mut v) }
+                        v.col("body", ui.Box { style: v.style(ui.Style { opacity: dim }) }) { mut v => body(x, m, w, ground, mut v) }
+                        if m.delivery is .Failed(_) | .Unsure { state(x, m, mut v) }
+                        reactions(x, m, ground, mut v)
+                        if m.replies is .Some(rs) { if rs.count > 0 && !x.thread { replies(x, m, rs, ground, mut v) } }
+                    }
                 }
-                if m.delivery is .Failed(_) | .Unsure { state(x, m, mut v) }
-                reactions(x, m, t.bg, mut v)
-                if m.replies is .Some(rs) { if rs.count > 0 && !x.thread { replies(x, m, rs, mut v) } }
             }
         }
         touch(x, mut v)
     }
 }
 
+fn face_of(x: Row, m: model.Message, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    if m.author.emoji is .Some(e) {
+        v.row("p", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.07)), radius: t.rad(9.0), hover_opacity: .Some(0.86) }) }) { mut v => emoji(mut v, t, x.st, c, m.key.chat.account, "e", e, 21.0) }
+        v.on_click(.Person(m.author.id.clone()))
+        return
+    }
+    kit.portrait_button(mut v, t, "p", bloody.base.author(x.st, c, m, 36.0), kit.Portrait { size: 36.0, ground: .Some(t.bg) }, "", .Person(m.author.id.clone()))
+}
+
+/// What stands above the message: pinned, sent from a thread, seen only by you.
+fn marks(x: Row, m: model.Message, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    if m.pinned {
+        let who = if m.pinned_by.is_empty() { c.l.t("Pinned", "Fixada") } else { c.l.t("Pinned by ${mid(x, m.pinned_by)}", "Fixada por ${mid(x, m.pinned_by)}") }
+        label(t, "pin", .PushPin, who, t.yellow_ink, .Fill, mut v)
+    }
+    if m.broadcast && !x.thread && !m.root.is_empty() {
+        label(t, "cast", .ChatCircleText, c.l.t("replied to a thread", "respondeu a uma thread"), t.soft, .Line, mut v)
+        v.on_click(.Thread(m.root.clone()))
+        kit.hand(mut v)
+    }
+    if m.ephemeral { label(t, "eph", .Eye, c.l.t("Only visible to you", "Visível só para você"), t.soft, .Line, mut v) }
+    if m.saved { label(t, "save", .BookmarkSimple, c.l.t("Saved for later", "Salva para depois"), t.accent_ink, .Fill, mut v) }
+}
+/// "you" in the middle of a sentence.
+fn mid(x: Row, id: str) -> str { let a = x.st.message(x.r.msg).key.chat.account; if id == x.st.account(a).info.me { x.c.l.t("you", "você") } else { x.st.person_name(a, id, "") } }
+
+fn label(t: kit.Theme, key: str, i: kit.Icon, s: str, color: ui.Color, ink: kit.Ink, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), gap: 12.0, align: .Center, style: v.style(ui.Style { hover_opacity: .Some(0.8), caret_ink: .Some(t.accent) }) }) { mut v =>
+        v.row("i", ui.Box { w: .Fixed(36.0), justify: .End }) { mut v => kit.icon(mut v, "i", i, 13.0, color, ink) }
+        kit.text(mut v, t, "s", s, kit.Txt { size: .Small, color: .Some(t.soft) })
+    }
+}
+
+fn name_line(x: Row, m: model.Message, clock: str, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    let a = m.key.chat.account
+    v.row("h", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
+        v.row("n", ui.Box { w: .Hug, style: v.style(ui.Style { radius: t.rad(4.0), hover_opacity: .Some(0.78), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "n", x.st.author_name(m), kit.Txt { weight: .Bold }) }
+        v.on_click(.Person(m.author.id.clone()))
+        kit.hand(mut v)
+        if m.author.app { v.row("app", ui.Box { w: .Hug }) { mut v => kit.label(mut v, t, "a", "APP") }; v.on_click(.Person(m.author.id.clone())) }
+        else if x.st.find_person(model.PersonKey.new(a, m.author.id)) is .Some(p) {
+            let s: view model.Status = x.st.people[p].person.status
+            if s.is_set(x.st.now) { if s.emoji is .Some(e) {
+                v.row("mood", ui.Box { w: .Hug }) { mut v => emoji(mut v, t, x.st, c, a, "e", e, 14.0) }
+                v.on_input() { move _e => .Pass }
+                kit.tip(mut v, if s.text.is_empty() { ":${e.name}:" } else { s.text.clone() }, .Above)
+            } }
+        }
+        v.row("t", ui.Box { w: .Hug, style: v.style(ui.Style { hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "t", clock, kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+        v.on_click(.Page(x.r.msg))
+        kit.tip(mut v, "${c.now.day(m.at / 1000000)}, ${c.now.clock(m.at / 1000000, true)}", .Above)
+        if m.delivery is .Pending { kit.icon(mut v, "wait", .Clock, 12.0, t.soft) }
+    }
+}
+
+fn body(x: Row, m: model.Message, w: f32, ground: ui.Color, mut v: ui.View<Msg>) {
+    let c = x.c
+    let t = c.t
+    let soft = kit.Txt { color: .Some(t.soft), w: .Fill }
+    if m.kind == .Deleted { v.row("gone", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v => kit.text(mut v, t, "s", c.l.t("This message was deleted.", "Esta mensagem foi apagada."), soft) }; return }
+    if m.kind.is_notice() { kit.para(mut v, t, "sys", notice_text(x.st, c.l, m), soft); return }
+    if m.kind == .Huddle { kit.para(mut v, t, "hud", c.l.t("started a huddle", "iniciou um huddle"), soft); return }
+    let words = false
+    for i in 0..m.body.len() {
+        words = m.body[i] is .Text(_)
+        v.col_at("k", i, ui.Box { w: .Fill }) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, i, w, ground, true), x.blocks, x.st, c) } }
+    }
+    if m.edited > 0 && !words { kit.text(mut v, t, "ed", c.l.t("(edited)", "(editada)"), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+}
+
 fn unsent(m: model.Message, l: bloody.base.Lang) -> str {
     match m.delivery { .Unsure => l.t("It may have been sent", "Pode ter sido enviada"), _ => l.t("Not sent", "Não enviada") }
 }
 
+/// A message that did not go, with what can be done about it.
 fn state(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let t = x.c.t
-    v.row("bad", ui.Box { h: .Fixed(20.0), gap: 5.0, align: .Center }) { mut v =>
+    v.row("bad", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 10.0, align: .Center }) { mut v =>
         kit.icon(mut v, "i", .WarningCircle, 14.0, t.red_ink)
         kit.text(mut v, t, "s", unsent(m, x.c.l), kit.Txt { size: .Small, color: .Some(t.red_ink) })
+        word_button(t, "again", x.c.l.t("Try again", "Tentar de novo"), t.accent_ink, .Do(x.r.msg, .Retry), mut v)
+        word_button(t, "drop", x.c.l.t("Discard", "Descartar"), t.soft, .Do(x.r.msg, .Discard), mut v)
     }
 }
 
-fn replies(x: Row, m: model.Message, r: model.Replies, mut v: ui.View<Msg>) {
+fn word_button(t: kit.Theme, key: str, s: str, color: ui.Color, move msg: Msg, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, style: v.style(ui.Style { radius: t.rad(4.0), hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", s, kit.Txt { size: .Small, weight: .Semi, color: .Some(color) }) }
+    v.on_click(move msg)
+    kit.hand(mut v)
+}
+
+fn replies(x: Row, m: model.Message, r: model.Replies, ground: ui.Color, mut v: ui.View<Msg>) {
     let c = x.c
     let t = c.t
-    v.row("thread", ui.Box { w: .Hug, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 4.0, right: 10.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
-        for i in 0..std.num.min(r.people.len(), 3) { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.person(x.st, c, m.key.chat.account, r.people[i], "", 20.0), kit.Portrait { size: 20.0, ground: .Some(t.bg) }) } }
-        kit.text(mut v, t, "n", c.l.n(r.count.to_u64(), "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink) })
-        kit.text(mut v, t, "t", c.now.relative(r.latest / 1000000), kit.Txt { size: .Small, color: .Some(t.soft) })
+    v.row("thread", ui.Box { w: .Fill, max_w: 560.0, h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 4.0, right: 10.0 }, style: v.style(ui.Style { radius: t.rad(8.0), border: .Some(ui.Color.clear()), border_w: 1.0, hover_border: .Some(t.line_strong), hover_bg: .Some(t.bg), caret_ink: .Some(t.accent) }) }) { mut v =>
+        for i in 0..std.num.min(r.people.len(), 5) { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.person(x.st, c, m.key.chat.account, r.people[i], "", 24.0), kit.Portrait { size: 24.0, ground: .Some(ground) }) } }
+        kit.text(mut v, t, "n", c.l.n(r.count.to_u64(), "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(kit.readable(t.accent_ink, [ground], 4.5)) })
+        v.stack("when", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>
+            let when = c.now.relative(r.latest / 1000000)
+            v.text_box("t", c.l.t("Last reply $when", "Última resposta $when"), .Fill, .Fixed(17.0), v.style(ui.Style { font: kit.font(.Small), color: .Some(t.soft), hover_opacity: .Some(0.0), inherit_hover: true }))
+            v.text_box("o", c.l.t("View thread", "Ver thread"), .Fill, .Fixed(17.0), v.style(ui.Style { font: kit.font(.Small), color: .Some(t.soft), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }))
+        }
+        v.row("go", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v => kit.icon(mut v, "i", .CaretRight, 14.0, t.soft) }
     }
     v.on_click(.Thread(m.key.id.clone()))
 }

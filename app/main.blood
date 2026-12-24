@@ -194,7 +194,7 @@ fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
     let with_face = bloody.profile.open(s.x.profile) && f.pane > 0.0
     v.col("at-$i", ui.Box { h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
         v.col("chat", ui.Box { h: .Fill }) { mut v => bloody.chat.draw(s.x.chat, s.st, s.c, s.x.blocks, s.ns, with_face, w, mut v, { move m => .View(.Chat(move m)) }) }
-        v.scope("write", { move m => .View(.Write(move m)) }) { mut v => bloody.write.draw(s.x.write, s.st, s.c, w, mut v) }
+        if !bloody.chat.choosing(s.x.chat) { v.scope("write", { move m => .View(.Write(move m)) }) { mut v => bloody.write.draw(s.x.write, s.st, s.c, w, mut v) } }
     }
 }
 
@@ -204,7 +204,7 @@ fn side(s: State, w: f32, mut v: ui.View<Msg>) {
         kit.rule_v(mut v, s.c.t, "l")
         v.col("c", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("thread", ui.Box { h: .Fill }) { mut v => bloody.chat.draw(s.x.thread, s.st, s.c, s.x.blocks, s.ns, false, w - 1.0, mut v, { move m => .View(.Thread(move m)) }) }
-            v.scope("reply", { move m => .View(.Reply(move m)) }) { mut v => bloody.write.draw(s.x.reply, s.st, s.c, w, mut v) }
+            if !bloody.chat.choosing(s.x.thread) { v.scope("reply", { move m => .View(.Reply(move m)) }) { mut v => bloody.write.draw(s.x.reply, s.st, s.c, w, mut v) } }
         }
     }
 }
@@ -214,6 +214,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     let both = ui.Mods { cmd: true, shift: true }
     v.key(.Escape, ui.Mods {}, .Esc)
     v.key(ui.KeyIn.Char { ch: 'k' }, ctrl, .Find)
+    if s.st.front != store.NONE { v.key(ui.KeyIn.Char { ch: 'f' }, ctrl, .View(.Chat(.Search))) }
     v.key(ui.KeyIn.Char { ch: 'n' }, ctrl, .Compose)
     v.key(ui.KeyIn.Char { ch: '/' }, ctrl, .Keys)
     v.key(ui.KeyIn.Char { ch: 'd' }, both, .Fold)
@@ -570,7 +571,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             return
         }
         .Fold => s.fold()
-        .Esc => if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
+        .Esc => if bloody.chat.back(mut s.x.chat) || bloody.chat.back(mut s.x.thread) {} else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
         .Zoom(by) => {
             s.c.set.zoom = if by == 0 { 100 } else { std.num.clamp(s.c.set.zoom.to_i64() + by, 70, 180).to_u64() }
             s.restyle()
@@ -697,6 +698,8 @@ pub fn main() -> u8 {
                 if keep && s.ns > was && s.ns - was > 100000 { times.push(s.ns - was) }
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
+                bloody.chat.settle(mut s.x.chat, mut r, .Main)
+                bloody.chat.settle(mut s.x.thread, mut r, .Main)
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
                 let wanted = s.c.pics.jobs(s.probe.wishes)
                 for j in move wanted { let _ = jobs.try_send(move j) }

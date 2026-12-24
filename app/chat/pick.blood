@@ -1,0 +1,54 @@
+/// The card that chooses an emoji for a reaction.
+namespace bloody.chat
+
+const COLS: u64 = 8
+const CELL: f32 = 36.0
+
+struct Picker { slot: u64, at: ui.Rect, f: ui.TextField = ui.TextField {}, hot: u64 = 0 }
+
+fn found(st: store.Store, c: bloody.base.Ctx, p: Picker) -> Vec<model.Emoji> {
+    let a = st.message(p.slot).key.chat.account
+    let used = st.account(a).prefs.emoji_use.clone()
+    used.sort_by { x, y => y.count.cmp(x.count) }
+    let often: Vec<str> = [u.name.clone() for u in used]
+    let q = p.f.value.trim()
+    let custom: Vec<model.CustomEmoji> = if st.caps(a).custom_emoji { [e.clone() for e in st.account(a).emoji] } else { [] }
+    if !q.is_empty() { return [h.emoji.clone() for h in slacktext.emoji_search(q, custom, often, c.l == .Pt, 80)] }
+    let out: Vec<model.Emoji> = []
+    for n in often { if out.len() < 16 { if slacktext.emoji_named(n) is .Some(g) { out.push(g.emoji(0)) } } }
+    for e in custom { if out.len() < 40 { out.push(model.Emoji { name: e.name.clone(), pic: e.pic.clone(), animated: e.animated }) } }
+    let i: u64 = 0
+    while out.len() < 200 && i < slacktext.emoji_total() { if slacktext.emoji_nth(i) is .Some(g) { let e = g.emoji(0); if !out.any({ o => o.name == e.name }) { out.push(e) } }; i += 1 }
+    out
+}
+
+fn State.pick_open(mut s: State, slot: u64, at: ui.Rect, _now: u64, mut out: Vec<bloody.base.Ask>) {
+    s.picker = .Some(Picker { slot, at })
+    out.push(.Focus("react-find"))
+}
+
+fn picker_card(p: Picker, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let a = st.message(p.slot).key.chat.account
+    let all = found(st, c, p)
+    kit.popover(mut v, t, "pick", p.at, .Above, COLS.to_f32() * CELL + 20.0, 330.0, .Shut) { mut v =>
+        v.key(.Down, ui.Mods {}, .PickMove(COLS.to_i64()))
+        v.key(.Up, ui.Mods {}, .PickMove(0 - COLS.to_i64()))
+        v.key(.Tab, ui.Mods {}, .PickMove(1))
+        v.key(.Tab, ui.Mods { shift: true }, .PickMove(-1))
+        v.row("f", ui.Box { h: .Fixed(54.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.field(mut v, t, "q", p.f, kit.Field { placeholder: c.l.t("Search emoji", "Buscar emoji"), icon: .Some(.MagnifyingGlass), tag: "react-find" }, .None, { move x => .PickFind(move x) }, .Some(.PickHot)) }
+        if all.is_empty() { kit.empty(mut v, t, "none", .Smiley, c.l.t("No emoji found", "Nenhum emoji encontrado"), "") { _v => {} } }
+        else {
+            v.scroll("g", ui.Box { h: .Fixed(236.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                for r in 0..(all.len() + COLS - 1) / COLS { v.row_ix(r, ui.Box { w: .Hug }) { mut v =>
+                    for i in r * COLS..std.num.min((r + 1) * COLS, all.len()) {
+                        v.row_ix(i, ui.Box { w: .Fixed(CELL), h: .Fixed(CELL), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(8.0), bg: if i == p.hot { .Some(t.press) } else { .None }, hover_bg: .Some(t.press), caret_ink: .Some(t.accent), clip_children: true }) }) { mut v => emoji(mut v, t, st, c, a, "e", all[i], 20.0) }
+                        v.describe(0, all[i].name)
+                        v.on_click(.PickTake(all[i].clone()))
+                    }
+                } }
+            }
+            v.row("n", ui.Box { h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.text(mut v, t, "n", if p.hot < all.len() { ":${all[p.hot].name}:" } else { "" }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+        }
+    }
+}

@@ -33,7 +33,7 @@ pub struct Views {
 pub fn Views.new(mut st: store.Store) -> Views { Views { inbox: bloody.inbox.State.new(mut st), blocks: bloody.content.State.new(), login: bloody.login.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
 
 /// Runs the message of a view. True asks the frame to fold or unfold the list.
-fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool {
+fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     match move m {
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
         .Rail(m) => bloody.rail.on(x.rail, m, mut out)

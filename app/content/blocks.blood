@@ -3,7 +3,12 @@
 namespace bloody.content
 
 /// Where a block is drawn. `w` is the most it can take; `ground` is the color behind it.
-@derive(Copy) pub struct Env { pub msg: u64, pub account: model.AccountId, pub mine: bool, pub lines: bool, pub w: f32, pub ground: ui.Color }
+/// `hand`: the words can be selected, and `block` is their place in the message. `whole`: a long text is
+/// not cut. `edited`: say so after the last word.
+@derive(Copy) pub struct Env {
+    pub msg: u64, pub account: model.AccountId, pub mine: bool, pub lines: bool, pub w: f32, pub ground: ui.Color
+    pub hand: bool = false, pub block: u32 = 0, pub reach: Reach = Reach {}, pub whole: bool = true, pub edited: bool = false
+}
 
 /// What a block takes. `h` 0 when only the layout knows it. `end`: where the last line of text ends, so
 /// that a bubble can put the time beside it. `over`: a picture, so the time goes on it.
@@ -52,6 +57,10 @@ pub enum Msg {
     Slide(str, f32)
     /// This message in the browser, for what cannot be answered here.
     Browser
+    /// Shows the rest of a long text.
+    Rest
+    /// The pointer and the keyboard over the words. The conversation takes these.
+    Hand(Hand)
 }
 
 /// What the menus of the blocks do.

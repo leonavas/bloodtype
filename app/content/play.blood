@@ -62,6 +62,7 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
         .Browser => out.push(.Want { from: .Content, tag: OUTSIDE, account: a, command: .LinkTo(k.clone()) })
         .Vote(i) => for b in msg.body { if b is .Poll(x) { out.push(.Do { account: a, command: .Vote { msg: k.clone(), options: vote_of(x, i.to_u64()) } }) } }
         .Votes => s.votes = .Some(slot)
+        .Rest | .Hand(_) => {}
         _ => {}
     }
 }

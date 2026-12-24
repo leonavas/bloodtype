@@ -1,0 +1,159 @@
+/// The top of the conversation: who it is with, what can be done, and the tabs of a channel.
+namespace bloody.chat
+
+/// The line under the name. True when it is news (someone is typing).
+fn subtitle(st: store.Store, i: u64, c: bloody.base.Ctx) -> (str, bool) {
+    let l = c.l
+    let x = st.chats[i].chat
+    let a = x.key.account
+    if st.caps(a).layout == .Lines {
+        let who = st.account(a).info.name.clone()
+        let state = if x.kind.is_channel() { "" } else if x.kind == .GroupDirect { l.t("Group", "Grupo") } else { match bloody.base.chat_presence(st, i) { .Online => l.t("Active", "Disponível"), .Away => l.t("Away", "Ausente"), .Busy => l.t("Notifications paused", "Notificações pausadas"), .None => "" } }
+        return (if state.is_empty() { who } else { "$state · $who" }, false)
+    }
+    let writing = bloody.base.typing(st, i, "", l)
+    if !writing.is_empty() { return (writing, true) }
+    if x.kind == .Myself { return (l.t("Message yourself", "Mande mensagens para você"), false) }
+    if x.kind == .Official { return (l.t("Official WhatsApp account", "Conta oficial do WhatsApp"), false) }
+    if !x.kind.is_direct() {
+        if st.profile(a, "", x.key.id) is .Some(p) { if !p.members.is_empty() {
+            let me = st.account(a).info.me
+            let out = ""
+            for m in p.members { if m.person != me && out.len() < 300 { out.push(if out.is_empty() { "" } else { ", " }); out.push(short_name(st, a, m.person)) } }
+            if p.members.any({ m => m.person == me }) { out.push(if out.is_empty() { "" } else { ", " }); out.push(l.t("You", "Você")) }
+            return (out, false)
+        } }
+        return (l.t("click here for group info", "clique para mostrar os dados do grupo"), false)
+    }
+    if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) {
+        if st.people[p].presence == .Active { return ("online", false) }
+        if st.people[p].last_seen > 0 { let when = c.now.at(st.people[p].last_seen / 1000000, true); return (l.t("last seen $when", "visto por último $when"), false) }
+    }
+    (l.t("click here for contact info", "clique para mostrar os dados do contato"), false)
+}
+
+/// First name of a contact; number or "~name" of someone who is not saved.
+fn short_name(st: store.Store, a: model.AccountId, id: str) -> str {
+    if st.find_person(model.PersonKey.new(a, id)) is .Some(p) {
+        let q: view model.Person = st.people[p].person
+        if q.name.is_empty() && !q.push_name.is_empty() { return "~${q.push_name}" }
+        if !q.name.is_empty() { return q.name.split(" ")[0].clone() }
+    }
+    st.person_name(a, id, "")
+}
+
+fn header<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let x = st.chats[i].chat
+    let lines = st.caps(x.key.account).layout == .Lines
+    if s.me == .Thread {
+        v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 12.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+            v.col("n", ui.Box { w: .Fill }) { mut v =>
+                kit.text(mut v, t, "n", "Thread", kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                kit.text(mut v, t, "s", bloody.base.title(st, i), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, wrap(.Close))
+        }
+        return
+    }
+    let (sub, news) = subtitle(st, i, c)
+    let name = bloody.base.title(st, i)
+    v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 4.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 } }) { mut v =>
+        v.row("who", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), hover_bg: .Some(t.ink.with_alpha(0.045)), pressed_bg: .Some(t.ink.with_alpha(0.08)), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.describe(0, c.l.t("Details of $name", "Detalhes de $name"))
+            v.row(if pane { "face-still" } else { "face" }, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 38.0), kit.Portrait { size: 38.0, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }) }
+            if !pane { v.shared("face-$i") }
+            v.col("n", ui.Box { w: .Fill }) { mut v =>
+                v.row("l", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    let weight: kit.Weight = if lines { .Bold } else { .Medium }
+                    let nw = std.num.min(v.measure_text(name, kit.font(.Lead, weight)) + 1.0, std.num.max(w - 250.0, 60.0))
+                    kit.text(mut v, t, "n", name, kit.Txt { size: .Lead, weight, w: .Fixed(nw) })
+                    if x.verified { kit.icon(mut v, "ok", .SealCheck, 15.0, t.accent_ink, .Fill) }
+                    if x.kind == .Direct { if st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) { let z: view model.Status = st.people[p].person.status; if z.is_set(st.now) { if z.emoji is .Some(e) { emoji(mut v, t, st, c, x.key.account, "mood", e, 14.0) } } } }
+                    if x.is_muted(st.now) { kit.icon(mut v, "quiet", .BellSlash, 13.0, t.faint) }
+                    if lines { kit.icon(mut v, "c", .CaretDown, 11.0, t.soft, .Bold) }
+                }
+                kit.text(mut v, t, "s", sub, kit.Txt { size: .Small, color: .Some(if news { t.accent_ink } else { t.soft }), w: .Fill })
+            }
+        }
+        v.on_click(wrap(.Do(store.NONE, .Profile)))
+        if lines && x.kind.is_channel() && x.members > 0 && w > 420.0 {
+            v.row("many", ui.Box { w: .Hug, h: .Fixed(30.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.hover), caret_ink: .Some(t.accent) }) }) { mut v =>
+                kit.icon(mut v, "i", .Users, 16.0, t.soft)
+                kit.text(mut v, t, "n", "${x.members}", kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft) })
+            }
+            v.on_click(wrap(.Do(store.NONE, .Profile)))
+            kit.tip(mut v, c.l.t("View all members of this channel", "Ver todos os membros deste canal"))
+        }
+        if lines && st.chat_actions(i).favorite && w > 420.0 {
+            let on = x.favorite > 0
+            kit.icon_button(mut v, t, "star", .Star, kit.IconBtn { ink: if on { .Fill } else { .Line }, color: if on { .Some(t.yellow_ink) } else { .None }, tip: if on { c.l.t("Remove star", "Remover estrela") } else { c.l.t("Star", "Favoritar") } }, wrap(.Do(store.NONE, .Favorite)))
+        }
+        kit.icon_button(mut v, t, "s", .MagnifyingGlass, kit.IconBtn { tip: c.l.t("Search in conversation", "Buscar na conversa"), keys: "Ctrl+F" }, wrap(.Search))
+        kit.icon_button_at(mut v, t, "m", .DotsThreeVertical, kit.IconBtn { active: s.menu.open && s.menu_for == store.NONE, tip: "Menu" }) { r => wrap(.ChatMenu(r)) }
+    }
+}
+
+const TABS: f32 = 36.0
+
+fn tab<M>(t: kit.Theme, key: str, icon: kit.Icon, name: str, on: bool, move msg: M, mut v: ui.View<M>) {
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed(32.0) }) { mut v =>
+        v.row("b", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { radius: t.rad(7.0), hover_bg: .Some(t.hover), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.describe(if on { ui.CHECKED } else { 0 }, name)
+            kit.icon(mut v, "i", icon, 14.0, if on { t.ink } else { t.soft })
+            kit.text(mut v, t, "n", name, kit.Txt { size: .Small, weight: .Semi, color: .Some(if on { t.ink } else { t.soft }) })
+        }
+        v.on_click(move msg)
+        if on { v.col("u", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(9.0, 0.0) }) { mut v => v.rect("l", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Capsule }) }) } }
+    }
+}
+
+/// Messages, pins, what can be added, and the topic.
+fn tab_bar<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let x = st.chats[i].chat
+    let n = pins_of(st, x.key).len()
+    v.row("tabs", ui.Box { h: .Fixed(TABS), gap: 2.0, align: .Center, pad: ui.Insets { left: 14.0, right: 18.0, bottom: 4.0 } }) { mut v =>
+        tab(t, "msgs", .ChatCircle, c.l.t("Messages", "Mensagens"), !s.pins, wrap(.Pins(false)), mut v)
+        if n > 0 || s.pins { tab(t, "pins", .PushPin, "${c.l.t("Pins", "Fixadas")} $n", s.pins, wrap(.Pins(true)), mut v) }
+        if x.kind.is_channel() { kit.icon_button_at(mut v, t, "add", .Plus, kit.IconBtn { size: 28.0, icon: 14.0, tip: c.l.t("Add to this conversation", "Adicionar a esta conversa") }) { r => wrap(.AddMenu(r)) } }
+        kit.fill(mut v, "gap")
+        let topic = x.topic.to_plain()
+        if !topic.is_empty() && w > 460.0 {
+            let tw = std.num.min(v.measure_text(topic, kit.font(.Small)) + 1.0, w * 0.45)
+            v.row("topic", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, style: v.style(ui.Style { radius: t.rad(6.0), hover_opacity: .Some(0.75), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "t", topic, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fixed(tw) }) }
+            v.on_click(wrap(.Do(store.NONE, .Profile)))
+        }
+    }
+}
+
+fn pins_of(st: store.Store, k: model.ChatKey) -> Vec<model.Message> {
+    let out: Vec<model.Message> = []
+    if st.feed(k.account, .Pins { chat: k.id.clone() }) is .Some(f) { for x in f.items { if x.entry is .Message { msg, by: _, gone } { if !gone { out.push(msg.clone()) } } } }
+    out
+}
+
+fn pins_list<M: std.Clone>(st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: model.ChatKey, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let all = pins_of(st, k)
+    if all.is_empty() { kit.empty(mut v, t, "none", .PushPin, c.l.t("Nothing is pinned here yet.", "Nada fixado aqui ainda."), c.l.t("Pin a message from its menu and it stays here for everyone.", "Fixe uma mensagem pelo menu dela e ela fica aqui para todos.")) { _v => {} }; return }
+    let cw = std.num.min(w - 48.0, 720.0)
+    v.scroll("pins", ui.Box { h: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
+        for i in 0..all.len() {
+            let m: view model.Message = all[i]
+            let by = if m.pinned_by == st.account(k.account).info.me { c.l.t("you", "você") } else { st.person_name(k.account, m.pinned_by, "") }
+            v.col_ix(i, ui.Box { w: .Fixed(cw), gap: 8.0, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.raise, 0.6)), hover_bg: .Some(t.raise), radius: t.rad(12.0), pad: ui.Insets.xy(16.0, 12.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                if !m.pinned_by.is_empty() { v.row("by", ui.Box { gap: 6.0, align: .Center }) { mut v => kit.icon(mut v, "i", .PushPin, 12.0, t.yellow_ink, .Fill); kit.text(mut v, t, "s", c.l.t("Pinned by $by", "Fixada por $by"), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) } }
+                v.row("m", ui.Box { gap: 12.0 }) { mut v =>
+                    kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 36.0), kit.Portrait { size: 36.0 })
+                    v.col("b", ui.Box { w: .Fill }) { mut v =>
+                        v.row("h", ui.Box { gap: 8.0, align: .Center }) { mut v => kit.text(mut v, t, "n", st.author_name(m), kit.Txt { weight: .Bold }); kit.text(mut v, t, "t", c.now.at(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+                        let slot = st.find_message(m.key) ?? store.NONE
+                        for j in 0..m.body.len() { v.col_at("k", j, ui.Box {}) { mut v => v.scope("c", { move b => wrap(.Block(slot, move b)) }) { mut v => bloody.content.draw(mut v, m.body[j], bloody.content.Env { msg: slot, account: k.account, mine: m.mine, lines: true, w: cw - 80.0, ground: t.bg }, blocks, st, c) } } }
+                    }
+                }
+            }
+            v.on_click(wrap(.Jump(m.key.clone())))
+        }
+    }
+}
