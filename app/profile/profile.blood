@@ -59,6 +59,8 @@ pub struct State {
     sure: Option<Do> = .None
     agreed: bool = false
     busy: Option<Do> = .None
+    /// What runs takes the conversation away, so its success closes it.
+    parting: bool = false
     said: str = ""
     edit: Option<Field> = .None
     words: ui.TextField = ui.TextField {}
@@ -233,6 +235,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
                     s.busy = .None
                     s.invited = []
                     if !s.said.is_empty() { out.push(bloody.base.toast(s.said)); s.said = "" }
+                    if s.parting { s.parting = false; out.push(.ClosePane); out.push(.Leave); return }
                     if tag == INVITE { s.adding = false; s.picks = []; s.find.set(""); s.mark = store.NONE }
                     if s.at is .Some(x) { if s.now_info() { let sub = subject(x, st); out.push(.Want { from: .Profile, tag: INFO, account: sub.account, command: info_ask(sub, st) }) } }
                 }

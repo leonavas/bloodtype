@@ -3,6 +3,7 @@ namespace bloody.profile
 
 fn State.want(mut s: State, a: model.AccountId, move d: Do, move cmd: model.Command, said: str, mut out: Vec<bloody.base.Ask>) {
     s.busy = .Some(move d)
+    s.parting = false
     s.said = said.clone()
     out.push(.Want { from: .Profile, tag: ACT, account: a, command: move cmd })
 }
@@ -223,13 +224,13 @@ fn State.run(mut s: State, move d: Do, x: Subject, key: model.ChatKey, st: store
         .CopyEmail => if st.find_person(model.PersonKey.new(a, x.person)) is .Some(p) { say(st.people[p].person.email, l.t("Email copied", "E-mail copiado"), mut out) }
         .CopyLink => if x.crowd() { out.push(.Want { from: .Profile, tag: LINK, account: a, command: .LinkTo(key.msg("")) }) } else { say(page_of(st, x), l.t("Link copied", "Link copiado"), mut out) }
         .Browser => out.push(.Link(page_of(st, x)))
-        .Leave => { out.push(.Want { from: .Profile, tag: LINK, account: a, command: .Leave(key.clone()) }); out.push(bloody.base.toast(l.t("You left $name", "Você saiu de $name"))); out.push(.ClosePane) }
+        .Leave => { s.want(a, d, .Leave(key.clone()), l.t("You left $name", "Você saiu de $name"), mut out); s.parting = true }
         .Clear => s.want(a, d, .ClearChat(key.clone()), l.t("Conversation cleared", "Conversa limpa"), mut out)
-        .Delete => { out.push(.Do { account: a, command: .DeleteChat(key.clone()) }); out.push(bloody.base.toast(l.t("Conversation deleted", "Conversa apagada"))); out.push(.Leave) }
+        .Delete => { s.want(a, d, .DeleteChat(key.clone()), l.t("Conversation deleted", "Conversa apagada"), mut out); s.parting = true }
         .Retire => s.want(a, d, .RetireChannel { chat: key.clone(), on: true }, l.t("Channel archived", "Canal arquivado"), mut out)
         .Restore => s.want(a, d, .RetireChannel { chat: key.clone(), on: false }, l.t("Channel restored", "Canal restaurado"), mut out)
         .Private => s.want(a, d, .MakePrivate(key.clone()), l.t("The channel is private now", "O canal agora é privado"), mut out)
-        .Destroy => if s.agreed { out.push(.Do { account: a, command: .DeleteChannel(key.clone()) }); out.push(bloody.base.toast(l.t("Channel deleted", "Canal excluído"))); out.push(.Leave) }
+        .Destroy => if s.agreed { s.want(a, d, .DeleteChannel(key.clone()), l.t("Channel deleted", "Canal excluído"), mut out); s.parting = true }
         .Manager { person, on } => { let n = st.person_name(a, person, ""); s.want(a, d.clone(), .SetManager { chat: key.clone(), person: person.clone(), on }, if on { l.t("$n is a Channel Manager now", "$n agora gerencia o canal") } else { l.t("$n is no longer a Channel Manager", "$n não gerencia mais o canal") }, mut out) }
         .Kick(person) => { let n = st.person_name(a, person, ""); s.want(a, d.clone(), .RemovePerson { chat: key.clone(), person: person.clone() }, l.t("$n is no longer in the channel", "$n não está mais no canal"), mut out) }
         .Profile(p) => { s.inside = true; out.push(.Pane(.Person { who: model.PersonKey.new(a, p), chat: x.chat.clone() })) }
