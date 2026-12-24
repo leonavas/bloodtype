@@ -109,8 +109,8 @@ pub fn notice<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, i: Icon,
     }
 }
 
-/// The one message at the bottom of the window. A new one takes the place of the old one.
-pub struct Toast<A> { pub text: str = "", tone: Tone = .Quiet, act: Option<(str, A)> = .None, pub until: u64 = 0, n: u64 = 0 }
+/// The one message of the window, in the bar at the top, where it covers no content. A new one takes the place of the old one.
+pub struct Toast<A> { pub text: str = "", tone: Tone = .Quiet, act: Option<(str, A)> = .None, pub until: u64 = 0, n: u64 = 0, home: str = "", told: u64 = 0 }
 pub fn Toast.new<A>() -> Toast<A> { Toast { } }
 pub fn Toast.say<A>(mut x: Toast<A>, now: u64, s: str, tone: Tone = .Quiet, move act: Option<(str, A)> = .None) {
     x.text = s.clone()
@@ -122,19 +122,27 @@ pub fn Toast.say<A>(mut x: Toast<A>, now: u64, s: str, tone: Tone = .Quiet, move
 /// Declare `sh.at("toast", ns, msg)` with `until` while it is not 0, and call this from the message.
 pub fn Toast.hide<A>(mut x: Toast<A>) { x.until = 0; x.act = .None }
 
-pub fn toast<A: std.Clone, Msg>(mut v: ui.View<Msg>, t: Theme, x: Toast<A>, run: |A| -> Msg) {
+/// Call with a name of the page after each change: a toast without a button goes away with the page where it came.
+pub fn Toast.seen<A>(mut x: Toast<A>, page: str) {
+    if x.told != x.n { x.told = x.n; x.home = page.clone() }
+    else if x.until > 0 && x.act.is_none() && x.home != page { x.hide() }
+}
+
+/// `bar`: the place it stays in the middle of. `least`: its smallest width.
+pub fn toast<A: std.Clone, Msg>(mut v: ui.View<Msg>, t: Theme, x: Toast<A>, bar: ui.Rect, least: f32, run: |A| -> Msg) {
     if x.until == 0 { return }
-    v.col("kit-toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 84.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        let st = v.style(ui.Style { overlay: true, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.08) } else { t.ink }), radius: t.rad(10.0), pad: ui.Insets { left: 14.0, right: if x.act.is_some() { 6.0 } else { 14.0 }, top: 6.0, bottom: 6.0 }, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 10.0 } })
+    v.col("kit-toast", ui.Box { h: .Fixed(bar.bottom()), align: .Center, justify: .Center, pad: ui.Insets { left: bar.x, top: bar.y }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, bg: .Some(if t.dark { ui.Color.mix_srgb(t.raise, t.ink, 0.08) } else { t.ink }), radius: t.rad(R), pad: ui.Insets { left: 11.0, right: if x.act.is_some() { 3.0 } else { 11.0 } }, shadow_blur: 14.0, shadow_dy: 3.0, shadow_alpha: 0.25, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { -10.0 } })
         let ink = if t.dark { t.ink } else { t.bg }
         let mark: Option<(Icon, ui.Color)> = match x.tone { .Alert => .Some((.WarningCircle, if t.dark { t.red_ink } else { t.red })), .Good => .Some((.CheckCircle, t.green)), .Warn => .Some((.Warning, t.yellow)), _ => .None }
-        v.row("t${x.n}", ui.Box { w: .Hug, h: .Fixed(40.0), max_w: 560.0, gap: 10.0, align: .Center, style: st }) { mut v =>
-            if mark is .Some(m) { icon(mut v, "i", m.0, 18.0, m.1, .Fill) }
-            text(mut v, t, "s", x.text, Txt { weight: .Medium, color: .Some(ink) })
+        let words = v.measure_text(x.text, font(.Small, .Medium)) + 24.0 + (if mark.is_some() { 26.0 } else { 0.0 }) + (if x.act is .Some(a) { v.measure_text(a.0, font(.Small, .Semi)) + 24.0 } else { 0.0 })
+        v.row("t${x.n}", ui.Box { w: .Fixed(std.num.min(std.num.max(words, least), bar.w - 16.0)), h: .Fixed(32.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+            if mark is .Some(m) { icon(mut v, "i", m.0, 16.0, m.1, .Fill) }
+            text(mut v, t, "s", x.text, Txt { size: .Small, weight: .Medium, w: .Fill, color: .Some(ink) })
             if x.act is .Some(a) {
                 let b = v.style(ui.Style { radius: t.rad(R_SMALL), hover_bg: .Some(ink.with_alpha(0.12)), pressed_bg: .Some(ink.with_alpha(0.2)), pad: ui.Insets.xy(10.0, 0.0) })
-                v.row("a", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: b }) { mut v =>
-                    text(mut v, t, "s", a.0, Txt { weight: .Semi, color: .Some(if t.dark { t.accent_ink } else { t.accent }) })
+                v.row("a", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, style: b }) { mut v =>
+                    text(mut v, t, "s", a.0, Txt { size: .Small, weight: .Semi, color: .Some(if t.dark { t.accent_ink } else { t.accent }) })
                 }
                 v.on_click(run(a.1))
             }

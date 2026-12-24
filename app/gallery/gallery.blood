@@ -69,7 +69,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         }
         if s.dialog { dialog(s, mut v) }
         kit.menu(mut v, t, s.menu) { m => .Menu(m) }
-        kit.toast(mut v, t, s.toast) { _a => .Undo }
+        kit.toast(mut v, t, s.toast, ui.Rect.new(0.0, 0.0, 800.0, 48.0), 320.0) { _a => .Undo }
         s.probe.draw(t, mut v)
         if s.probe.card() is .Some(c) {
             kit.card(mut v, t, c.0, c.1, c.2, 260.0, 74.0) { mut v =>

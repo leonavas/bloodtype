@@ -144,7 +144,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
             if s.c.write is .Read(why) { v.scope("closed", { move m => .C(move m) }) { mut v => composer.closed(s.c, why, mut v) } }
         }
         v.scope("layer", { move m => .C(move m) }) { mut v => composer.layer(s.s, s.c, s.b, s.art, mut v) }
-        kit.toast(mut v, t, s.toast) { _a => .Nothing }
+        kit.toast(mut v, t, s.toast, ui.Rect.new(0.0, 0.0, 800.0, 48.0), 320.0) { _a => .Nothing }
         s.probe.draw(t, mut v)
     }
 }

@@ -512,9 +512,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             shown.bounds_settled = true
         }
     }
-    if shown.focus_anchor != ui.NO_NODE && !ring_visible(decl, shown, eph.focus) {
-        shown.focus_anchor = ui.NO_NODE
-    }
+    settle_anchor(decl, eph, mut shown)
 }
 
 @budget(max_heap_allocs: 0)
@@ -813,7 +811,26 @@ priv fn button_covered(d: Decl, s: Shown, i: u64, at: ui.Rect) -> bool {
 
 @budget(max_heap_allocs: 0)
 priv fn is_focusable_node(d: Decl, i: u64) -> bool {
-    d.kind[i] is .Button || (!(d.kind[i] is .Scroll) && d.has_routes && is_input_handler_node(d, i))
+    d.kind[i] is .Button || (!(d.kind[i] is .Scroll) && d.has_routes && (d.msg[i] is .Some(_) || is_input_handler_node(d, i)))
+}
+
+/// A focused button that no style names with `focus_for` carries the ring itself. A text field has its own look, and so does
+/// an area that only listens, as a list or the text of the composer.
+@budget(max_heap_allocs: 0)
+fn settle_anchor(decl: Decl, eph: Ephemera, mut shown: Shown) {
+    if shown.focus_anchor == ui.NO_NODE && shown.focus_visible {
+        if decl.find(eph.focus) is .Some(node) { let i = node.to_u64(); if i >= shown.style.len() { return }; let st = shown.style[i]; let looks = decl.kind[i] is .Button || decl.msg[i] is .Some(_) || st.hover_bg is .Some(_) || st.pressed_bg is .Some(_); if looks && is_focusable_node(decl, i) && !field_flags(decl, i).1 { shown.focus_anchor = node } }
+    }
+    if shown.focus_anchor != ui.NO_NODE && !ring_visible(decl, shown, eph.focus) { shown.focus_anchor = ui.NO_NODE }
+    if shown.focus_anchor != ui.NO_NODE {
+        let at = shown.focus_anchor
+        shown.focus_ink = .None
+        for _ in 0u64..decl.len() {
+            if at == ui.NO_NODE || at.to_u64() >= shown.style.len() { break }
+            if shown.style[at.to_u64()].caret_ink is .Some(c) { shown.focus_ink = .Some(c); break }
+            at = decl.parent[at.to_u64()]
+        }
+    }
 }
 
 /// Choose a focus ring against the same clipped button and modal rules as
@@ -883,9 +900,7 @@ fn sync_focus_shown(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: ui
             shown.focus_anchor = i.to_u32()
         }
     }
-    if shown.focus_anchor != ui.NO_NODE && !ring_visible(decl, shown, eph.focus) {
-        shown.focus_anchor = ui.NO_NODE
-    }
+    settle_anchor(decl, eph, mut shown)
     shown.cancel_ime = shown.cancel_ime || eph.cancel_ime
 }
 
@@ -913,9 +928,7 @@ fn sync_hover_effects(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: 
             shown.focus_anchor = i.to_u32()
         }
     }
-    if shown.focus_anchor != ui.NO_NODE && !ring_visible(decl, shown, eph.focus) {
-        shown.focus_anchor = ui.NO_NODE
-    }
+    settle_anchor(decl, eph, mut shown)
 }
 
 /// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).

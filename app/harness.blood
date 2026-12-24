@@ -108,7 +108,10 @@ pub fn Script.step<W: std.Copy + std.Eq, Msg>(mut s: Script, mut r: ui.app.Runne
             for c in line[5..line.len()].chars() { let _ = ui.WindowHost.post_event(handle, 8, 0, 0, c.to_i64()) }
         }
         "wait" => s.until_ns = now + (num(p, 1) * 1000000.0).to_u64()
-        "resize" => { let _ = ui.WindowHost.set_logical_size(handle, num(p, 1).to_u32(), num(p, 2).to_u32()) }
+        "resize" => {
+            let _ = ui.WindowHost.set_logical_size(handle, num(p, 1).to_u32(), num(p, 2).to_u32())
+            let _ = ui.WindowHost.post_event(handle, 2, 0, x, y)
+        }
         "shot" => { let _ = r.with_window(win) { mut w => let _ = w.screenshot(p[1]) } }
         "show" => s.show = line[5..line.len()].clone()
         "quit" => return false

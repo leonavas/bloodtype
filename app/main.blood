@@ -80,6 +80,7 @@ fn State.frame(s: State) -> Frame {
     let wide = std.num.max(s.c.w * 0.45, bloody.base.PANE_MIN)
     let pane_w = if s.c.set.pane_w > 0 { std.num.clamp(s.c.set.pane_w.to_f32(), bloody.base.PANE_MIN, wide) } else { std.num.clamp(s.c.w * 0.36, 340.0, 560.0) }
     let shown = if s.pane_on() { pane_w } else { 0.0 }
+    let small = std.num.min(shown, 340.0)
     if space == .Full {
         let pane = if s.pane_drag is .Some((_, x)) { std.num.clamp(x, bloody.base.PANE_MIN, std.num.max(w - bloody.base.CHAT_MIN, bloody.base.PANE_MIN)) } else { std.num.min(shown, std.num.max(w - bloody.base.CHAT_MIN, 0.0)) }
         return Frame { rail, list: w - pane, full: w - pane, thin: false, pane, tight: false, space }
@@ -88,6 +89,8 @@ fn State.frame(s: State) -> Frame {
     let most = std.num.max(w * (if space == .Beside { 0.6 } else { 0.5 }), bloody.base.LIST_MIN)
     let kept = if space == .Beside { s.c.set.activity_w } else { s.c.set.list_w }
     let full = std.num.clamp(if kept > 0 { kept.to_f32() } else { auto }, bloody.base.LIST_MIN, most)
+    let room = w - full - 420.0
+    if !(s.c.set.list_thin && space != .Beside) && shown > room && room >= small { shown = room }
     let tight = w - full - shown < 420.0
     let thin = space != .Beside && (if tight { !s.peek } else { s.c.set.list_thin })
     if s.list_drag is .Some((_, x)) {
@@ -142,7 +145,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 
 fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
     let t = s.c.t
-    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), caret_ink: .Some(t.accent) }) }) { mut v =>
         keys(s, mut v)
         let f = s.frame()
         if bloody.login.first(s.x.login, s.st) { v.scope("first", { move m => .View(.Login(move m)) }) { mut v => bloody.login.welcome(s.x.login, s.st, s.c, mut v) } }
@@ -150,8 +153,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         if s.probe.card() is .Some((id, at, side)) { if id.starts_with("chat:") { let i = std.num.parse_u64(id[5..id.len()]) ?? 0; if i < s.st.chats.len() { v.scope("card", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.card(s.st, s.c, i, at, side, mut v) } } } }
         bloody.palette.layer(s.x.palette, s.st, s.c, s.x.blocks, s.ns, mut v, { move m => .View(.Palette(move m)) })
         v.scope("layers", { move m => .View(move m) }) { mut v => s.x.layers(s.c.set, s.st, s.c, mut v) }
-        let lift = bloody.write.height(s.x.write, s.c.h)
-        v.col("over-box", ui.Box { h: .Fixed(s.c.h - lift), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) } }
+        kit.toast(mut v, t, s.toast, ui.Rect.new(f.rail, 0.0, s.c.w - f.rail, bloody.base.TOP), bloody.rail.find_w(s.c.w - f.rail)) { u => .Undo(u.clone()) }
         s.probe.draw(t, mut v)
     }
 }
@@ -531,6 +533,7 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
     bloody.pages.follow(mut s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place)
     bloody.profile.follow(mut s.x.profile, s.st, s.c)
     bloody.palette.follow(mut s.x.palette, s.st, s.c, s.ns)
+    s.toast.seen("${s.x.rail.place} ${s.x.rail.account} ${s.st.front}")
     s.net_at = s.net.deadline(s.st, s.ns)
 }
 
