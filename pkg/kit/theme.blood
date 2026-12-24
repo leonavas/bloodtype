@@ -150,6 +150,8 @@ pub const HEADER: f32 = 56.0
 
 /// Faces filled by `fonts`.
 pub const FACE_TEXT: u8 = 16
+/// Code. The Omarchy font is already monospaced.
+pub const FACE_MONO: u8 = 16
 pub const FACE_MEDIUM: u8 = 17
 pub const FACE_SEMI: u8 = 18
 pub const FACE_BOLD: u8 = 19

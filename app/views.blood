@@ -1,0 +1,119 @@
+/// All the views in one place: their state, their messages and what is common to them. A view that is one
+/// of the folders here is already wired; its agent changes only its own folder.
+namespace bloody
+
+pub enum V {
+    Inbox(bloody.inbox.Msg), Rail(bloody.rail.Msg), Footer(bloody.footer.Msg), Pages(bloody.pages.Msg)
+    Chat(bloody.chat.Msg), Thread(bloody.chat.Msg), Write(bloody.write.Msg), Reply(bloody.write.Msg)
+    Profile(bloody.profile.Msg), Palette(bloody.palette.Msg), Dialogs(bloody.dialogs.Msg), Viewer(bloody.viewer.Msg)
+    Login(bloody.login.Msg), Prefs(bloody.prefs.Msg), System(bloody.system.Msg), Bar(bloody.bar.Msg)
+}
+
+pub struct Views {
+    inbox: bloody.inbox.State
+    rail: bloody.rail.State = bloody.rail.State {}
+    footer: bloody.footer.State = bloody.footer.State {}
+    pages: bloody.pages.State = bloody.pages.State {}
+    chat: bloody.chat.State
+    thread: bloody.chat.State
+    write: bloody.write.State = bloody.write.State {}
+    reply: bloody.write.State = bloody.write.State {}
+    blocks: bloody.content.State = bloody.content.State {}
+    profile: bloody.profile.State = bloody.profile.State {}
+    palette: bloody.palette.State = bloody.palette.State {}
+    dialogs: bloody.dialogs.State = bloody.dialogs.State {}
+    viewer: bloody.viewer.State = bloody.viewer.State {}
+    login: bloody.login.State = bloody.login.State {}
+    prefs: bloody.prefs.State = bloody.prefs.State {}
+    system: bloody.system.State = bloody.system.State {}
+    bar: bloody.bar.State = bloody.bar.State {}
+}
+
+pub fn Views.new(mut st: store.Store) -> Views { Views { inbox: bloody.inbox.State.new(mut st), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
+
+/// Runs the message of a view. True asks the frame to fold or unfold the list.
+fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool {
+    match move m {
+        .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
+        .Rail(m) => bloody.rail.on(x.rail, m, mut out)
+        .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(mut x.footer, move m, a, st, c, mut out) }
+        .Pages(m) => bloody.pages.on(mut x.pages, m, st, c, mut out)
+        .Chat(m) => bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out)
+        .Thread(m) => bloody.chat.on(mut x.thread, move m, st, c, mut x.blocks, now, mut out)
+        .Write(m) => bloody.write.on(mut x.write, move m, st, c, mut out)
+        .Reply(m) => bloody.write.on(mut x.reply, move m, st, c, mut out)
+        .Profile(m) => bloody.profile.on(mut x.profile, m, st, c, mut out)
+        .Palette(m) => bloody.palette.on(mut x.palette, move m, st, c, mut out)
+        .Dialogs(m) => bloody.dialogs.on(mut x.dialogs, move m, st, c, mut out)
+        .Viewer(m) => bloody.viewer.on(mut x.viewer, move m, st, c, mut out)
+        .Login(m) => bloody.login.on(mut x.login, move m, st, c, mut out)
+        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, mut out)
+        .System(m) => bloody.system.on(mut x.system, m, st, c, mut out)
+        .Bar(m) => bloody.bar.on(mut x.bar, m, st, c, mut out)
+    }
+    false
+}
+
+fn Views.heard(mut x: Views, to: bloody.base.View, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match to {
+        .Inbox | .Footer => {}
+        .Chat => bloody.chat.heard(mut x.chat, move h, st, c, mut out)
+        .Thread => bloody.chat.heard(mut x.thread, move h, st, c, mut out)
+        .Write => bloody.write.heard(mut x.write, move h, st, c, mut out)
+        .Reply => bloody.write.heard(mut x.reply, move h, st, c, mut out)
+        .Pages => bloody.pages.heard(mut x.pages, move h, st, c, mut out)
+        .Profile => bloody.profile.heard(mut x.profile, move h, st, c, mut out)
+        .Palette => bloody.palette.heard(mut x.palette, move h, st, c, mut out)
+        .Dialogs => bloody.dialogs.heard(mut x.dialogs, move h, st, c, mut out)
+        .Viewer => bloody.viewer.heard(mut x.viewer, move h, st, c, mut out)
+        .Login => bloody.login.heard(mut x.login, move h, st, c, mut out)
+        .Prefs => bloody.prefs.heard(mut x.prefs, move h, st, c, mut out)
+        .Content => bloody.content.heard(mut x.blocks, move h, st, c, mut out)
+        .System => bloody.system.heard(mut x.system, move h, st, c, mut out)
+        .Bar => bloody.bar.heard(mut x.bar, move h, st, c, mut out)
+    }
+}
+
+const TIMED: [bloody.base.View; 12] = [.Write, .Reply, .Pages, .Profile, .Palette, .Dialogs, .Viewer, .Login, .Prefs, .Content, .System, .Bar]
+fn Views.due_of(x: Views, k: bloody.base.View) -> u64 {
+    match k {
+        .Inbox => bloody.inbox.due(x.inbox), .Chat => bloody.chat.due(x.chat), .Thread => bloody.chat.due(x.thread), .Footer => 0
+        .Write => bloody.write.due(x.write), .Reply => bloody.write.due(x.reply), .Pages => bloody.pages.due(x.pages), .Profile => bloody.profile.due(x.profile)
+        .Palette => bloody.palette.due(x.palette), .Dialogs => bloody.dialogs.due(x.dialogs), .Viewer => bloody.viewer.due(x.viewer), .Login => bloody.login.due(x.login)
+        .Prefs => bloody.prefs.due(x.prefs), .Content => bloody.content.due(x.blocks), .System => bloody.system.due(x.system), .Bar => bloody.bar.due(x.bar)
+    }
+}
+/// The nearest moment any view waits for; 0 for none.
+fn Views.due(x: Views) -> u64 {
+    let at: u64 = 0
+    for k in TIMED { let d = x.due_of(k); if d > 0 && (at == 0 || d < at) { at = d } }
+    for k in [bloody.base.View.Inbox, .Chat, .Thread] { let d = x.due_of(k); if d > 0 && (at == 0 || d < at) { at = d } }
+    at
+}
+fn Views.tick(mut x: Views, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    bloody.inbox.tick(mut x.inbox, now)
+    bloody.chat.tick(mut x.chat, now)
+    bloody.chat.tick(mut x.thread, now)
+    for k in TIMED { let d = x.due_of(k); if d > 0 && d <= now { x.heard(k, .Due, st, c, mut out) } }
+}
+
+/// Something lies over the columns and holds the keyboard.
+fn Views.over(x: Views) -> bool { bloody.palette.open(x.palette) || bloody.dialogs.open(x.dialogs) || bloody.viewer.open(x.viewer) || bloody.login.open(x.login) || bloody.prefs.open(x.prefs) }
+
+/// Lowest first: settings, sign-in, search, dialogs, media, menus.
+fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<V>) {
+    v.scope("system-l", { move m => .System(m) }) { mut v => bloody.system.layer(x.system, st, c, mut v) }
+    v.scope("prefs-l", { move m => .Prefs(move m) }) { mut v => bloody.prefs.layer(x.prefs, c, set, mut v) }
+    v.scope("login-l", { move m => .Login(move m) }) { mut v => bloody.login.layer(x.login, st, c, mut v) }
+    v.scope("palette-l", { move m => .Palette(move m) }) { mut v => bloody.palette.layer(x.palette, st, c, mut v) }
+    v.scope("dialogs-l", { move m => .Dialogs(move m) }) { mut v => bloody.dialogs.layer(x.dialogs, st, c, mut v) }
+    v.scope("viewer-l", { move m => .Viewer(move m) }) { mut v => bloody.viewer.layer(x.viewer, st, c, mut v) }
+    v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, c, mut v) }
+    v.scope("footer-l", { move m => .Footer(move m) }) { mut v => bloody.footer.layer(x.footer, c, mut v) }
+    v.scope("chat-l", { move m => .Chat(move m) }) { mut v => bloody.chat.layer(x.chat, st, c, mut v) }
+    v.scope("thread-l", { move m => .Thread(move m) }) { mut v => bloody.chat.layer(x.thread, st, c, mut v) }
+    v.scope("write-l", { move m => .Write(move m) }) { mut v => bloody.write.layer(x.write, st, c, mut v) }
+    v.scope("reply-l", { move m => .Reply(move m) }) { mut v => bloody.write.layer(x.reply, st, c, mut v) }
+    v.scope("profile-l", { move m => .Profile(m) }) { mut v => bloody.profile.layer(x.profile, st, c, mut v) }
+    v.scope("pages-l", { move m => .Pages(m) }) { mut v => bloody.pages.layer(x.pages, st, c, mut v) }
+}

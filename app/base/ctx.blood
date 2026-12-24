@@ -1,17 +1,24 @@
-/// What every view gets with its own state: the look, the language, the moment and the window.
+/// What every view gets with its own state: the look, the language, the moment, the pictures and the window.
 namespace bloody.base
 
 pub struct Ctx {
     pub t: kit.Theme
     pub l: Lang = .En
     pub now: Now = Now {}
+    pub pics: bloody.pics.Pics
     /// Window in logical points.
     pub w: f32 = 1280.0
     pub h: f32 = 820.0
     pub demo: bool = false
 }
 
+/// Everything outside the store that a row can show. Mix it in the `rev` of a memoized row.
+pub fn Ctx.rev(c: Ctx) -> u64 { mix(mix(c.t.rev, c.pics.rev), if c.now.clock24 { 1 } else { 0 }) }
+pub fn mix(a: u64, b: u64) -> u64 { ((a ^ (a >> 31)).wrapping_mul(11400714819323198485) ^ b).wrapping_mul(13787848793156543929) }
+
 pub const LIST_THIN: f32 = 68.0
 pub const LIST_MIN: f32 = 300.0
 pub const RAIL: f32 = 64.0
-pub const PANE_MIN: f32 = 320.0
+pub const PANE_MIN: f32 = 300.0
+/// The conversation never gets narrower than this because of a drag.
+pub const CHAT_MIN: f32 = 320.0
