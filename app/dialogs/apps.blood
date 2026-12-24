@@ -164,7 +164,7 @@ fn State.approval(s: State, approve: bool, st: store.Store, c: bloody.base.Ctx, 
                     scopes(mut v, c, "user", l.t("User scopes (${x.user.len()})", "Permissões do usuário (${x.user.len()})"), x.user)
                 }
             }
-            if !approve && !done { kit.para(mut v, t, "note", l.t("People cannot install this app in the workspace while it is restricted. Its present configurations stay as they are.", "Ninguém consegue instalar este app no workspace enquanto houver a restrição. As configurações que já existem continuam."), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            if !approve && !done { kit.para(mut v, t, "note", l.t("People cannot install this app in the workspace while it is restricted. Its current configurations stay as they are.", "Ninguém consegue instalar este app no workspace enquanto houver a restrição. As configurações que já existem continuam."), kit.Txt { size: .Small, color: .Some(t.soft) }) }
         } else if s.err.is_empty() {
             v.col("wait", ui.Box { gap: 14.0 }) { mut v =>
                 kit.text(mut v, t, "s", l.t("Loading scopes…", "Carregando permissões…"), kit.Txt { size: .Small, color: .Some(t.soft) })

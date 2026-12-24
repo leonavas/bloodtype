@@ -39,7 +39,7 @@ fn update_line(c: bloody.base.Ctx, rule: bool) -> Line {
         .Running => { x.label = l.t("Updating…", "Atualizando…"); x.busy = true }
         .Restart(_) => { x.label = l.t("Restart to update", "Reiniciar para atualizar"); x.ink = 1 }
         .Manual(n) => { x.label = l.t("Version $n is out", "Saiu a versão $n"); x.hint = l.t("Update it in Omarchy", "Atualize no Omarchy"); x.ink = 1 }
-        .Failed => x.hint = l.t("Did not answer", "Sem resposta")
+        .Failed => x.hint = l.t("Could not check", "Sem resposta")
         .Idle => {}
     }
     x
@@ -189,7 +189,7 @@ const READY: [Ready; 5] = [
 ]
 fn after_name(k: u8, l: bloody.base.Lang) -> str {
     match k {
-        0 => l.t("Keep the present time", "Manter o horário atual"), 2 => l.t("In 30 minutes", "Em 30 minutos"), 3 => l.t("In 1 hour", "Em 1 hora"), 4 => l.t("In 4 hours", "Em 4 horas")
+        0 => l.t("Keep the current time", "Manter o horário atual"), 2 => l.t("In 30 minutes", "Em 30 minutos"), 3 => l.t("In 1 hour", "Em 1 hora"), 4 => l.t("In 4 hours", "Em 4 horas")
         5 => l.t("Today", "Hoje"), 6 => l.t("This week", "Esta semana"), 7 => l.t("At a date and time", "Em data e horário"), _ => l.t("Don't clear", "Não limpar")
     }
 }

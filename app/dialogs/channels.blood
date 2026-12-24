@@ -280,8 +280,6 @@ fn State.person_card(s: State, i: u64, p: u64, a: model.AccountId, st: store.Sto
                 else { kit.text(mut v, t, "t", if x.person.title.is_empty() { x.person.handle } else { x.person.title }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center }) }
             }
         }
-        v.spacer("push", .Fill, .Fill)
-        if near && x.person.id != st.account(a).info.me { kit.button(mut v, t, "m", c.l.t("Message", "Conversar"), kit.Btn { small: true, wide: true, icon: .Some(.ChatCircle) }, .Drop(i)) }
     }
     v.on_click(.Take(i))
 }
@@ -354,7 +352,7 @@ fn State.invite(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
                     if !m.why.is_empty() { kit.text(mut v, t, "w", m.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill }) }
                 }
             }
-            s.field(0, mut v, c, kit.Field { label: l.t("Emails", "E-mails"), placeholder: "ana@${if st.account(a).info.detail.is_empty() { "example" } else { st.account(a).info.detail.replace(".slack.com", "") }}.com", icon: .Some(.EnvelopeSimple), hint: l.t("Split them with a comma or a space.", "Separe com vírgula ou espaço.") })
+            s.field(0, mut v, c, kit.Field { label: l.t("Emails", "E-mails"), placeholder: "ana@${if st.account(a).info.detail.is_empty() { "example" } else { st.account(a).info.detail.replace(".slack.com", "") }}.com", icon: .Some(.EnvelopeSimple), hint: l.t("Separate them with a comma or a space.", "Separe com vírgula ou espaço.") })
         }
         v.col("ch", ui.Box { gap: 8.0 }) { mut v =>
             if !s.picks.is_empty() { s.chips(480.0, st, c, mut v) }
