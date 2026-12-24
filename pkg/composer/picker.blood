@@ -299,7 +299,7 @@ fn cell_row(mut v: ui.View<PickMsg>, p: Picker, c: Ctx, b: Book, art: Art, i: u6
     v.row_ix(i, ui.Box { h: .Fixed(CELL), pad: ui.Insets { left: 10.0 } }) { mut v =>
         for k in from..from + n {
             let hot = p.hot == .Some(k)
-            v.row_ix(k - from, ui.Box { w: .Fixed(CELL), h: .Fixed(CELL), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 9.0, bg: if hot { .Some(t.ink.with_alpha(0.13)) } else { .None }, pressed_bg: .Some(t.accent.with_alpha(0.3)) }) }) { mut v =>
+            v.row_ix(k - from, ui.Box { w: .Fixed(CELL), h: .Fixed(CELL), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(9.0), bg: if hot { .Some(t.ink.with_alpha(0.13)) } else { .None }, pressed_bg: .Some(t.accent.with_alpha(0.3)) }) }) { mut v =>
                 if emoji_of(p.cells[k], c.tone, b) is .Some(e) { v.describe(0, e.name); emoji_pic(mut v, c, "e", e, if e.glyph.is_empty() { 24.0 } else { 25.0 }, art) }
             }
             v.on_input() { move e => match e.kind { .Move => if hot { .Pass } else { .Send(.Hot(k)) }, .Down { button: .Left, clicks: _ } => .Send(.Take(k)), _ => .Pass } }
@@ -314,7 +314,7 @@ fn foot_row(p: Picker, c: Ctx, b: Book, art: Art, mut v: ui.View<PickMsg>) {
             for k in 0..6u64 {
                 let tone = if k == 0 { 0u32 } else { k.to_u32() + 1 }
                 let hand = if slacktext.emoji_named("hand") is .Some(g) { g.toned(tone) } else { "✋" }
-                v.row_ix(k, ui.Box { w: .Fixed(40.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 9.0, hover_bg: .Some(t.press), bg: if (c.tone < 2 && k == 0) || c.tone == tone { .Some(t.accent.with_alpha(0.22)) } else { .None }, fade_enter: true }) }) { mut v => v.text_box("h", hand, .Fixed(32.0), .Fixed(28.0), v.style(ui.Style { font: ui.Font.aligned(23.0, kit.FACE_TEXT, .Center) })) }
+                v.row_ix(k, ui.Box { w: .Fixed(40.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(9.0), hover_bg: .Some(t.press), bg: if (c.tone < 2 && k == 0) || c.tone == tone { .Some(t.accent.with_alpha(0.22)) } else { .None }, fade_enter: true }) }) { mut v => v.text_box("h", hand, .Fixed(32.0), .Fixed(28.0), v.style(ui.Style { font: ui.Font.aligned(23.0, kit.FACE_TEXT, .Center) })) }
                 v.on_click(.Tone(tone))
                 kit.tip(mut v, c.say(TONE_SAMPLE[k], TONE_PT[k]), .Above)
             }
@@ -334,7 +334,7 @@ fn foot_row(p: Picker, c: Ctx, b: Book, art: Art, mut v: ui.View<PickMsg>) {
         }
         if b.may_add_emoji && c.caps.add_emoji { kit.button(mut v, t, "add", c.say("Add", "Adicionar"), kit.Btn { small: true, icon: .Some(.Plus), tip: c.say("Add an emoji to the workspace", "Adicionar um emoji ao workspace") }, .Add) }
         let hand = if slacktext.emoji_named("hand") is .Some(g) { g.toned(c.tone) } else { "✋" }
-        v.row("tone", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: kit.R, hover_bg: .Some(t.press) }) }) { mut v => v.text_box("h", hand, .Fixed(28.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(19.0, kit.FACE_TEXT, .Center) })) }
+        v.row("tone", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(kit.R), hover_bg: .Some(t.press) }) }) { mut v => v.text_box("h", hand, .Fixed(28.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(19.0, kit.FACE_TEXT, .Center) })) }
         v.on_click(.Tones)
         kit.tip(mut v, c.say("Skin tone", "Tom de pele"), .Above)
     }
@@ -363,7 +363,7 @@ fn stickers(p: Picker, c: Ctx, b: Book, art: Art, h: f32, mut v: ui.View<PickMsg
                 for i in r * 4..std.num.min(r * 4 + 4, all.len()) {
                     let k: view model.Sticker = all[i]
                     let path = art.file(k.pic)
-                    v.stack_ix(i, ui.Box { w: .Fixed(STICKER), h: .Fixed(STICKER), style: v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press) }) }) { mut v =>
+                    v.stack_ix(i, ui.Box { w: .Fixed(STICKER), h: .Fixed(STICKER), style: v.style(ui.Style { radius: t.rad(10.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press) }) }) { mut v =>
                         let id = art.get(path, 72.0, 72.0)
                         kit.place(mut v, "at", 4.0, 4.0) { mut v => if id.is_none() { kit.skeleton(mut v, t, "w", 72.0, 72.0, 10.0) } else { v.image("i", ui.Size { w: 72.0, h: 72.0 }, id) } }
                         if k.favorite { kit.place(mut v, "h", STICKER - 20.0, STICKER - 20.0) { mut v => kit.icon(mut v, "i", .Heart, 15.0, t.red_ink, .Fill) } }

@@ -48,7 +48,7 @@ pub fn open_link(url: str) -> bool needs { native.Sys } {
     let ok = false
     for s in ["https://", "http://", "mailto:", "tel:"] { if url.starts_with(s) { ok = true } }
     if !ok { return false }
-    let c = native.Child.spawn(["setsid", "-f", "xdg-open", url.clone()])
+    let c = native.Child.spawn(["sh", "-c", "case $$1 in http*) ! command -v omarchy-launch-browser >/dev/null || exec setsid -f omarchy-launch-browser \"$$1\";; esac; exec setsid -f xdg-open \"$$1\"", "sh", url.clone()])
     c.close()
     true
 }

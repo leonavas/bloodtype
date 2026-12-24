@@ -58,7 +58,7 @@ fn State.parts(s: State, c: Ctx, b: Book) -> Parts {
     }
 }
 
-fn radius(c: Ctx) -> f32 { if c.round() { 22.0 } else { kit.R_CARD } }
+fn radius(c: Ctx) -> f32 { if c.round() { 22.0 } else { c.t.rad(kit.R_CARD) } }
 
 /// The composer at the foot of a conversation. Fill the width `Ctx.w`; the height is its own.
 pub fn draw(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
@@ -139,7 +139,7 @@ fn act_button(s: State, c: Ctx, side: f32, mut v: ui.View<Msg>) {
     let m = v.spring("mic", if mic { 1.0 } else { 0.0 }, kit.QUICK)
     let save = s.editing()
     let ink = ui.Color.mix_srgb(if mic { t.soft } else { t.faint }, t.on_accent, on)
-    v.stack("act", ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: if c.round() { side * 0.5 } else { kit.R }, bg: .Some(t.accent.with_alpha(on)), hover_bg: .Some(if on > 0.5 { ui.Color.mix_srgb(t.accent, t.ink, 0.12) } else { t.hover }), pressed_bg: .Some(if on > 0.5 { ui.Color.mix_srgb(t.accent, t.bg, 0.18) } else { t.press }) }) }) { mut v =>
+    v.stack("act", ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: if c.round() { side * 0.5 } else { t.rad(kit.R) }, bg: .Some(t.accent.with_alpha(on)), hover_bg: .Some(if on > 0.5 { ui.Color.mix_srgb(t.accent, t.ink, 0.12) } else { t.hover }), pressed_bg: .Some(if on > 0.5 { ui.Color.mix_srgb(t.accent, t.bg, 0.18) } else { t.press }) }) }) { mut v =>
         let i = (side - 19.0) * 0.5
         // One leaves before the other comes, so the two shapes are never seen together.
         if m > 0.5 { v.stack("m", ui.Box { style: v.style(ui.Style { opacity: m * 2.0 - 1.0 }) }) { mut v => kit.place(mut v, "at", i, i - (1.0 - m) * 8.0) { mut v => kit.icon(mut v, "i", .Microphone, 19.0, t.soft) } } }
@@ -271,7 +271,7 @@ fn card(s: State, c: Ctx, art: Art, h: f32, mut v: ui.View<Msg>) {
             }
             .Ready(k) => {
                 let pic = art.file(k.pic)
-                if !pic.is_empty() { thumb(mut v, t, "p", pic, 56.0, 56.0, 8.0, art) } else { v.row("p", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: 8.0 }) }) { mut v => kit.icon(mut v, "i", .Globe, 22.0, t.soft) } }
+                if !pic.is_empty() { thumb(mut v, t, "p", pic, 56.0, 56.0, 8.0, art) } else { v.row("p", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: t.rad(8.0) }) }) { mut v => kit.icon(mut v, "i", .Globe, 22.0, t.soft) } }
                 v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     kit.text(mut v, t, "t", if k.title.is_empty() { site } else { k.title }, kit.Txt { weight: .Semi, w: .Fill })
                     if !k.text.is_empty() { kit.text(mut v, t, "d", k.text, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
@@ -316,7 +316,7 @@ fn sheet(s: State, c: Ctx, art: Art, h: f32, mut v: ui.View<Msg>) {
                 let z = if f.w == 0 || f.h == 0 { 0.0 } else { std.num.min((w - 24.0) / f.w.to_f32(), std.num.min(big / f.h.to_f32(), 1.0)) }
                 v.col_ix(f.n, ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { fade_enter: true }) }) { mut v => if z > 0.0 { thumb(mut v, t, "p", f.path, std.f32.floor(std.num.max(f.w.to_f32() * z, 24.0)), std.f32.floor(std.num.max(f.h.to_f32() * z, 24.0)), 12.0, art) } }
             } else {
-                v.col_ix(f.n, ui.Box { w: .Fixed(w - 24.0), h: .Fixed(big), gap: 8.0, align: .Center, justify: .Center, style: v.style(ui.Style { fade_enter: true, bg: .Some(t.ink.with_alpha(0.05)), radius: 14.0, pad: ui.Insets.xy(20.0, 0.0) }) }) { mut v =>
+                v.col_ix(f.n, ui.Box { w: .Fixed(w - 24.0), h: .Fixed(big), gap: 8.0, align: .Center, justify: .Center, style: v.style(ui.Style { fade_enter: true, bg: .Some(t.ink.with_alpha(0.05)), radius: t.rad(14.0), pad: ui.Insets.xy(20.0, 0.0) }) }) { mut v =>
                     kit.icon(mut v, "i", file_icon(f.name), 44.0, t.accent_ink)
                     kit.text(mut v, t, "n", f.name, kit.Txt { weight: .Medium })
                     kit.text(mut v, t, "k", file_kind(f, c), kit.Txt { size: .Small, color: .Some(t.soft) })
@@ -328,7 +328,7 @@ fn sheet(s: State, c: Ctx, art: Art, h: f32, mut v: ui.View<Msg>) {
                 let fit = std.num.max(((w - 24.0) / 54.0).to_u64(), 1)
                 let from = if at + 1 > fit { at + 1 - fit } else { 0 }
                 for i in from..std.num.min(from + fit, n) {
-                    v.stack_ix(s.files[i].n, ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), pad: ui.Insets.all(2.0), style: v.style(ui.Style { radius: 11.0, border_w: 2.0, border: .Some(if i == at { t.accent } else { t.accent.with_alpha(0.0) }), hover_bg: .Some(t.hover), fade_enter: true }) }) { mut v => small_file(mut v, t, s.files[i], 44.0, 9.0, art) }
+                    v.stack_ix(s.files[i].n, ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), pad: ui.Insets.all(2.0), style: v.style(ui.Style { radius: t.rad(11.0), border_w: 2.0, border: .Some(if i == at { t.accent } else { t.accent.with_alpha(0.0) }), hover_bg: .Some(t.hover), fade_enter: true }) }) { mut v => small_file(mut v, t, s.files[i], 44.0, 9.0, art) }
                     v.on_click(.ShowFile(i))
                     kit.tip(mut v, s.files[i].name, .Above)
                 }
@@ -359,7 +359,7 @@ fn tray(s: State, c: Ctx, art: Art, mut v: ui.View<Msg>) {
             v.stack_ix(f.n, ui.Box { w: .Fixed(sizes[i]), h: .Fixed(72.0), style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 6.0 }, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
                 if is_photo(f.name) { kit.place(mut v, "at", 0.0, 4.0) { mut v => thumb(mut v, t, "p", f.path, 64.0, 64.0, 9.0, art) } } else {
                     kit.place(mut v, "at", 0.0, 8.0) { mut v =>
-                        v.row("c", ui.Box { w: .Fixed(188.0), h: .Fixed(56.0), gap: 9.0, align: .Center, style: v.style(ui.Style { radius: 9.0, border_w: 1.0, border: .Some(t.line), pad: ui.Insets { left: 7.0, right: 22.0 } }) }) { mut v =>
+                        v.row("c", ui.Box { w: .Fixed(188.0), h: .Fixed(56.0), gap: 9.0, align: .Center, style: v.style(ui.Style { radius: t.rad(9.0), border_w: 1.0, border: .Some(t.line), pad: ui.Insets { left: 7.0, right: 22.0 } }) }) { mut v =>
                             small_file(mut v, t, f, 40.0, 7.0, art)
                             v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                                 kit.text(mut v, t, "n", f.name, kit.Txt { size: .Small, weight: .Medium, w: .Fill })
@@ -514,7 +514,7 @@ fn snippet_dialog(s: State, c: Ctx, mut v: ui.View<Msg>) {
                 v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.field(mut v, t, "n", s.name, kit.Field { label: c.say("Title (optional)", "Título (opcional)"), placeholder: c.say("Untitled", "Sem título"), tag: "composer-name" }, .None) { move x => .Name(move x) } }
                 v.col("b", ui.Box { w: .Fixed(170.0), h: .Hug }) { mut v => kit.select(mut v, t, "l", lang_name(s.lang, c), kit.Field { label: c.say("Type", "Tipo") }) { r => .Lang(r) } }
             }
-            v.col("t", ui.Box { h: .Fixed(NOTE_H + 20.0), style: v.style(ui.Style { bg: .Some(t.well), radius: kit.R, border_w: 1.0, border: .Some(if s.note.focused { t.accent } else { t.line }), pad: ui.Insets.all(9.0) }) }) { mut v =>
+            v.col("t", ui.Box { h: .Fixed(NOTE_H + 20.0), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(kit.R), border_w: 1.0, border: .Some(if s.note.focused { t.accent } else { t.line }), pad: ui.Insets.all(9.0) }) }) { mut v =>
                 pad_box(mut v, t, "pad", s.note, PadLook { tag: "composer-note", hint: c.say("Content", "Conteúdo"), min: NOTE_H, max: NOTE_H, sheet: true }, NOTE_H, nothing) { move m => .Note(move m) }
             }
         }
@@ -535,7 +535,7 @@ fn emoji_dialog(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
             v.row("pics", ui.Box { h: .Fixed(84.0), gap: 12.0, align: .Center }) { mut v =>
                 for k in 0..2u64 {
                     // How it looks for people with a light and a dark theme.
-                    v.row_ix(k, ui.Box { w: .Fixed(84.0), h: .Fixed(84.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(if (k == 0) == t.dark { t.ink } else { t.bg }), radius: kit.R_CARD, border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
+                    v.row_ix(k, ui.Box { w: .Fixed(84.0), h: .Fixed(84.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(if (k == 0) == t.dark { t.ink } else { t.bg }), radius: t.rad(kit.R_CARD), border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
                         if s.emoji_path.is_empty() { kit.icon(mut v, "i", .ImageSquare, 26.0, t.faint) } else { emoji_pic(mut v, c, "e", model.Emoji { name: "new", pic: .Path(s.emoji_path.clone()), animated: ext_of(s.emoji_path) == "gif" }, 48.0, art) }
                     }
                     v.on_click(.ChooseEmoji)

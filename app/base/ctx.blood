@@ -1,6 +1,11 @@
 /// What every view gets with its own state: the look, the language, the moment, the pictures and the window.
 namespace bloody.base
 
+/// Where a new version of the app is. `Manual` cannot be installed from here.
+@derive(Eq) pub enum Update { Idle, Checking, Latest, Ready(str), Running, Restart(str), Manual(str), Failed }
+
+pub const VERSION: str = "0.1.0"
+
 pub struct Ctx {
     pub t: kit.Theme
     pub l: Lang = .En
@@ -16,6 +21,10 @@ pub struct Ctx {
     pub shown: bool = true
     /// Read only: change a copy and ask `Settle`.
     pub set: bloody.config.Settings = bloody.config.Settings {}
+    pub update: Update = .Idle
+    /// Folders of the app, to show them.
+    pub config: str = ""
+    pub cache: str = ""
 }
 
 /// Everything outside the store that a row can show. Mix it in the `rev` of a memoized row.
@@ -25,6 +34,8 @@ pub fn mix(a: u64, b: u64) -> u64 { ((a ^ (a >> 31)).wrapping_mul(11400714819323
 pub const LIST_THIN: f32 = 68.0
 pub const LIST_MIN: f32 = 300.0
 pub const RAIL: f32 = 64.0
+/// The bar with history and search, over the columns.
+pub const TOP: f32 = 40.0
 pub const PANE_MIN: f32 = 300.0
 /// The conversation never gets narrower than this because of a drag.
 pub const CHAT_MIN: f32 = 320.0

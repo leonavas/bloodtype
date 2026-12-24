@@ -170,7 +170,7 @@ pub struct Chip { pub label: str, pub on: bool = false, pub count: u32 = 0, pub 
 
 pub fn chip<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Chip, move msg: Msg) {
     let ink = if c.on { t.accent_ink } else { t.soft }
-    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(if c.on { t.accent.with_alpha(0.16) } else { t.ink.with_alpha(0.05) }), hover_bg: .Some(if c.on { t.accent.with_alpha(0.24) } else { t.ink.with_alpha(0.10) }), pressed_bg: .Some(if c.on { t.accent.with_alpha(0.30) } else { t.ink.with_alpha(0.15) }), opacity: if c.disabled { OFF } else { 1.0 }, pad: ui.Insets.xy(11.0, 0.0), caret_ink: .Some(t.accent) })
+    let st = v.style(ui.Style { radius: t.pill(28.0), bg: .Some(if c.on { t.accent.with_alpha(0.16) } else { t.ink.with_alpha(0.05) }), hover_bg: .Some(if c.on { t.accent.with_alpha(0.24) } else { t.ink.with_alpha(0.10) }), pressed_bg: .Some(if c.on { t.accent.with_alpha(0.30) } else { t.ink.with_alpha(0.15) }), opacity: if c.disabled { OFF } else { 1.0 }, pad: ui.Insets.xy(11.0, 0.0), caret_ink: .Some(t.accent) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.describe(if c.on { ui.SELECTED } else { ui.SELECTABLE }, c.label)
         if !c.emoji.is_empty() { text(mut v, t, "em", c.emoji, Txt {}) }

@@ -36,7 +36,7 @@ pub fn strip(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vi
             let id = bad[i]
             let a = st.account(id)
             let (what, way) = trouble(st, id, c)
-            v.row("b${id.n}", ui.Box { w: if thin { .Fixed(48.0) } else { .Fill }, h: .Fixed(48.0), gap: 10.0, align: .Center, justify: if thin { .Center } else { .Start }, pad: if thin { ui.Insets.zero() } else { ui.Insets { left: 9.0, right: 8.0 } }, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(if t.dark { 0.13 } else { 0.24 })), radius: 10.0, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+            v.row("b${id.n}", ui.Box { w: if thin { .Fixed(48.0) } else { .Fill }, h: .Fixed(48.0), gap: 10.0, align: .Center, justify: if thin { .Center } else { .Start }, pad: if thin { ui.Insets.zero() } else { ui.Insets { left: 9.0, right: 8.0 } }, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(if t.dark { 0.13 } else { 0.24 })), radius: t.rad(10.0), fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
                 face(st, c, id, 30.0, false, mut v)
                 if !thin {
                     v.col("w", ui.Box { w: .Fill }) { mut v =>
@@ -51,7 +51,7 @@ pub fn strip(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vi
         if !off.is_empty() {
             let name = st.account(off[0]).info.name.clone()
             let words = if off.len() == st.account_list().len() { l.t("No connection. Trying again.", "Sem conexão. Tentando de novo.") } else if off.len() == 1 { l.t("$name has no connection. Trying again.", "$name está sem conexão. Tentando de novo.") } else { l.t("${off.len()} accounts have no connection", "${off.len()} contas estão sem conexão") }
-            v.row("off", ui.Box { w: if thin { .Hug } else { .Fill }, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: 8.0, fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+            v.row("off", ui.Box { w: if thin { .Hug } else { .Fill }, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: t.rad(8.0), fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
                 v.describe(0, words)
                 kit.icon(mut v, "i", .WifiSlash, 15.0, t.soft)
                 if !thin { kit.text(mut v, t, "s", words, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
@@ -67,7 +67,7 @@ fn many(st: store.Store, c: bloody.base.Ctx, bad: Vec<model.AccountId>, thin: bo
     let l = c.l
     let title = l.t("${bad.len()} accounts need you", "${bad.len()} contas precisam de você")
     let names = std.text.join([st.account(id).info.name.clone() for id in bad], ", ")
-    v.row("many", ui.Box { w: if thin { .Fixed(48.0) } else { .Fill }, h: .Fixed(48.0), gap: 10.0, align: .Center, justify: if thin { .Center } else { .Start }, pad: if thin { ui.Insets.zero() } else { ui.Insets { left: 9.0, right: 12.0 } }, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(if t.dark { 0.13 } else { 0.24 })), hover_bg: .Some(t.yellow.with_alpha(if t.dark { 0.19 } else { 0.34 })), radius: 10.0, caret_ink: .Some(t.accent), fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+    v.row("many", ui.Box { w: if thin { .Fixed(48.0) } else { .Fill }, h: .Fixed(48.0), gap: 10.0, align: .Center, justify: if thin { .Center } else { .Start }, pad: if thin { ui.Insets.zero() } else { ui.Insets { left: 9.0, right: 12.0 } }, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(if t.dark { 0.13 } else { 0.24 })), hover_bg: .Some(t.yellow.with_alpha(if t.dark { 0.19 } else { 0.34 })), radius: t.rad(10.0), caret_ink: .Some(t.accent), fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
         v.describe(0, "$title: $names")
         kit.icon(mut v, "i", .WarningCircle, 22.0, t.yellow_ink, .Fill)
         if !thin {
