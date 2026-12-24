@@ -69,8 +69,9 @@ fn mood(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> Option<(str
 pub fn draw(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
-    let name = bloody.base.label(st, id)
-    let under = state(st, id, c)
+    let place = bloody.base.label(st, id)
+    let me = if st.caps(id).people_directory { bloody.base.person(st, c, id, a.info.me, a.info.me, FACE).name } else { "" }
+    let (name, under) = if me.is_empty() || me == place { (place, state(st, id, c)) } else { (me, "$place · ${state(st, id, c)}") }
     v.stack("foot", ui.Box { h: .Fixed(60.0) }) { mut v =>
         body(id, st, c, name, under, q, mut v)
         for x in st.accounts { if !x.gone && x.info.id != id {
