@@ -17,7 +17,7 @@ W-015	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; 
 W-016	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-017	F01-contas	done	
 W-018	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-019	F01-contas	todo	
+W-019	F01-contas	na	app novo, sem pasta antiga whatsapp-claude para renomear; permissões 0700/0600 feitas em S-1103
 W-020	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-021	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-022	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
@@ -25,7 +25,7 @@ W-023	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; 
 W-024	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-025	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-026	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-027	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-027	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-028	F00-base	done	
 W-029	F00-base	done	
 W-030	F00-base	done	
@@ -727,9 +727,9 @@ S-035	F01-contas	done
 S-036	F01-contas	done	
 S-037	F01-contas	done	
 S-038	F01-contas	done	
-S-039	F01-contas	todo	
+S-039	F01-contas	done	
 S-040	F01-contas	todo	
-S-041	F01-contas	todo	
+S-041	F01-contas	done	
 S-042	F01-contas	done	
 S-043	F01-contas	done	
 S-044	F12-sistema	todo	
@@ -1787,11 +1787,11 @@ S-1095	F00-base	done	tooltip sem seta; foto cinza em conta desativada
 S-1096	F00-base	done	
 S-1097	F00-base	done	
 S-1098	F01-contas	done	
-S-1099	F01-contas	todo	
-S-1100	F01-contas	todo	
-S-1101	F01-contas	todo	
+S-1099	F01-contas	done	conversa e rascunhos em memory.json; seções fechadas vêm com slice/inbox em settings.json; a lista de enviados vem da rede
+S-1100	F01-contas	done	
+S-1101	F01-contas	done	
 S-1102	F01-contas	done	
-S-1103	F01-contas	todo	
+S-1103	F01-contas	done	
 S-1104	F01-contas	done	
 S-1105	F01-contas	done	
 S-1106	F01-contas	todo	

@@ -319,7 +319,7 @@ pub fn welcome(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg
                 v.col("head", ui.Box { w: .Fixed(560.0), gap: 6.0 }) { mut v =>
                     kit.para(mut v, t, "t", l.t("Slack and WhatsApp in one place", "Slack e WhatsApp em um só lugar"), kit.Txt { size: .Huge, weight: .Semi, align: .Center })
                     let gone = [a.info.name.clone() for a in st.accounts if !a.gone && a.conn is .LoggedOut && !a.info.me.is_empty()]
-                    kit.centered(mut v, t, "d", if gone.is_empty() { l.t("Start with one account. The others come in the same way.", "Comece com uma conta. As outras entram do mesmo jeito.") } else { l.t("The phone signed out ${gone[0]}. Link it again to go on.", "O celular desconectou ${gone[0]}. Conecte de novo para continuar.") }, 560.0, kit.Txt { size: .Lead, color: .Some(t.soft), align: .Center })
+                    kit.centered(mut v, t, "d", if gone.is_empty() { l.t("Start with one account. The others come in the same way.", "Comece com uma conta. As outras entram do mesmo jeito.") } else { l.t("${gone[0]} was unlinked. Link it again to go on.", "${gone[0]} foi desconectada. Conecte de novo para continuar.") }, 560.0, kit.Txt { size: .Lead, color: .Some(t.soft), align: .Center })
                 }
             }
             v.col("step", ui.Box { w: .Fixed(std.num.min(c.w - 48.0, 720.0)), align: .Center }) { mut v => step(s, st, c, 132.0, mut v) }
@@ -327,7 +327,6 @@ pub fn welcome(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg
         v.col("foot", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 22.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => promise(s, c, false, mut v) }
         if s.step is .Phone | .Slack {
             kit.place(mut v, "back", 20.0, 18.0) { mut v => kit.button(mut v, t, "b", l.t("Back", "Voltar"), kit.Btn { kind: .Ghost, icon: .Some(.ArrowLeft) }, .Back) }
-            v.key(.Escape, ui.Mods {}, Msg.Back)
         }
     }
 }
@@ -337,7 +336,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
     let l = c.l
     if s.shown {
         let looks = s.step is .Manage | .Drop
-        let title = match s.step { .Manage => l.t("Accounts", "Contas"), .Drop | .Linked => "", _ => if s.has && !s.fresh { l.t("Sign in again", "Entrar de novo") } else { l.t("Add account", "Adicionar conta") } }
+        let title = match s.step { .Manage => l.t("Accounts", "Contas"), .Drop | .Linked => "", _ => if s.has && !s.fresh { st.account(s.id).info.name.clone() } else { l.t("Add account", "Adicionar conta") } }
         let tall: f32 = if s.step == .Slack && s.form { 640.0 } else if looks { 0.0 } else { 500.0 }
         kit.modal(mut v, t, if looks { "accounts" } else { "login" }, kit.Dialog { title, w: if looks { 520.0 } else { 760.0 }, h: tall, close: l.t("Close", "Fechar") }, .Shut) { mut v =>
             if looks { manage(s, st, c, mut v) } else {

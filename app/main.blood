@@ -559,7 +559,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             return
         }
         .Fold => s.fold()
-        .Esc => if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
+        .Esc => if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
         .Zoom(by) => {
             s.c.set.zoom = if by == 0 { 100 } else { std.num.clamp(s.c.set.zoom.to_i64() + by, 70, 180).to_u64() }
             s.restyle()
