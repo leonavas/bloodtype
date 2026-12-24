@@ -141,9 +141,9 @@ W-139	F07-ctrlk	done
 W-140	F07-ctrlk	done	
 W-141	F07-ctrlk	done	
 W-142	F07-ctrlk	done	
-W-143	F06-threads-views	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-144	F06-threads-views	todo	
-W-145	F06-threads-views	todo	
+W-143	F06-threads-views	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-144	F06-threads-views	done	
+W-145	F06-threads-views	done	
 W-146	F02-inbox	todo	
 W-147	F02-inbox	todo	
 W-148	F02-inbox	todo	
@@ -423,52 +423,52 @@ W-421	F09-midia-arquivos	todo
 W-422	F09-midia-arquivos	todo	
 W-423	F09-midia-arquivos	todo	
 W-424	F09-midia-arquivos	todo	
-W-425	F08-perfil	todo	
-W-426	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-427	F08-perfil	todo	
-W-428	F08-perfil	todo	
-W-429	F08-perfil	todo	
-W-430	F08-perfil	todo	
-W-431	F08-perfil	todo	
-W-432	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-433	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-434	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-435	F08-perfil	todo	
-W-436	F08-perfil	todo	
-W-437	F08-perfil	todo	
-W-438	F08-perfil	todo	
-W-439	F08-perfil	todo	
-W-440	F08-perfil	todo	
-W-441	F08-perfil	todo	
-W-442	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-443	F08-perfil	todo	
-W-444	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-445	F08-perfil	todo	
-W-446	F08-perfil	todo	
-W-447	F08-perfil	todo	
-W-448	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-449	F08-perfil	todo	
-W-450	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-451	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-452	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-453	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-454	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-455	F08-perfil	todo	
-W-456	F08-perfil	todo	
-W-457	F08-perfil	todo	
-W-458	F08-perfil	todo	
-W-459	F08-perfil	todo	
-W-460	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-461	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-462	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-463	F08-perfil	todo	
-W-464	F08-perfil	todo	
-W-465	F08-perfil	todo	
-W-466	F08-perfil	todo	
-W-467	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-468	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-469	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-470	F08-perfil	todo	
+W-425	F08-perfil	done	
+W-426	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-427	F08-perfil	done	
+W-428	F08-perfil	done	
+W-429	F08-perfil	done	
+W-430	F08-perfil	done	
+W-431	F08-perfil	done	
+W-432	F08-perfil	todo	O texto e os links aparecem; falta selecionar o texto (pkg/rich nao tem selecao fora da conversa)
+W-433	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-434	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-435	F08-perfil	done	
+W-436	F08-perfil	done	So as favoritas da propria conversa, a pedido do dono
+W-437	F08-perfil	done	
+W-438	F08-perfil	done	
+W-439	F08-perfil	done	
+W-440	F08-perfil	done	
+W-441	F08-perfil	done	
+W-442	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-443	F08-perfil	done	
+W-444	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-445	F08-perfil	done	
+W-446	F08-perfil	done	
+W-447	F08-perfil	na	Limite da origem, nao uma funcao; o painel mostra so o que as caps permitem
+W-448	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-449	F08-perfil	done	
+W-450	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-451	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-452	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-453	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-454	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-455	F08-perfil	done	
+W-456	F08-perfil	done	
+W-457	F08-perfil	done	
+W-458	F08-perfil	done	
+W-459	F08-perfil	done	
+W-460	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-461	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-462	F08-perfil	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-463	F08-perfil	done	
+W-464	F08-perfil	done	
+W-465	F08-perfil	done	Painel pronto; falta o item de menu na conversa que o abre
+W-466	F08-perfil	done	Painel pronto; falta o item de menu na conversa que o abre
+W-467	F08-perfil	done	Painel pronto; falta o item de menu na conversa que o abre
+W-468	F08-perfil	done	Painel pronto; falta o item de menu na conversa que o abre
+W-469	F08-perfil	done	Painel pronto; falta o item de menu na conversa que o abre
+W-470	F08-perfil	done	Painel pronto; falta o item de menu na conversa que o abre
 W-471	F10-dialogos-conta	todo	
 W-472	F10-dialogos-conta	todo	
 W-473	F10-dialogos-conta	todo	
@@ -1129,23 +1129,23 @@ S-437	F09-midia-arquivos	todo
 S-438	F09-midia-arquivos	todo	
 S-439	F09-midia-arquivos	todo	
 S-440	F09-midia-arquivos	todo	
-S-441	F06-threads-views	todo	
-S-442	F06-threads-views	todo	
-S-443	F06-threads-views	todo	
-S-444	F06-threads-views	todo	
-S-445	F06-threads-views	todo	
-S-446	F06-threads-views	todo	
-S-447	F06-threads-views	todo	
-S-448	F06-threads-views	todo	
-S-449	F06-threads-views	todo	
-S-450	F06-threads-views	todo	
-S-451	F06-threads-views	todo	
-S-452	F06-threads-views	todo	
-S-453	F06-threads-views	todo	
-S-454	F06-threads-views	todo	
-S-455	F06-threads-views	todo	
-S-456	F06-threads-views	todo	
-S-457	F06-threads-views	todo	
+S-441	F06-threads-views	done	
+S-442	F06-threads-views	done	
+S-443	F06-threads-views	done	
+S-444	F06-threads-views	done	
+S-445	F06-threads-views	done	
+S-446	F06-threads-views	done	
+S-447	F06-threads-views	done	
+S-448	F06-threads-views	done	
+S-449	F06-threads-views	done	
+S-450	F06-threads-views	done	
+S-451	F06-threads-views	done	
+S-452	F06-threads-views	done	
+S-453	F06-threads-views	done	
+S-454	F06-threads-views	done	
+S-455	F06-threads-views	done	
+S-456	F06-threads-views	done	
+S-457	F06-threads-views	done	
 S-458	F05-composer	done	
 S-459	F05-composer	done	
 S-460	F05-composer	done	
@@ -1301,119 +1301,119 @@ S-609	F09-midia-arquivos	todo
 S-610	F09-midia-arquivos	todo	
 S-611	F09-midia-arquivos	todo	
 S-612	F09-midia-arquivos	todo	
-S-613	F06-threads-views	todo	
-S-614	F06-threads-views	todo	
-S-615	F06-threads-views	todo	
-S-616	F06-threads-views	todo	
-S-617	F06-threads-views	todo	
-S-618	F06-threads-views	todo	
-S-619	F06-threads-views	todo	
-S-620	F06-threads-views	todo	
-S-621	F06-threads-views	todo	
-S-622	F06-threads-views	todo	
-S-623	F06-threads-views	todo	
-S-624	F06-threads-views	todo	
-S-625	F06-threads-views	todo	
-S-626	F06-threads-views	todo	
-S-627	F06-threads-views	todo	
-S-628	F06-threads-views	todo	
-S-629	F06-threads-views	todo	
-S-630	F06-threads-views	todo	
-S-631	F06-threads-views	todo	
-S-632	F06-threads-views	todo	
-S-633	F06-threads-views	todo	
-S-634	F06-threads-views	todo	
-S-635	F06-threads-views	todo	
-S-636	F06-threads-views	todo	
-S-637	F06-threads-views	todo	
-S-638	F06-threads-views	todo	
-S-639	F06-threads-views	todo	
-S-640	F06-threads-views	todo	
-S-641	F06-threads-views	todo	
-S-642	F06-threads-views	todo	
-S-643	F06-threads-views	todo	
-S-644	F06-threads-views	todo	
-S-645	F06-threads-views	todo	
-S-646	F06-threads-views	todo	
-S-647	F06-threads-views	todo	
-S-648	F06-threads-views	todo	
-S-649	F06-threads-views	todo	
-S-650	F06-threads-views	todo	
-S-651	F06-threads-views	todo	
-S-652	F06-threads-views	todo	
-S-653	F06-threads-views	todo	
-S-654	F06-threads-views	todo	
-S-655	F06-threads-views	todo	
-S-656	F06-threads-views	todo	
-S-657	F06-threads-views	todo	
-S-658	F06-threads-views	todo	
-S-659	F06-threads-views	todo	
-S-660	F06-threads-views	todo	
-S-661	F06-threads-views	todo	
-S-662	F06-threads-views	todo	
-S-663	F06-threads-views	todo	
-S-664	F06-threads-views	todo	
-S-665	F06-threads-views	todo	
-S-666	F06-threads-views	todo	
-S-667	F06-threads-views	todo	
-S-668	F06-threads-views	todo	
-S-669	F06-threads-views	todo	
-S-670	F06-threads-views	todo	
-S-671	F06-threads-views	todo	
-S-672	F08-perfil	todo	
-S-673	F08-perfil	todo	
-S-674	F08-perfil	todo	
-S-675	F08-perfil	todo	
-S-676	F08-perfil	todo	
-S-677	F08-perfil	todo	
-S-678	F08-perfil	todo	
-S-679	F08-perfil	todo	
-S-680	F08-perfil	todo	
-S-681	F08-perfil	todo	
-S-682	F08-perfil	todo	
-S-683	F08-perfil	todo	
-S-684	F08-perfil	todo	
-S-685	F08-perfil	todo	
-S-686	F08-perfil	todo	
-S-687	F08-perfil	todo	
-S-688	F08-perfil	todo	
-S-689	F08-perfil	todo	
-S-690	F08-perfil	todo	
-S-691	F08-perfil	todo	
-S-692	F08-perfil	todo	
-S-693	F08-perfil	todo	
-S-694	F08-perfil	todo	
-S-695	F08-perfil	todo	
-S-696	F08-perfil	todo	
-S-697	F08-perfil	todo	
-S-698	F08-perfil	todo	
-S-699	F08-perfil	todo	
-S-700	F08-perfil	todo	
-S-701	F08-perfil	todo	
-S-702	F08-perfil	todo	
-S-703	F08-perfil	todo	
-S-704	F08-perfil	todo	
-S-705	F08-perfil	todo	
-S-706	F08-perfil	todo	
-S-707	F08-perfil	todo	
-S-708	F08-perfil	todo	
-S-709	F08-perfil	todo	
-S-710	F08-perfil	todo	
-S-711	F08-perfil	todo	
-S-712	F08-perfil	todo	
-S-713	F08-perfil	todo	
-S-714	F08-perfil	todo	
-S-715	F08-perfil	todo	
-S-716	F08-perfil	todo	
-S-717	F08-perfil	todo	
-S-718	F08-perfil	todo	
-S-719	F08-perfil	todo	
-S-720	F08-perfil	todo	
-S-721	F08-perfil	todo	
-S-722	F08-perfil	todo	
-S-723	F08-perfil	todo	
-S-724	F08-perfil	todo	
-S-725	F08-perfil	todo	
+S-613	F06-threads-views	done	
+S-614	F06-threads-views	done	
+S-615	F06-threads-views	done	
+S-616	F06-threads-views	done	
+S-617	F06-threads-views	done	
+S-618	F06-threads-views	done	
+S-619	F06-threads-views	done	
+S-620	F06-threads-views	done	
+S-621	F06-threads-views	done	
+S-622	F06-threads-views	done	
+S-623	F06-threads-views	done	
+S-624	F06-threads-views	done	
+S-625	F06-threads-views	done	
+S-626	F06-threads-views	done	
+S-627	F06-threads-views	na	A lista e virtual e so desenha o que esta na tela; janela oculta nao desenha
+S-628	F06-threads-views	done	
+S-629	F06-threads-views	done	
+S-630	F06-threads-views	done	
+S-631	F06-threads-views	done	
+S-632	F06-threads-views	done	
+S-633	F06-threads-views	done	
+S-634	F06-threads-views	done	
+S-635	F06-threads-views	done	
+S-636	F06-threads-views	done	
+S-637	F06-threads-views	done	
+S-638	F06-threads-views	done	
+S-639	F06-threads-views	done	
+S-640	F06-threads-views	done	
+S-641	F06-threads-views	done	
+S-642	F06-threads-views	done	
+S-643	F06-threads-views	done	
+S-644	F06-threads-views	done	
+S-645	F06-threads-views	done	
+S-646	F06-threads-views	done	
+S-647	F06-threads-views	done	
+S-648	F06-threads-views	done	Aba Concluidas: o que foi concluido nesta sessao
+S-649	F06-threads-views	done	
+S-650	F06-threads-views	done	
+S-651	F06-threads-views	done	
+S-652	F06-threads-views	done	
+S-653	F06-threads-views	done	
+S-654	F06-threads-views	done	
+S-655	F06-threads-views	done	
+S-656	F06-threads-views	done	
+S-657	F06-threads-views	done	
+S-658	F06-threads-views	done	
+S-659	F06-threads-views	done	
+S-660	F06-threads-views	done	
+S-661	F06-threads-views	done	
+S-662	F06-threads-views	done	
+S-663	F06-threads-views	done	
+S-664	F06-threads-views	done	
+S-665	F06-threads-views	done	
+S-666	F06-threads-views	done	
+S-667	F06-threads-views	done	
+S-668	F06-threads-views	done	
+S-669	F06-threads-views	done	
+S-670	F06-threads-views	done	
+S-671	F06-threads-views	done	
+S-672	F08-perfil	done	
+S-673	F08-perfil	done	Pede o visor por Ask.Look; a tela do visor e de outra fatia
+S-674	F08-perfil	done	
+S-675	F08-perfil	done	
+S-676	F08-perfil	done	
+S-677	F08-perfil	done	
+S-678	F08-perfil	done	
+S-679	F08-perfil	done	Abre Settings na conta; a tela de ajustes precisa aceitar a chave da conta
+S-680	F08-perfil	done	
+S-681	F08-perfil	done	
+S-682	F08-perfil	done	
+S-683	F08-perfil	done	
+S-684	F08-perfil	done	
+S-685	F08-perfil	done	
+S-686	F08-perfil	done	
+S-687	F08-perfil	done	
+S-688	F08-perfil	done	
+S-689	F08-perfil	done	O erro fica no painel com Tentar de novo, no lugar de fechar
+S-690	F08-perfil	done	
+S-691	F08-perfil	done	Abre Settings na conta; a tela de ajustes precisa aceitar a chave da conta
+S-692	F08-perfil	done	
+S-693	F08-perfil	done	
+S-694	F08-perfil	done	
+S-695	F08-perfil	done	
+S-696	F08-perfil	done	
+S-697	F08-perfil	done	
+S-698	F08-perfil	done	
+S-699	F08-perfil	done	
+S-700	F08-perfil	done	
+S-701	F08-perfil	done	
+S-702	F08-perfil	done	
+S-703	F08-perfil	done	
+S-704	F08-perfil	done	
+S-705	F08-perfil	done	
+S-706	F08-perfil	done	
+S-707	F08-perfil	done	
+S-708	F08-perfil	done	
+S-709	F08-perfil	done	
+S-710	F08-perfil	done	
+S-711	F08-perfil	done	
+S-712	F08-perfil	done	
+S-713	F08-perfil	done	
+S-714	F08-perfil	done	
+S-715	F08-perfil	done	
+S-716	F08-perfil	done	
+S-717	F08-perfil	done	
+S-718	F08-perfil	done	
+S-719	F08-perfil	done	
+S-720	F08-perfil	done	
+S-721	F08-perfil	done	
+S-722	F08-perfil	done	
+S-723	F08-perfil	done	
+S-724	F08-perfil	done	
+S-725	F08-perfil	done	
 S-726	F10-dialogos-conta	todo	
 S-727	F10-dialogos-conta	todo	
 S-728	F10-dialogos-conta	todo	
