@@ -1,0 +1,29 @@
+diff --git i/pkg/ui/linux/emoji_linux.c w/pkg/ui/linux/emoji_linux.c
+index 5445f06..352780d 100644
+--- i/pkg/ui/linux/emoji_linux.c
++++ w/pkg/ui/linux/emoji_linux.c
+@@ -67,7 +67,9 @@ static uint32_t one_emoji(const uint8_t *s, uint32_t len, uint32_t at) {
+         return p < len && cp_at(s, len, p, &m) == 0x20E3 ? p + m - at : 0;
+     }
+     if (p < len && cp_at(s, len, p, &m) == 0xFE0E) return 0;
+-    if (!plane_emoji(c) && !bmp_emoji(c) && !(vs && c >= 0xA9)) return 0;
++    uint32_t next = p < len ? cp_at(s, len, p, &m) : 0;
++    bool tone = next >= 0x1F3FB && next <= 0x1F3FF;
++    if (!plane_emoji(c) && !bmp_emoji(c) && !((vs || tone) && c >= 0xA9)) return 0;
+     if (c >= 0x1F1E6 && c <= 0x1F1FF && p < len) {
+         uint32_t c2 = cp_at(s, len, p, &m);
+         if (c2 >= 0x1F1E6 && c2 <= 0x1F1FF) return p + m - at;
+diff --git i/pkg/ui/linux/wayland_linux.c w/pkg/ui/linux/wayland_linux.c
+index 8e1fb50..a1b1a12 100644
+--- i/pkg/ui/linux/wayland_linux.c
++++ w/pkg/ui/linux/wayland_linux.c
+@@ -1257,7 +1257,8 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+         goto fail;
+     }
+ #if UI_LINUX_HAS_TEXT_INPUT
+-    if (!s->no_key && s->ti_mgr && s->wl_seat) {
++    const char *ti_env = getenv("BLOODY_TEXT_INPUT");
++    if (!s->no_key && s->ti_mgr && s->wl_seat && !(ti_env && ti_env[0] == '0')) {
+         s->ti = zwp_text_input_manager_v3_get_text_input(s->ti_mgr, s->wl_seat);
+         if (s->ti) zwp_text_input_v3_add_listener(s->ti, &ti_l, s);
+     }

@@ -1,0 +1,57 @@
+/// The dialogs by name, over what the demo has, for scripts that look at them.
+namespace bloody.dialogs
+
+pub fn sample(line: str, st: store.Store, c: bloody.base.Ctx) -> Option<bloody.base.Ask> {
+    let p = line.split(" ")
+    let slack = p.len() < 2 || p[1] == "slack"
+    let id: Option<model.AccountId> = .None
+    for a in bloody.rail.accounts(st) { if id.is_none() && st.caps(a).sections == slack { id = .Some(a) } }
+    let .Some(a) = id else { return .None }
+    let all = latest(st, [i for i in 0..st.chats.len() if st.chats[i].chat.key.account == a && !st.chats[i].gone])
+    if all.is_empty() { return .None }
+    let k = st.chats[if st.front != store.NONE && all.contains(st.front) { st.front } else { all[0] }].chat.key.clone()
+    let msg = k.msg("")
+    let react = k.msg("")
+    for i in all {
+        let here = st.chats[i].chat.key == k
+        let .Some(line) = st.line(model.Place { chat: st.chats[i].chat.key.clone() }) else { continue }
+        for r in st.rows(line) { for m in st.row_messages(line, r) {
+            let x = st.message(m)
+            if here && !x.plain.is_empty() && x.kind != .Deleted { msg = x.key.clone() }
+            if x.reactions.len() > 1 || (react.id.is_empty() && !x.reactions.is_empty()) { react = x.key.clone() }
+        } }
+    }
+    let at = ui.Rect { x: 420.0, y: 240.0, w: 160.0, h: 32.0 }
+    let choices: Vec<model.Choice> = [model.Choice { text: "Production", value: "p" }, model.Choice { text: "Staging", value: "s" }, model.Choice { text: "Preview", value: "v" }]
+    let show: Show = match p[0] {
+        "confirm" => return .Some(delete_chat(st, k, c.l))
+        "delete" => .Delete { chat: k, ids: [msg.id] }
+        "forward" => .Forward { chat: k, ids: [msg.id] }
+        "new" => .NewChat
+        "status" => .Status(a)
+        "pause" => .Pause(a)
+        "remind" => .Remind(msg)
+        "schedule" => .Schedule(model.Outgoing { place: model.Place { chat: k }, text: model.Rich.plain("Bom dia!") })
+        "create" => .CreateChannel { account: a, section: "" }
+        "add" => .AddPeople(k)
+        "edit" => .EditChat(k)
+        "invite" => .Invite(a)
+        "section" => .Section { account: a, id: "" }
+        "emoji" => .AddEmoji(a)
+        "keys" => .Shortcuts
+        "card" => .Account { account: a, at: ui.Rect { x: 82.0, y: c.h - 54.0, w: 300.0, h: 48.0 } }
+        "about" => .About
+        "me" => .EditMe(a)
+        "browse" => .Browse(a)
+        "people" => .People(a)
+        "reactions" => .Reactions(react)
+        "react" => .React(msg)
+        "approve" | "restrict" => .AppApproval { account: a, id: "whitelist_A0POLLS_Ar0REQ1_T0DEMO", approve: p[0] == "approve" }
+        "list" => .Pick { msg, control: model.Control { kind: .Select(.Choices), block: "b", action: "a", choices }, at }
+        "many" => .Pick { msg, control: model.Control { kind: .MultiSelect(.People), block: "b", action: "a" }, at }
+        "date" => .Pick { msg, control: model.Control { kind: .Date, block: "b", action: "a" }, at }
+        "time" => .Pick { msg, control: model.Control { kind: .DateTime, block: "b", action: "a" }, at }
+        _ => return .None
+    }
+    .Some(.Dialog(move show))
+}

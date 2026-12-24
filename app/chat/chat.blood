@@ -21,6 +21,8 @@ pub struct State {
     line: Option<u64> = .None
     /// The message in the composer, being changed.
     pub editing: str = ""
+    /// Reads are not told to the others.
+    quiet: bool = false
     pub feed: feed.Feed
     seen: u64 = 0
     /// The first page was placed: at the unread band, or at the end.
@@ -124,6 +126,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     let .Some(p) = s.place else { return }
     let .Some(l) = st.line(p) else { return }
     s.line = .Some(l)
+    s.quiet = !c.set.read_receipts
     let tl = st.timeline(l)
     let rows = st.rows(l)
     if tl.rev != s.seen {
@@ -223,7 +226,7 @@ pub fn tend(mut s: State, st: store.Store, focused: bool, mut out: Vec<bloody.ba
         if st.find_chat(p.chat) is .Some(i) {
             let u = st.chats[i].chat.unread
             let last = st.message(x.ids[x.ids.len() - 1]).at
-            if (u.any || u.count > 0) && last > s.read_to { s.read_to = last; out.push(.Do { account: a, command: .Read { place: p.clone(), to: last, how: .Tell } }) }
+            if (u.any || u.count > 0) && last > s.read_to { s.read_to = last; out.push(.Do { account: a, command: .Read { place: p.clone(), to: last, how: if s.quiet && caps.quiet_read { .Quiet } else { .Tell } } }) }
         }
     }
 }
@@ -270,7 +273,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
     match move m {
         .Do(slot, act) => if slot == store.NONE { s.act_chat(move act, st, c, mut out) } else { s.act(move act, slot, st, c, now, mut out) }
         .Person(id) => { s.people = .None; if !id.is_empty() { out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: p.chat.id.clone() })) } }
-        .Search => if st.caps(a).layout == .Bubbles { out.push(.Pane(.Search { chat: p.chat.clone(), text: "" })) } else if st.find_chat(p.chat) is .Some(i) { out.push(.Find(scope_of(st, i))) }
+        .Search => if st.find_chat(p.chat) is .Some(i) { find_here(st, i, mut out) }
         .Close => out.push(.ClosePane)
         .Wheel(dy, precise) => s.scrolled(dy, precise, now)
         .Bar(x) => { s.feed.scroll_part(x); s.day_until = now + DAY_NS }
@@ -336,6 +339,12 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
 }
 
 /// Filter of the search for one conversation.
+/// Search in one conversation: beside it in WhatsApp, in Ctrl+K in Slack, as each one does.
+pub fn find_here(st: store.Store, i: u64, mut out: Vec<bloody.base.Ask>) {
+    let k = st.chats[i].chat.key.clone()
+    if st.caps(k.account).layout == .Bubbles { out.push(.Pane(.Search { chat: k, text: "" })) } else { out.push(.Find(scope_of(st, i))) }
+}
+
 fn scope_of(st: store.Store, i: u64) -> str {
     let x = st.chats[i].chat
     if x.kind.is_channel() { return "in:#${x.name} " }
@@ -441,10 +450,10 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     v.col("top", ui.Box { h: .Fill }) { mut v =>
         header(s, st, c, i, pane, w, mut v, { move m => wrap(move m) })
         if lines && s.me == .Chat { tab_bar(s, st, c, i, w, mut v, { move m => wrap(move m) }) }
-        kit.rule(mut v, t, "l")
+        if s.me != .Thread { kit.rule(mut v, t, "l") }
         if s.pins { pins_list(st, c, blocks, p.chat, w, mut v, { move m => wrap(move m) }) }
         else { v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            if !lines { paper(t, w, s.feed.view, mut v) }
+            if !lines && c.set.doodle { paper(t, w, s.feed.view, mut v) }
             timeline(s, st, c, blocks, now, w, mut v, { move m => wrap(move m) })
             if lines && !s.choosing { bar_of(s, st, c, mut v, { move m => wrap(move m) }) }
         } }
@@ -472,7 +481,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     }
     let home = v.scope_id()
     let inside = v.hover_within(home)
-    let base = bloody.base.mix(bloody.base.mix(c.rev(), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
+    let base = bloody.base.mix(bloody.base.mix(c.rev() + (if c.set.spacing == "compact" { 1 } else { 0 }), (w * 4.0).to_u64()), std.num.max((c.now.s + c.now.zone) / 86400, 0).to_u64())
     let at = s.feed.at()
     let z = s.ends(st)
     let held = s.grab is .Some(g) && g.held
@@ -509,7 +518,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     } }
     scrollbar(s, t, mut v) { p => wrap(.Bar(p)) }
     if tl.loading_older { v.col("older", ui.Box { h: .Fixed(46.0), align: .Center, justify: .Center }) { mut v =>
-        v.row("p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), corners: .Capsule, shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: 0.18, fade_enter: true, fade_exit: true }) }) { mut v => kit.spinner(mut v, "s", 14.0, t.soft); kit.text(mut v, t, "t", c.l.t("Loading messages…", "Carregando mensagens…"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        v.row("p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), radius: t.pill(28.0), shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: 0.18, fade_enter: true, fade_exit: true }) }) { mut v => kit.spinner(mut v, "s", 14.0, t.soft); kit.text(mut v, t, "t", c.l.t("Loading messages…", "Carregando mensagens…"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
     } }
     else if s.day_until > 0 && s.feed.top() > DAY { let k = s.feed.row_at(1.0); if k < rows.len() && !chip_near(s.feed, k, rows[k].day, k + 1 < rows.len() && rows[k + 1].day) {
         v.col("float", ui.Box { h: .Fixed(46.0), align: .Center, justify: .Center }) { mut v => v.row("f", ui.Box { w: .Hug, style: v.style(ui.Style { fade_enter: true, fade_exit: true, blocks_input: false }) }) { mut v => day_chip(t, c.now.day(st.message(rows[k].msg).at / 1000000), lines, mut v) } }

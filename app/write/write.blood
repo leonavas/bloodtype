@@ -1,5 +1,5 @@
 /// The composer in the app: `pkg/composer` between the store and the asks. There are two at the same time:
-/// `View.Write` under the chat, `View.Reply` under a thread. `turn` changes the place, `tend` runs after each frame.
+/// `View.Write` under the chat, `View.Reply` under a thread. The page of threads has a third. `turn` changes the place, `tend` runs after each frame.
 namespace bloody.write
 
 /// What the rest of the app may put in the composer.
@@ -41,18 +41,23 @@ pub struct State {
     named: Option<model.Place> = .None
     /// The commands of the network are waited for until then.
     slash_until: u64 = 0
+    /// The file chooser that is open: what for, and for which place.
+    picks: Vec<(u64, composer.Choice, str)> = []
     ask_members: bool = false
 }
 
 const SLASH_NS: u64 = 20000000000
 const NAMES_NS: u64 = 150000000
 
-pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHost } {
-    State { me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else { 0 })) }
+pub fn State.new(me: bloody.base.View, tags: u64 = 0) -> State needs { std.sys.Env, ui.WindowHost } {
+    State { n: tags, me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else if me == .Pages { 2 } else { 0 }), match std.sys.Env.var("BLOODY_MIC") { .Some(x) => x.split(" "), .None => [] }) }
 }
 
 /// The name for `Ask.Focus`.
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
+
+/// How much more than a small box it takes from the bottom of the window: toasts go up by this.
+pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
 
 /// The message being changed; empty when none is.
 pub fn editing(s: State) -> str { s.s.edit.clone() }
@@ -84,7 +89,7 @@ fn State.ctx(s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> Option<co
         t: c.t.clone(), pt: c.l == .Pt, net: bloody.base.net(st, p.chat.account), caps: caps.clone(), place: p.clone(), title: st.chat_name(i)
         kind: if k.kind.is_channel() { .Channel } else if k.kind.is_direct() && k.kind != .GroupDirect { .Direct } else { .Group }
         write: if k.membership != .Member { .Read(.Preview) } else { k.access }
-        ns: s.ns, wall: c.now.s, zone: c.now.zone, clock24: c.now.clock24, w, h: s.h
+        shown: c.shown, ns: s.ns, wall: c.now.s, zone: c.now.zone, clock24: c.now.clock24, w, h: s.h
         enter_sends: c.set.enter_sends, toolbar: c.set.format_bar, tone: c.set.skin_tone
     })
 }
@@ -111,6 +116,13 @@ pub fn on(mut s: State, move m: composer.Msg, st: store.Store, c: bloody.base.Ct
     s.answer(st, c, mut out)
 }
 
+/// Escape while it records throws the recording away. True when it did.
+pub fn escape(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost } {
+    if !s.s.recording() { return false }
+    on(mut s, .RecDrop, st, c, mut out)
+    true
+}
+
 fn State.want(mut s: State, a: model.AccountId, move w: Wait, move command: model.Command, mut out: Vec<bloody.base.Ask>) {
     s.n += 1
     s.waits.push((s.n, move w))
@@ -122,6 +134,12 @@ fn State.answer(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<
     for x in move std.mem.replace(mut s.out, []) {
         // The draft of a place that was left comes after the change of place.
         if x is .Draft { place, text, reply } { out.push(.Draft { place: place.clone(), text: text.clone(), reply: reply.clone() }); continue }
+        if x is .Do(j) { if j is .Choose { title, many, exts, what, for_place } {
+            s.n += 1
+            s.picks = [(s.n, what, for_place.clone())]
+            out.push(.PickFiles { from: s.me, tag: s.n, title: title.clone(), many, exts: exts.clone() })
+            continue
+        } }
         if x is .Do(j) { s.jobs.push(j.clone()); continue }
         if x is .Toast { text, tone } { out.push(.Toast { text: text.clone(), tone, undo: .None }); continue }
         if x is .Focus(t) { out.push(.Focus(t.clone())); continue }
@@ -191,6 +209,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
             let _ = i
             s.settled(move w, outcome, st, c, mut out)
         }
+        .Files { tag, paths } => { for x in s.picks { if x.0 == tag { s.heard.push(.Files { paths: paths.clone(), what: x.1, temp: false, for_place: x.2.clone() }) } }; s.picks = [] }
         .Due => { if s.ctx(st, c, s.w) is .Some(k) { composer.tick(mut s.s, k, mut s.art, mut s.out) }; s.answer(st, c, mut out) }
         _ => {}
     }
@@ -304,7 +323,18 @@ pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
     s.ns = ui.WindowHost.now_ns()
     s.w = w
     s.h = h
-    let .Some(k) = s.ctx(st, c, w) else { s.heard = []; s.answer(st, c, mut out); return }
+    let .Some(k) = s.ctx(st, c, w) else {
+        for x in move std.mem.replace(mut s.heard, []) {
+            if x is .Voice { path, .. } { s.jobs.push(.Forget(path.clone())) }
+            if x is .Files { paths, temp, .. } { if temp { for p in paths { s.jobs.push(.Forget(p.clone())) } } }
+        }
+        s.answer(st, c, mut out)
+        for j in move std.mem.replace(mut s.jobs, []) { s.desk.run(j) }
+        return
+    }
+    let at = composer.due(s.s)
+    let woke = at > 0 && at <= s.ns
+    if woke { composer.tick(mut s.s, k, mut s.art, mut s.out) }
     let fresh = s.book(st, c, k, emoji, buried)
     if s.ask_members { s.ask_members = false; s.want(k.place.chat.account, .Hush, .ChatInfo(k.place.chat.clone()), mut out) }
     for x in move std.mem.replace(mut s.heard, []) {
@@ -312,6 +342,7 @@ pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
         composer.heard(mut s.s, move x, k, s.b, mut s.out)
         fresh = true
     }
+    fresh = fresh || woke
     let art = s.art.rev
     s.art.pictures = k.caps.custom_emoji && c.set.slack_emoji
     for x in probe.remotes {

@@ -12,8 +12,7 @@ pub enum V {
 pub struct Views {
     inbox: bloody.inbox.State
     rail: bloody.rail.State = bloody.rail.State {}
-    footer: bloody.footer.State = bloody.footer.State {}
-    pages: bloody.pages.State = bloody.pages.State {}
+    pages: bloody.pages.State
     chat: bloody.chat.State
     thread: bloody.chat.State
     write: bloody.write.State
@@ -30,25 +29,25 @@ pub struct Views {
     bar: bloody.bar.State = bloody.bar.State {}
 }
 
-pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { blocks: bloody.content.State.new(), files: bloody.files.State.new(), write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), palette: bloody.palette.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
+pub fn Views.new(mut st: store.Store) -> Views needs { std.sys.Env, ui.WindowHost } { Views { pages: bloody.pages.State.new(), blocks: bloody.content.State.new(), files: bloody.files.State.new(), write: bloody.write.State.new(.Write), reply: bloody.write.State.new(.Reply), inbox: bloody.inbox.State.new(mut st), login: bloody.login.State.new(), palette: bloody.palette.State.new(), chat: bloody.chat.State.new(.Chat), thread: bloody.chat.State.new(.Thread) } }
 
 /// Runs the message of a view. True asks the frame to fold or unfold the list.
 fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     match move m {
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
         .Rail(m) => bloody.rail.on(mut x.rail, move m, st, c, now, mut out)
-        .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(mut x.footer, move m, a, st, c, mut out) }
-        .Pages(m) => bloody.pages.on(mut x.pages, m, st, c, mut out)
+        .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(m, a, mut out) }
+        .Pages(m) => bloody.pages.on(mut x.pages, move m, st, c, mut x.blocks, mut out)
         .Chat(m) => bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out)
         .Thread(m) => bloody.chat.on(mut x.thread, move m, st, c, mut x.blocks, now, mut out)
         .Write(m) => bloody.write.on(mut x.write, move m, st, c, mut out)
         .Reply(m) => bloody.write.on(mut x.reply, move m, st, c, mut out)
-        .Profile(m) => bloody.profile.on(mut x.profile, m, st, c, mut out)
+        .Profile(m) => bloody.profile.on(mut x.profile, move m, st, c, mut x.blocks, mut out)
         .Palette(m) => bloody.palette.on(mut x.palette, move m, now, st, c, mut x.blocks, mut out)
         .Dialogs(m) => bloody.dialogs.on(mut x.dialogs, move m, st, c, mut out)
         .Viewer(m) => bloody.viewer.on(mut x.viewer, move m, st, c, mut out)
         .Login(m) => bloody.login.on(mut x.login, move m, st, c, mut out)
-        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, mut out)
+        .Prefs(m) => bloody.prefs.on(mut x.prefs, move m, set, st, c, now, mut out)
         .Files(m) => bloody.files.on(mut x.files, move m, now, st, c, mut out)
         .Blocks(m) => bloody.content.act(mut x.blocks, move m, st, c, mut out)
         .System(m) => bloody.system.on(mut x.system, m, st, c, mut out)
@@ -116,11 +115,10 @@ fn Views.layers(x: Views, set: bloody.config.Settings, st: store.Store, c: blood
     v.scope("files-l", { move m => .Files(move m) }) { mut v => bloody.files.layer(x.files, st, c, mut v) }
     v.scope("inbox-l", { move m => .Inbox(move m) }) { mut v => bloody.inbox.layer(x.inbox, st, c, mut v) }
     v.scope("rail-l", { move m => .Rail(move m) }) { mut v => bloody.rail.layer(x.rail, st, c, mut v) }
-    v.scope("footer-l", { move m => .Footer(move m) }) { mut v => bloody.footer.layer(x.footer, c, mut v) }
     v.scope("chat-l", { move m => .Chat(move m) }) { mut v => bloody.chat.layer(x.chat, st, c, mut v) }
     v.scope("thread-l", { move m => .Thread(move m) }) { mut v => bloody.chat.layer(x.thread, st, c, mut v) }
     v.scope("write-l", { move m => .Write(move m) }) { mut v => bloody.write.layer(x.write, st, c, mut v) }
     v.scope("reply-l", { move m => .Reply(move m) }) { mut v => bloody.write.layer(x.reply, st, c, mut v) }
-    v.scope("profile-l", { move m => .Profile(m) }) { mut v => bloody.profile.layer(x.profile, st, c, mut v) }
-    v.scope("pages-l", { move m => .Pages(m) }) { mut v => bloody.pages.layer(x.pages, st, c, mut v) }
+    v.scope("profile-l", { move m => .Profile(move m) }) { mut v => bloody.profile.layer(x.profile, st, c, mut v) }
+    v.scope("pages-l", { move m => .Pages(move m) }) { mut v => bloody.pages.layer(x.pages, st, c, mut v) }
 }

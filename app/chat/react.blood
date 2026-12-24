@@ -26,7 +26,7 @@ fn reactions(x: Row, m: model.Message, ground: ui.Color, mut v: ui.View<Msg>) {
         let n: u32 = 0
         let mine = false
         for r in m.reactions { n += r.count; if r.mine { mine = true } }
-        v.row("react", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 3.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { bg: .Some(t.raise), hover_bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, 0.08)), border: .Some(if mine { ui.Color.mix_srgb(t.raise, t.accent, 0.55) } else { t.line }), border_w: 1.0, corners: .Capsule, caret_ink: .Some(t.accent), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v =>
+        v.row("react", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 3.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { bg: .Some(t.raise), hover_bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, 0.08)), border: .Some(if mine { ui.Color.mix_srgb(t.raise, t.accent, 0.55) } else { t.line }), border_w: 1.0, radius: t.pill(26.0), caret_ink: .Some(t.accent), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v =>
             for i in 0..std.num.min(m.reactions.len(), 3) {
                 let r: view model.Reaction = m.reactions[i]
                 v.row("e${r.emoji.name}${r.emoji.glyph}", ui.Box { w: .Hug, style: v.style(ui.Style { fade_enter: true, enter_dy: rise, transition: .Curve(kit.MORPH.enter) }) }) { mut v => emoji(mut v, t, x.st, x.c, a, "e", r.emoji, 14.0) }
@@ -58,7 +58,7 @@ fn pill(x: Row, m: model.Message, i: u64, a: model.AccountId, ground: ui.Color, 
     let slot = x.r.msg
     let r: view model.Reaction = m.reactions[i]
     let tint = if r.mine { t.accent } else { t.ink }
-    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, tint, if r.mine { 0.2 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, tint, if r.mine { 0.28 } else { 0.12 })), border: .Some(if r.mine { t.accent } else { ui.Color.clear() }), border_w: 1.0, corners: .Capsule, caret_ink: .Some(t.accent), fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 7.0 }, transition: .Curve(kit.MORPH.enter) })
+    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, tint, if r.mine { 0.2 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, tint, if r.mine { 0.28 } else { 0.12 })), border: .Some(if r.mine { t.accent } else { ui.Color.clear() }), border_w: 1.0, radius: t.pill(26.0), caret_ink: .Some(t.accent), fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 7.0 }, transition: .Curve(kit.MORPH.enter) })
     v.row("p${r.emoji.name}${r.emoji.glyph}", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
         emoji(mut v, t, x.st, x.c, a, "e", r.emoji, 15.0)
         kit.text(mut v, t, "n", "${r.count}", kit.Txt { size: .Small, weight: if r.mine { .Bold } else { .Medium }, color: .Some(if r.mine { kit.readable(t.accent_ink, [ui.Color.mix_srgb(ground, t.accent, 0.2)], 4.5) } else { t.soft }) })
@@ -78,7 +78,7 @@ fn pill(x: Row, m: model.Message, i: u64, a: model.AccountId, ground: ui.Color, 
 fn more_pill(x: Row, ground: ui.Color, mut v: ui.View<Msg>) {
     let t = x.c.t
     let slot = x.r.msg
-    v.row("more", ui.Box { w: .Fixed(34.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.07)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.14)), corners: .Capsule, caret_ink: .Some(t.accent) }) }) { mut v => kit.icon(mut v, "i", .Smiley, 16.0, t.soft) }
+    v.row("more", ui.Box { w: .Fixed(34.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.07)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.14)), radius: t.pill(26.0), caret_ink: .Some(t.accent) }) }) { mut v => kit.icon(mut v, "i", .Smiley, 16.0, t.soft) }
     kit.anchor_input(mut v) { r => .Emoji(slot, r) }
     kit.tip(mut v, x.c.l.t("Add reaction", "Adicionar reação"), .Above)
 }

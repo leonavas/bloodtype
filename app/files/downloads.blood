@@ -131,7 +131,7 @@ fn card(mut v: ui.View<Msg>, t: kit.Theme, l: bloody.base.Lang, d: Down) {
                     .Bad => kit.text(mut v, t, "s", d.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill })
                     .Done => v.row("done", ui.Box { gap: 5.0, align: .Center, h: .Fixed(18.0) }) { mut v =>
                         kit.text(mut v, t, "s", l.t("Downloaded ·", "Baixado ·"), kit.Txt { size: .Small, color: .Some(t.soft) })
-                        v.row("show", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { caret_ink: .Some(t.accent), radius: 4.0 }) }) { mut v => kit.text(mut v, t, "s", l.t("Show in folder", "Mostrar na pasta"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink), lit: .Some(t.ink) }) }
+                        v.row("show", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { caret_ink: .Some(t.accent), radius: t.rad(4.0) }) }) { mut v => kit.text(mut v, t, "s", l.t("Show in folder", "Mostrar na pasta"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink), lit: .Some(t.ink) }) }
                         v.on_click(.Reveal(d.tag))
                         kit.hand(mut v)
                     }

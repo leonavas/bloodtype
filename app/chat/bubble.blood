@@ -3,7 +3,6 @@ namespace bloody.chat
 
 const PAD: f32 = 10.0
 const TAIL: f32 = 8.0
-const ROUND: f32 = 10.0
 /// Room for the photo of who wrote, in a group.
 const FACE: f32 = 36.0
 
@@ -46,7 +45,7 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     if m.quote is .Some(q) { inner = std.num.max(inner, std.num.min(std.num.max(v.measure_text(q.text, kit.font(.Small)) + 26.0, 160.0), std.num.min(most, 360.0))) }
     if m.forwarded > 0 { inner = std.num.max(inner, 170.0) }
     inner = std.num.min(std.num.max(inner + 1.0, sw), most)
-    let round = t.rad(ROUND)
+    let round = kit.BUBBLE
     let radii = ui.CornerRadii { tl: if x.r.head && !m.mine { 0.0 } else { round }, tr: if x.r.head && m.mine { 0.0 } else { round }, br: round, bl: round }
     let acts = st.message_actions(x.r.msg, x.thread)
     v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 14.0, right: 14.0, top: if x.r.head { 10.0 } else { 2.0 } } }) { mut v =>

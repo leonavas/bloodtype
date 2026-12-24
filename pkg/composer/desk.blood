@@ -84,7 +84,12 @@ pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
 }
 
 /// At the end of the program: nothing stays recording. Files of messages on their way stay for the adapter.
-pub fn Desk.close(mut d: Desk) needs { native.Sys } { if d.tape is .Some(x) { native.Sys.kill(x.c.pid, 9) } }
+pub fn Desk.close(mut d: Desk) needs { native.Sys } {
+    let .Some(x) = d.tape else { return }
+    native.Sys.kill(x.c.pid, 9)
+    let path = x.path.clone()
+    d.run(.Forget(path))
+}
 
 fn hex(b: u8) -> u8 { if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { 255 } }
 /// The path of a `file://` address, or nothing.
@@ -224,6 +229,12 @@ pub fn Desk.films<W: std.Copy + std.Eq, M>(mut d: Desk, s: State, b: Book, mut a
     if d.roller.is_none() && !d.waiting.is_empty() {
         let path = d.waiting[0].clone()
         let _ = try { d.waiting.remove(0)?; true } catch { std.NotFound { .. } => false }
-        d.roller = .Some(Roller { path: path.clone(), px: std.bytes.Bytes.new(), c: native.Child.spawn(["ffmpeg", "-hide_banner", "-loglevel", "quiet", "-nostdin", "-f", "gif", "-i", "file:$path", "-vf", "fps=1000/60,scale=48:48:force_original_aspect_ratio=decrease,pad=48:48:-1:-1:color=0x00000000,format=rgba", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]) })
+        let reel = ext_of(path) == "webp"
+        let side = if reel { REEL_SIDE } else { FILM_SIDE }
+        let read: Vec<str> = if reel { ["-protocol_whitelist", "file"] } else { ["-f", "gif"] }
+        let args: Vec<str> = ["ffmpeg", "-hide_banner", "-loglevel", "quiet", "-nostdin"]
+        for x in read { args.push(x.clone()) }
+        for x in ["-i", "file:$path", "-vf", "fps=1000/60,scale=$side:$side:force_original_aspect_ratio=decrease,pad=$side:$side:-1:-1:color=0x00000000,format=rgba", "-frames:v", "${if reel { REEL_FRAMES } else { FILM_FRAMES }}", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"] { args.push(x.clone()) }
+        d.roller = .Some(Roller { path: path.clone(), px: std.bytes.Bytes.new(), c: native.Child.spawn(args) })
     }
 }

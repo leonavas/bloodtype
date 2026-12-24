@@ -8,6 +8,8 @@ pub struct Art {
     still: Map<str, ui.ImageId>
     films: Map<str, Film>
     asked: Set<str>
+    /// Films of stickers, the oldest first. Few stay: they are large.
+    reels: Vec<str> = []
     /// Where the files of remote pictures are.
     files: Map<str, str>
     /// Slack's own pictures of the emoji, not those of the font.
@@ -20,6 +22,10 @@ pub struct Art {
 
 const FILM_SIDE: u64 = 48
 const FILM_FRAMES: u64 = 100
+/// A sticker is larger and shorter.
+const REEL_SIDE: u64 = 144
+const REEL_FRAMES: u64 = 60
+const REELS: u64 = 6
 const FILM_MS: u64 = 60
 
 pub fn Art.new() -> Art { Art { still: Map.new(), films: Map.new(), asked: Set.new(), files: Map.new() } }
@@ -55,6 +61,9 @@ fn Art.emoji(a: Art, e: model.Emoji, side: f32) -> ui.ImageId {
     a.get(path, side, side)
 }
 
+/// A sticker that moves, while the pointer is on it.
+fn Art.reel(a: Art, path: str) -> ui.ImageId { if a.films.get_view(path) is .Some(f) { f.at(a.clock) } else { ui.ImageId.none() } }
+
 fn Film.at(f: Film, clock: u64) -> ui.ImageId { f.ids[clock / 1000000 / FILM_MS % f.ids.len()] }
 
 /// The animated pictures of `paths` that nobody opened yet.
@@ -64,14 +73,26 @@ fn Art.films_to_open(mut a: Art, paths: Vec<str>) -> Vec<str> {
     out
 }
 
-/// `px` are whole frames of FILM_SIDE squared, four bytes a point.
+/// `px` are whole frames of FILM_SIDE squared, or REEL_SIDE for a sticker, four bytes a point.
 fn Art.take_film(mut a: Art, path: str, px: [u8], mut w: ui.Window) needs { ui.WindowHost } {
-    let size = FILM_SIDE * FILM_SIDE * 4
+    let reel = ext_of(path) == "webp"
+    let side = if reel { REEL_SIDE } else { FILM_SIDE }
+    let size = side * side * 4
     let n = std.num.min(px.len() / size, FILM_FRAMES)
     if n < 2 { return }
     let ids: Vec<ui.ImageId> = []
-    for i in 0..n { ids.push(w.upload_image(px[i * size..(i + 1) * size], FILM_SIDE, FILM_SIDE)) }
+    for i in 0..n { ids.push(w.upload_image(px[i * size..(i + 1) * size], side, side)) }
     a.films.insert(path.clone(), Film { ids: move ids })
+    if reel {
+        a.reels.push(path.clone())
+        if a.reels.len() > REELS {
+            let old = a.reels[0].clone()
+            let _ = a.reels.try_remove(0)
+            if a.films.get_view(old) is .Some(f) { for x in f.ids { w.release_image(x) } }
+            let _ = a.films.remove(old)
+            let _ = a.asked.remove(old)
+        }
+    }
     a.rev += 1
 }
 pub fn Art.has_film(a: Art, path: str) -> bool { a.films.contains(path) }

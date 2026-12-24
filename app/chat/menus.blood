@@ -96,7 +96,7 @@ fn chat_items(st: store.Store, c: bloody.base.Ctx, i: u64) -> Vec<kit.Item<Act>>
     let round = caps.layout == .Bubbles
     let group = !x.kind.is_direct()
     let out: Vec<kit.Item<Act>> = []
-    out.push(kit.item(if round { if group { l.t("Group info", "Dados do grupo") } else { l.t("Contact info", "Dados do contato") } } else if group { l.t("Open channel details", "Abrir detalhes do canal") } else { l.t("View full profile", "Ver perfil completo") }, Act.Profile).with_icon(.Info).with_keys("Ctrl+I"))
+    out.push(kit.item(if round { if group { l.t("Group info", "Dados do grupo") } else { l.t("Contact info", "Dados do contato") } } else if group { l.t("Open channel details", "Abrir detalhes do canal") } else { l.t("View full profile", "Ver perfil completo") }, Act.Profile).with_icon(.Info).with_keys("Alt+I"))
     if caps.select_many { out.push(kit.item(l.t("Select messages", "Selecionar mensagens"), Act.Choose).with_icon(.CheckSquare)) }
     if a.levels {
         let lv = x.notify

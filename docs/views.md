@@ -52,6 +52,7 @@ Faça essa parte em um commit só dela, com o título `Seam: ...`.
 | Abrir conversa, ir a uma mensagem, abrir thread | `.Open(chat)`, `.Jump(msg)`, `.Thread(place)` |
 | Painel da direita | `.Pane(show)` com `bloody.profile.Show`; `.ClosePane`. Pedir o que já está aberto fecha |
 | Diálogo | `.Dialog(show)` com `bloody.dialogs.Show`. Sim ou não: `.Dialog(.Confirm { .., asks })`; `asks` roda no sim |
+| Escrever | `.Write { place, show }` com `bloody.write.Show` (Reply, Edit, Files, Insert, Text). O foco é `.Focus(bloody.write.tag(place))`. Uma área de texto num formulário é `composer.Area` |
 | Mídia em tela cheia | `.Look(show)` com `bloody.viewer.Show` |
 | Ctrl+K com palavras | `.Find(texto)` |
 | Contas | `.AddAccount`, `.SignIn(conta)`, `.Accounts(conta?)`, `.Begin(..)`, `.Forget { .. }`, `.BringBack(chave)`, `.AccountMenu { account, at }`, `.NameAccount { .. }`, `.MoveAccount { .. }` |

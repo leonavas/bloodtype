@@ -5,7 +5,7 @@ namespace bloody
 @derive(Copy, Eq) pub enum Win { Main }
 
 pub enum Msg {
-    View(V), ListGrip(kit.GripMsg), PaneGrip(kit.GripMsg), Fold, PaneFlip, Esc, Zoom(i64), Account(u64), Prefs, Find, Compose, Keys
+    View(V), ListGrip(kit.GripMsg), PaneGrip(kit.GripMsg), Key(bloody.prefs.Do), Esc, Find
     Window(ui.WindowInfo), Theme, ThemeRead, FontRead, Font, Desk(i32), DeskFlush, DeskDue, Shut, Minute, Save, ToastOff, Undo(Undo), Redraw, Due, Net, NetFd(i32), Picked, Pics, Sound, Reel, Glide, Focus(ui.Id), Poke
 }
 /// What the button of a toast does.
@@ -63,6 +63,7 @@ pub struct State {
     dressed: u64 = 0
     copy: Option<str> = .None
     downloads: str = ""
+    binds: Vec<bloody.prefs.Bind>
     fonts: bool = false
     zoomed: bool = true
 }
@@ -78,8 +79,11 @@ fn State.frame(s: State) -> Frame {
     let space = bloody.pages.space(s.x.rail.place, s.st.front != store.NONE)
     let wide = std.num.max(s.c.w * 0.45, bloody.base.PANE_MIN)
     let pane_w = if s.c.set.pane_w > 0 { std.num.clamp(s.c.set.pane_w.to_f32(), bloody.base.PANE_MIN, wide) } else { std.num.clamp(s.c.w * 0.36, 340.0, 560.0) }
-    let shown = if s.pane_on() && space != .Full { pane_w } else { 0.0 }
-    if space == .Full { return Frame { rail, list: w, full: w, thin: false, pane: 0.0, tight: false, space } }
+    let shown = if s.pane_on() { pane_w } else { 0.0 }
+    if space == .Full {
+        let pane = if s.pane_drag is .Some((_, x)) { std.num.clamp(x, bloody.base.PANE_MIN, std.num.max(w - bloody.base.CHAT_MIN, bloody.base.PANE_MIN)) } else { std.num.min(shown, std.num.max(w - bloody.base.CHAT_MIN, 0.0)) }
+        return Frame { rail, list: w - pane, full: w - pane, thin: false, pane, tight: false, space }
+    }
     let auto = if space == .Beside { std.num.clamp(w * 0.42, 340.0, 640.0) } else { std.num.clamp(w * 0.32, 340.0, 480.0) }
     let most = std.num.max(w * (if space == .Beside { 0.6 } else { 0.5 }), bloody.base.LIST_MIN)
     let kept = if space == .Beside { s.c.set.activity_w } else { s.c.set.list_w }
@@ -123,6 +127,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     for f in s.net.fds() { sh.fd(f, .NetFd(f)) }
     for f in s.x.write.fds() { sh.fd(f, .Redraw) }
     for f in s.x.reply.fds() { sh.fd(f, .Redraw) }
+    for f in s.x.pages.fds() { sh.fd(f, .Redraw) }
     if s.theme_at > 0 { sh.at("theme", s.theme_at, .ThemeRead) }
     if s.font_at > 0 { sh.at("font", s.font_at, .FontRead) }
     if s.save_at > 0 { sh.at("save", s.save_at, .Save) }
@@ -132,7 +137,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.net_at > 0 { sh.at("net", s.net_at, .Net) }
     let due = s.x.due()
     if due > 0 { sh.at("due", due, .Due) }
-    if s.x.chat.feed.gliding || s.x.thread.feed.gliding || s.x.palette.pre.feed.gliding { sh.every("glide", std.time.millis(4), .Glide) }
+    if s.x.chat.feed.gliding || s.x.thread.feed.gliding || s.x.pages.gliding() || s.x.profile.gliding() || s.x.palette.pre.feed.gliding { sh.every("glide", std.time.millis(4), .Glide) }
 }
 
 fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
@@ -145,7 +150,8 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
         if s.probe.card() is .Some((id, at, side)) { if id.starts_with("chat:") { let i = std.num.parse_u64(id[5..id.len()]) ?? 0; if i < s.st.chats.len() { v.scope("card", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.card(s.st, s.c, i, at, side, mut v) } } } }
         bloody.palette.layer(s.x.palette, s.st, s.c, s.x.blocks, s.ns, mut v, { move m => .View(.Palette(move m)) })
         v.scope("layers", { move m => .View(move m) }) { mut v => s.x.layers(s.c.set, s.st, s.c, mut v) }
-        kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) }
+        let lift = bloody.write.height(s.x.write, s.c.h)
+        v.col("over-box", ui.Box { h: .Fixed(s.c.h - lift), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => kit.toast(mut v, t, s.toast) { u => .Undo(u.clone()) } }
         s.probe.draw(t, mut v)
     }
 }
@@ -160,11 +166,11 @@ fn columns(s: State, f: Frame, mut v: ui.View<Msg>) {
         v.col("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.scope("top", { move m => .View(.Rail(move m)) }) { mut v => bloody.rail.top(s.x.rail, s.st, s.c, s.c.w - f.rail, mut v) }
             v.row("under", ui.Box { h: .Fill }) { mut v =>
-                v.stack("list", ui.Box { w: .Fixed(lw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
+                v.stack("list", ui.Box { w: if f.space == .Full { .Fill } else { .Fixed(lw) }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
                 if f.space != .Full {
                     v.stack("main", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v => middle(s, f, cw, mut v) }
                 }
-                if pw > 1.0 && f.space != .Full {
+                if pw > 1.0 {
                     let full = if f.pane > 0.0 { f.pane } else { std.num.max(pw, bloody.base.PANE_MIN) }
                     v.stack("pane", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                         v.col("p", ui.Box { w: .Fixed(full), h: .Fill }) { mut v => side(s, full, mut v) }
@@ -187,20 +193,20 @@ fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
         v.row("top", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             if place == .Files { v.scope("files", { move m => .View(.Files(move m)) }) { mut v => bloody.files.page_draw(s.x.files, s.st, s.c, w, s.c.h - bloody.base.TOP - bloody.inbox.FOOT - bloody.login.strip_h(s.x.login, s.st, s.c, w), mut v) } }
             else if bloody.pages.owns(place) && bloody.pages.space(place, s.st.front != store.NONE) != .Main {
-                v.scope("pages", { move m => .View(.Pages(m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, r.account, place, w, mut v) }
+                v.scope("pages", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.blocks, r.account, place, w, mut v) }
             } else {
                 let h = s.c.h - bloody.base.TOP - bloody.inbox.FOOT - bloody.login.strip_h(s.x.login, s.st, s.c, w)
                 v.scope("inbox", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.draw(s.x.inbox, s.st, s.c, place, w, full, h, mut v) }
             }
         }
-        if bloody.footer.whose(s.st, r.account) is .Some(a) { v.scope("footer", { move m => .View(.Footer(move m)) }) { mut v => bloody.footer.draw(s.x.footer, a, s.st, s.c, w, q, mut v) } }
+        if bloody.footer.whose(s.st, r.account) is .Some(a) { v.scope("footer", { move m => .View(.Footer(move m)) }) { mut v => bloody.footer.draw(a, s.st, s.c, w, q, mut v) } }
     }
 }
 
 fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
     let i = s.st.front
     if i == store.NONE {
-        if f.space == .Main { v.scope("pages", { move m => .View(.Pages(m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place, w, mut v) } }
+        if f.space == .Main { v.scope("pages", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.blocks, s.x.rail.account, s.x.rail.place, w, mut v) } }
         else { v.scope("start", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.start(s.x.inbox, s.st, s.c, w, mut v) } }
         return
     }
@@ -212,10 +218,11 @@ fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
 }
 
 fn side(s: State, w: f32, mut v: ui.View<Msg>) {
-    if bloody.profile.open(s.x.profile) { v.scope("profile", { move m => .View(.Profile(m)) }) { mut v => bloody.profile.draw(s.x.profile, s.st, s.c, w, mut v) }; return }
+    if bloody.profile.open(s.x.profile) || s.x.thread.place.is_none() { v.scope("profile", { move m => .View(.Profile(move m)) }) { mut v => bloody.profile.draw(s.x.profile, s.st, s.c, s.x.blocks, w, mut v) }; return }
     v.row("t", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.c.t.bg) }) }) { mut v =>
         kit.rule_v(mut v, s.c.t, "l")
         v.col("c", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if s.x.thread.place is .Some(p) { v.scope("thread-h", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.thread_head(s.x.pages, s.st, s.c, p, mut v) } }
             v.col("thread", ui.Box { h: .Fill }) { mut v => bloody.chat.draw(s.x.thread, s.st, s.c, s.x.blocks, s.ns, false, w - 1.0, mut v, { move m => .View(.Thread(move m)) }) }
             if !bloody.chat.choosing(s.x.thread) { v.scope("reply", { move m => .View(.Reply(move m)) }) { mut v => bloody.write.draw(s.x.reply, s.st, s.c, w, mut v) } }
         }
@@ -223,25 +230,9 @@ fn side(s: State, w: f32, mut v: ui.View<Msg>) {
 }
 
 fn keys(s: State, mut v: ui.View<Msg>) {
-    let ctrl = ui.Mods { cmd: true }
-    let both = ui.Mods { cmd: true, shift: true }
     v.key(.Escape, ui.Mods {}, .Esc)
-    v.key(ui.KeyIn.Char { ch: 'k' }, ctrl, .Find)
-    if s.st.front != store.NONE { v.key(ui.KeyIn.Char { ch: 'f' }, ctrl, .View(.Chat(.Search))) }
-    v.key(ui.KeyIn.Char { ch: 'n' }, ctrl, .Compose)
-    v.key(ui.KeyIn.Char { ch: '/' }, ctrl, .Keys)
-    v.key(ui.KeyIn.Char { ch: 'd' }, both, .Fold)
-    v.key(ui.KeyIn.Char { ch: 'i' }, ctrl, .PaneFlip)
-    v.key(ui.KeyIn.Char { ch: ',' }, ctrl, .Prefs)
-    v.key(ui.KeyIn.Char { ch: '=' }, ctrl, .Zoom(10))
-    v.key(ui.KeyIn.Char { ch: '+' }, ctrl, .Zoom(10))
-    v.key(ui.KeyIn.Char { ch: '-' }, ctrl, .Zoom(-10))
-    v.key(ui.KeyIn.Char { ch: '0' }, ctrl, .Zoom(0))
-    v.key(.Down, ui.Mods { opt: true }, .View(.Inbox(.Step(1))))
-    v.key(.Up, ui.Mods { opt: true }, .View(.Inbox(.Step(-1))))
-    let digits: Vec<u32> = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
-    for i in 0..std.num.min(bloody.rail.accounts(s.st).len() + 1, 9) { v.key(ui.KeyIn.Char { ch: digits[i] }, ctrl, .Account(i)) }
-    if s.c.demo { v.key(ui.KeyIn.Char { ch: 'j' }, ctrl, .Poke) }
+    for b in s.binds { v.key(b.key, b.mods, .Key(b.act)) }
+    if s.c.demo { v.key(ui.KeyIn.Char { ch: 'j' }, ui.Mods { cmd: true }, .Poke) }
 }
 
 fn State.write(mut s: State) needs { std.sys.Fs } { s.save_at = 0; let _ = s.c.set.save(s.cfg); let _ = s.memory().save(s.mem_dir) }
@@ -389,7 +380,18 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Show { place, id } => if s.st.line(place) is .Some(l) { let _ = s.st.show_message(l, id) }
                 .Leave => s.leave()
                 .Thread(p) => { if s.st.find_chat(p.chat) is .Some(i) { if s.st.front != i { s.visit(i) } }; s.open_thread(p) }
-                .Pane(x) => if s.x.profile.at == .Some(x.clone()) { s.close_pane() } else { bloody.profile.show(mut s.x.profile, move x, s.st, s.c, mut more) }
+                .Pane(x) => if s.x.profile.at == .Some(x.clone()) { s.close_pane() } else {
+                    s.probe.hush()
+                    let was = s.frame().pane
+                    bloody.profile.show(mut s.x.profile, move x, s.st, s.c, mut more)
+                    let f = s.frame()
+                    bloody.profile.lift(mut s.x.profile, s.probe.face, s.c.w, f.pane, was, s.c)
+                }
+                .JumpIn { place, id } => if s.st.find_chat(place.chat) is .Some(i) {
+                    if s.st.front != i { s.visit(i) }
+                    s.open_thread(place)
+                    bloody.chat.seek(mut s.x.thread, id)
+                }
                 .ClosePane => s.close_pane()
                 .Go { account, place } => { s.returning = false; s.go(account, place); if place == .Home { if account is .Some(a) { s.resume(a) } }; bloody.pages.enter(mut s.x.pages, account, place, s.st, s.c, mut more) }
                 .Dialog(x) => bloody.dialogs.show(mut s.x.dialogs, move x, s.st, s.c, mut more)
@@ -413,8 +415,9 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 }
                 .Pause { account, until } => for a in bloody.rail.accounts(s.st) { if account == .None || account == .Some(a) { s.pause(a, until) } }
                 .Voice(a) => s.net.silence(a)
+                .SignOut(a) => bloody.login.show(mut s.x.login, .Leave(a), s.st, s.c, mut more)
                 .Accounts(a) => bloody.login.show(mut s.x.login, .Manage(a), s.st, s.c, mut more)
-                .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
+                .Settings(x) => bloody.prefs.show(mut s.x.prefs, x, s.st, mut more)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
                 .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
@@ -427,10 +430,10 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Discard(path) => bloody.os.discard(s.downloads, path)
                 .Folder(p) => if s.c.demo { more.push(bloody.base.toast(p)) } else { bloody.os.open_folder(p) }
                 .Sound(name) => if !s.headless { bloody.os.play(s.helpers, name, s.c.set.sound_file) }
-                .Link(url) => if bloody.system.ours(url, s.st) { more.push(.Visit(move url)) } else if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
+                .Link(url) => if bloody.system.ours(url, s.st) { more.push(.Visit(move url)) } else if s.headless { more.push(bloody.base.toast(url)) } else if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
                 .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
                 .Focus(name) => { s.focus = move name; s.focus_over = true; s.focus_until = 0 }
-                .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
+                .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else if s.x.pages.answers(place) { s.x.pages.write(move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
                 .Draft { place, text, reply } => { s.st.set_draft(place, move text, reply); s.save() }
                 .UsedEmoji(name) => { s.mem.use_emoji(name); s.save() }
                 .Filter(f) => { s.st.set_filter(s.x.inbox.list, f); bloody.inbox.renew(mut s.x.inbox) }
@@ -522,10 +525,31 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
     bloody.rail.follow(mut s.x.rail, s.st)
     s.x.chat.editing = bloody.write.editing(s.x.write)
     s.x.thread.editing = bloody.write.editing(s.x.reply)
+    bloody.dialogs.follow(mut s.x.dialogs, s.st, s.c)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
+    bloody.pages.follow(mut s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place)
+    bloody.profile.follow(mut s.x.profile, s.st, s.c)
     bloody.palette.follow(mut s.x.palette, s.st, s.c, s.ns)
     s.net_at = s.net.deadline(s.st, s.ns)
+}
+
+fn State.zoom(mut s: State, by: i64) needs { native.Sys, std.sys.Env, std.sys.Fs } {
+    s.c.set.zoom = if by == 0 { 100 } else { std.num.clamp(s.c.set.zoom.to_i64() + by, 70, 180).to_u64() }
+    s.restyle()
+    s.save()
+    s.toast.say(s.ns, "Zoom ${s.c.set.zoom}%")
+}
+
+/// The next conversation of the list that waits, in one direction.
+fn State.waiting(s: State, by: i64) -> Option<u64> {
+    let list = s.st.inbox(s.x.inbox.list)
+    let n = list.len().to_i64()
+    let at: i64 = if by > 0 { -1 } else { n }
+    if s.st.front != store.NONE { if s.st.inbox_at(s.x.inbox.list, s.st.front) is .Some(k) { at = k.to_i64() } }
+    at += by
+    while at >= 0 && at < n { if s.st.waits(list[at.to_u64()]) { return .Some(list[at.to_u64()]) }; at += by }
+    .None
 }
 
 /// Slack keeps the pause of an account. For a network that does not, it lives here and in the settings.
@@ -578,6 +602,7 @@ fn State.restyle(mut s: State) needs { native.Sys, std.sys.Env, std.sys.Fs } {
 fn State.wall_us(mut s: State) -> i64 needs { std.sys.Clock, ui.WindowHost } {
     let w = std.sys.Clock.wall()
     s.ns = ui.WindowHost.now_ns()
+    s.c.ns = s.ns
     s.c.now.s = w.ns / 1000000000
     w.ns / 1000
 }
@@ -592,18 +617,23 @@ fn State.minute(mut s: State) needs { std.sys.Clock, ui.WindowHost } {
 fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, ui.WindowHost } {
     let asks: Vec<bloody.base.Ask> = []
     s.ns = ui.WindowHost.now_ns()
+    s.c.ns = s.ns
     match move msg {
-        .Glide => { s.x.chat.feed.step(s.ns); s.x.thread.feed.step(s.ns); s.x.palette.pre.feed.step(s.ns); return }
+        .Glide => { s.x.chat.feed.step(s.ns); s.x.thread.feed.step(s.ns); s.x.pages.step(s.ns); s.x.profile.step(s.ns); s.x.palette.pre.feed.step(s.ns); return }
         .Redraw => return
         .Focus(id) => { c.focus(id); return }
         .View(m) => if s.x.on(move m, s.c.set, s.st, s.c, s.ns, mut asks) { s.fold() }
         .Undo(u) => { asks = move u.asks; s.toast.hide() }
-        .Account(i) => { let all = bloody.rail.accounts(s.st); asks.push(.Go { account: if i == 0 { .None } else { .Some(all[i - 1]) }, place: .Home }) }
-        .Prefs => asks.push(.Settings(""))
         .Find => asks.push(.Find(""))
-        .Compose => asks.push(.Find("@"))
-        .Keys => asks.push(.Dialog(.Shortcuts))
-        .PaneFlip => if s.st.front != store.NONE { asks.push(.Pane(.Chat(s.st.chats[s.st.front].chat.key.clone()))) }
+        .Key(d) => match d {
+            .Fold => s.fold()
+            .Hide => asks.push(.Desk(.Window(.Hide)))
+            .Zoom(by) => s.zoom(by)
+            .ClosePane => if s.pane_on() { s.close_pane() }
+            .History(by) => { let _ = s.x.on(.Rail(if by < 0 { .Back } else { .Forward }), s.c.set, s.st, s.c, s.ns, mut asks) }
+            .Step { by, waits } => if !waits { let _ = s.x.on(.Inbox(.Step(by)), s.c.set, s.st, s.c, s.ns, mut asks) } else if s.waiting(by) is .Some(i) { asks.push(.Open(s.st.chats[i].chat.key.clone())) }
+            _ => bloody.prefs.run(d, s.x.rail, s.st, s.c, mut asks)
+        }
         .ListGrip(g) => {
             let f = s.frame()
             match g {
@@ -634,16 +664,10 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             }
             return
         }
-        .Fold => s.fold()
-        .Esc => if bloody.chat.back(mut s.x.chat) || bloody.chat.back(mut s.x.thread) {} else if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
+        .Esc => if bloody.chat.back(mut s.x.chat) || bloody.chat.back(mut s.x.thread) {} else if bloody.write.escape(mut s.x.reply, s.st, s.c, mut asks) || bloody.write.escape(mut s.x.write, s.st, s.c, mut asks) {} else if bloody.login.first(s.x.login, s.st) { bloody.login.back(mut s.x.login, s.st, s.c, mut asks) } else if bloody.profile.back(mut s.x.profile, s.st, s.c, mut asks) {} else if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
             let i = s.st.front
-            if i != store.NONE { let k = s.st.chats[i].chat.key.clone(); if s.st.caps(k.account).mark_unread_from && s.st.waits(i) { asks.push(.Do { account: k.account, command: .Read { place: k.place(), to: 0, how: .Tell } }) } else { s.leave() } } else { s.leave() }
-        }
-        .Zoom(by) => {
-            s.c.set.zoom = if by == 0 { 100 } else { std.num.clamp(s.c.set.zoom.to_i64() + by, 70, 180).to_u64() }
-            s.restyle()
-            s.save()
-            s.toast.say(s.ns, "Zoom ${s.c.set.zoom}%")
+            let waits = i != store.NONE && s.st.waits(i) && s.st.caps(s.st.chats[i].chat.key.account).mark_unread_from
+            if waits { let k = s.st.chats[i].chat.key.clone(); asks.push(.Do { account: k.account, command: .Read { place: k.place(), to: 0, how: .Tell } }) } else { s.leave() }
         }
         .Window(i) => if i.w > 0.0 {
             s.focused = i.focused
@@ -764,8 +788,8 @@ pub fn main() -> u8 {
             let x = Views.new(mut st)
             let s = State {
                 mem: bloody.config.recall(if keep_it { dirs.data } else { "" }), mem_dir: if keep_it { dirs.data.clone() } else { "" }, cache: dirs.cache.clone(), mended: Set.new()
-                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless), demo: is_demo, set: set.clone(), w: set.window_w.to_f32(), h: set.window_h.to_f32() }
-                st: move st, net: move net, x: move x, cfg, helpers, picker: bloody.os.Picker.new(), waker, headless: script.headless
+                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
+                st: move st, net: move net, x: move x, cfg, helpers, binds: bloody.prefs.binds(), picker: bloody.os.Picker.new(), waker, headless: script.headless
                 theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir("${dir_of("XDG_CONFIG_HOME", ".config")}/fontconfig"), reel_fd: film.Reel.news(), downloads: if is_demo { "${dirs.runtime}/Downloads" } else { bloody.os.downloads() }
                 desk: bloody.os.Desk.new(door, shown, bloody.os.again(is_demo), dirs.runtime)
             }
@@ -788,6 +812,8 @@ pub fn main() -> u8 {
                 if keep && s.ns > was && s.ns - was > 100000 { times.push(s.ns - was) }
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
+                if s.x.pages.sync(mut r, .Main) { r.invalidate(.Main) }
+                if s.x.profile.sync(mut r, .Main, s.c.t) { r.invalidate(.Main) }
                 bloody.chat.settle(mut s.x.chat, mut r, .Main)
                 bloody.chat.settle(mut s.x.thread, mut r, .Main)
                 if bloody.palette.open(s.x.palette) { if s.x.palette.pre.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
@@ -813,8 +839,11 @@ pub fn main() -> u8 {
                 if bloody.viewer.follow(mut s.x.viewer, under, s.ns, s.st, s.c, mut asks) { r.invalidate(.Main) }
                 bloody.content.hide(mut s.x.blocks, bloody.viewer.shown(s.x.viewer))
                 bloody.files.follow(mut s.x.files, if s.x.rail.place == .Files { s.x.rail.account } else { .None }, s.st, s.c, s.ns, mut asks)
+                bloody.dialogs.tend(mut s.x.dialogs, mut r, .Main, s.st, s.c.t)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
+                bloody.pages.tend(mut s.x.pages, s.st, s.ns, mut asks)
+                bloody.profile.tend(mut s.x.profile, s.st, s.ns, mut asks)
                 bloody.palette.tend(mut s.x.palette, s.st, mut asks)
                 if !s.probe.remotes.is_empty() { s.fetch(mut asks) }
                 if !asks.is_empty() { s.run(move asks); s.pump(); r.invalidate(.Main) }
@@ -833,9 +862,14 @@ pub fn main() -> u8 {
                         if s.focus_until == 0 { s.focus_until = s.ns + 400000000 }
                         if s.ns > s.focus_until { s.focus = ""; s.focus_over = false; s.focus_until = 0 }
                         else if s.probe.focus != f.id { let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) }
-                    } else if s.st.front == store.NONE && !s.focus_over { s.focus = "" }
+                    } else if s.st.front == store.NONE && (!s.focus_over || s.focus_until > 0 && s.ns > s.focus_until) { s.focus = ""; s.focus_over = false; s.focus_until = 0 }
+                    else if s.focus_over && s.focus_until == 0 { s.focus_until = s.ns + 400000000 }
                 }
                 if !script.step(mut r, .Main) { break }
+                if !script.show.is_empty() {
+                    if bloody.dialogs.sample(script.show, s.st, s.c) is .Some(a) { s.run([move a]); r.invalidate(.Main) }
+                    script.show = ""
+                }
                 was = ui.WindowHost.now_ns()
             }
             s.c.films.close()
@@ -843,13 +877,16 @@ pub fn main() -> u8 {
             if !script.headless { let _ = try { std.sys.Fs.remove(mark)? } catch { _ => {} } }
             s.net.close()
             s.desk.close()
-            if keep && times.len() > 0 {
+            if keep && times.len() > 1 {
+                // Makes the GPU device, its pipelines and the fonts, before the window is on the screen.
+                let first = times.try_remove(0) ?? 0
                 times.sort()
                 let n = times.len()
-                std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us")
+                std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us, start ${first / 1000} us")
             }
             s.x.write.close(mut s.st)
             s.x.reply.close(mut s.st)
+            s.x.pages.close(mut s.st)
             s.write()
             std.sync.Channel.close(jobs)
             std.tasks.Task.join_ok(move w1)
@@ -861,7 +898,7 @@ pub fn main() -> u8 {
     }
 }
 
-/// The two composers after each frame.
+/// The composers after each frame.
 fn State.compose(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut asks: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
     let f = s.frame()
     let zoom = s.c.set.zoom.to_f32() / 100.0
@@ -874,6 +911,8 @@ fn State.compose(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut asks: Vec<blo
     s.x.write.tend(mut r, .Main, s.st, s.c, s.probe, s.mem.emoji, std.num.max(s.c.w - f.rail - f.list - f.pane, 0.0), h, up, mut asks)
     let up2 = !s.x.thread.feed.stick
     s.x.reply.tend(mut r, .Main, s.st, s.c, s.probe, s.mem.emoji, f.pane - 1.0, s.x.thread.feed.view, up2, mut asks)
+    let page = f.space == .Main && s.st.front == store.NONE
+    s.x.pages.compose(mut r, .Main, s.st, s.c, s.probe, s.mem.emoji, std.num.max(s.c.w - f.rail - f.list - f.pane, 0.0), page, mut asks)
 }
 
 fn State.demo(mut s: State, what: str) needs { ui.WindowHost, std.sys.Clock } {

@@ -91,10 +91,10 @@ fn wave(mut v: ui.View<Msg>, t: kit.Theme, f: model.File, w: f32, h: f32, x: Sou
             let k = std.num.min(f.wave[i * f.wave.len() / 44].to_f32() / 100.0, 1.0)
             let bh = std.num.max(k * (h - 4.0), 3.0)
             let on = part > 0.0 && (i.to_f32() + 0.5) / 44.0 <= part
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: i.to_f32() * step, y: (h - bh) * 0.5, w: std.num.max(step * 0.56, 1.5), h: bh }, fill: if on { t.accent_ink } else { t.ink.with_alpha(0.42) }, radius: 1.5 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: i.to_f32() * step, y: (h - bh) * 0.5, w: std.num.max(step * 0.56, 1.5), h: bh }, fill: if on { t.accent_ink } else { t.ink.with_alpha(0.42) }, radius: t.rad(1.5) })
         }
-        if x.loaded { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.clamp(w * part - 6.5, 0.0, w - 13.0), y: h * 0.5 - 6.5, w: 13.0, h: 13.0 }, fill: t.accent_ink, radius: 6.5 }) }
-        v.rect("hit", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 6.0, caret_ink: .Some(t.accent) }) })
+        if x.loaded { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.clamp(w * part - 6.5, 0.0, w - 13.0), y: h * 0.5 - 6.5, w: 13.0, h: 13.0 }, fill: t.accent_ink, radius: t.rad(6.5) }) }
+        v.rect("hit", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: t.rad(6.0), caret_ink: .Some(t.accent) }) })
         v.on_drag() { e => if e.kind is .Cancel | .End { .None } else { .Some(.Seek(f.id.clone(), std.num.clamp((e.x - e.rect.x) / std.num.max(e.rect.w, 1.0), 0.0, 1.0))) } }
     }
 }

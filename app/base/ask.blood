@@ -19,6 +19,8 @@ pub enum Ask {
     Open(model.ChatKey)
     /// Opens the chat at a message, and shows it for a moment.
     Jump(model.MsgKey)
+    /// Opens a thread in the right pane, at one of its messages.
+    JumpIn { place: model.Place, id: str }
     /// Brings a loaded message to the screen, when it is in another part of the history.
     Show { place: model.Place, id: str }
     /// Leaves the open chat.
@@ -53,6 +55,8 @@ pub enum Ask {
     Voice(Option<model.AccountId>)
     /// The accounts, or one of them.
     Accounts(Option<model.AccountId>)
+    /// Asks how an account leaves: signed out, or only put away.
+    SignOut(model.AccountId)
     /// An account that must sign in again.
     SignIn(model.AccountId)
     /// Settings, at the key of an account or the name of a section: see `bloody.prefs.show`.
