@@ -427,6 +427,11 @@ pub fn tick(mut s: State, now: u64) {
     if s.peer.is_some() && now >= s.peer_at { s.peer_on = true }
 }
 
+/// The day in the list is already at the top.
+fn chip_near(f: feed.Feed, k: u64, here: bool, next: bool) -> bool {
+    (here && f.top() - f.y_of(k) < DAY) || (next && f.y_of(k + 1) - f.top() < 46.0)
+}
+
 /// `pane`: the right pane is open with this chat, so its portrait is there.
 pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
@@ -506,7 +511,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     if tl.loading_older { v.col("older", ui.Box { h: .Fixed(46.0), align: .Center, justify: .Center }) { mut v =>
         v.row("p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), corners: .Capsule, shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: 0.18, fade_enter: true, fade_exit: true }) }) { mut v => kit.spinner(mut v, "s", 14.0, t.soft); kit.text(mut v, t, "t", c.l.t("Loading messages…", "Carregando mensagens…"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
     } }
-    else if s.day_until > 0 && s.feed.top() > DAY { let k = s.feed.row_at(1.0); if k < rows.len() {
+    else if s.day_until > 0 && s.feed.top() > DAY { let k = s.feed.row_at(1.0); if k < rows.len() && !chip_near(s.feed, k, rows[k].day, k + 1 < rows.len() && rows[k + 1].day) {
         v.col("float", ui.Box { h: .Fixed(46.0), align: .Center, justify: .Center }) { mut v => v.row("f", ui.Box { w: .Hug, style: v.style(ui.Style { fade_enter: true, fade_exit: true, blocks_input: false }) }) { mut v => day_chip(t, c.now.day(st.message(rows[k].msg).at / 1000000), lines, mut v) } }
     } }
     let far = s.feed.below() > (if lines { 120.0 } else { std.num.min(s.feed.view * 0.5, 240.0) }) || s.below > 0 || !(st.stretch(l) is .Some(x) && x.end)
