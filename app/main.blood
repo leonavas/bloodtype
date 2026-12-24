@@ -481,6 +481,8 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         s.run(move more)
     }
     bloody.inbox.follow(mut s.x.inbox, s.st, s.ns)
+    s.x.chat.editing = bloody.write.editing(s.x.write)
+    s.x.thread.editing = bloody.write.editing(s.x.reply)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
     bloody.palette.follow(mut s.x.palette, s.st, s.c, s.ns)

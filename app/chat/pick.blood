@@ -15,10 +15,10 @@ fn found(st: store.Store, c: bloody.base.Ctx, p: Picker) -> Vec<model.Emoji> {
     let custom: Vec<model.CustomEmoji> = if st.caps(a).custom_emoji { [e.clone() for e in st.account(a).emoji] } else { [] }
     if !q.is_empty() { return [h.emoji.clone() for h in slacktext.emoji_search(q, custom, often, c.l == .Pt, 80)] }
     let out: Vec<model.Emoji> = []
-    for n in often { if out.len() < 16 { if slacktext.emoji_named(n) is .Some(g) { out.push(g.emoji(0)) } } }
+    for n in often { if out.len() < 16 { if slacktext.emoji_named(n) is .Some(g) { let e = g.emoji(0); if !out.any({ o => o.glyph == e.glyph }) { out.push(e) } } } }
     for e in custom { if out.len() < 40 { out.push(model.Emoji { name: e.name.clone(), pic: e.pic.clone(), animated: e.animated }) } }
     let i: u64 = 0
-    while out.len() < 200 && i < slacktext.emoji_total() { if slacktext.emoji_nth(i) is .Some(g) { let e = g.emoji(0); if !out.any({ o => o.name == e.name }) { out.push(e) } }; i += 1 }
+    while out.len() < 200 && i < slacktext.emoji_total() { if slacktext.emoji_nth(i) is .Some(g) { let e = g.emoji(0); if !out.any({ o => o.glyph == e.glyph }) { out.push(e) } }; i += 1 }
     out
 }
 

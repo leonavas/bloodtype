@@ -54,6 +54,9 @@ pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHo
 /// The name for `Ask.Focus`.
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
 
+/// The message being changed; empty when none is.
+pub fn editing(s: State) -> str { s.s.edit.clone() }
+
 /// Something of the composer is open over the window and takes the keyboard.
 pub fn busy(s: State) -> bool { s.s.busy_with() }
 

@@ -19,6 +19,8 @@ pub struct State {
     me: bloody.base.View
     place: Option<model.Place> = .None
     line: Option<u64> = .None
+    /// The message in the composer, being changed.
+    pub editing: str = ""
     pub feed: feed.Feed
     seen: u64 = 0
     /// The first page was placed: at the unread band, or at the end.
@@ -480,7 +482,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
             let look = Look {
                 lit: s.flash != store.NONE && (r.msg == s.flash || (r.count > 1 && st.row_messages(l, r).contains(s.flash)))
                 picked: s.picked.contains(r.msg), fresh: now < s.fresh_until && s.fresh.contains(r.msg), first: k == 0, start: k == 0 && start && s.me == .Chat
-                hot: (here && inside && !s.lead && !held) || open == r.msg, over: here && !s.lead, ring: s.walk == .Some(r.msg), choosing: s.choosing, plain: s.me == .Palette, whole: s.opened.contains(r.msg), reach, reach_in
+                hot: (here && inside && !s.lead && !held) || open == r.msg, over: here && !s.lead, ring: s.walk == .Some(r.msg), choosing: s.choosing, plain: s.me == .Palette, editing: !s.editing.is_empty() && st.message(r.msg).key.id == s.editing, whole: s.opened.contains(r.msg), reach, reach_in
             }
             let rev = bloody.base.mix(bloody.base.mix(bloody.base.mix(base, st.row_rev(l, r)), bloody.content.rev(blocks, r.msg)), look.rev())
             if r.fresh { rev = bloody.base.mix(rev, tl.new_count.to_u64()) }
