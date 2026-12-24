@@ -285,7 +285,7 @@ fn quiet_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, w: f32, mut 
         _ => {}
     }
     let title = match r {
-        .Before => l.t("Previous conversation", "Conversa anterior"), .Unread => l.t("Unread", "Não lidas"), .Recent => l.t("Recent", "Recentes"), .People => l.t("People", "Pessoas"), .Groups => l.t("Channels and groups", "Canais e grupos")
+        .Before => l.t("Previous", "Anterior"), .Unread => l.t("Unread", "Não lidas"), .Recent => l.t("Recent", "Recentes"), .People => l.t("People", "Pessoas"), .Groups => l.t("Channels and groups", "Canais e grupos")
         .Orders => l.t("Actions", "Ações"), .Files => l.t("Files", "Arquivos"), .You => l.t("Notes to yourself", "Notas para você")
         .Pick => match s.edit { .Some(.In) => l.t("Look inside", "Buscar dentro de"), .Some(.From) => l.t("Written by", "Escritas por"), .Some(.Has) => l.t("With", "Com"), .Some(.Before) => l.t("Before", "Antes de"), _ => l.t("After", "Depois de") }
         .Letter(b) => { let x: [u8; 1] = [b.to_u8()]; std.text.from_utf8_lossy(x) }
