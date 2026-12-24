@@ -1,0 +1,171 @@
+/// Values of the modifiers, phone numbers, and the commands of the app.
+namespace bloody.palette
+
+fn values(st: store.Store, c: bloody.base.Ctx, k: store.ModKind, raw: str) -> Vec<Pill> {
+    let l = c.l
+    let q = raw.trim().clone()
+    if q.starts_with("@") || q.starts_with("#") { q = q[1..q.len()].clone() }
+    let folded = store.fold(q)
+    let out: Vec<Pill> = []
+    match k {
+        .In => {
+            let hits = if folded.is_empty() { st.quick(.All, 30).hits } else { st.find(store.Query { text: q }, 30) }
+            if folded.is_empty() && st.front != store.NONE { hits.insert(0, store.Hit { kind: .Chat, slot: st.front, by: .None, score: 0 }) ?? () }
+            for h in hits { if h.kind == .Chat { let x = st.chats[h.slot].chat; out.push(Pill { kind: k, label: bloody.base.title(st, h.slot), account: .Some(x.key.account), chat: x.key.id.clone() }) } }
+        }
+        .From => {
+            let me = l.t("me", "mim")
+            if folded.is_empty() || me.starts_with(folded) || "me".starts_with(folded) || "eu".starts_with(folded) { out.push(Pill { kind: k, label: me }) }
+            let hits = if folded.is_empty() { st.quick(.People, 30).hits } else { st.find(store.Query { scope: .People, text: q }, 30) }
+            for h in hits {
+                let (a, id) = match h.kind { .Chat => (st.chats[h.slot].chat.key.account, st.chats[h.slot].chat.person.clone()), .Person => (st.accounts[st.people[h.slot].account].info.id, st.people[h.slot].person.id.clone()) }
+                if !id.is_empty() { out.push(Pill { kind: k, label: st.person_name(a, id, ""), account: .Some(a), person: id }) }
+            }
+        }
+        .Has => for (v, name) in [("link", l.t("link", "link")), ("file", l.t("file", "arquivo")), ("reaction", l.t("reaction", "reação")), ("pin", l.t("pin", "fixada"))] {
+            if folded.is_empty() || v.starts_with(folded) || store.fold(name).starts_with(folded) { out.push(Pill { kind: k, label: name.clone(), value: v.clone() }) }
+        }
+        .Before | .After => {
+            let today = bloody.base.civil(c.now.s, c.now.zone).number
+            if a_date(q, c) is .Some(n) { out.push(day_pill(k, n, c)); return out }
+            for (name, ago) in [(l.t("today", "hoje"), 0i64), (l.t("yesterday", "ontem"), 1), (l.t("a week ago", "uma semana atrás"), 7), (l.t("a month ago", "um mês atrás"), 30), (l.t("three months ago", "três meses atrás"), 91), (l.t("a year ago", "um ano atrás"), 365)] {
+                if folded.is_empty() || store.fold(name).contains(folded) { let p = day_pill(k, today - ago, c); p.label = if ago <= 1 { name.clone() } else { p.label.clone() }; p.person = name.clone(); out.push(move p) }
+            }
+        }
+    }
+    out
+}
+
+fn day_pill(k: store.ModKind, number: i64, c: bloody.base.Ctx) -> Pill {
+    let s = number * 86400 - c.now.zone
+    let d = bloody.base.civil(s, c.now.zone)
+    Pill { kind: k, label: c.now.date(d), value: "${d.year}-${two(d.month)}-${two(d.day)}", day: s }
+}
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Days since 1970 of "2026-10-03", "3/10" or "03/10/2026".
+fn a_date(q: str, c: bloody.base.Ctx) -> Option<i64> {
+    let p: Vec<i64> = []
+    let dash = q.contains("-")
+    for x in q.replace("-", "/").split("/") { p.push((std.num.parse_u64(x) ?? 0).to_i64()) }
+    let today = bloody.base.civil(c.now.s, c.now.zone)
+    if p.len() == 1 && p[0] >= 1 && p[0] <= 31 {
+        let back: i64 = 0
+        while back < 62 { let d = bloody.base.civil((today.number - back) * 86400 - c.now.zone, c.now.zone); if d.day.to_i64() == p[0] { return .Some(today.number - back) }; back += 1 }
+        return .None
+    }
+    if p.len() < 2 || p.any({ x => x == 0 }) { return .None }
+    let year = today.year
+    let (y, m, d) = if dash && p.len() == 3 { (p[0], p[1], p[2]) } else { (if p.len() == 3 { if p[2] < 100 { 2000 + p[2] } else { p[2] } } else { year }, p[1], p[0]) }
+    if m > 12 || d > 31 || y < 1990 || y > 2200 { return .None }
+    let yy = if m <= 2 { y - 1 } else { y }
+    let era = yy / 400
+    let yoe = yy - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    let n = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+    .Some(if p.len() == 2 && n > today.number { n - (if (y % 4 == 0 && m > 2) || ((y - 1) % 4 == 0 && m <= 2) { 366 } else { 365 }) } else { n })
+}
+
+fn digits(x: str) -> str { let out = ""; for i in 0..x.len() { let b = x.byte(i); if b >= 48 && b <= 57 { out.push(x[i..i + 1]) } }; out }
+
+/// Digits of a whole phone number, with the country, when the query is only that.
+fn a_phone(q: str) -> str {
+    for i in 0..q.len() { let b = q.byte(i); if !((b >= 48 && b <= 57) || b == 32 || b == 43 || b == 45 || b == 40 || b == 41 || b == 46) { return "" } }
+    let d = digits(q)
+    if d.len() < 8 || d.len() > 15 { return "" }
+    if d.len() <= 11 && !q.trim().starts_with("+") { "55$d" } else { d }
+}
+
+/// The person, the phone, and what the network says about the number: none yet, it is there, or it is not.
+fn State.number(s: State, a: model.AccountId) -> (str, str, Option<bool>) {
+    let d = a_phone(s.words())
+    for l in s.lanes { if l.account == a && !l.files && !l.carried { if l.page.number is .Some(n) { return (n.person.clone(), n.phone.clone(), .Some(n.exists)) } } }
+    ("$d@s.whatsapp.net", bloody.base.phone(d), .None)
+}
+
+enum Run {
+    Go(Option<model.AccountId>, bloody.base.Place), Pause(model.AccountId, i64), PauseMore(model.AccountId), Status(model.AccountId), Away(model.AccountId, bool)
+    ReadAll(model.AccountId), Settings, Add, Keys, NewChat, Clock, Motion, Speak, Unread, Channel(model.AccountId), Invite(model.AccountId)
+    Mute(model.ChatKey, i64), MarkUnread(model.ChatKey), Details(model.ChatKey), Here(model.ChatKey), Leave(model.ChatKey, str), Shelve(model.ChatKey, bool)
+}
+
+/// `note`: the account or the chat it is about.
+struct Act { title: str, words: str = "", icon: kit.Icon, account: Option<model.AccountId> = .None, note: str = "", run: Run }
+
+fn actions(st: store.Store, c: bloody.base.Ctx) -> Vec<Act> {
+    let l = c.l
+    let out: Vec<Act> = []
+    if st.front != store.NONE {
+        let i = st.front
+        let k = st.chats[i].chat.key.clone()
+        let a = Option<model.AccountId>.Some(k.account)
+        let note = bloody.base.title(st, i)
+        let can = st.chat_actions(i)
+        out.push(Act { title: l.t("Search in this conversation", "Buscar nesta conversa"), words: l.t("find messages", "achar mensagens"), icon: .MagnifyingGlass, account: a, note: note.clone(), run: .Here(k.clone()) })
+        out.push(Act { title: l.t("Show details", "Mostrar detalhes"), words: l.t("profile members", "perfil membros"), icon: .Info, account: a, note: note.clone(), run: .Details(k.clone()) })
+        if can.mute { let m = st.chats[i].chat.is_muted(st.now); out.push(Act { title: if m { l.t("Turn the sound on", "Ligar o som") } else { l.t("Mute this conversation", "Silenciar esta conversa") }, words: l.t("silence notifications", "notificações"), icon: if m { .Bell } else { .BellSlash }, account: a, note: note.clone(), run: .Mute(k.clone(), if m { 0 } else { -1 }) }) }
+        if can.mark_unread { out.push(Act { title: l.t("Mark as unread", "Marcar como não lida"), icon: .EnvelopeSimple, account: a, note: note.clone(), run: .MarkUnread(k.clone()) }) }
+        if can.archive { let is_in = st.chats[i].chat.shelf == .Archived; out.push(Act { title: if is_in { l.t("Move out of the archive", "Desarquivar conversa") } else { l.t("Archive this conversation", "Arquivar esta conversa") }, icon: .Archive, account: a, note: note.clone(), run: .Shelve(k.clone(), !is_in) }) }
+        if can.leave { out.push(Act { title: l.t("Leave channel", "Sair do canal"), icon: .SignOut, account: a, note: note.clone(), run: .Leave(k.clone(), note.clone()) }) }
+    }
+    out.push(Act { title: l.t("New chat", "Nova conversa"), words: l.t("message person number", "mensagem pessoa número"), icon: .NotePencil, run: .NewChat })
+    out.push(Act { title: l.t("Show unread", "Mostrar não lidas"), words: l.t("filter inbox", "filtro inbox"), icon: .Tray, run: .Unread })
+    let all = st.account_list()
+    let hour = c.now.s
+    for a in all {
+        let x: view store.AccountState = st.account(a)
+        let k = x.info.caps
+        let who = Option<model.AccountId>.Some(a)
+        let note = x.info.name.clone()
+        out.push(Act { title: l.t("Go to $note", "Ir para $note"), words: l.t("account switch", "conta trocar"), icon: .ArrowsLeftRight, account: who, note: bloody.base.net_name(bloody.base.net(st, a)), run: .Go(who, .Home) })
+        if k.pause_on_server || k.presence {
+            if x.pause.is_on(st.now) { out.push(Act { title: l.t("Turn notifications on", "Ligar notificações"), words: l.t("resume pause", "retomar pausa"), icon: .Bell, account: who, note: note.clone(), run: .Pause(a, 0) }) }
+            else {
+                out.push(Act { title: l.t("Pause for 1 hour", "Pausar por 1 hora"), words: l.t("notifications mute silence snooze do not disturb", "notificações silenciar não perturbe"), icon: .BellZ, account: who, note: note.clone(), run: .Pause(a, hour + 3600) })
+                out.push(Act { title: l.t("Pause until…", "Pausar até…"), words: l.t("notifications mute silence snooze do not disturb", "notificações silenciar não perturbe"), icon: .BellZ, account: who, note: note.clone(), run: .PauseMore(a) })
+            }
+        }
+        if k.status { out.push(Act { title: l.t("Set a status", "Definir status"), words: "emoji", icon: .Smiley, account: who, note: note.clone(), run: .Status(a) }) }
+        if k.set_presence { let away = x.presence == .Away; out.push(Act { title: if away { l.t("Set yourself as active", "Ficar ativo") } else { l.t("Set yourself as away", "Ficar ausente") }, words: l.t("presence online", "presença"), icon: .Circle, account: who, note: note.clone(), run: .Away(a, !away) }) }
+        out.push(Act { title: l.t("Mark all as read", "Marcar tudo como lido"), words: l.t("clear badge", "limpar"), icon: .Checks, account: who, note: note.clone(), run: .ReadAll(a) })
+        for p in bloody.rail.places(k) { if p != .Home { out.push(Act { title: bloody.pages.name(p, l), words: l.t("go open", "ir abrir"), icon: bloody.pages.icon(p), account: who, note: note.clone(), run: .Go(who, p) }) } }
+        if k.create_channel { out.push(Act { title: l.t("Create a channel", "Criar um canal"), icon: .Hash, account: who, note: note.clone(), run: .Channel(a) }) }
+        if k.invite_people { out.push(Act { title: l.t("Invite people", "Convidar pessoas"), icon: .UserPlus, account: who, note: note.clone(), run: .Invite(a) }) }
+    }
+    if all.len() > 1 { out.push(Act { title: l.t("Show all accounts", "Mostrar todas as contas"), words: "inbox", icon: .Tray, run: .Go(.None, .Home) }) }
+    out.push(Act { title: l.t("Settings", "Configurações"), words: l.t("preferences options", "preferências opções"), icon: .GearSix, run: .Settings })
+    out.push(Act { title: l.t("Add account", "Adicionar conta"), words: "slack whatsapp", icon: .Plus, run: .Add })
+    out.push(Act { title: l.t("Keyboard shortcuts", "Atalhos do teclado"), words: l.t("keys help", "teclas ajuda"), icon: .Keyboard, run: .Keys })
+    out.push(Act { title: if c.set.clock24 { l.t("Use a 12-hour clock", "Usar relógio de 12 horas") } else { l.t("Use a 24-hour clock", "Usar relógio de 24 horas") }, words: l.t("time", "hora"), icon: .Clock, run: .Clock })
+    out.push(Act { title: if c.set.reduced { l.t("Turn animations on", "Ligar animações") } else { l.t("Reduce motion", "Reduzir animações") }, icon: .Wind, run: .Motion })
+    out.push(Act { title: l.t("Usar em português", "Use in English"), words: l.t("language idioma", "idioma language"), icon: .Translate, run: .Speak })
+    out
+}
+
+fn run_it(r: Run, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let set = c.set.clone()
+    match r {
+        .Go(a, p) => out.push(.Go { account: a, place: p })
+        .Pause(a, until) => out.push(.Do { account: a, command: .PauseUntil { until: until * 1000000 } })
+        .PauseMore(a) => out.push(.Dialog(.Pause(a)))
+        .Status(a) => out.push(.Dialog(.Status(a)))
+        .Away(a, x) => out.push(.Do { account: a, command: .SetPresence { away: x } })
+        .ReadAll(a) => out.push(.Do { account: a, command: .ReadAll })
+        .Settings => out.push(.Settings(""))
+        .Add => out.push(.AddAccount)
+        .Keys => out.push(.Dialog(.Shortcuts))
+        .NewChat => out.push(.Find("@"))
+        .Unread => { out.push(.Go { account: .None, place: .Home }); out.push(.Filter(store.Filter { tab: .Unread })) }
+        .Channel(a) => out.push(.Dialog(.CreateChannel { account: a, section: "" }))
+        .Invite(a) => out.push(.Dialog(.Invite(a)))
+        .Mute(k, until) => out.push(.Do { account: k.account, command: .MuteChat { chat: k.clone(), until } })
+        .MarkUnread(k) => out.push(.Do { account: k.account, command: .MarkUnread(k.clone()) })
+        .Shelve(k, on_) => out.push(.Do { account: k.account, command: .ShelveChat { chat: k.clone(), on: on_ } })
+        .Details(k) => out.push(.Pane(.Chat(k.clone())))
+        .Here(k) => out.push(.Pane(.Search { chat: k.clone(), text: "" }))
+        .Leave(k, name) => out.push(.Dialog(.Confirm { title: c.l.t("Leave $name?", "Sair de $name?"), text: c.l.t("You stop getting its messages.", "Você deixa de receber as mensagens."), yes: c.l.t("Leave", "Sair"), danger: true, msg: .None, asks: [.Do { account: k.account, command: .Leave(k.clone()) }] }))
+        .Clock => { set.clock24 = !set.clock24; out.push(.Settle(set)) }
+        .Motion => { set.reduced = !set.reduced; out.push(.Settle(set)) }
+        .Speak => { set.lang = if c.l == .Pt { "en" } else { "pt" }; out.push(.Settle(set)) }
+    }
+}
