@@ -61,7 +61,7 @@ pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
             d.clip = .Some(Run { c: native.Child.spawn(["sh", "-c", CLIPBOARD, "paste", d.dir.clone(), "image-${d.id}-${d.n}"]), place: for_place.clone() })
         }
         .Record { for_place } => {
-            if d.tape is .Some(x) { native.Sys.kill(x.c.pid, 9) }
+            d.close()
             d.n += 1
             let path = "${d.dir}/voice-${d.id}-${d.n}.ogg"
             let args: Vec<str> = ["sh", "-c", "umask 077; mkdir -p \"$$1\"; shift; exec ffmpeg \"$$@\"", "rec", d.dir.clone(), "-hide_banner", "-loglevel", "error", "-nostdin"]
