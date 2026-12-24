@@ -35,6 +35,11 @@ pub struct AccountState {
     pub threads_mentions: u32 = 0
     pub activity_unread: u32 = 0
     pub gone: bool = false
+    /// Name that the network gives. `info.name` is the alias when there is one.
+    pub own_name: str = ""
+    pub alias: str = ""
+    /// `Event.Asking` numbers and the `Store.seq` they came at; the oldest goes first.
+    asking: Vec<(u64, u64)> = []
     pub rev: u64 = 0
     /// Moves when `sidebar` would give other rows.
     pub sidebar_rev: u64 = 0
@@ -131,6 +136,7 @@ pub struct Store {
     zone: Zone = Zone {}
     seq: u64 = 1
     next_request: u64 = 1
+    order: Vec<(model.Network, str)> = []
     pending: Map<u64, Pending>
     orphans: Map<CellKey, Orphan>
     orphan_ring: Vec<CellKey> = []
@@ -184,6 +190,25 @@ pub fn Store.remove_account(mut s: Store, id: model.AccountId) {
     s.accounts[a].gone = true
     s.accounts[a].sections = []
     s.accounts[a].rev = s.bump()
+}
+
+/// Local name of an account, over the one of the network. Empty takes it off.
+pub fn Store.set_alias(mut s: Store, id: model.AccountId, name: str) {
+    let a = id.n.to_u64()
+    s.accounts[a].alias = name.trim().clone()
+    s.accounts[a].info.name = if s.accounts[a].alias.is_empty() { s.accounts[a].own_name.clone() } else { s.accounts[a].alias.clone() }
+    s.accounts[a].rev = s.bump()
+}
+
+/// Order for `account_list`, by network and key. Keys of accounts that are not here are kept.
+pub fn Store.set_order(mut s: Store, keys: Vec<(model.Network, str)>) { s.order = keys.clone(); let _ = s.bump() }
+
+/// Accounts in use: the ones in the order first, then the others by age.
+pub fn Store.account_list(s: Store) -> Vec<model.AccountId> {
+    let out: Vec<model.AccountId> = []
+    for k in s.order { for a in s.accounts { if !a.gone && a.info.network == k.0 && a.info.key == k.1 && !out.contains(a.info.id) { out.push(a.info.id) } } }
+    for a in s.accounts { if !a.gone && !out.contains(a.info.id) { out.push(a.info.id) } }
+    out
 }
 
 pub fn Store.account(s: Store, id: model.AccountId) -> view AccountState { s.accounts[id.n.to_u64()] }
