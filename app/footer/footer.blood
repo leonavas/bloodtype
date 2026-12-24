@@ -1,9 +1,29 @@
 /// Who you are in the open conversation. Between networks the portrait changes shape.
 namespace bloody.footer
 
-@derive(Copy, Eq) pub enum Act { Profile, Status, Presence(bool), Pause(i64), Settings, SignIn }
+@derive(Copy, Eq) pub enum Act { Profile, Status, Presence(bool), Pause(i64), PauseMore, Settings, SignIn }
 pub enum Msg { Open(ui.Rect), Menu(kit.MenuMsg) }
 pub struct State { menu: kit.Menu<Act> = kit.Menu.new<Act>() }
+
+fn nine(day: i64, c: bloody.base.Ctx) -> i64 { (day * 86400 - c.now.zone + 9 * 3600) * model.SECOND }
+
+/// How long a pause can be, with the moment when it ends. Days begin at nine.
+pub fn pauses(c: bloody.base.Ctx) -> Vec<(str, i64)> {
+    let l = c.l
+    let today = bloody.base.civil(c.now.s, c.now.zone)
+    let from = c.now.s * model.SECOND
+    let monday = 8 - (if today.weekday == 0 { 7 } else { today.weekday.to_i64() })
+    [
+        (l.t("For 30 minutes", "Por 30 minutos"), from + 1800 * model.SECOND), (l.t("For 1 hour", "Por 1 hora"), from + 3600 * model.SECOND), (l.t("For 2 hours", "Por 2 horas"), from + 7200 * model.SECOND)
+        (l.t("Until tomorrow", "Até amanhã"), nine(today.number + 1, c)), (l.t("Until next week", "Até a próxima semana"), nine(today.number + monday, c))
+    ]
+}
+
+/// `until` 0 turns the notifications on again.
+pub fn pause(id: model.AccountId, until: i64, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    out.push(.Do { account: id, command: .PauseUntil { until } })
+    out.push(bloody.base.toast(if until == 0 { c.l.t("Notifications are on again", "Notificações ligadas de novo") } else { c.l.t("Notifications paused ${c.now.until(until / model.SECOND)}", "Notificações pausadas ${c.now.until(until / model.SECOND)}") }))
+}
 
 /// The account of the open chat, else the one of the rail, else the first.
 pub fn whose(st: store.Store, rail: Option<model.AccountId>) -> Option<model.AccountId> {
@@ -21,10 +41,8 @@ pub fn on(mut s: State, move m: Msg, id: model.AccountId, st: store.Store, c: bl
             .Profile => out.push(.Pane(.Me(id)))
             .Status => out.push(.Dialog(.Status(id)))
             .Presence(away) => out.push(.Do { account: id, command: .SetPresence { away } })
-            .Pause(until) => {
-                out.push(.Do { account: id, command: .PauseUntil { until } })
-                out.push(bloody.base.toast(if until == 0 { l.t("Notifications are on again", "Notificações ligadas de novo") } else { l.t("Notifications paused ${c.now.until(until / model.SECOND)}", "Notificações pausadas ${c.now.until(until / model.SECOND)}") }))
-            }
+            .Pause(until) => pause(id, until, c, mut out)
+            .PauseMore => out.push(.Dialog(.Pause(id)))
             .Settings => out.push(.Settings(a.info.key.clone()))
             .SignIn => out.push(.SignIn(id))
         } }
@@ -37,11 +55,9 @@ pub fn on(mut s: State, move m: Msg, id: model.AccountId, st: store.Store, c: bl
             if caps.set_presence { let away = a.presence == .Away; items.push(kit.item<Act>(if away { l.t("Set yourself as active", "Ficar ativo") } else { l.t("Set yourself as away", "Ficar ausente") }, .Presence(!away)).with_icon(.CircleHalf)) }
             if a.pause.is_on(st.now) { items.push(kit.item<Act>(l.t("Resume notifications", "Retomar notificações"), .Pause(0)).with_icon(.Bell)) }
             else {
-                let day = (c.now.s + c.now.zone) / 86400
-                items.push(kit.item_sub<Act>(l.t("Pause notifications", "Pausar notificações"), [
-                    kit.item<Act>(l.t("For 30 minutes", "Por 30 minutos"), .Pause(st.now + 1800 * model.SECOND)), kit.item<Act>(l.t("For 1 hour", "Por 1 hora"), .Pause(st.now + 3600 * model.SECOND))
-                    kit.item<Act>(l.t("For 2 hours", "Por 2 horas"), .Pause(st.now + 7200 * model.SECOND)), kit.item<Act>(l.t("Until tomorrow", "Até amanhã"), .Pause(((day + 1) * 86400 - c.now.zone + 9 * 3600) * model.SECOND))
-                ]).with_icon(.BellZ))
+                let sub: Vec<kit.Item<Act>> = [kit.item<Act>(p.0, .Pause(p.1)) for p in pauses(c)]
+                sub.push(kit.item<Act>(l.t("Custom…", "Personalizar…"), .PauseMore))
+                items.push(kit.item_sub<Act>(l.t("Pause notifications", "Pausar notificações"), move sub).with_icon(.BellZ))
             }
             items.push(kit.item_line<Act>())
             items.push(kit.item<Act>(l.t("Account settings", "Configurações da conta"), .Settings).with_icon(.GearSix))

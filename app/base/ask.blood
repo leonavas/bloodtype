@@ -3,7 +3,7 @@
 namespace bloody.base
 
 /// Every view that can get an answer. A new view adds its name here and one line in each `match` of `views.blood`.
-@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Content, System, Bar }
+@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Rail, Content, System, Bar }
 
 /// Lists of one account that take the place of the inbox, chosen in the rail.
 @derive(Copy, Eq, Show) pub enum Place { Home, Dms, Activity, Later, Threads, Drafts, Files, Starred, Archived }

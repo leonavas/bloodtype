@@ -134,20 +134,25 @@ fn columns(s: State, f: Frame, mut v: ui.View<Msg>) {
     let pw = v.spring("pane", f.pane, if s.pane_drag.is_some() { kit.FOLLOW } else { kit.REFLOW })
     let cw = std.num.max(s.c.w - f.rail - f.list - f.pane, 0.0)
     v.row("cols", ui.Box { h: .Fill }) { mut v =>
-        v.scope("rail", { move m => .View(.Rail(m)) }) { mut v => bloody.rail.draw(s.x.rail, s.c, s.st, mut v) }
-        v.stack("list", ui.Box { w: .Fixed(lw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
-        if f.space != .Full {
-            v.stack("main", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v => middle(s, f, cw, mut v) }
-        }
-        if pw > 1.0 && f.space != .Full {
-            let full = if f.pane > 0.0 { f.pane } else { std.num.max(pw, bloody.base.PANE_MIN) }
-            v.stack("pane", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                v.col("p", ui.Box { w: .Fixed(full), h: .Fill }) { mut v => side(s, full, mut v) }
+        v.scope("rail", { move m => .View(.Rail(move m)) }) { mut v => bloody.rail.draw(s.x.rail, s.c, s.st, mut v) }
+        v.col("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scope("top", { move m => .View(.Rail(move m)) }) { mut v => bloody.rail.top(s.x.rail, s.st, s.c, s.c.w - f.rail, mut v) }
+            v.row("under", ui.Box { h: .Fill }) { mut v =>
+                v.stack("list", ui.Box { w: .Fixed(lw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
+                if f.space != .Full {
+                    v.stack("main", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v => middle(s, f, cw, mut v) }
+                }
+                if pw > 1.0 && f.space != .Full {
+                    let full = if f.pane > 0.0 { f.pane } else { std.num.max(pw, bloody.base.PANE_MIN) }
+                    v.stack("pane", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                        v.col("p", ui.Box { w: .Fixed(full), h: .Fill }) { mut v => side(s, full, mut v) }
+                    }
+                }
             }
         }
     }
-    if f.space != .Full { v.row("grip-list", ui.Box { h: .Fill, pad: ui.Insets { left: f.rail + lw - 5.0 } }) { mut v => kit.grip(mut v, t, "g", s.list_drag.is_some()) { g => .ListGrip(g) } } }
-    if f.pane > 0.0 { v.row("grip-pane", ui.Box { h: .Fill, pad: ui.Insets { left: s.c.w - pw - 5.0 } }) { mut v => kit.grip(mut v, t, "g", s.pane_drag.is_some()) { g => .PaneGrip(g) } } }
+    if f.space != .Full { v.row("grip-list", ui.Box { h: .Fill, pad: ui.Insets { left: f.rail + lw - 5.0, top: bloody.base.TOP } }) { mut v => kit.grip(mut v, t, "g", s.list_drag.is_some()) { g => .ListGrip(g) } } }
+    if f.pane > 0.0 { v.row("grip-pane", ui.Box { h: .Fill, pad: ui.Insets { left: s.c.w - pw - 5.0, top: bloody.base.TOP } }) { mut v => kit.grip(mut v, t, "g", s.pane_drag.is_some()) { g => .PaneGrip(g) } } }
 }
 
 /// The list column: the inbox, or a place of the account, and who you are.
@@ -161,8 +166,8 @@ fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
             if bloody.pages.owns(place) && bloody.pages.space(place, s.st.front != store.NONE) != .Main {
                 v.scope("pages", { move m => .View(.Pages(m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, r.account, place, w, mut v) }
             } else {
-                let title = if place is .Dms | .Archived { bloody.pages.name(place, s.c.l) } else if r.account is .Some(a) { s.st.account(a).info.name.clone() } else { "Inbox" }
-                v.scope("inbox", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.draw(s.x.inbox, s.st, s.c, w, full, title, mut v) }
+                let h = s.c.h - bloody.base.TOP - bloody.inbox.FOOT - bloody.login.strip_h(s.x.login, s.st, s.c, w)
+                v.scope("inbox", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.draw(s.x.inbox, s.st, s.c, place, w, full, h, mut v) }
             }
         }
         if bloody.footer.whose(s.st, r.account) is .Some(a) { v.scope("footer", { move m => .View(.Footer(move m)) }) { mut v => bloody.footer.draw(a, s.st, s.c, w, q, mut v) } }
@@ -173,7 +178,7 @@ fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
     let i = s.st.front
     if i == store.NONE {
         if f.space == .Main { v.scope("pages", { move m => .View(.Pages(m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place, w, mut v) } }
-        else { bloody.chat.none(s.c, mut v, Msg.Find) }
+        else { v.scope("start", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.start(s.x.inbox, s.st, s.c, w, mut v) } }
         return
     }
     let with_face = bloody.profile.open(s.x.profile) && f.pane > 0.0
@@ -251,11 +256,12 @@ fn State.close_pane(mut s: State) {
 
 fn State.go(mut s: State, account: Option<model.AccountId>, place: bloody.base.Place) {
     let moved = s.x.rail.account != account || s.x.rail.place != place
-    s.x.rail = bloody.rail.State { account, place }
+    s.x.rail.account = account
+    s.x.rail.place = place
     if !moved { bloody.inbox.top(mut s.x.inbox); return }
     let f = store.Filter { account, tab: if place == .Dms { .Directs } else { .All }, archived: place == .Archived }
     s.st.set_filter(s.x.inbox.list, f)
-    bloody.inbox.renew(mut s.x.inbox)
+    bloody.inbox.enter(mut s.x.inbox)
     if bloody.pages.space(place, false) != .Column { s.leave() }
 }
 
@@ -323,11 +329,11 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         let _ = s.net.pump(mut s.st, us, s.ns, mut answers, mut problems)
         let more: Vec<bloody.base.Ask> = []
         for p in problems { more.push(.Toast { text: bloody.base.problem(s.c.l, p), tone: .Alert, undo: .None }) }
-        for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a; s.x.heard(from, .Answer { tag, outcome: move outcome }, s.st, s.c, mut more) }
+        for a in move answers { let bloody.net.Answer { from, tag, outcome } = move a; s.x.heard(from, .Answer { tag, outcome: move outcome }, s.st, s.c, s.ns, mut more) }
         let signing = s.net.sign_in()
         if signing != s.signing || s.net.made.is_some() {
             s.signing = signing.clone()
-            s.x.heard(.Login, .SignIn { state: move signing, made: s.net.made }, s.st, s.c, mut more)
+            s.x.heard(.Login, .SignIn { state: move signing, made: s.net.made }, s.st, s.c, s.ns, mut more)
             s.net.made = .None
         }
         let notes = std.mem.replace(mut s.st.notes, [])
@@ -338,7 +344,8 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         if more.is_empty() { break }
         s.run(move more)
     }
-    bloody.inbox.follow(mut s.x.inbox, s.st, s.ns)
+    bloody.inbox.follow(mut s.x.inbox, s.st, s.c, s.ns)
+    bloody.rail.follow(mut s.x.rail, s.st)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
     s.net_at = s.net.deadline(s.st, s.ns)
@@ -460,7 +467,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             let l = s.c.l
             if rc == 127 { asks.push(bloody.base.toast(l.t("The file chooser needs a newer Omarchy (omarchy-file-select).", "O seletor de arquivos precisa de um Omarchy mais novo (omarchy-file-select)."))) }
             else if rc > 1 { asks.push(bloody.base.toast(l.t("The file chooser didn't open.", "O seletor de arquivos não abriu."))) }
-            else if !paths.is_empty() && s.picker.chat == s.st.front { s.x.heard(s.picker.from, .Files { tag: s.picker.tag, paths: move paths }, s.st, s.c, mut asks) }
+            else if !paths.is_empty() && s.picker.chat == s.st.front { s.x.heard(s.picker.from, .Files { tag: s.picker.tag, paths: move paths }, s.st, s.c, s.ns, mut asks) }
         }
         .Poke => { let us = s.wall_us(); s.net.poke(us, s.ns) }
     }

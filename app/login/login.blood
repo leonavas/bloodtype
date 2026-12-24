@@ -31,6 +31,7 @@ pub fn welcome(_s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<M
     }
 }
 /// Over the list, when an account needs the user. Draws nothing when all is well.
+pub fn strip_h(_s: State, _st: store.Store, _c: bloody.base.Ctx, _w: f32) -> f32 { 0.0 }
 pub fn strip(_s: State, _st: store.Store, _c: bloody.base.Ctx, _w: f32, mut _v: ui.View<Msg>) {}
 
 pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {

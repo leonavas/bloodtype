@@ -1,0 +1,265 @@
+/// What the menus of the lists can do: to a conversation, a section, an account.
+namespace bloody.inbox
+
+@derive(Eq) pub enum Act {
+    Show(store.Tab), Net(model.Network), Favorites, Everything
+    Open(u64), Read(u64), Unread(u64), Favorite(u64), Pin(u64), Archive(u64), Mute(u64, i64), Level(u64, model.NotifyLevel), MoveTo(u64, str)
+    Details(u64), CopyName(u64), CopyLink(u64), Browser(u64), Close(u64), Leave(u64), Clear(u64), Delete(u64)
+    Channel(str), Compose, Browse, Fold(str), SectionNew, SectionEdit(str), SectionMove(str, str), SectionShow(str, model.SectionShow), SectionDelete(str, str)
+    Invite, Status, Away(bool), Pause(i64), PauseMore, Me, Settings, Customize, ReadAll, Reload, SignOut, Starred
+}
+
+fn ask_do(st: store.Store, i: u64, move command: model.Command) -> bloody.base.Ask { .Do { account: st.chats[i].chat.key.account, command: move command } }
+
+/// Address of a chat in the network's own web app; empty when it has none.
+fn web(st: store.Store, i: u64) -> str {
+    let k = st.chats[i].chat.key
+    let a = st.account(k.account).info
+    if !a.caps.chat_link || a.detail.is_empty() { return "" }
+    "https://${domain(a)}/archives/${k.id}"
+}
+fn domain(a: model.Account) -> str { if a.detail.contains(".") { a.detail.clone() } else { "${a.detail}.slack.com" } }
+
+fn State.act(mut s: State, move a: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    match move a {
+        .Show(t) => { s.fav = false; out.push(.Filter(store.Filter { tab: t, ..st.filter(s.list) })) }
+        .Net(n) => { let f = st.filter(s.list); out.push(.Filter(store.Filter { network: if f.network == .Some(n) { .None } else { .Some(n) }, ..f })) }
+        .Favorites => { s.fav = !s.fav; s.seen = 0; out.push(.Filter(store.Filter { tab: .All, ..st.filter(s.list) })) }
+        .Everything => for a in st.accounts { if !a.gone && st.badge(a.info.id) != (store.Tally {}) { out.push(.Do { account: a.info.id, command: .ReadAll }) } }
+        .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
+        .Read(i) => { let x = st.chats[i].chat; out.push(ask_do(st, i, .Read { place: x.key.place(), to: std.num.max(x.last.at, x.at), how: .Tell })) }
+        .Unread(i) => out.push(ask_do(st, i, .MarkUnread(st.chats[i].chat.key.clone())))
+        .Favorite(i) => { let x = st.chats[i].chat; out.push(ask_do(st, i, .FavoriteChat { chat: x.key.clone(), on: x.favorite == 0 })) }
+        .Pin(i) => {
+            let x = st.chats[i].chat
+            let most = st.caps(x.key.account).pin_limit
+            let n: u32 = 0
+            if x.pin == 0 && most > 0 { for y in st.chats { if y.chat.pin != 0 && !y.gone && y.chat.key.account == x.key.account { n += 1 } } }
+            if most > 0 && n >= most { out.push(.Toast { text: l.t("You can only pin up to $most chats", "Você só pode fixar até $most conversas"), tone: .Warn, undo: .None }) }
+            else { out.push(ask_do(st, i, .PinChat { chat: x.key.clone(), on: x.pin == 0 })) }
+        }
+        .Archive(i) => {
+            let x = st.chats[i].chat
+            let on = x.shelf != .Archived
+            out.push(ask_do(st, i, .ShelveChat { chat: x.key.clone(), on }))
+            out.push(.Toast { text: if on { l.t("Conversation archived", "Conversa arquivada") } else { l.t("Conversation is back in the inbox", "A conversa voltou para o inbox") }, tone: .Quiet, undo: .Some((l.t("Undo", "Desfazer"), [ask_do(st, i, .ShelveChat { chat: x.key.clone(), on: !on })])) })
+        }
+        .Mute(i, until) => out.push(ask_do(st, i, .MuteChat { chat: st.chats[i].chat.key.clone(), until }))
+        .Level(i, level) => {
+            let x = st.chats[i].chat
+            if x.is_muted(st.now) { out.push(ask_do(st, i, .MuteChat { chat: x.key.clone(), until: 0 })) }
+            out.push(ask_do(st, i, .NotifyChat { chat: x.key.clone(), level }))
+        }
+        .MoveTo(i, id) => out.push(ask_do(st, i, .MoveToSection { chat: st.chats[i].chat.key.clone(), section: move id }))
+        .Details(i) => {
+            let x = st.chats[i].chat
+            out.push(.Open(x.key.clone()))
+            out.push(.Pane(if x.kind == .Direct && !x.person.is_empty() { .Person { who: model.PersonKey.new(x.key.account, x.person), chat: x.key.id.clone() } } else { .Chat(x.key.clone()) }))
+        }
+        .CopyName(i) => { out.push(.Copy(st.chat_name(i))); out.push(bloody.base.toast(l.t("Name copied", "Nome copiado"))) }
+        .CopyLink(i) => { out.push(.Copy(web(st, i))); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
+        .Browser(i) => out.push(.Link(web(st, i)))
+        .Close(i) => out.push(ask_do(st, i, .CloseChat(st.chats[i].chat.key.clone())))
+        .Leave(i) => {
+            out.push(ask_do(st, i, .Leave(st.chats[i].chat.key.clone())))
+            if st.front == i { out.push(.Leave) }
+            out.push(bloody.base.toast(l.t("You left ${bloody.base.title(st, i)}", "Você saiu de ${bloody.base.title(st, i)}")))
+        }
+        .Clear(i) => out.push(.Dialog(.Confirm {
+            title: l.t("Clear this chat?", "Limpar esta conversa?"), text: l.t("The messages in ${st.chat_name(i)} are deleted on all your devices. The other people keep theirs.", "As mensagens de ${st.chat_name(i)} são apagadas em todos os seus aparelhos. As outras pessoas continuam com as delas.")
+            yes: l.t("Clear chat", "Limpar conversa"), danger: true, msg: .None, asks: [ask_do(st, i, .ClearChat(st.chats[i].chat.key.clone()))]
+        }))
+        .Delete(i) => {
+            let asks: Vec<bloody.base.Ask> = [ask_do(st, i, .DeleteChat(st.chats[i].chat.key.clone()))]
+            if st.front == i { asks.push(.Leave) }
+            out.push(.Dialog(.Confirm {
+                title: l.t("Delete this chat?", "Apagar esta conversa?"), text: l.t("${st.chat_name(i)} leaves the list on all your devices, with its messages.", "${st.chat_name(i)} sai da lista em todos os seus aparelhos, com as mensagens.")
+                yes: l.t("Delete chat", "Apagar conversa"), danger: true, msg: .None, asks: move asks
+            }))
+        }
+        .Compose => out.push(.Dialog(.NewChat))
+        .Fold(id) => out.push(s.fold(id, st, c))
+        a => if st.filter(s.list).account is .Some(id) { s.act_account(move a, id, st, c, mut out) }
+    }
+}
+
+fn State.act_account(mut s: State, move a: Act, id: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let info = st.account(id).info
+    match move a {
+        .Channel(section) => out.push(.Dialog(.CreateChannel { account: id, section: move section }))
+        .Browse => out.push(.Dialog(.Browse(id)))
+        .SectionNew => out.push(.Dialog(.Section { account: id, id: "" }))
+        .SectionEdit(x) => out.push(.Dialog(.Section { account: id, id: move x }))
+        .SectionMove(x, before) => out.push(.Do { account: id, command: .MoveSection { id: move x, before: move before } })
+        .SectionShow(x, show) => out.push(.Do { account: id, command: .ShowInSection { id: move x, show } })
+        .SectionDelete(x, name) => out.push(.Dialog(.Confirm {
+            title: l.t("Delete section $name?", "Apagar a seção $name?"), text: l.t("Its conversations go back to Channels and Direct messages.", "As conversas dela voltam para Canais e Mensagens diretas.")
+            yes: l.t("Delete section", "Apagar seção"), danger: true, msg: .None, asks: [.Do { account: id, command: .DeleteSection { id: move x } }]
+        }))
+        .Invite => out.push(.Dialog(.Invite(id)))
+        .Status => out.push(.Dialog(.Status(id)))
+        .Away(away) => out.push(.Do { account: id, command: .SetPresence { away } })
+        .Pause(until) => bloody.footer.pause(id, until, c, mut out)
+        .PauseMore => out.push(.Dialog(.Pause(id)))
+        .Me => out.push(.Pane(.Me(id)))
+        .Settings => out.push(.Settings(info.key.clone()))
+        .Customize => out.push(.Link("https://${domain(info)}/customize/emoji"))
+        .ReadAll => out.push(.Do { account: id, command: .ReadAll })
+        .Reload => { out.push(.Do { account: id, command: .Reload }); out.push(bloody.base.toast(l.t("Loading ${info.name} again", "Carregando ${info.name} de novo"))) }
+        .SignOut => out.push(.Dialog(.Confirm {
+            title: l.t("Sign out of ${info.name}?", "Sair de ${info.name}?"), text: l.t("Its conversations leave this computer. The account itself does not change.", "As conversas dela saem deste computador. A conta em si não muda.")
+            yes: l.t("Sign out", "Sair"), danger: true, msg: .None, asks: [.Do { account: id, command: .SignOut }, .Forget { account: id, wipe: true }]
+        }))
+        .Starred => out.push(.Go { account: .Some(id), place: .Starred })
+        _ => {}
+    }
+}
+
+/// The menu of a conversation, by what its account and its state allow.
+fn chat_items(st: store.Store, i: u64, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let x = st.chats[i].chat
+    let can = st.chat_actions(i)
+    let caps = st.caps(x.key.account)
+    let muted = x.is_muted(st.now)
+    let items: Vec<kit.Item<Act>> = []
+    if can.mark_read { items.push(kit.item<Act>(l.t("Mark as read", "Marcar como lida"), .Read(i)).with_icon(.EnvelopeOpen)) }
+    else if can.mark_unread { items.push(kit.item<Act>(l.t("Mark as unread", "Marcar como não lida"), .Unread(i)).with_icon(.Envelope)) }
+    else { items.push(kit.item<Act>(l.t("Mark as read", "Marcar como lida"), .Read(i)).with_icon(.EnvelopeOpen).off()) }
+    if can.pin { items.push(kit.item<Act>(if x.pin != 0 { l.t("Unpin", "Desafixar") } else { l.t("Pin", "Fixar") }, .Pin(i)).with_icon(if x.pin != 0 { .PushPinSlash } else { .PushPin })) }
+    if can.favorite {
+        let words = if caps.sections { if x.favorite > 0 { l.t("Remove from starred", "Remover dos favoritos") } else { l.t("Star conversation", "Favoritar conversa") } } else if x.favorite > 0 { l.t("Remove from favorites", "Remover das favoritas") } else { l.t("Add to favorites", "Adicionar às favoritas") }
+        items.push(kit.item<Act>(words, .Favorite(i)).with_icon(if caps.sections { .Star } else { .Heart }))
+    }
+    if can.sections { items.push(kit.item_sub<Act>(l.t("Move to", "Mover para"), move_items(st, i, l)).with_icon(.FolderSimple)) }
+    if can.levels {
+        let at = if muted { model.NotifyLevel.Nothing } else if x.notify == .Inherit { st.account(x.key.account).prefs.notify } else { x.notify }
+        items.push(kit.item_sub<Act>(l.t("Notifications", "Notificações"), [
+            kit.item<Act>(l.t("All new messages", "Todas as mensagens"), .Level(i, .All)).check(at == .All), kit.item<Act>(l.t("Mentions", "Menções"), .Level(i, .Mentions)).check(at is .Mentions | .Vips)
+            kit.item<Act>(l.t("Mute", "Silenciar"), .Mute(i, -1)).check(muted)
+        ]).with_icon(if muted { .BellSlash } else { .Bell }))
+    } else if can.mute {
+        if muted { items.push(kit.item<Act>(l.t("Unmute", "Reativar som"), .Mute(i, 0)).with_icon(.Bell)) }
+        else if caps.mute_timed {
+            items.push(kit.item_sub<Act>(l.t("Mute", "Silenciar"), [
+                kit.item<Act>(l.t("For 8 hours", "Por 8 horas"), .Mute(i, st.now + 28800 * model.SECOND)), kit.item<Act>(l.t("For 1 week", "Por 1 semana"), .Mute(i, st.now + 604800 * model.SECOND))
+                kit.item<Act>(l.t("Always", "Sempre"), .Mute(i, -1))
+            ]).with_icon(.BellSlash))
+        } else { items.push(kit.item<Act>(l.t("Mute", "Silenciar"), .Mute(i, -1)).with_icon(.BellSlash)) }
+    }
+    if can.archive { items.push(if x.shelf == .Archived { kit.item<Act>(l.t("Unarchive", "Desarquivar"), .Archive(i)).with_icon(.Archive) } else { kit.item<Act>(l.t("Archive", "Arquivar"), .Archive(i)).with_icon(.Archive) }) }
+    items.push(kit.item_line<Act>())
+    items.push(kit.item<Act>(if x.kind is .Direct | .Official | .App { l.t("View profile", "Ver perfil") } else if x.kind.is_channel() { l.t("Channel details", "Detalhes do canal") } else { l.t("Details", "Detalhes") }, .Details(i)).with_icon(.Info))
+    if can.link {
+        items.push(kit.item<Act>(l.t("Copy name", "Copiar nome"), .CopyName(i)).with_icon(.Copy))
+        items.push(kit.item<Act>(l.t("Copy link", "Copiar link"), .CopyLink(i)).with_icon(.LinkSimple).off(web(st, i).is_empty()))
+        items.push(kit.item<Act>(l.t("Open in browser", "Abrir no navegador"), .Browser(i)).with_icon(.ArrowSquareOut).off(web(st, i).is_empty()))
+    }
+    if can.close || can.leave || can.clear || can.delete { items.push(kit.item_line<Act>()) }
+    if can.close { items.push(kit.item<Act>(l.t("Close conversation", "Fechar conversa"), .Close(i)).with_icon(.X)) }
+    if can.clear { items.push(kit.item<Act>(l.t("Clear chat", "Limpar conversa"), .Clear(i)).with_icon(.Broom)) }
+    if can.leave { items.push(kit.item<Act>(l.t("Leave channel", "Sair do canal"), .Leave(i)).with_icon(.SignOut).red()) }
+    if can.delete { items.push(kit.item<Act>(l.t("Delete chat", "Apagar conversa"), .Delete(i)).with_icon(.Trash).red()) }
+    items
+}
+
+/// The section where a chat is by the rules of the network, as in `Store.sidebar`.
+fn seat(st: store.Store, i: u64) -> str {
+    let x = st.chats[i].chat
+    let kind = if x.kind.is_direct() { model.SectionKind.Directs } else { model.SectionKind.Channels }
+    let defs = sections_of(st, x.key.account)
+    for d in defs { if d.kind == .Own && d.chats.contains(x.key.id) { return d.id.clone() } }
+    for d in defs { if d.kind == (if x.favorite > 0 { model.SectionKind.Starred } else { kind }) { return d.id.clone() } }
+    ""
+}
+
+fn sections_of(st: store.Store, a: model.AccountId) -> Vec<model.SectionDef> {
+    if !st.account(a).sections.is_empty() { return st.account(a).sections.clone() }
+    [model.SectionDef { id: "starred", kind: .Starred }, model.SectionDef { id: "directs", kind: .Directs }, model.SectionDef { id: "channels", kind: .Channels }]
+}
+
+/// Direct chats only to Directs, never to Channels; the other sections take what they want by rule.
+fn takes(k: model.SectionKind, direct: bool) -> bool { match k { .Starred | .Own => true, .Directs => direct, .Channels => !direct, _ => false } }
+
+fn move_items(st: store.Store, i: u64, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let x = st.chats[i].chat
+    let here = seat(st, i)
+    let out: Vec<kit.Item<Act>> = []
+    for d in sections_of(st, x.key.account) { if takes(d.kind, x.kind.is_direct()) { out.push(kit.item<Act>(section_name(d.kind, d.name, l), .MoveTo(i, d.id.clone())).check(d.id == here)) } }
+    out
+}
+
+fn section_name(k: model.SectionKind, name: str, l: bloody.base.Lang) -> str {
+    match k {
+        .Starred => l.t("Starred", "Favoritos"), .Channels => l.t("Channels", "Canais"), .Directs => l.t("Direct messages", "Mensagens diretas"), .Apps => "Apps", .External => "Slack Connect"
+        .Silenced => l.t("Silenced", "Silenciados"), .Own | .UserGroup => name.clone()
+    }
+}
+
+fn section_items(st: store.Store, a: model.AccountId, sec: store.SectionRows, folded: bool, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let info = st.account(a).info
+    let items: Vec<kit.Item<Act>> = []
+    if sec.kind is .Own | .Channels && info.caps.create_channel { items.push(kit.item<Act>(l.t("Create a channel", "Criar um canal"), .Channel(if sec.kind == .Own { sec.id.clone() } else { "" })).with_icon(.Hash)) }
+    if sec.kind == .Channels && info.caps.browse_channels { items.push(kit.item<Act>(l.t("Browse channels", "Ver todos os canais"), .Browse).with_icon(.Compass)) }
+    if sec.kind == .Directs { items.push(kit.item<Act>(l.t("New message", "Nova mensagem"), .Compose).with_icon(.NotePencil).with_keys("Ctrl+N")) }
+    if !items.is_empty() { items.push(kit.item_line<Act>()) }
+    if sec.kind == .Own { items.push(kit.item<Act>(l.t("Name and emoji", "Nome e emoji"), .SectionEdit(sec.id.clone())).with_icon(.PencilSimple)) }
+    items.push(kit.item<Act>(l.t("Create a section", "Criar uma seção"), .SectionNew).with_icon(.Plus))
+    if sec.kind != .Silenced {
+        let ids: Vec<str> = [d.id.clone() for d in st.account(a).sections]
+        if ids.find_index({ x => x == sec.id }) is .Some(k) {
+            items.push(kit.item<Act>(l.t("Move up", "Mover para cima"), .SectionMove(sec.id.clone(), if k > 0 { ids[k - 1].clone() } else { "" })).with_icon(.ArrowUp).off(k == 0))
+            items.push(kit.item<Act>(l.t("Move down", "Mover para baixo"), .SectionMove(sec.id.clone(), if k + 2 < ids.len() { ids[k + 2].clone() } else { "" })).with_icon(.ArrowDown).off(k + 1 >= ids.len()))
+        }
+        if info.paid && info.caps.section_filters { items.push(kit.item_sub<Act>(l.t("Show", "Mostrar"), show_items(sec.id, sec.show, sec.kind != .Directs, l)).with_icon(.FunnelSimple)) }
+    }
+    items.push(kit.item<Act>(if folded { l.t("Expand", "Expandir") } else { l.t("Collapse", "Recolher") }, .Fold(sec.id.clone())).with_icon(if folded { .CaretDown } else { .CaretRight }))
+    if sec.kind == .Own { items.push(kit.item_line<Act>()); items.push(kit.item<Act>(l.t("Delete section…", "Apagar seção…"), .SectionDelete(sec.id.clone(), sec.name.clone())).with_icon(.Trash).red()) }
+    items
+}
+
+fn show_items(id: str, at: model.SectionShow, mentions: bool, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let out: Vec<kit.Item<Act>> = [
+        kit.item<Act>(l.t("Everything", "Tudo"), .SectionShow(id.clone(), .All)).check(at == .All)
+        kit.item<Act>(l.t("Active only", "Só ativas"), .SectionShow(id.clone(), .Active)).check(at == .Active).with_note(l.t("New activity within the last 30 days", "Com atividade nos últimos 30 dias"))
+        kit.item<Act>(l.t("Unread", "Não lidas"), .SectionShow(id.clone(), .Unread)).check(at == .Unread)
+    ]
+    if mentions { out.push(kit.item<Act>(l.t("Mentions", "Menções"), .SectionShow(id.clone(), .Mentions)).check(at == .Mentions)) }
+    out
+}
+
+/// The menu of the account at the top of its own list.
+fn home_items(st: store.Store, a: model.AccountId, c: bloody.base.Ctx) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let x = st.account(a)
+    let caps = x.info.caps
+    let n = st.badge(a)
+    let waits = n.chats + n.dots + n.muted + n.archived > 0
+    let items: Vec<kit.Item<Act>> = [kit.item_title<Act>(if x.info.detail.is_empty() { x.info.name.clone() } else if caps.sections { domain(x.info) } else { bloody.base.phone(x.info.detail) })]
+    if caps.star_message { items.push(kit.item<Act>(l.t("Starred messages", "Mensagens favoritas"), .Starred).with_icon(.Star)) }
+    items.push(kit.item<Act>(l.t("Mark all as read", "Marcar tudo como lido"), .ReadAll).with_icon(.Checks).with_keys("Shift+Esc").off(!waits))
+    if caps.sections {
+        items.push(kit.item_line<Act>())
+        if caps.browse_channels { items.push(kit.item<Act>(l.t("Browse channels", "Ver todos os canais"), .Browse).with_icon(.Compass)) }
+        items.push(kit.item<Act>(l.t("Create a section", "Criar uma seção"), .SectionNew).with_icon(.FolderSimple))
+        items.push(kit.item_sub<Act>(l.t("Show in the list", "Mostrar na lista"), show_items("", x.prefs.section_show, true, l)).with_icon(.FunnelSimple))
+        if caps.invite_people && x.prefs.may_invite { items.push(kit.item<Act>(l.t("Invite people to ${x.info.name}", "Convidar pessoas para ${x.info.name}"), .Invite).with_icon(.UserPlus)) }
+    }
+    items.push(kit.item_line<Act>())
+    if caps.status { items.push(kit.item<Act>(l.t("Set a status", "Definir um status"), .Status).with_icon(.Smiley)) }
+    if caps.set_presence { let away = x.presence == .Away; items.push(kit.item<Act>(if away { l.t("Set yourself as active", "Ficar ativo") } else { l.t("Set yourself as away", "Ficar ausente") }, .Away(!away)).with_icon(.CircleHalf)) }
+    if x.pause.is_on(st.now) { items.push(kit.item<Act>(l.t("Resume notifications", "Retomar notificações"), .Pause(0)).with_icon(.Bell)) }
+    else {
+        let sub: Vec<kit.Item<Act>> = [kit.item<Act>(p.0, .Pause(p.1)) for p in bloody.footer.pauses(c)]
+        sub.push(kit.item<Act>(l.t("Custom…", "Personalizar…"), .PauseMore))
+        items.push(kit.item_sub<Act>(l.t("Pause notifications", "Pausar notificações"), move sub).with_icon(.BellZ))
+    }
+    items.push(kit.item<Act>(l.t("Profile", "Perfil"), .Me).with_icon(.UserCircle))
+    items.push(kit.item<Act>(l.t("Settings", "Configurações"), .Settings).with_icon(.GearSix).with_keys("Ctrl+,"))
+    if caps.custom_emoji { items.push(kit.item<Act>(l.t("Customize workspace", "Personalizar workspace"), .Customize).with_icon(.ArrowSquareOut).off(x.info.detail.is_empty())) }
+    items.push(kit.item<Act>(l.t("Reload", "Recarregar"), .Reload).with_icon(.ArrowClockwise).with_keys("Ctrl+R"))
+    items.push(kit.item_line<Act>())
+    items.push(kit.item<Act>(l.t("Sign out of ${x.info.name}", "Sair de ${x.info.name}"), .SignOut).with_icon(.SignOut).red())
+    items
+}

@@ -1,0 +1,41 @@
+/// The bar over the columns: where you were, the search, and help.
+namespace bloody.rail
+
+pub fn top(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.row("top", ui.Box { h: .Fixed(bloody.base.TOP), align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { bg: .Some(t.frame) }) }) { mut v =>
+        v.row("walk", ui.Box { w: .Fixed(110.0), gap: 2.0, align: .Center }) { mut v =>
+            kit.icon_button(mut v, t, "back", .ArrowLeft, kit.IconBtn { size: 30.0, icon: 17.0, disabled: back_to(s, st).is_none(), tip: l.t("Back", "Voltar"), keys: "Alt+←" }, .Back)
+            kit.icon_button(mut v, t, "next", .ArrowRight, kit.IconBtn { size: 30.0, icon: 17.0, disabled: s.at + 1 >= s.trail.len(), tip: l.t("Forward", "Avançar"), keys: "Alt+→" }, .Forward)
+            kit.icon_button_at(mut v, t, "past", .ClockCounterClockwise, kit.IconBtn { size: 30.0, icon: 17.0, tip: l.t("Recent", "Recentes") }) { r => .Recent(r) }
+        }
+        kit.fill(mut v, "a")
+        v.row("find", ui.Box { w: .Fixed(std.num.min(w * 0.48, 720.0)), h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0, right: 10.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.07)), hover_bg: .Some(t.ink.with_alpha(0.12)), pressed_bg: .Some(t.ink.with_alpha(0.16)), radius: kit.R, caret_ink: .Some(t.accent) }) }) { mut v =>
+            let name = if s.account is .Some(a) { l.t("Search ${st.account(a).info.name}", "Buscar em ${st.account(a).info.name}") } else { l.t("Search everything", "Buscar em tudo") }
+            v.describe(0, name)
+            kit.icon(mut v, "i", .MagnifyingGlass, 15.0, t.soft)
+            kit.text(mut v, t, "s", name, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            kit.text(mut v, t, "k", "Ctrl+K", kit.Txt { size: .Tiny, color: .Some(t.soft) })
+        }
+        v.on_click(.Find)
+        kit.fill(mut v, "b")
+        v.row("help", ui.Box { w: .Fixed(110.0), justify: .End }) { mut v => kit.icon_button_at(mut v, t, "q", .Question, kit.IconBtn { size: 30.0, icon: 18.0, tip: l.t("Help", "Ajuda") }) { r => .Help(r) } }
+    }
+}
+
+fn recent_items(s: State, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let items: Vec<kit.Item<Act>> = [kit.item_title<Act>(l.t("Recent", "Recentes"))]
+    let seen: Vec<u64> = []
+    let many = accounts(st).len() > 1
+    for k in 0..s.trail.len() {
+        let i = s.trail[s.trail.len() - 1 - k]
+        if i == st.front || seen.contains(i) || st.chats[i].gone || seen.len() >= 12 { continue }
+        seen.push(i)
+        let x = st.chats[i].chat
+        let row = kit.item<Act>(st.chat_name(i), .Open(i)).with_icon(if x.kind == .PrivateChannel { .Lock } else if x.kind.is_channel() { .Hash } else if x.kind is .Group | .GroupDirect { .UsersThree } else { .User })
+        items.push(if many { row.with_keys(st.account(x.key.account).info.name) } else { move row })
+    }
+    if seen.is_empty() { items.push(kit.item<Act>(l.t("Nothing here yet", "Nada aqui ainda"), .Shortcuts).off()) }
+    items
+}

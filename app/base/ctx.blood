@@ -21,6 +21,8 @@ pub fn mix(a: u64, b: u64) -> u64 { ((a ^ (a >> 31)).wrapping_mul(11400714819323
 pub const LIST_THIN: f32 = 68.0
 pub const LIST_MIN: f32 = 300.0
 pub const RAIL: f32 = 64.0
+/// The bar with history and search, over the columns.
+pub const TOP: f32 = 40.0
 pub const PANE_MIN: f32 = 300.0
 /// The conversation never gets narrower than this because of a drag.
 pub const CHAT_MIN: f32 = 320.0
