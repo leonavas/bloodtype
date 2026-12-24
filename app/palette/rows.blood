@@ -20,7 +20,7 @@ fn State.height(s: State, r: Row) -> f32 {
     match r {
         .Gap => 6.0
         .Letter(_) => 28.0
-        .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You | .Pick => 32.0
+        .Before | .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You | .Pick => 32.0
         .Chat(_) | .Person(_) | .Number(_) => 50.0
         .Act(_) | .Value(_) => 42.0
         .Msg(l, i) => { let n = s.hit(l, i).plain.len(); if n > s.cols * 2 { 94.0 } else if n > s.cols { 76.0 } else { 58.0 } }
@@ -78,10 +78,8 @@ fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
     s.known = st.chats.len() + st.people.len()
     s.cols = ((list_w(c) - 96.0) / 7.9).to_u64()
     let gap = if s.at < s.tops.tops.len() { s.tops.tops[s.at] - s.scroll.to } else { 0.0 }
-    let first = store.NONE
     let rows: Vec<Row> = []
     s.counts = [0; 6]
-    s.back = store.NONE
     let words = s.words()
     if s.edit.is_some() {
         if s.values.is_empty() { rows.push(.Nothing) } else { rows.push(.Pick) }
@@ -146,8 +144,7 @@ fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
         let to = std.num.clamp(s.tops.tops[keep] - gap, 0.0, std.num.max(s.tops.total - s.scroll.view, 0.0))
         if to != s.scroll.to { s.scroll.to = to; s.turn += 1 }
     } else {
-        if s.back != store.NONE { let b = s.back; first = s.rows.find_index { r => r == Row.Chat(b) } ?? store.NONE }
-        s.at = if first != store.NONE { first } else { s.rows.find_index { r => r.can() } ?? 0 }
+        s.at = s.rows.find_index { r => r.can() } ?? 0
         if s.scroll.to != 0.0 { s.scroll.to = 0.0; s.turn += 1 }
         if s.at > 0 { s.scroll.reveal(s.tops, s.at) }
     }
@@ -163,23 +160,30 @@ fn section(head: Row, tab: Tab, hits: Vec<store.Hit>, all: u64, few: u64, mut ro
     if all > few { rows.push(.More(tab)) }
 }
 
-/// Nothing is typed: what waits, then the last ones. The chat before this one is chosen, so Ctrl+K and
-/// Enter goes back and forth.
+/// Nothing is typed: the chat before this one, so Ctrl+K and Enter goes back and forth, then what waits, then
+/// the last ones. With no chat before, the newest one without unread messages is first: Enter must not read
+/// what waits by accident.
 fn State.quiet(mut s: State, st: store.Store, c: bloody.base.Ctx, mut rows: Vec<Row>) {
     match s.tab {
         .All | .Messages | .Files => {
             let q = st.quick(.All, 60)
-            if q.back && q.pick < q.hits.len() { s.back = q.hits[q.pick].slot }
+            let top = if q.back && q.pick < q.hits.len() { q.hits[q.pick].slot } else { store.NONE }
+            if top != store.NONE { rows.push(.Before); rows.push(.Chat(top)) }
+            else {
+                for i in q.unread..q.hits.len() { let h = q.hits[i]; if !st.waits(h.slot) && !st.chats[h.slot].chat.is_muted(st.now) { top = h.slot; break } }
+                if top != store.NONE { rows.push(.Recent); rows.push(.Chat(top)) }
+            }
             let most: u64 = if s.all_unread { 60 } else { 6 }
-            if q.unread > 0 {
+            let wait: Vec<store.Hit> = []
+            for i in 0..q.unread { if q.hits[i].slot != top { wait.push(q.hits[i]) } }
+            if !wait.is_empty() {
                 rows.push(.Unread)
-                for i in 0..q.unread { if i < most || q.hits[i].slot == s.back { rows.push(row_of(q.hits[i])) } }
-                if q.unread > most { rows.push(.AllUnread) }
+                for i in 0..std.num.min(wait.len(), most) { rows.push(row_of(wait[i])) }
+                if wait.len() > most { rows.push(.AllUnread) }
             }
-            if q.unread < q.hits.len() {
-                rows.push(.Recent)
-                for i in q.unread..std.num.min(q.hits.len(), q.unread + 20) { rows.push(row_of(q.hits[i])) }
-            }
+            let rest: Vec<store.Hit> = []
+            for i in q.unread..q.hits.len() { if q.hits[i].slot != top && rest.len() < 20 { rest.push(q.hits[i]) } }
+            if !rest.is_empty() { rows.push(.Recent); for h in rest { rows.push(row_of(h)) } }
         }
         .People => {
             for a in st.accounts { if !a.gone && a.info.caps.contacts { if st.find_person(model.PersonKey.new(a.info.id, a.info.me)) is .Some(p) { if rows.is_empty() { rows.push(.You) }; rows.push(.Person(p)) } } }
