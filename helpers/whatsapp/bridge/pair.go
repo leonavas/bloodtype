@@ -48,7 +48,9 @@ func (b *Bridge) pair() {
 			fatal(err)
 		}
 		if err := b.cli.Connect(); err != nil {
-			fail("connect", err)
+			if !clockRefused(err) {
+				fail("connect", err)
+			}
 			return
 		}
 		emit(map[string]any{"t": "state", "state": "pairing"})
@@ -67,6 +69,8 @@ func (b *Bridge) pair() {
 				return
 			case "timeout":
 				emit(map[string]any{"t": "state", "state": "qr_timeout"})
+			case whatsmeow.QRChannelClientOutdated.Event:
+				return
 			default:
 				if item.Error != nil {
 					fail("pair", item.Error)

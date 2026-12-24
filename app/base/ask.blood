@@ -90,16 +90,3 @@ pub enum Heard {
 }
 
 pub fn toast(s: str) -> Ask { .Toast { text: s.clone(), tone: .Quiet, undo: .None } }
-
-/// Words for a problem of the network. `code` is only for the log, except where it says more.
-pub fn problem(l: Lang, p: model.Problem) -> str {
-    match p.kind {
-        .Offline => l.t("No connection. Try again when it is back.", "Sem conexão. Tente de novo quando voltar.")
-        .Limited => l.t("Too many requests. Wait a little and try again.", "Pedidos demais. Espere um pouco e tente de novo.")
-        .NotAllowed => l.t("Your account cannot do this.", "Sua conta não pode fazer isso.")
-        .Unsupported => l.t("This cannot be done here.", "Isso não pode ser feito aqui.")
-        .Unknown => l.t("No answer from the network. It may have worked: check before you try again.", "A rede não respondeu. Pode ter dado certo: confira antes de tentar de novo.")
-        .Canceled => l.t("Canceled.", "Cancelado.")
-        .Refused => l.t("It did not work. Try again.", "Não deu certo. Tente de novo.")
-    }
-}

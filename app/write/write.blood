@@ -267,7 +267,12 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vie
 pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<composer.Msg>) { if s.ctx(st, c, s.w) is .Some(k) { if k.write is .Write { composer.layer(s.s, k, s.b, s.art, mut v) } } }
 
 pub fn State.fds(s: State) -> Vec<i32> { s.desk.fds() }
-pub fn State.close(mut s: State) needs { native.Sys } { s.desk.close() }
+/// Before the end of the program. What was typed last goes to its draft.
+pub fn State.close(mut s: State, mut st: store.Store) needs { native.Sys } {
+    turn(mut s, .None, st)
+    for x in move std.mem.replace(mut s.out, []) { if x is .Draft { place, text, reply } { st.set_draft(place, text.clone(), reply) } }
+    s.desk.close()
+}
 /// The one that reads files dropped on the window.
 pub fn State.watch_drop(mut s: State) needs { ui.WaylandHost } { s.desk.watch_drop() }
 
@@ -292,12 +297,12 @@ pub fn State.listen(mut s: State, l: bloody.base.Lang) needs { native.Sys } {
 
 /// Runs after each frame: answers, names, pictures, layout. `buried`: the newest messages are not on the screen,
 /// so files on their way show over the box.
-pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, c: bloody.base.Ctx, probe: kit.Probe, kept: Kept, w: f32, h: f32, buried: bool, mut out: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
+pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, c: bloody.base.Ctx, probe: kit.Probe, emoji: Vec<bloody.config.EmojiTimes>, w: f32, h: f32, buried: bool, mut out: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
     s.ns = ui.WindowHost.now_ns()
     s.w = w
     s.h = h
     let .Some(k) = s.ctx(st, c, w) else { s.heard = []; s.answer(st, c, mut out); return }
-    let fresh = s.book(st, c, k, kept, buried)
+    let fresh = s.book(st, c, k, emoji, buried)
     if s.ask_members { s.ask_members = false; s.want(k.place.chat.account, .Hush, .ChatInfo(k.place.chat.clone()), mut out) }
     for x in move std.mem.replace(mut s.heard, []) {
         if x is .Over(_) { composer.heard(mut s.s, move x, k, s.b, mut s.out); continue }

@@ -239,6 +239,11 @@ fn Link.hear_state(mut l: Link, n: std.json.DocNode, now: i64) {
     else if s == "paired" || s == "connecting" { l.read_me(n); l.set_conn(.Connecting) }
     else if s == "offline" { l.live = false; l.set_conn(.Offline) }
     else if s == "replaced" { l.live = false; l.set_conn(.Replaced) }
+    else if s == "refused" {
+        let why = text(n, "why", 32)
+        l.live = false
+        l.set_conn(.Failed { code: if why == "banned" { "banned:${std.num.max(int(n, "until"), 0)}" } else { why } })
+    }
 }
 
 fn Link.hear_message(mut l: Link, n: std.json.DocNode, now: i64) {

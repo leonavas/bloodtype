@@ -16,11 +16,13 @@ const USUAL: [(str, str, str, str, str, bool); 9] = [
 ]
 
 /// True when something that is drawn changed.
-fn State.book(mut s: State, st: store.Store, c: bloody.base.Ctx, k: composer.Ctx, kept: Kept, buried: bool) -> bool {
+fn State.book(mut s: State, st: store.Store, c: bloody.base.Ctx, k: composer.Ctx, mine: Vec<bloody.config.EmojiTimes>, buried: bool) -> bool {
     let a = k.place.chat.account
     let acc = st.account(a)
     let was = s.seen
     let did = false
+    let times: u64 = 0
+    for x in mine { times += x.n.to_u64() }
     let other = was.account != a.n
     if other || was.acc != acc.rev || (s.b.commands_wait && s.ns >= s.slash_until) {
         let waits = k.caps.slash_commands && acc.slash.is_empty()
@@ -33,12 +35,12 @@ fn State.book(mut s: State, st: store.Store, c: bloody.base.Ctx, k: composer.Ctx
         s.b.may_add_emoji = k.caps.add_emoji && acc.prefs.may_add_emoji
         s.seen.acc = acc.rev
     }
-    if other || was.emoji != acc.emoji_rev || was.used != kept.rev || was.acc != acc.rev {
+    if other || was.emoji != acc.emoji_rev || was.used != times || was.acc != acc.rev {
         if other || was.emoji != acc.emoji_rev { s.b.custom = if k.caps.custom_emoji { acc.emoji.clone() } else { [] } }
-        let used = kept.used(acc.prefs.emoji_use)
+        let used = used_of(mine, acc.prefs.emoji_use)
         if other || s.b.used != used || was.emoji != acc.emoji_rev { s.b.used = move used; s.s.refill(k, s.b); did = true }
         s.seen.emoji = acc.emoji_rev
-        s.seen.used = kept.rev
+        s.seen.used = times
     }
     let feed_rev: u64 = 0
     if k.caps.stickers { if st.feed(a, .Stickers) is .Some(f) {
@@ -202,4 +204,13 @@ fn going_of(st: store.Store, c: bloody.base.Ctx, p: model.Place) -> Vec<composer
     }
     out.reverse()
     out
+}
+
+/// Names, the most used first: here and in the account.
+fn used_of(mine: Vec<bloody.config.EmojiTimes>, theirs: Vec<model.EmojiUse>) -> Vec<str> {
+    let all: Vec<(u32, str)> = [(x.n, x.name.clone()) for x in mine]
+    for x in theirs { if all.find_index({ y => y.1 == x.name }) is .Some(i) { all[i].0 += x.count } else { all.push((x.count, x.name.clone())) } }
+    all.sort_by { a, b => b.0.cmp(a.0) }
+    all.truncate(64)
+    [x.1.clone() for x in all]
 }

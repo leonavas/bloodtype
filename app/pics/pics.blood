@@ -10,6 +10,8 @@ pub struct Pics {
     turn: u64 = 0
     /// Moves when a picture is ready: part of the `rev` of rows with pictures.
     pub rev: u64 = 0
+    /// Files that did not open, for the loop to fetch again.
+    pub broken: Vec<str> = []
 }
 
 pub struct Job { key: str, path: str, w: u32, h: u32, gray: bool }
@@ -46,7 +48,7 @@ pub fn Pics.jobs(mut p: Pics, wishes: Vec<str>) -> Vec<Job> {
 
 /// Uploads what is ready. A picture that did not open stays asked, so it is not tried in each frame.
 pub fn Pics.take(mut p: Pics, d: Done, mut w: ui.Window) needs { ui.WindowHost } {
-    if d.px.is_empty() { return }
+    if d.px.is_empty() { let k = d.key.split("\u{1}"); if k.len() > 3 { p.broken.push(k[3][0..k[3].find("\u{2}") ?? k[3].len()].clone()) }; return }
     let id = w.upload_image(d.px.view_of(), d.w.to_u64(), d.h.to_u64())
     p.ready.insert(d.key.clone(), Pic { id, seen: p.turn })
     let _ = p.asked.remove(d.key)
