@@ -107,7 +107,7 @@ fn State.act_account(mut s: State, move a: Act, id: model.AccountId, st: store.S
         .Me => out.push(.Pane(.Me(id)))
         .Settings => out.push(.Settings(info.key.clone()))
         .Customize => out.push(.Link("https://${domain(info)}/customize/emoji"))
-        .ReadAll => out.push(.Do { account: id, command: .ReadAll })
+        .ReadAll => out.push(.ReadAll(.Some(id)))
         .Reload => { out.push(.Do { account: id, command: .Reload }); out.push(bloody.base.toast(l.t("Loading ${info.name} again", "Carregando ${info.name} de novo"))) }
         .SignOut => out.push(.SignOut(id))
         .Starred => out.push(.Go { account: .Some(id), place: .Starred })
