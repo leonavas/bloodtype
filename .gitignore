@@ -3,3 +3,4 @@ target/
 .blood/
 /tmp/
 *.png.tmp
+__pycache__/
