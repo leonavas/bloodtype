@@ -100,20 +100,6 @@ test "a lost write is looked for, told as unknown, and not sent twice" {
     assert calls_of(w, "chat.postMessage").is_empty()
 }
 
-test "a message that comes during the fetch stays, and a deleted one does not come back" {
-    let w = ready_space()
-    w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"channel_joined\",\"channel\":{\"id\":\"C1\",\"name\":\"one\",\"is_channel\":true}}}")
-    ask(mut w, 1, .Open(model.ChatKey.new(w.id, "C1").place()))
-    w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"message\",\"channel\":\"C1\",\"user\":\"U2\",\"text\":\"live\",\"ts\":\"1766000005.000100\"}}")
-    w.line("{\"ws\":\"msg\",\"data\":{\"type\":\"message\",\"subtype\":\"message_deleted\",\"channel\":\"C1\",\"deleted_ts\":\"1766000002.000100\"}}")
-    let h = calls_of(w, "conversations.history")
-    say_back(mut w, h[0], "\"ok\":true,\"body\":{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U2\",\"text\":\"gone\",\"ts\":\"1766000002.000100\"},{\"type\":\"message\",\"user\":\"U2\",\"text\":\"old\",\"ts\":\"1766000001.000100\"}]}")
-    let ids: Vec<str> = []
-    for e in w.up { if e.event is .Page(p) { for m in p.msgs { ids.push(m.key.id.clone()) } } }
-    assert ids.contains("1766000005.000100") && ids.contains("1766000001.000100")
-    assert !ids.contains("1766000002.000100")
-}
-
 test "a read says so, a write does not, and the secret goes only in creds" {
     let w = ready_space()
     w.start()

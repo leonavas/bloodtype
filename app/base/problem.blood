@@ -1,0 +1,62 @@
+namespace bloody.base
+
+/// Words for a problem of the network.
+pub fn problem(l: Lang, p: model.Problem) -> str {
+    let own = by_code(l, p.code)
+    if !own.is_empty() && !(p.kind is .Offline | .Unknown) { return own }
+    match p.kind {
+        .Offline => l.t("No connection. Try again when it is back.", "Sem conexão. Tente de novo quando voltar.")
+        .Limited => l.t("Too many requests. Wait a little and try again.", "Pedidos demais. Espere um pouco e tente de novo.")
+        .NotAllowed => l.t("Your account cannot do this.", "Sua conta não pode fazer isso.")
+        .Unsupported => l.t("This cannot be done here.", "Isso não pode ser feito aqui.")
+        .Unknown => l.t("No answer from the network. It may have worked: check before you try again.", "A rede não respondeu. Pode ter dado certo: confira antes de tentar de novo.")
+        .Canceled => l.t("Canceled.", "Cancelado.")
+        .Refused => l.t("It did not work. Try again.", "Não deu certo. Tente de novo.")
+    }
+}
+
+/// Words for a code that came alone; the general words when nobody knows it.
+pub fn said(l: Lang, code: str) -> str {
+    let own = by_code(l, code)
+    if own.is_empty() { l.t("Something went wrong", "Algo deu errado") } else { own }
+}
+
+fn by_code(l: Lang, code: str) -> str {
+    match code {
+        "send" => l.t("Couldn't send the message", "Não foi possível enviar a mensagem")
+        "send_file" => l.t("Couldn't send the file", "Não foi possível enviar o arquivo")
+        "read_only_official" => l.t("Only WhatsApp can send messages here", "Somente o WhatsApp pode enviar mensagens")
+        "read_only_admins" => l.t("Only admins can send messages", "Somente admins podem enviar mensagens")
+        "read_only_left" => l.t("You can't send messages to this group because you're no longer a member", "Você não pode enviar mensagens para este grupo porque não é mais participante")
+        "read_only_cant" => l.t("You can't send messages to this chat", "Não é possível enviar mensagens para esta conversa")
+        "pin_limit" => l.t("You can only pin up to 3 chats", "Você só pode fixar até 3 conversas")
+        "archive" => l.t("Couldn't archive the chat", "Não foi possível arquivar a conversa")
+        "pin" => l.t("Couldn't pin the chat", "Não foi possível fixar a conversa")
+        "unread" => l.t("Couldn't mark the chat as unread", "Não foi possível marcar como não lida")
+        "mute" => l.t("Couldn't mute the chat", "Não foi possível silenciar a conversa")
+        "favorite" => l.t("Couldn't change your favorites", "Não foi possível alterar as favoritas")
+        "clear" => l.t("Couldn't clear the chat", "Não foi possível limpar a conversa")
+        "delete_chat" => l.t("Couldn't delete the chat", "Não foi possível apagar a conversa")
+        "delete_for_me" => l.t("Couldn't delete on your other devices", "Não foi possível apagar nos outros aparelhos")
+        "revoke" => l.t("Couldn't delete for everyone", "Não foi possível apagar para todos")
+        "edit" => l.t("Couldn't edit the message", "Não foi possível editar a mensagem")
+        "react" => l.t("Couldn't react", "Não foi possível reagir")
+        "vote" => l.t("Couldn't vote", "Não foi possível votar")
+        "star" => l.t("Couldn't star the message", "Não foi possível favoritar a mensagem")
+        "forward" => l.t("Couldn't forward the message", "Não foi possível encaminhar a mensagem")
+        "forward_some" => l.t("Some messages can't be forwarded", "Algumas mensagens não podem ser encaminhadas")
+        "sticker_fav" => l.t("Couldn't change your favorite stickers", "Não foi possível alterar as figurinhas favoritas")
+        "sticker" => l.t("Couldn't send the sticker", "Não foi possível enviar a figurinha")
+        "logout" => l.t("Couldn't disconnect", "Não foi possível desconectar")
+        "set_name" => l.t("Couldn't change your name", "Não foi possível alterar o nome")
+        "set_about" => l.t("Couldn't change your about", "Não foi possível alterar o recado")
+        "set_photo" => l.t("Couldn't change your profile photo", "Não foi possível alterar a foto do perfil")
+        "connect" => l.t("Couldn't connect to WhatsApp", "Não foi possível conectar ao WhatsApp")
+        "pair" => l.t("Couldn't link the device", "Não foi possível conectar o aparelho")
+        "pair_phone" => l.t("Couldn't get a code for this number", "Não foi possível gerar um código para este número")
+        "pair_phone_number" => l.t("Enter the full phone number, with the country code", "Digite o número completo, com o código do país")
+        "photo" => l.t("Couldn't load the photo", "Não foi possível carregar a foto")
+        "fatal" => l.t("WhatsApp stopped", "O WhatsApp parou")
+        _ => ""
+    }
+}

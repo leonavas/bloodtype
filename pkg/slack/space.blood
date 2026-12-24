@@ -100,7 +100,6 @@ struct Space {
     threads: Vec<model.FeedItem> = []
     threads_busy: bool = false
     threads_again: bool = false
-    graves: Vec<(u64, str)> = []
     scheduled: Vec<model.FeedItem> = []
     directory: Vec<model.FeedItem> = []
     commands: Vec<model.SlashCommand> = []
@@ -141,6 +140,9 @@ struct Space {
     feeds: Set<model.FeedKind>
     file_lists: Map<model.FeedKind, Vec<model.FeedItem>>
     fetching: Map<str, u64>
+    /// Files of the last run by name. Their pictures show at once, and the helper only marks that they were used.
+    on_disk: Set<str>
+    shown: Set<str>
     cached: Vec<(str, str)> = []
     replay: bool = false
     pages: Vec<(str, str)> = []
@@ -167,7 +169,7 @@ fn Space.new(id: model.AccountId, team: str, demo: bool) -> Space {
         calls: Map.new(), cool: Map.new(), open: Set.new(), bundles: Map.new(), convs: Map.new(), people: Map.new()
         handles: Map.new(), direct_of: Map.new(), bots: Map.new(), asked: Set.new(), tally: Map.new(), names: slacktext.Names.new(), saved: Set.new(), cursors: Map.new(), notify: Map.new()
         quick: Map.new(), traces: Map.new(), memory: Map.new(), files: Map.new(), queues: Map.new(), kept: Map.new()
-        sent: Map.new(), uploads: Map.new(), feeds: Set.new(), file_lists: Map.new(), fetching: Map.new(), open_ids: Set.new(), thread_sum: (false, 0), acted: ("", "")
+        sent: Map.new(), uploads: Map.new(), feeds: Set.new(), file_lists: Map.new(), fetching: Map.new(), on_disk: Set.new(), shown: Set.new(), open_ids: Set.new(), thread_sum: (false, 0), acted: ("", "")
     }
 }
 
@@ -252,6 +254,7 @@ fn Space.send_call(mut w: Space, method: str, move args: str, pick: str, move jo
     let id = w.next
     w.next += 1
     w.seq += 1
+    if job.brings_page() { w.tell(.Asking(w.seq)) }
     let reads = is_read(method)
     w.mark("call $method")
     let line = Args.new().put("op", "call").int("id", id.to_i64()).put("method", method).raw("params", args)

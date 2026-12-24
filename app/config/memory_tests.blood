@@ -1,0 +1,15 @@
+namespace bloody.config
+
+test "a draft comes back as it was" {
+    let me = model.Span { text: "@Ana", atom: .Person("U1") }
+    let bold = model.Span { text: "now", marks: model.Marks { bits: model.BOLD }, link: "https://a.test" }
+    let text = model.Rich { paras: [model.Para { spans: [me, bold] }, model.Para { kind: .Code { lang: "go" }, indent: 1, quote: true, spans: [model.Span.plain("x")] }] }
+    let place = model.Place { chat: model.ChatKey.new(model.AccountId { n: 3 }, "C1"), root: "17.1" }
+    let m = Memory { drafts: [keep("slack/T1", place, text, "9")], last: [Last { account: "slack/T1", chat: "C1" }] }
+    let back = std.json.decode<Memory>(std.json.encode(m)) ?? Memory {}
+    assert back == m
+    assert back.drafts[0].text() == text
+    std.test.assert_eq("last", back.last_of("slack/T1"), "C1")
+    back.drop("slack/T1")
+    assert back.drafts.is_empty() && back.last.is_empty()
+}

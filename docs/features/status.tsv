@@ -1,30 +1,30 @@
 id	fatia	estado	nota
-W-001	F01-contas	todo	
-W-002	F01-contas	todo	
-W-003	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-004	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-005	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-006	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-007	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-008	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-009	F01-contas	todo	
-W-010	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-011	F01-contas	todo	
-W-012	F01-contas	todo	
-W-013	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-014	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-015	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-016	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-017	F01-contas	todo	
-W-018	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-001	F01-contas	done	
+W-002	F01-contas	done	
+W-003	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-004	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-005	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-006	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-007	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-008	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-009	F01-contas	done	
+W-010	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-011	F01-contas	done	
+W-012	F01-contas	done	
+W-013	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-014	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-015	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-016	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-017	F01-contas	done	
+W-018	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-019	F01-contas	todo	
-W-020	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-021	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-022	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-023	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-020	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-021	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-022	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-023	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-024	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-025	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-026	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-025	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-026	F01-contas	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-027	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-028	F00-base	done	
 W-029	F00-base	done	
@@ -346,70 +346,70 @@ W-344	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo
 W-345	F03-conversa	todo	
 W-346	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-347	F03-conversa	todo	
-W-348	F05-composer	todo	
-W-349	F05-composer	todo	
-W-350	F05-composer	todo	
-W-351	F05-composer	todo	
+W-348	F05-composer	done	
+W-349	F05-composer	done	
+W-350	F05-composer	done	
+W-351	F05-composer	done	
 W-352	F05-composer	todo	
-W-353	F05-composer	todo	
-W-354	F05-composer	todo	
-W-355	F05-composer	todo	
-W-356	F05-composer	todo	
-W-357	F05-composer	todo	
-W-358	F05-composer	todo	
-W-359	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-360	F05-composer	todo	
-W-361	F05-composer	todo	
-W-362	F05-composer	todo	
-W-363	F05-composer	todo	
-W-364	F05-composer	todo	
+W-353	F05-composer	done	
+W-354	F05-composer	done	
+W-355	F05-composer	done	
+W-356	F05-composer	done	
+W-357	F05-composer	done	
+W-358	F05-composer	done	
+W-359	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-360	F05-composer	done	
+W-361	F05-composer	done	
+W-362	F05-composer	done	
+W-363	F05-composer	done	
+W-364	F05-composer	done	
 W-365	F05-composer	todo	
-W-366	F05-composer	todo	
-W-367	F05-composer	todo	
-W-368	F05-composer	todo	
-W-369	F05-composer	todo	
-W-370	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-371	F05-composer	todo	
-W-372	F05-composer	todo	
-W-373	F05-composer	todo	
-W-374	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-375	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-376	F05-composer	todo	
-W-377	F05-composer	todo	
-W-378	F05-composer	todo	
-W-379	F05-composer	todo	
-W-380	F05-composer	todo	
-W-381	F05-composer	todo	
-W-382	F05-composer	todo	
-W-383	F05-composer	todo	
-W-384	F05-composer	todo	
-W-385	F05-composer	todo	
-W-386	F05-composer	todo	
-W-387	F05-composer	todo	
-W-388	F05-composer	todo	
-W-389	F05-composer	todo	
-W-390	F05-composer	todo	
-W-391	F05-composer	todo	
-W-392	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-393	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-394	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-395	F05-composer	todo	
-W-396	F05-composer	todo	
-W-397	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-398	F05-composer	todo	
-W-399	F05-composer	todo	
-W-400	F05-composer	todo	
-W-401	F05-composer	todo	
-W-402	F05-composer	todo	
-W-403	F05-composer	todo	
-W-404	F05-composer	todo	
-W-405	F05-composer	todo	
-W-406	F05-composer	todo	
-W-407	F05-composer	todo	
-W-408	F05-composer	todo	
+W-366	F05-composer	done	
+W-367	F05-composer	done	
+W-368	F05-composer	done	
+W-369	F05-composer	done	
+W-370	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-371	F05-composer	done	
+W-372	F05-composer	done	
+W-373	F05-composer	done	
+W-374	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-375	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-376	F05-composer	done	
+W-377	F05-composer	done	
+W-378	F05-composer	done	
+W-379	F05-composer	done	
+W-380	F05-composer	done	
+W-381	F05-composer	done	
+W-382	F05-composer	done	
+W-383	F05-composer	done	
+W-384	F05-composer	done	
+W-385	F05-composer	done	
+W-386	F05-composer	done	
+W-387	F05-composer	done	
+W-388	F05-composer	done	
+W-389	F05-composer	done	
+W-390	F05-composer	done	
+W-391	F05-composer	done	
+W-392	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-393	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-394	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-395	F05-composer	done	
+W-396	F05-composer	done	
+W-397	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-398	F05-composer	done	
+W-399	F05-composer	done	
+W-400	F05-composer	done	
+W-401	F05-composer	done	
+W-402	F05-composer	done	
+W-403	F05-composer	done	
+W-404	F05-composer	done	
+W-405	F05-composer	done	
+W-406	F05-composer	done	
+W-407	F05-composer	done	
+W-408	F05-composer	done	
 W-409	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-410	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-411	F05-composer	todo	
+W-410	F05-composer	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-411	F05-composer	done	
 W-412	F09-midia-arquivos	todo	
 W-413	F09-midia-arquivos	todo	
 W-414	F09-midia-arquivos	todo	
@@ -689,49 +689,49 @@ W-687	F00-base	done
 W-688	F00-base	done	
 W-689	F00-base	done	um pedido por endereco, todos os de um quadro juntos; sem espera de 60 ms
 W-690	F00-base	done	tempos proprios: 90 a 300 ms por molas de kit.Theme
-S-001	F01-contas	todo	
-S-002	F01-contas	todo	
-S-003	F01-contas	todo	
-S-004	F01-contas	todo	
-S-005	F01-contas	todo	
-S-006	F01-contas	todo	
-S-007	F01-contas	todo	
-S-008	F01-contas	todo	
-S-009	F01-contas	todo	
-S-010	F01-contas	todo	
-S-011	F01-contas	todo	
-S-012	F01-contas	todo	
-S-013	F01-contas	todo	
-S-014	F01-contas	todo	
-S-015	F01-contas	todo	
-S-016	F01-contas	todo	
-S-017	F01-contas	todo	
-S-018	F01-contas	todo	
-S-019	F01-contas	todo	
-S-020	F01-contas	todo	
-S-021	F01-contas	todo	
-S-022	F01-contas	todo	
-S-023	F01-contas	todo	
-S-024	F01-contas	todo	
-S-025	F01-contas	todo	
-S-026	F01-contas	todo	
-S-027	F01-contas	todo	
-S-028	F01-contas	todo	
-S-029	F01-contas	todo	
-S-030	F01-contas	todo	
-S-031	F01-contas	todo	
-S-032	F01-contas	todo	
-S-033	F01-contas	todo	
-S-034	F01-contas	todo	
-S-035	F01-contas	todo	
-S-036	F01-contas	todo	
-S-037	F01-contas	todo	
-S-038	F01-contas	todo	
+S-001	F01-contas	done	
+S-002	F01-contas	done	
+S-003	F01-contas	done	
+S-004	F01-contas	done	
+S-005	F01-contas	done	
+S-006	F01-contas	done	
+S-007	F01-contas	done	
+S-008	F01-contas	done	
+S-009	F01-contas	done	
+S-010	F01-contas	done	
+S-011	F01-contas	done	
+S-012	F01-contas	done	
+S-013	F01-contas	done	
+S-014	F01-contas	done	
+S-015	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-016	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-017	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-018	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-019	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-020	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-021	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-022	F01-contas	done	código em helpers/slack/Login.qml, só visto com a janela falsa; conferir com conta real
+S-023	F01-contas	done	
+S-024	F01-contas	done	
+S-025	F01-contas	done	
+S-026	F01-contas	done	
+S-027	F01-contas	done	
+S-028	F01-contas	done	
+S-029	F01-contas	done	
+S-030	F01-contas	done	
+S-031	F01-contas	done	
+S-032	F01-contas	done	
+S-033	F01-contas	done	
+S-034	F01-contas	done	
+S-035	F01-contas	done	
+S-036	F01-contas	done	
+S-037	F01-contas	done	
+S-038	F01-contas	done	
 S-039	F01-contas	todo	
 S-040	F01-contas	todo	
 S-041	F01-contas	todo	
-S-042	F01-contas	todo	
-S-043	F01-contas	todo	
+S-042	F01-contas	done	
+S-043	F01-contas	done	
 S-044	F12-sistema	todo	
 S-045	F12-sistema	todo	
 S-046	F12-sistema	todo	
@@ -766,7 +766,7 @@ S-074	F00-base	done
 S-075	F00-base	done	
 S-076	F00-base	done	
 S-077	F00-base	done	
-S-078	F00-base	todo	
+S-078	F00-base	done	
 S-079	F00-base	done	
 S-080	F00-base	done	
 S-081	F00-base	done	
@@ -1146,93 +1146,93 @@ S-454	F06-threads-views	todo
 S-455	F06-threads-views	todo	
 S-456	F06-threads-views	todo	
 S-457	F06-threads-views	todo	
-S-458	F05-composer	todo	
-S-459	F05-composer	todo	
-S-460	F05-composer	todo	
-S-461	F05-composer	todo	
-S-462	F05-composer	todo	
-S-463	F05-composer	todo	
-S-464	F05-composer	todo	
-S-465	F05-composer	todo	
-S-466	F05-composer	todo	
-S-467	F05-composer	todo	
-S-468	F05-composer	todo	
-S-469	F05-composer	todo	
-S-470	F05-composer	todo	
-S-471	F05-composer	todo	
-S-472	F05-composer	todo	
-S-473	F05-composer	todo	
-S-474	F05-composer	todo	
-S-475	F05-composer	todo	
-S-476	F05-composer	todo	
-S-477	F05-composer	todo	
-S-478	F05-composer	todo	
-S-479	F05-composer	todo	
-S-480	F05-composer	todo	
-S-481	F05-composer	todo	
-S-482	F05-composer	todo	
-S-483	F05-composer	todo	
-S-484	F05-composer	todo	
-S-485	F05-composer	todo	
-S-486	F05-composer	todo	
-S-487	F05-composer	todo	
-S-488	F05-composer	todo	
-S-489	F05-composer	todo	
-S-490	F05-composer	todo	
-S-491	F05-composer	todo	
-S-492	F05-composer	todo	
-S-493	F05-composer	todo	
-S-494	F05-composer	todo	
-S-495	F05-composer	todo	
-S-496	F05-composer	todo	
-S-497	F05-composer	todo	
-S-498	F05-composer	todo	
-S-499	F05-composer	todo	
-S-500	F05-composer	todo	
-S-501	F05-composer	todo	
-S-502	F05-composer	todo	
-S-503	F05-composer	todo	
-S-504	F05-composer	todo	
-S-505	F05-composer	todo	
-S-506	F05-composer	todo	
-S-507	F05-composer	todo	
-S-508	F05-composer	todo	
+S-458	F05-composer	done	
+S-459	F05-composer	done	
+S-460	F05-composer	done	
+S-461	F05-composer	done	
+S-462	F05-composer	done	
+S-463	F05-composer	done	
+S-464	F05-composer	done	
+S-465	F05-composer	done	
+S-466	F05-composer	done	
+S-467	F05-composer	done	
+S-468	F05-composer	done	
+S-469	F05-composer	done	
+S-470	F05-composer	done	
+S-471	F05-composer	done	
+S-472	F05-composer	done	
+S-473	F05-composer	done	
+S-474	F05-composer	done	
+S-475	F05-composer	done	
+S-476	F05-composer	done	
+S-477	F05-composer	done	
+S-478	F05-composer	done	
+S-479	F05-composer	done	
+S-480	F05-composer	done	
+S-481	F05-composer	done	
+S-482	F05-composer	done	
+S-483	F05-composer	done	
+S-484	F05-composer	done	
+S-485	F05-composer	done	
+S-486	F05-composer	done	
+S-487	F05-composer	done	
+S-488	F05-composer	done	
+S-489	F05-composer	done	
+S-490	F05-composer	done	
+S-491	F05-composer	done	
+S-492	F05-composer	done	
+S-493	F05-composer	done	
+S-494	F05-composer	done	
+S-495	F05-composer	done	
+S-496	F05-composer	done	
+S-497	F05-composer	done	
+S-498	F05-composer	done	
+S-499	F05-composer	done	
+S-500	F05-composer	done	
+S-501	F05-composer	done	
+S-502	F05-composer	done	
+S-503	F05-composer	done	
+S-504	F05-composer	done	
+S-505	F05-composer	done	
+S-506	F05-composer	done	
+S-507	F05-composer	done	
+S-508	F05-composer	done	
 S-509	F05-composer	todo	
-S-510	F05-composer	todo	
-S-511	F05-composer	todo	
-S-512	F05-composer	todo	
-S-513	F05-composer	todo	
-S-514	F05-composer	todo	
-S-515	F05-composer	todo	
-S-516	F05-composer	todo	
-S-517	F05-composer	todo	
-S-518	F05-composer	todo	
-S-519	F05-composer	todo	
-S-520	F05-composer	todo	
+S-510	F05-composer	done	
+S-511	F05-composer	done	
+S-512	F05-composer	done	
+S-513	F05-composer	done	
+S-514	F05-composer	done	
+S-515	F05-composer	done	
+S-516	F05-composer	done	
+S-517	F05-composer	done	
+S-518	F05-composer	done	
+S-519	F05-composer	done	
+S-520	F05-composer	done	
 S-521	F05-composer	todo	
 S-522	F05-composer	todo	
-S-523	F05-composer	todo	
-S-524	F05-composer	todo	
-S-525	F05-composer	todo	
-S-526	F05-composer	todo	
-S-527	F05-composer	todo	
-S-528	F05-composer	todo	
-S-529	F05-composer	todo	
-S-530	F05-composer	todo	
-S-531	F05-composer	todo	
-S-532	F05-composer	todo	
-S-533	F05-composer	todo	
-S-534	F05-composer	todo	
-S-535	F05-composer	todo	
-S-536	F05-composer	todo	
-S-537	F05-composer	todo	
-S-538	F05-composer	todo	
-S-539	F05-composer	todo	
-S-540	F05-composer	todo	
-S-541	F05-composer	todo	
-S-542	F05-composer	todo	
-S-543	F05-composer	todo	
-S-544	F05-composer	todo	
+S-523	F05-composer	done	
+S-524	F05-composer	done	
+S-525	F05-composer	done	
+S-526	F05-composer	done	
+S-527	F05-composer	done	
+S-528	F05-composer	done	
+S-529	F05-composer	done	
+S-530	F05-composer	done	
+S-531	F05-composer	done	
+S-532	F05-composer	done	
+S-533	F05-composer	done	
+S-534	F05-composer	done	
+S-535	F05-composer	done	
+S-536	F05-composer	done	
+S-537	F05-composer	done	
+S-538	F05-composer	done	
+S-539	F05-composer	done	
+S-540	F05-composer	done	
+S-541	F05-composer	done	
+S-542	F05-composer	done	
+S-543	F05-composer	done	
+S-544	F05-composer	done	
 S-545	F05-composer	todo	
 S-546	F07-ctrlk	done	
 S-547	F07-ctrlk	done	
@@ -1245,7 +1245,7 @@ S-553	F07-ctrlk	done
 S-554	F07-ctrlk	done	
 S-555	F07-ctrlk	done	
 S-556	F07-ctrlk	done	
-S-557	F07-ctrlk	todo	
+S-557	F07-ctrlk	done	
 S-558	F07-ctrlk	done	
 S-559	F07-ctrlk	done	
 S-560	F07-ctrlk	done	
@@ -1786,14 +1786,14 @@ S-1094	F00-base	done
 S-1095	F00-base	done	tooltip sem seta; foto cinza em conta desativada
 S-1096	F00-base	done	
 S-1097	F00-base	done	
-S-1098	F01-contas	todo	
+S-1098	F01-contas	done	
 S-1099	F01-contas	todo	
 S-1100	F01-contas	todo	
 S-1101	F01-contas	todo	
-S-1102	F01-contas	todo	
+S-1102	F01-contas	done	
 S-1103	F01-contas	todo	
-S-1104	F01-contas	todo	
-S-1105	F01-contas	todo	
+S-1104	F01-contas	done	
+S-1105	F01-contas	done	
 S-1106	F01-contas	todo	
 S-1107	F01-contas	todo	
 S-1108	F15-lacunas	todo	
@@ -1801,9 +1801,9 @@ S-1109	F15-lacunas	todo
 S-1110	F15-lacunas	todo	
 S-1111	F15-lacunas	todo	
 S-1112	F15-lacunas	todo	
-U-001	F01-contas	todo	
-U-002	F01-contas	todo	
-U-003	F01-contas	todo	
+U-001	F01-contas	done	
+U-002	F01-contas	done	
+U-003	F01-contas	done	
 U-004	F01-contas	todo	
 U-005	F02-inbox	todo	
 U-006	F02-inbox	todo	
