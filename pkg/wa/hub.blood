@@ -2,7 +2,6 @@
 namespace wa
 
 const MS: u64 = 1000000
-const LINE_MAX: u64 = 33554432
 
 /// Folders as in ARCHITECTURE.md. With `demo`, `helpers/demo/whatsapp.py` takes the place of the
 /// bridge and nothing is written outside `data` and `cache`. `empty`: a demo without saved accounts.
@@ -213,7 +212,6 @@ pub fn Hub.ready(mut h: Hub, fd: i32, now: i64, mono: u64) needs { native.Sys, s
         for c in mut h.accts[k].child { if c.fd == fd { mine = true; lines = c.lines() } }
         if !mine { continue }
         for line in lines {
-            if line.len() > LINE_MAX { continue }
             if line.starts_with("{\"t\":\"locked\"") {
                 h.accts[k].busy = true
                 h.accts[k].link.set_conn(.Failed { code: "locked" })
