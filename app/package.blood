@@ -12,6 +12,7 @@ Package {
         Dep { name: "rich" }
         Dep { name: "slacktext" }
         Dep { name: "feed" }
+        Dep { name: "film", allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "svg", source: .Blood, caps: [] }
         Dep { name: "native", allow_ffi: true }

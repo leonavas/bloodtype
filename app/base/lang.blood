@@ -53,6 +53,9 @@ const DAY_EN: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"
 const DAY_PT: [str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
 const DAY3_PT: [str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
 
+/// "January 2027".
+pub fn month_words(d: Civil, l: Lang) -> str { if l == .Pt { "${MONTH_PT[d.month - 1]} de ${d.year}" } else { "${MONTH_EN[d.month - 1]} ${d.year}" } }
+
 /// The moment that every date is read against.
 @derive(Copy) pub struct Now { pub s: i64 = 0, pub zone: i64 = 0, pub clock24: bool = true, pub l: Lang = .En }
 

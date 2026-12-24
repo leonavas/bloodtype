@@ -1,0 +1,231 @@
+/// Controls that Slack apps put in messages: what they look like, and what the user's answer sends.
+namespace bloody.content
+
+fn slot_of(c: model.Control) -> str { "${c.block}/${c.action}" }
+fn holds(k: model.ControlKind) -> bool { !(k is .Button | .Workflow | .Overflow | .Legacy) }
+
+/// Every control of a message that holds an answer.
+fn asked(body: Vec<model.Block>, mut out: Vec<model.Control>) {
+    for b in body {
+        match b {
+            .Actions(cs) => for x in cs { if holds(x.kind) { out.push(x.clone()) } }
+            .Section(x) => for y in x.control { if holds(y.kind) { out.push(y.clone()) } }
+            .Input(x) => if holds(x.control.kind) { out.push(x.control.clone()) }
+            .Attachment(x) => asked(x.body, mut out)
+            _ => {}
+        }
+    }
+}
+
+fn whole_number(s: str) -> i64 { std.num.parse_i64(s) ?? -1 }
+/// Days since 1970 of "2027-01-15".
+fn day_number(day: str) -> Option<i64> {
+    let p = day.split("-")
+    if p.len() != 3 { return .None }
+    let y = whole_number(p[0])
+    let m = whole_number(p[1])
+    let d = whole_number(p[2])
+    if m < 1 || m > 12 || d < 1 || d > 31 || y < 1 || y > 9999 { return .None }
+    .Some(number_of(y, m, d))
+}
+fn number_of(year: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { year - 1 } else { year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+fn day_text(number: i64) -> str { let d = bloody.base.civil(number * 86400, 0); let y = "${d.year}"; while y.len() < 4 { y = "0$y" }; "$y-${two(d.month)}-${two(d.day)}" }
+/// "Today", "Tomorrow", "January 15, 2027".
+fn day_words(day: str, c: bloody.base.Ctx) -> str { if day_number(day) is .Some(n) { c.now.day(n * 86400 + 43200 - c.now.zone) } else { day.clone() } }
+/// Minutes of the day in "09:30", also as a person types it.
+fn minutes_of(s: str) -> Option<u64> {
+    let x = std.text.lower(s.trim())
+    let late = x.ends_with("pm")
+    let early = x.ends_with("am")
+    if late || early { x = x[0..x.len() - 2].trim().clone() }
+    let p = x.replace("h", ":").split(":")
+    if p.is_empty() || p.len() > 2 { return .None }
+    let h = whole_number(p[0])
+    let m: i64 = if p.len() == 2 && !p[1].is_empty() { whole_number(p[1]) } else { 0 }
+    if late && h < 12 { h += 12 }
+    if early && h == 12 { h = 0 }
+    if h < 0 || h > 23 || m < 0 || m > 59 { return .None }
+    .Some((h * 60 + m).to_u64())
+}
+fn hour_text(minutes: u64) -> str { "${two(minutes / 60)}:${two(minutes % 60)}" }
+fn hour_words(minutes: u64, c: bloody.base.Ctx) -> str { c.now.clock(minutes.to_i64() * 60 - c.now.zone) }
+
+/// The answer as words: names of people and chats, a date, the text of a choice.
+fn pick_words(x: model.Control, p: model.Pick, a: model.AccountId, st: store.Store, c: bloody.base.Ctx) -> str {
+    match p {
+        .None => ""
+        .One(id) => if id.is_empty() { "" } else { named(x, id, a, st) }
+        .Many(ids) => std.text.join([named(x, id, a, st) for id in ids], ", ")
+        .Text(s) => s.clone()
+        .Date(d) => if d.is_empty() { "" } else { day_words(d, c) }
+        .Time(h) => if minutes_of(h) is .Some(m) { hour_words(m, c) } else { h.clone() }
+        .At(at) => if at == 0 { "" } else { c.now.at(at / model.SECOND) }
+    }
+}
+fn from_of(k: model.ControlKind) -> model.PickFrom { match k { .Select(f) | .MultiSelect(f) => f, _ => .Choices } }
+fn named(x: model.Control, id: str, a: model.AccountId, st: store.Store) -> str {
+    match from_of(x.kind) {
+        .People => "@${st.person_name(a, id, id)}"
+        .Chats | .Channels => if st.find_chat(model.ChatKey.new(a, id)) is .Some(i) { bloody.base.title(st, i) } else { id.clone() }
+        _ => { for o in x.choices { if o.value == id { return o.text.clone() } }; id.clone() }
+    }
+}
+
+fn hint_of(x: model.Control, l: bloody.base.Lang) -> str {
+    if !x.hint.is_empty() { return x.hint.clone() }
+    match x.kind {
+        .Date => l.t("Pick a date", "Escolha uma data"), .Time => l.t("Pick a time", "Escolha um horário"), .DateTime => l.t("Pick a date and time", "Escolha data e hora")
+        .Select(_) | .MultiSelect(_) => l.t("Select", "Selecionar")
+        .Field(k) => match k { .Email => l.t("name@example.com", "nome@exemplo.com"), .Url => "https://", .Number => "0", .Rich => l.t("Write in Slack", "Escrever no Slack"), .File => l.t("Attach files in Slack", "Anexar arquivos no Slack"), .Text => "" }
+        _ => ""
+    }
+}
+
+fn is_wide(k: model.ControlKind) -> bool { k is .Checks | .Radios | .Field(_) }
+fn button_words(x: model.Control) -> str { if x.emoji is .Some(g) { if !g.glyph.is_empty() && !x.text.contains(g.glyph) { return "${g.glyph} ${x.text}" } }; x.text.clone() }
+fn control_icon(k: model.ControlKind) -> Option<kit.Icon> {
+    match k { .Date | .DateTime => .Some(.CalendarBlank), .Time => .Some(.Clock), .Select(f) | .MultiSelect(f) => match f { .People => .Some(.User), .Chats => .Some(.ChatCircle), .Channels => .Some(.Hash), .Outside => .Some(.ArrowSquareOut), _ => .None }, _ => .None }
+}
+fn control_w<M>(mut v: ui.View<M>, x: model.Control, most: f32, e: Env, st: store.Store, c: bloody.base.Ctx) -> f32 {
+    match x.kind {
+        .Button | .Workflow | .Legacy => std.num.min(v.measure_text(button_words(x), kit.font(.Body, .Semi)) + 29.0 + (if x.url.is_empty() { 0.0 } else { 18.0 }), most)
+        .Overflow => 34.0
+        .Checks | .Radios | .Field(_) => std.num.min(most, 480.0)
+        _ => {
+            let words = pick_words(x, st.pick(e.msg, x), e.account, st, c)
+            std.num.min(std.num.clamp(v.measure_text(if words.is_empty() { hint_of(x, c.l) } else { words }, kit.font(.Body)) + 50.0 + (if control_icon(x.kind).is_some() { 25.0 } else { 0.0 }), 120.0, 300.0), most)
+        }
+    }
+}
+
+/// Controls side by side, with a new line when they do not fit.
+fn controls(mut v: ui.View<Msg>, key: str, cs: Vec<model.Control>, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let rows: Vec<Vec<(u64, f32)>> = []
+    let x: f32 = w + 1.0
+    for i in 0..cs.len() {
+        let z = control_w(mut v, cs[i], w, e, st, c)
+        if x + z > w || is_wide(cs[i].kind) { rows.push([]); x = 0.0 }
+        let k = rows.len() - 1
+        rows[k].push((i, z))
+        x += z + 8.0
+        if is_wide(cs[i].kind) { x = w + 1.0 }
+    }
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        for r in 0..rows.len() { v.row_ix(r, ui.Box { gap: 8.0, align: .Center }) { mut v => for q in rows[r] { v.col_at("c", q.0, ui.Box { w: .Fixed(q.1) }) { mut v => control(mut v, cs[q.0], q.1, e, s, st, c) } } } }
+    }
+}
+
+fn control(mut v: ui.View<Msg>, x: model.Control, w: f32, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
+    let t = c.t
+    let l = c.l
+    let pick = st.pick(e.msg, x)
+    let elsewhere = x.outside || from_of(x.kind) == .Outside || x.kind is .Field(.Rich) | .Field(.File)
+    if elsewhere {
+        kit.select(mut v, t, "s", pick_words(x, pick, e.account, st, c), kit.Field { placeholder: hint_of(x, l), icon: .Some(match x.kind { .Field(.File) => .Paperclip, .Field(_) => .PencilSimple, _ => .ArrowSquareOut }) }) { _ => .Browser }
+        kit.tip(mut v, l.t("Open the message in Slack", "Abrir a mensagem no Slack"), .Above)
+        return
+    }
+    match x.kind {
+        .Button | .Workflow | .Legacy => kit.button(mut v, t, "b", button_words(x), kit.Btn { kind: match x.tone { .Primary => .Primary, .Danger => .Danger, _ => .Plain }, trail: if x.url.is_empty() { .None } else { .Some(.ArrowSquareOut) }, tip: x.url.clone(), wide: true }, .Press(x.clone(), ui.Rect.zero()))
+        .Overflow => kit.icon_button_at(mut v, t, "b", .DotsThree, kit.IconBtn { size: 34.0, tip: l.t("More options", "Mais opções"), side: .Above }) { at => .Press(x.clone(), at) }
+        .Checks => {
+            let on: Vec<str> = if pick is .Many(xs) { xs.clone() } else { [] }
+            v.col("m", ui.Box { gap: 2.0 }) { mut v => for i in 0..x.choices.len() { let o = x.choices[i]; mark_row(mut v, t, i, o, on.contains(o.value), true, .Choose(x.clone(), o.value.clone())) } }
+        }
+        .Radios => v.col("m", ui.Box { gap: 2.0 }) { mut v => for i in 0..x.choices.len() { let o = x.choices[i]; mark_row(mut v, t, i, o, pick is .One(p) && p == o.value, false, .Choose(x.clone(), o.value.clone())) } }
+        .Field(k) => {
+            let id = "${e.msg}/${slot_of(x)}"
+            let f = if s.fields.lookup(id) is .Some(f) { f } else { ui.TextField { value: if pick is .Text(z) { z.clone() } else { "" } } }
+            kit.field(mut v, t, "f", f, kit.Field { placeholder: hint_of(x, l), error: wrong(k, f.value, l) }, .None, { move ch => .Field(x.clone(), move ch) }, .Some(.Enter(x.clone())))
+            if x.max_len > 0 && f.value.len() * 5 >= x.max_len.to_u64() * 4 { kit.text(mut v, t, "n", "${f.value.len()} / ${x.max_len}", kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+        }
+        _ => kit.select(mut v, t, "s", pick_words(x, pick, e.account, st, c), kit.Field { placeholder: hint_of(x, l), icon: control_icon(x.kind) }) { at => .Press(x.clone(), at) }
+    }
+    let _ = w
+}
+
+fn wrong(k: model.FieldKind, s: str, l: bloody.base.Lang) -> str {
+    if s.is_empty() { return "" }
+    match k {
+        .Email => if !s.contains("@") || s.ends_with("@") || s.starts_with("@") { l.t("Write a complete e-mail address.", "Escreva um e-mail completo.") } else { "" }
+        .Url => if !s.contains(".") && !s.contains("://") { l.t("Write a complete link.", "Escreva um link completo.") } else { "" }
+        .Number => { let bad = false; for b in std.bytes.of_str(s) { if !((b >= 48 && b <= 57) || b == 45 || b == 46 || b == 44) { bad = true } }; if bad { l.t("Write only a number.", "Escreva só um número.") } else { "" } }
+        _ => ""
+    }
+}
+
+fn mark_row(mut v: ui.View<Msg>, t: kit.Theme, i: u64, o: model.Choice, on: bool, square: bool, move msg: Msg) {
+    v.row_ix(i, ui.Box { gap: 9.0, pad: ui.Insets.xy(6.0, 5.0), style: v.style(ui.Style { radius: t.rad(7.0), hover_bg: .Some(t.hover), caret_ink: .Some(t.accent) }) }) { mut v =>
+        v.describe(if on { ui.CHECKED } else { 0 }, o.text)
+        mark(mut v, t, on, square)
+        v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            kit.para(mut v, t, "s", o.text)
+            if !o.about.is_empty() { kit.para(mut v, t, "a", o.about, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        }
+    }
+    v.on_click(move msg)
+    kit.hand(mut v)
+}
+
+/// Keeps an answer and sends it, after the app's question when it has one.
+fn answer(slot: u64, x: model.Control, pick: model.Pick, st: store.Store, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) {
+    let k = st.message(slot).key.clone()
+    let asks: Vec<bloody.base.Ask> = []
+    if holds(x.kind) { asks.push(.Pick { slot, control: x.clone(), pick: pick.clone() }) }
+    if x.sends || !holds(x.kind) {
+        let all: Vec<model.Control> = []
+        asked(st.message(slot).body, mut all)
+        let state: Vec<model.PickState> = []
+        for q in all {
+            let same = q.block == x.block && q.action == x.action
+            let p = if same { pick.clone() } else { st.pick(slot, q) }
+            if same || p != q.initial { state.push(model.PickState { block: q.block.clone(), action: q.action.clone(), pick: move p }) }
+        }
+        asks.push(.Do { account: k.chat.account, command: .Act { msg: k.clone(), control: x.clone(), pick: pick.clone(), state } })
+    }
+    if x.confirm is .Some(q) {
+        out.push(.Dialog(.Confirm { title: if q.title.is_empty() { l.t("Are you sure?", "Tem certeza?") } else { q.title.clone() }, text: q.text.clone(), yes: if q.yes.is_empty() { "OK" } else { q.yes.clone() }, danger: q.danger || x.tone == .Danger, msg: .None, asks }))
+    } else { out.append_move(move asks) }
+}
+
+fn press(mut s: State, slot: u64, x: model.Control, at: ui.Rect, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match x.kind {
+        .Button | .Workflow | .Legacy => {
+            if !x.url.is_empty() { out.push(.Link(x.url.clone())); return }
+            if slacktext.install_request(x) is .Some(q) { s.look_at(slot, q, st, mut out); return }
+            answer(slot, x, .None, st, c.l, mut out)
+        }
+        .Overflow => {
+            let items: Vec<kit.Item<Pop>> = []
+            for o in x.choices { let i = kit.item(o.text, Pop.Choice(x.clone(), o.clone())); items.push(if o.url.is_empty() { move i } else { i.with_icon(.ArrowSquareOut) }) }
+            s.menu_slot = slot
+            s.menu.show(at, move items)
+        }
+        _ => { s.picker = .Some(Picker.of(slot, x, at, st, c)); out.push(.Focus(PICK_TAG)) }
+    }
+}
+
+fn choose(slot: u64, x: model.Control, value: str, st: store.Store, l: bloody.base.Lang, mut out: Vec<bloody.base.Ask>) {
+    if x.kind is .Checks {
+        let on: Vec<str> = if st.pick(slot, x) is .Many(xs) { xs.clone() } else { [] }
+        let next: Vec<str> = [o.value.clone() for o in x.choices if (o.value == value) != on.contains(o.value)]
+        answer(slot, x, .Many(move next), st, l, mut out)
+    } else { answer(slot, x, .One(value.clone()), st, l, mut out) }
+}
+
+fn typed(mut s: State, slot: u64, x: model.Control, move ch: ui.FieldChange, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let id = "$slot/${slot_of(x)}"
+    let f = s.fields.lookup(id) ?? ui.TextField { value: if st.pick(slot, x) is .Text(z) { z.clone() } else { "" } }
+    let was = f.clone()
+    let _ = f.apply_change(ch)
+    if x.max_len > 0 && f.value.len() > x.max_len.to_u64() && f.value.len() > was.value.len() { f = was.clone() }
+    if f.value != was.value { out.push(.Pick { slot, control: x.clone(), pick: .Text(f.value.clone()) }) }
+    s.fields.insert(id, move f)
+    touch(mut s, slot)
+}

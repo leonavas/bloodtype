@@ -284,7 +284,7 @@ fn spread(p: Piece, l: rich.Layout, para: u32, w: f32, e: Env, c: bloody.base.Ct
         for f in l.frags { if p.back[f.span.to_u64()] is .Some(bg) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: f.line.to_f32() * p.line + 1.0, w: f.w, h: p.line - 2.0 }, fill: bg, radius: t.rad(4.0) }) } }
         rich.paint(mut v, p.spans, l, e.reach.of(para), t.accent.with_alpha(0.35))
         rich.pictures(mut v, p.spans, l)
-        for k in p.smiles { k.mark(mut v) }
+        for k in p.smiles { k.mark(mut v, e.msg) }
         for k in 0..l.frags.len() {
             let f = l.frags[k]
             let s: view rich.Span = p.spans[f.span.to_u64()]
