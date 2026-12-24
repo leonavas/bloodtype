@@ -173,7 +173,7 @@ fn document(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: bloo
     let title = if !f.title.is_empty() { f.title.clone() } else if f.name.is_empty() { l.t("File", "Arquivo") } else { f.name.clone() }
     let bg = if e.lines { t.well } else { ui.Color.mix_srgb(e.ground, t.ink, 0.07) }
     v.col("doc", ui.Box { w: .Fixed(w), style: v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.05)), border: if e.lines { .Some(t.line) } else { .None }, border_w: if e.lines { 1.0 } else { 0.0 }, radius: t.rad(10.0), clip_children: true, caret_ink: .Some(t.accent) }) }) { mut v =>
-        if f.thumb.is_some() && !e.lines { v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(130.0), style: v.style(ui.Style { clip_children: true }) }) { mut v => let _ = picture_in(mut v, st, c, a, f.thumb, .None, ui.Size { w, h: std.f32.round(w * 1.3) }, false) } }
+        if f.thumb.is_some() && !e.lines { let h = std.f32.round(w * (if f.w > 0 && f.h > 0 { f.h.to_f32() / f.w.to_f32() } else { 1.3 })); v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(std.num.min(h, 130.0)), style: v.style(ui.Style { clip_children: true }) }) { mut v => let _ = picture_in(mut v, st, c, a, f.thumb, .None, ui.Size { w, h }, false) } }
         v.stack("r", ui.Box { h: .Fixed(58.0) }) { mut v =>
             v.row("row", ui.Box { h: .Fixed(58.0), gap: 11.0, align: .Center, pad: ui.Insets { left: 11.0, right: 12.0 } }) { mut v =>
                 type_icon(mut v, t, "t", f, 36.0)
