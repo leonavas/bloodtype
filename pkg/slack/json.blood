@@ -1,0 +1,115 @@
+/// Slack for the app: `Hub` runs one transport process for each workspace, turns `model.Request` into calls
+/// and what comes back into `model.Envelope`. See `hub.blood` for what the app uses.
+namespace slack
+
+
+fn txt(n: std.json.DocNode, key: str) -> str {
+    let .Some(x) = n.get(key) else { return "" }
+    x.as_str() ?? ""
+}
+
+/// Text of at most `max` bytes, cut between characters.
+fn txt_max(n: std.json.DocNode, key: str, max: u64) -> str { clip(txt(n, key), max) }
+
+fn clip(move s: str, max: u64) -> str {
+    if s.len() <= max { return move s }
+    s[0..s.floor_char_boundary(max)].clone()
+}
+
+fn flag(n: std.json.DocNode, key: str) -> bool {
+    let .Some(x) = n.get(key) else { return false }
+    x.as_bool() ?? false
+}
+
+fn num(n: std.json.DocNode, key: str) -> i64 {
+    let .Some(x) = n.get(key) else { return 0 }
+    whole(x)
+}
+
+/// Slack writes numbers as numbers, as text and with decimals.
+fn whole(x: std.json.DocNode) -> i64 {
+    if x.as_i64() is .Some(i) { return std.num.clamp(i, -4000000000000000, 4000000000000000) }
+    if x.as_f64() is .Some(f) { return std.num.clamp(f, -4.0e15, 4.0e15).to_i64() }
+    if x.as_str() is .Some(s) { return std.num.parse_i64(s) ?? 0 }
+    0
+}
+
+fn count(n: std.json.DocNode, key: str) -> u32 { std.num.clamp(num(n, key), 0, 4000000000).to_u32() }
+
+/// Ids of a list, at most `max`.
+fn ids_of(n: std.json.DocNode, key: str, max: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(a) = n.get(key) else { return move out }
+    let it = a.elems()
+    while it.next(a) is .Some(x) {
+        if out.len() >= max { break }
+        if x.as_str() is .Some(s) { if !s.is_empty() && s.len() < 128 { out.push(move s) } }
+    }
+    move out
+}
+
+fn next_cursor(b: std.json.DocNode) -> str {
+    let .Some(m) = b.get("response_metadata") else { return "" }
+    txt(m, "next_cursor")
+}
+
+/// Builds one JSON object, in the order written.
+struct Args { out: std.bytes.Bytes }
+
+fn Args.new() -> Args { Args { out: std.bytes.Bytes.new() } }
+fn Args.key(mut a: Args, k: str) {
+    a.out.push_byte(if a.out.is_empty() { 123 } else { 44 })
+    std.json.push_str(mut a.out, k)
+    a.out.push_byte(58)
+}
+fn Args.put(move a: Args, k: str, v: str) -> Args { a.key(k); std.json.push_str(mut a.out, v); a }
+/// Left out when empty.
+fn Args.opt(move a: Args, k: str, v: str) -> Args { if v.is_empty() { a } else { Args.put(move a, k, v) } }
+fn Args.int(move a: Args, k: str, v: i64) -> Args { a.key(k); a.out.push_i64(v); a }
+fn Args.yes(move a: Args, k: str, v: bool) -> Args { a.key(k); a.out.push_str(if v { "true" } else { "false" }); a }
+/// `v` is JSON already.
+fn Args.raw(move a: Args, k: str, v: str) -> Args { a.key(k); a.out.push_str(v); a }
+fn Args.done(move a: Args) -> str {
+    if a.out.is_empty() { return "{}" }
+    a.out.push_byte(125)
+    a.out.to_str() ?? "{}"
+}
+
+fn quote(s: str) -> str { let b = std.bytes.Bytes.new(); std.json.push_str(mut b, s); b.to_str() ?? "\"\"" }
+
+fn json_list(items: Vec<str>) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(91)
+    for i in 0..items.len() { if i > 0 { b.push_byte(44) }; std.json.push_str(mut b, items[i]) }
+    b.push_byte(93)
+    b.to_str() ?? "[]"
+}
+
+/// Slack's "seconds.micros" as microseconds. The text stays the identity of a message.
+fn at_of(ts: str) -> i64 {
+    let dot = ts.find(".") ?? ts.len()
+    if dot == 0 || dot > 12 { return 0 }
+    let secs = std.num.parse_i64(ts[0..dot]) ?? 0
+    if dot + 1 >= ts.len() { return secs * model.SECOND }
+    let frac = ts[dot + 1..ts.len()].clone()
+    while frac.len() < 6 { frac.push("0") }
+    secs * model.SECOND + (std.num.parse_i64(frac[0..std.num.min(frac.len(), 6)]) ?? 0)
+}
+
+fn ts_of(at: i64) -> str {
+    let u = std.num.max(at, 0)
+    let frac = "${u % model.SECOND}"
+    let out = "${u / model.SECOND}."
+    for _ in frac.len()..6 { out.push("0") }
+    out.push(frac)
+    out
+}
+
+/// Seconds, or milliseconds as some lists have them, to microseconds.
+fn moment(n: i64) -> i64 {
+    if n <= 0 { return 0 }
+    if n > 100000000000 { n * 1000 } else { n * model.SECOND }
+}
+
+/// Splits on commas, without empty parts.
+fn csv(s: str) -> Vec<str> { [x.clone() for x in s.split(",") if !x.is_empty()] }

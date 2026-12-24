@@ -1,0 +1,13 @@
+Package {
+    name: "slack"
+    caps: [.Env, .Fs, .Clock]
+    deps: [
+        Dep { name: "model" }
+        Dep { name: "slacktext" }
+        Dep { name: "native", allow_ffi: true }
+    ]
+    batches: [
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/slack/*_tests.blood"] }
+        Batch { name: "source", include: ["pkg/slack/*.blood"] }
+    ]
+}

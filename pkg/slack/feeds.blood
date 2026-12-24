@@ -1,0 +1,483 @@
+namespace slack
+
+/// Ends the commands that wait for a list. Without news the list keeps what it had.
+fn Space.feed_end(mut w: Space, kind: model.FeedKind, fault: Option<Fault>) {
+    let mine = [x.1 for x in w.waits if x.0 == kind]
+    w.waits.retain { x => x.0 != kind }
+    for r in mine { w.finish(r, fault) }
+}
+
+fn Space.feed(mut w: Space, req: model.RequestId, kind: model.FeedKind, more: bool) {
+    let _ = w.feeds.insert(kind.clone())
+    let whole_list = kind is .Starred | .Later | .LaterDone | .Threads | .Scheduled | .Directory
+    if whole_list {
+        if more { w.done(req); return }
+        w.waits.push((kind.clone(), req))
+    }
+    match kind {
+        .Pins { chat } => w.call("pins.list", Args.new().put("channel", chat), .Pins { chat: chat.clone(), req })
+        .Starred => w.load_sections()
+        .Later | .LaterDone => w.load_later()
+        .Threads => w.load_threads()
+        .Scheduled => w.load_scheduled()
+        .Directory => {
+            if w.directory.is_empty() { w.disarm(.Directory); w.load_directory(); return }
+            w.tell(.Feed { kind: .Directory, items: w.directory.clone(), append: false, next: "" })
+            w.feed_end(.Directory, .None)
+        }
+        .Activity { tab, unread } => {
+            let types = match tab { .All => "$HITS,thread_v2,message_reaction,bot_dm_bundle,dm,internal_channel_invite,external_channel_invite", .Directs => "dm", .Mentions => "$HITS", .Threads => "thread_v2" }
+            w.ask_activity(req, kind, more, types, unread)
+        }
+        .Reactions => w.ask_activity(req, kind, more, "message_reaction", false)
+        .Files { scope, .. } => {
+            let page = if more { num_of(w.cursors.lookup(kind) ?? "1") } else { 1 }
+            w.call("files.list", Args.new().int("count", 100).int("page", page.to_i64()).opt("user", if scope == .Mine { w.me.clone() } else { "" }), .FileList { req, kind: kind.clone(), page })
+        }
+        .Sent => {
+            let page = if more { num_of(w.cursors.lookup(kind) ?? "1") } else { 1 }
+            w.call("search.messages", Args.new().put("query", "from:<@${w.me}>").put("sort", "timestamp").put("sort_dir", "desc").int("count", 20).int("page", page.to_i64()), .SentList { req, page })
+        }
+        .Media { .. } | .Contacts | .Stickers => w.unsupported(req)
+    }
+}
+
+fn small(s: str) -> u32 { std.num.clamp(std.num.parse_i64(s) ?? 0, 0, 100000).to_u32() }
+fn num_of(s: str) -> u32 { std.num.clamp(std.num.parse_i64(s) ?? 1, 1, 10000).to_u32() }
+
+const HITS: str = "at_user,at_user_group,at_channel,at_everyone,keyword,unjoined_channel_mention"
+
+fn Space.ask_activity(mut w: Space, req: model.RequestId, kind: model.FeedKind, more: bool, types: str, unread: bool) {
+    let cursor = if more { w.cursors.lookup(kind) ?? "" } else { "" }
+    if more && cursor.is_empty() { w.done(req); return }
+    let a = Args.new().put("types", types).put("mode", "chrono_v1").int("limit", 20).yes("archive_only", false).yes("unread_only", unread).yes("priority_only", false).yes("is_activity_inbox", true)
+    w.call("activity.feed", a.opt("cursor", cursor), .Activity { req, kind: kind.clone(), more })
+}
+
+fn activity_kind(t: str) -> model.ActivityKind {
+    match t {
+        "at_user_group" => .GroupMention
+        "at_channel" | "at_everyone" => .Broadcast
+        "keyword" => .Keyword
+        "unjoined_channel_mention" => .OutsideMention
+        "thread_v2" => .Thread
+        "message_reaction" => .Reaction
+        "bot_dm_bundle" => .App
+        "dm" => .Direct
+        "internal_channel_invite" => .Invite
+        "external_channel_invite" => .ExternalInvite
+        _ => .Mention
+    }
+}
+
+/// A field some objects down, as text.
+fn deep(n: std.json.DocNode, path: str) -> str {
+    let at = n
+    let keys = path.split(".")
+    for i in 0..keys.len() - 1 {
+        let .Some(x) = at.get(keys[i]) else { return "" }
+        at = x
+    }
+    let k = keys[keys.len() - 1]
+    if at.get(k) is .Some(x) { if !x.is_str() { return "${whole(x)}" } }
+    txt_max(at, k, 200)
+}
+
+fn Space.on_activity(mut w: Space, req: model.RequestId, kind: model.FeedKind, more: bool, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let items: Vec<model.FeedItem> = []
+    let ask: Vec<(str, str, str, model.FeedItem)> = []
+    if b.get("items") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(e) {
+            if items.len() >= 100 { break }
+            let t = deep(e, "item.type")
+            let feed_ts = txt_max(e, "feed_ts", 40)
+            let key = txt_max(e, "key", 300)
+            let chat = deep(e, "item.message.channel")
+            let ts = deep(e, "item.message.ts")
+            let root = deep(e, "item.message.thread_ts")
+            let who = deep(e, "item.message.author_user_id")
+            let fresh: u32 = 0
+            if t == "dm" { chat = deep(e, "item.bundle_info.payload.dm_entry.latest_message.channel"); ts = feed_ts.clone() }
+            else if t == "thread_v2" {
+                let p = "item.bundle_info.payload.thread_entry"
+                chat = deep(e, "$p.channel_id")
+                ts = deep(e, "$p.latest_ts")
+                root = deep(e, "$p.thread_ts")
+                fresh = small(deep(e, "$p.unread_msg_count"))
+            } else if t == "bot_dm_bundle" {
+                chat = deep(e, "item.bundle_info.payload.message.channel")
+                ts = deep(e, "item.bundle_info.payload.message.ts")
+                fresh = small(deep(e, "item.bundle_info.unread_count"))
+            }
+            if chat.is_empty() || ts.is_empty() { continue }
+            if t == "message_reaction" { who = deep(e, "item.reaction.user") }
+            let name = deep(e, "item.reaction.name")
+            let emoji: Option<model.Emoji> = if name.is_empty() { .None } else { .Some(w.emoji(name)) }
+            if root == ts { root = "" }
+            let have = w.memory.lookup("$chat/$ts")
+            if who.is_empty() { if have is .Some(m) { who = m.author.id.clone() } }
+            w.meet_one(who)
+            let raw = Args.new().put("type", t).put("key", key).put("ts", feed_ts).put("feed_ts", feed_ts).done()
+            let entry: model.Entry = if kind is .Reactions { .Reaction { chat: chat.clone(), msg_id: ts.clone(), person: who, emoji: emoji ?? model.Emoji { name: "" }, text: if have is .Some(m) { m.plain.clone() } else { "" } } }
+                else { .Activity { kind: activity_kind(t), chat: chat.clone(), root: root.clone(), person: who, emoji, msg: have.clone(), unread: flag(e, "is_unread"), fresh, raw } }
+            let item = model.FeedItem { id: key, at: at_of(feed_ts), entry }
+            if have.is_none() && !(kind is .Reactions) { ask.push((chat, ts, root, item.clone())) }
+            items.push(move item)
+        }
+    }
+    let next = next_cursor(b)
+    w.cursors.insert(kind.clone(), next.clone())
+    w.tell(.Feed { kind: kind.clone(), items, append: more, next })
+    for x in ask { w.find_one(x.0, x.1, x.2, .Feed { kind: kind.clone(), item: x.3.clone() }) }
+    w.done(req)
+}
+
+fn Space.read_activity(mut w: Space, req: model.RequestId, raw: str, on: bool) {
+    let d = std.json.Doc.parse(raw) ?? std.json.Doc.new()
+    if d.is_empty() { w.refuse(req, "bad_entry"); return }
+    let n = d.root()
+    let a = Args.new().put("type", txt(n, "type")).put("key", txt(n, "key")).put("ts", txt(n, "ts")).put("feed_ts", txt(n, "feed_ts"))
+    if on { w.act(req, "activity.markRead", move a, .None) } else { w.act(req, "activity.markUnread", Args.new().raw("entries", "[${a.done()}]"), .None) }
+    w.arm(.Counts, SEC)
+}
+
+fn Space.on_pins(mut w: Space, chat: str, req: model.RequestId, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let items: Vec<model.FeedItem> = []
+    if b.get("items") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let .Some(x) = n.get("message") else { continue }
+            if !x.is_object() || items.len() >= 200 { continue }
+            let m = w.message(x, chat)
+            let by = txt_max(n, "created_by", 64)
+            m.pinned = true
+            m.pinned_by = by.clone()
+            items.push(model.FeedItem { id: m.key.id.clone(), at: moment(num(n, "created")), entry: .Message { msg: m, by, gone: false } })
+        }
+    }
+    items.sort_by { (a: model.FeedItem, b: model.FeedItem) -> std.Ordering => b.at.cmp(a.at) }
+    w.tell(.Feed { kind: .Pins { chat: chat.clone() }, items, append: false, next: "" })
+    w.done(req)
+}
+
+fn Space.load_later(mut w: Space) { w.later("saved.list", Args.new().int("limit", 100), .Later { open: [], done: [], pages: 1 }) }
+
+fn Space.on_later(mut w: Space, move open: Vec<model.FeedItem>, move done: Vec<model.FeedItem>, pages: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.feed_end(.Later, fault); w.feed_end(.LaterDone, fault); return }
+    if b.get("saved_items") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            if txt(n, "item_type") != "message" { continue }
+            let chat = txt_max(n, "item_id", 64)
+            let ts = txt_max(n, "ts", 40)
+            let key = "$chat/$ts"
+            let msg = w.memory.lookup(key)
+            let root = if msg is .Some(m) { m.root.clone() } else { "" }
+            let item = model.FeedItem { id: key, at: moment(num(n, "date_created")), entry: .Later { chat, root, msg, due: moment(num(n, "date_due")), gone: false } }
+            if txt(n, "state") == "in_progress" { open.push(move item) } else { done.push(move item) }
+        }
+    }
+    let next = next_cursor(b)
+    if !next.is_empty() && pages < 20 { w.later("saved.list", Args.new().int("limit", 100).put("cursor", next), .Later { open: move open, done: move done, pages: pages + 1 }); return }
+    let was = std.mem.replace(mut w.saved, Set.new())
+    for x in open { let _ = w.saved.insert(x.id.clone()); if !was.contains(x.id) { w.tell_saved(x.id, true) } }
+    for id in was.items_view() { if !w.saved.contains(id) { w.tell_saved(id, false) } }
+    for round in 0..2u32 {
+        let kind: model.FeedKind = if round == 0 { .Later } else { .LaterDone }
+        let list = if round == 0 { open.clone() } else { done.clone() }
+        list.sort_by { (a: model.FeedItem, b: model.FeedItem) -> std.Ordering => b.at.cmp(a.at) }
+        w.tell(.Feed { kind: kind.clone(), items: list.clone(), append: false, next: "" })
+        if w.feeds.contains(kind) {
+            for i in 0..std.num.min(list.len(), 100) {
+                if list[i].entry is .Later { chat, root, msg, .. } { if msg.is_none() { let ts = list[i].id[chat.len() + 1..list[i].id.len()].clone(); w.find_one(chat, ts, root, .Feed { kind: kind.clone(), item: list[i].clone() }) } }
+            }
+        }
+        w.feed_end(kind, .None)
+    }
+}
+fn Space.tell_saved(mut w: Space, key: str, on: bool) {
+    let at = key.find("/") ?? key.len()
+    if at + 1 < key.len() { w.tell(.Patch { chat: key[0..at].clone(), ids: [key[at + 1..key.len()].clone()], field: .Saved(on) }) }
+}
+
+fn Space.load_scheduled(mut w: Space) { w.later("chat.scheduledMessages.list", Args.new().int("limit", 100), .Scheduled { items: [] }) }
+
+fn Space.on_scheduled(mut w: Space, move items: Vec<model.FeedItem>, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.feed_end(.Scheduled, fault); return }
+    if b.get("scheduled_messages") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let when = moment(num(n, "post_at"))
+            items.push(model.FeedItem { id: txt_max(n, "id", 100), at: when, entry: .Scheduled { chat: txt_max(n, "channel_id", 64), root: txt_max(n, "thread_ts", 40), text: w.rich(txt_max(n, "text", 40000)), when } })
+        }
+    }
+    let next = next_cursor(b)
+    if !next.is_empty() && items.len() < 1000 { w.later("chat.scheduledMessages.list", Args.new().int("limit", 100).put("cursor", next), .Scheduled { items: move items }); return }
+    items.sort_by { (a: model.FeedItem, b: model.FeedItem) -> std.Ordering => a.at.cmp(b.at) }
+    w.tell(.Feed { kind: .Scheduled, items, append: false, next: "" })
+    w.feed_end(.Scheduled, .None)
+}
+
+fn Space.load_threads(mut w: Space) {
+    if w.threads_busy { w.threads_again = true; return }
+    w.threads_busy = true
+    w.later("subscriptions.thread.getView", Args.new().int("limit", 10), .ThreadList { items: [], pages: 1 })
+}
+
+fn Space.on_threads(mut w: Space, move items: Vec<model.FeedItem>, pages: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault.is_some() { w.threads_busy = false; w.feed_end(.Threads, fault); return }
+    let last = ""
+    let since = w.down_at
+    if b.get("threads") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(t) {
+            let .Some(r) = t.get("root_msg") else { continue }
+            let chat = txt_max(r, "channel", 64)
+            let root = txt_max(r, "ts", 40)
+            let key = "$chat/$root"
+            if chat.is_empty() || root.is_empty() || items.any({ x => x.id == key }) { continue }
+            let replies: Vec<model.Message> = []
+            if t.get("latest_replies") is .Some(l) {
+                let k = l.elems()
+                while k.next(l) is .Some(n) {
+                    if replies.len() >= 50 { break }
+                    let ts = txt(n, "ts")
+                    if ts == root { continue }
+                    let seen = w.traces.contains("$chat/$ts")
+                    let m = w.message(n, chat)
+                    if !seen && !m.mine && since > 0 && m.at > since && w.now - m.at < 600 * model.SECOND { w.tell(.Message { msg: m.clone(), fresh: true }) }
+                    replies.push(move m)
+                }
+            }
+            for x in w.lives { if x.chat == chat && x.root == root && !x.msg.ephemeral && !replies.any({ m => m.key.id == x.msg.key.id }) { replies.push(x.msg.clone()) } }
+            replies.sort_by { (a: model.Message, b: model.Message) -> std.Ordering => a.at.cmp(b.at) }
+            let read_to = at_of(txt(r, "last_read"))
+            let latest = std.num.max(at_of(txt(r, "latest_reply")), if replies.is_empty() { 0 } else { replies[replies.len() - 1].at })
+            let fresh: u32 = 0
+            let hits: u32 = 0
+            for m in replies { if m.at > read_to && !m.mine { fresh += 1; if m.mention != .None { hits += 1 } } }
+            if latest > read_to { fresh = std.num.max(std.num.max(fresh, count(t, "unread_replies_count")), 1) }
+            let parent = w.message(r, chat)
+            w.tell(.ThreadState { chat: chat.clone(), root: root.clone(), followed: true, read_to, unread: fresh, mentions: hits })
+            items.push(model.FeedItem { id: key, at: std.num.max(latest, at_of(root)), entry: .Thread { chat, root, replies, parent: .Some(parent), unread: fresh, mentions: hits, total: count(r, "reply_count"), read_to } })
+            last = ts_of(std.num.max(latest, 1))
+        }
+    }
+    if flag(b, "has_more") && pages < 3 && !last.is_empty() { w.later("subscriptions.thread.getView", Args.new().int("limit", 10).put("current_ts", last), .ThreadList { items: move items, pages: pages + 1 }); return }
+    items.sort_by { (a: model.FeedItem, b: model.FeedItem) -> std.Ordering => if waits(a) != waits(b) { waits(b).cmp(waits(a)) } else { b.at.cmp(a.at) } }
+    w.threads = items.clone()
+    w.tell(.Feed { kind: .Threads, items: items.clone(), append: false, next: "" })
+    let left: u32 = 8
+    for x in items {
+        if x.entry is .Thread { chat, root, replies, unread, read_to, .. } {
+            if unread == 0 || left == 0 || replies.any({ m => m.at > read_to }) { continue }
+            left -= 1
+            w.later("conversations.replies", Args.new().put("channel", chat).put("ts", root).put("oldest", if read_to > 0 { ts_of(read_to) } else { root }).int("limit", 20), .ReplyTail { chat: chat.clone(), root: root.clone() })
+        }
+    }
+    w.threads_busy = false
+    w.feed_end(.Threads, .None)
+    if w.threads_again { w.threads_again = false; w.arm(.Threads, 800 * MS) }
+}
+fn waits(x: model.FeedItem) -> u32 { if x.entry is .Thread { unread, .. } { if unread > 0 { 1 } else { 0 } } else { 0 } }
+
+fn Space.on_reply_tail(mut w: Space, chat: str, root: str, b: std.json.DocNode) {
+    let got = w.messages(b, chat)
+    let .Some(i) = w.threads.find_index({ x => x.id == "$chat/$root" }) else { return }
+    let x = w.threads[i].clone()
+    match move x.entry {
+        .Thread { chat, root, replies, parent, unread, mentions, total, read_to } => {
+            for m in got { if m.key.id != root && !replies.any({ r => r.key.id == m.key.id }) { replies.push(m.clone()) } }
+            replies.sort_by { (a: model.Message, b: model.Message) -> std.Ordering => a.at.cmp(b.at) }
+            let fresh: u32 = 0
+            for m in replies { if m.at > read_to { fresh += 1 } }
+            let y = model.FeedItem { id: x.id.clone(), at: x.at, entry: .Thread { chat, root, replies, parent, unread: std.num.max(unread, fresh), mentions, total, read_to } }
+            w.threads[i] = y.clone()
+            w.tell(.FeedItem { kind: .Threads, item: y })
+        }
+        _ => {}
+    }
+}
+
+fn Space.on_files(mut w: Space, req: model.RequestId, kind: model.FeedKind, page: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let list = if page > 1 { w.file_lists.lookup(kind) ?? [] } else { [] }
+    let shared = kind is .Files { scope: .Shared, .. }
+    if b.get("files") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let mode = txt(n, "mode")
+            if mode == "tombstone" || mode == "hidden_by_limit" { continue }
+            let f = w.file(n)
+            if f.id.is_empty() || (shared && f.owner == w.me) || list.any({ x => x.id == f.id }) || list.len() >= 5000 { continue }
+            list.push(model.FeedItem { id: f.id.clone(), at: std.num.max(f.updated, f.created), entry: .File(move f) })
+        }
+    }
+    let sort: model.Sort = match kind { .Files { sort, .. } => sort, _ => .Newest }
+    list.sort_by { (a: model.FeedItem, b: model.FeedItem) -> std.Ordering => if sort == .Name { file_title(a).cmp(file_title(b)) } else { file_time(b, sort).cmp(file_time(a, sort)) } }
+    let pages = if b.get("paging") is .Some(p) { count(p, "pages") } else { 1 }
+    let next = if page < pages { "${page + 1}" } else { "" }
+    w.cursors.insert(kind.clone(), next.clone())
+    w.file_lists.insert(kind.clone(), list.clone())
+    w.tell(.Feed { kind: kind.clone(), items: list, append: false, next })
+    w.done(req)
+}
+fn file_title(x: model.FeedItem) -> str { if x.entry is .File(f) { std.text.lower(f.title) } else { "" } }
+fn file_time(x: model.FeedItem, s: model.Sort) -> i64 {
+    if x.entry is .File(f) { match s { .Viewed => f.viewed, .Created => f.created, _ => std.num.max(f.updated, f.created) } } else { 0 }
+}
+
+fn Space.on_file_info(mut w: Space, id: str, chat: str, ts: str, tries: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .None { if b.get("file") is .Some(n) {
+        let f = w.file(n)
+        if !f.partial {
+            let key = "$chat/$ts"
+            let .Some(m) = w.memory.lookup(key) else { return }
+            let fresh = slacktext.file_block(n)
+            for x in mut m.body {
+                match x {
+                    .File(o) => if o.id == id { if fresh is .File(y) { let z = y.clone(); w.know_file(n, mut z); x = .File(move z) } else { x = fresh.clone() }; break }
+                    _ => {}
+                }
+            }
+            m.fill_plain()
+            w.memory.insert(key, m.clone())
+            w.tell(.Message { msg: m, fresh: false })
+            return
+        }
+    } }
+    if tries < 4 { w.cool.insert("files.info", w.mono + 3 * SEC * (tries + 1).to_u64()); w.complete_file(id, chat, ts, tries + 1) }
+}
+
+fn Space.hits(mut w: Space, list: std.json.DocNode) -> Vec<model.Message> {
+    let out: Vec<model.Message> = []
+    let .Some(a) = list.get("matches") else { return out }
+    let it = a.elems()
+    w.peek = true
+    while it.next(a) is .Some(n) {
+        if out.len() >= 100 { break }
+        let chat = if n.get("channel") is .Some(c) { txt_max(c, "id", 64) } else { "" }
+        if chat.is_empty() || txt(n, "ts").is_empty() { continue }
+        let m = w.message(n, chat)
+        if m.root.is_empty() { m.root = root_in(txt(n, "permalink"), m.key.id) }
+        if !w.convs.contains(chat) { w.adopt(chat) }
+        out.push(move m)
+    }
+    w.peek = false
+    w.meet(out)
+    out
+}
+fn root_in(link: str, ts: str) -> str {
+    let at = link.find("thread_ts=") ?? link.len()
+    if at + 10 >= link.len() { return "" }
+    let rest = link[at + 10..link.len()]
+    let r = clip(rest[0..rest.find("&") ?? rest.len()].clone(), 40)
+    if r == ts || at_of(r) == 0 { "" } else { r }
+}
+
+fn Space.search(mut w: Space, req: model.RequestId, text: str, chat: str, files: bool, sort: model.Sort, next: str) {
+    let q = text.trim()
+    if q.is_empty() { w.reply(req, .Search(model.SearchPage { query: text.clone(), chat: chat.clone() })); return }
+    let page = if next.is_empty() { 1 } else { num_of(next) }
+    if !chat.is_empty() && page == 1 && !files && !q.contains(":") && sort == .Newest {
+        w.call("search.inline", Args.new().put("query", q).put("channel", chat).int("count", 20).int("page", 1), .Inline { req, text: text.clone(), chat: chat.clone(), page: 1 })
+        return
+    }
+    w.ask_search(req, text, chat, files, sort, page, next.ends_with("*"))
+}
+
+fn Space.ask_search(mut w: Space, req: model.RequestId, text: str, chat: str, files: bool, sort: model.Sort, page: u32, star: bool) {
+    let q = text.trim()
+    if star { q.push("*") }
+    if !chat.is_empty() {
+        let who = if w.convs.get_view(chat) is .Some(c) { if c.chat.kind.is_direct() && !c.chat.person.is_empty() { c.chat.person.clone() } else { "" } } else { "" }
+        q.push(if who.is_empty() { " in:<#$chat>" } else { " in:<@$who>" })
+    }
+    let a = Args.new().put("query", q).put("sort", if sort == .Relevant { "score" } else { "timestamp" }).put("sort_dir", "desc").int("page", page.to_i64())
+    a = if files { Args.int(move a, "count", 50) } else { Args.yes(Args.int(move a, "count", 20), "highlight", true) }
+    w.call(if files { "search.files" } else { "search.messages" }, move a, .Search { req, text: text.clone(), chat: chat.clone(), files, sort, page, star })
+}
+
+fn paging_of(l: std.json.DocNode) -> (u32, u32) {
+    let pages: u32 = 0
+    let total = count(l, "total")
+    if l.get("paging") is .Some(p) { pages = count(p, "pages"); total = std.num.max(total, count(p, "total")) }
+    if pages == 0 { if l.get("pagination") is .Some(p) { pages = count(p, "page_count"); total = std.num.max(total, count(p, "total_count")) } }
+    (pages, total)
+}
+
+fn Space.on_search(mut w: Space, req: model.RequestId, text: str, chat: str, files: bool, sort: model.Sort, page: u32, star: bool, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let out = model.SearchPage { query: text.clone(), chat: chat.clone() }
+    if b.get(if files { "files" } else { "messages" }) is .Some(l) {
+        if files {
+            if l.get("matches") is .Some(a) {
+                let it = a.elems()
+                while it.next(a) is .Some(n) { let mode = txt(n, "mode"); if mode != "tombstone" && mode != "hidden_by_limit" && out.files.len() < 200 { out.files.push(w.file(n)) } }
+            }
+        } else { out.messages = w.hits(l) }
+        let p = paging_of(l)
+        out.total = p.1
+        if page < p.0 { out.next = if star { "${page + 1}*" } else { "${page + 1}" } }
+    }
+    let last = text.trim()
+    let can = !star && page == 1 && !last.is_empty() && !last.ends_with("*") && !last.ends_with("\"") && last.len() > 1 && !last.contains(":")
+    if out.messages.is_empty() && out.files.is_empty() && can { w.ask_search(req, text, chat, files, sort, 1, true); return }
+    w.reply(req, .Search(out))
+}
+
+fn Space.on_sent(mut w: Space, req: model.RequestId, page: u32, fault: Option<Fault>, b: std.json.DocNode) {
+    if fault is .Some(f) { w.fault(req, f); return }
+    let items: Vec<model.FeedItem> = []
+    let next = ""
+    if b.get("messages") is .Some(l) {
+        for m in w.hits(l) { items.push(model.FeedItem { id: "${m.key.chat.id}/${m.key.id}", at: m.at, entry: .Message { msg: m.clone(), by: "", gone: false } }) }
+        if page < paging_of(l).0 { next = "${page + 1}" }
+    }
+    w.cursors.insert(.Sent, next.clone())
+    w.tell(.Feed { kind: .Sent, items, append: page > 1, next })
+    w.done(req)
+}
+
+/// The prefix search of one chat gives only ids. Messages come from memory, then from one stretch of history.
+fn Space.on_inline(mut w: Space, req: model.RequestId, text: str, chat: str, fault: Option<Fault>, b: std.json.DocNode) {
+    let out = model.SearchPage { query: text.clone(), chat: chat.clone() }
+    let want: Vec<str> = []
+    let roots: Vec<str> = []
+    if b.get("items") is .Some(a) {
+        let it = a.elems()
+        while it.next(a) is .Some(n) {
+            let ts = txt_max(n, "ts", 40)
+            if ts.is_empty() || out.messages.len() + want.len() >= 100 { continue }
+            if w.memory.lookup("$chat/$ts") is .Some(m) { out.messages.push(m); continue }
+            roots.push(root_in(txt(n, "permalink"), ts))
+            want.push(move ts)
+        }
+    }
+    if fault.is_some() || (out.messages.is_empty() && want.is_empty()) { w.ask_search(req, text, chat, false, .Newest, 1, false); return }
+    out.total = std.num.max(paging_of(b).1, (out.messages.len() + want.len()).to_u32())
+    if want.is_empty() { w.reply(req, .Search(out)); return }
+    let main = [want[i].clone() for i in 0..want.len() if roots[i].is_empty()]
+    main.sort_by { (a: str, b: str) -> std.Ordering => at_of(a).cmp(at_of(b)) }
+    if main.is_empty() { w.fetch_hits(req, out, want, roots); return }
+    w.call("conversations.history", Args.new().put("channel", chat).put("oldest", main[0]).put("latest", main[main.len() - 1]).yes("inclusive", true).int("limit", 200), .InlineSpan { req, page: Box.new(out), want, left: 0 })
+}
+fn Space.fetch_hits(mut w: Space, req: model.RequestId, page: model.SearchPage, want: Vec<str>, roots: Vec<str>) {
+    let ts = want[0].clone()
+    let root = if roots.is_empty() || roots[0].is_empty() { ts.clone() } else { roots[0].clone() }
+    w.call("conversations.replies", Args.new().put("channel", page.chat).put("ts", root).int("limit", 200), .InlineSpan { req, page: Box.new(page.clone()), want: want.clone(), left: 0 })
+}
+fn Space.on_inline_span(mut w: Space, req: model.RequestId, move page: model.SearchPage, move want: Vec<str>, tries: u32, b: std.json.DocNode) {
+    let chat = page.chat.clone()
+    for m in w.messages(b, chat) { if want.contains(m.key.id) { let id = m.key.id.clone(); want.retain { x => x != id }; page.messages.push(m.clone()) } }
+    if !want.is_empty() && tries < 8 {
+        let ts = want[0].clone()
+        w.call("conversations.replies", Args.new().put("channel", chat).put("ts", ts).put("oldest", ts).put("latest", ts).yes("inclusive", true).int("limit", 2), .InlineSpan { req, page: Box.new(page), want: [x.clone() for x in want if x != ts], left: tries + 1 })
+        return
+    }
+    page.messages.sort_by { (a: model.Message, b: model.Message) -> std.Ordering => b.at.cmp(a.at) }
+    w.reply(req, .Search(page))
+}

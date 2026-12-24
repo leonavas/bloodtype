@@ -1,0 +1,40 @@
+namespace slack
+
+fn bare(name: str) -> str { std.text.trim_matches(name, ":") }
+fn escape(s: str) -> str { s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+fn safe_link(url: str) -> str { slacktext.safe_link(url) }
+
+fn Space.emoji(w: Space, name: str) -> model.Emoji {
+    slacktext.emoji(name, w.names) ?? model.Emoji { name: clip(bare(name), 128) }
+}
+fn Space.rich(w: Space, s: str) -> model.Rich { slacktext.mrkdwn(s, w.names) }
+
+/// Slack counts standard emoji by code points, "1f44d-1f3fd", and custom ones by name.
+fn used_name(key: str) -> str {
+    let seq = ""
+    for part in key.split("-") {
+        let n = std.num.parse_u64_radix(part, 16) ?? 0
+        if n < 32 || n > 1114111 || (n >= 55296 && n <= 57343) || part.len() < 4 { return key.clone() }
+        std.text.push_scalar(mut seq, n.to_u32())
+    }
+    if slacktext.emoji_of_glyph(seq) is .Some(g) { return g.0.name() }
+    key.clone()
+}
+
+/// What `chat.postMessage` wants: `text` for notifications, and `blocks` as JSON.
+fn Space.outgoing(w: Space, r: model.Rich) -> (str, str) {
+    if r.is_blank() { return ("", "") }
+    let x = slacktext.link_refs(r, { sign, name => w.reference(sign, name) })
+    (slacktext.to_text(x), slacktext.to_blocks(x))
+}
+
+/// What a typed "@name" or "#name" stands for.
+fn Space.reference(w: Space, sign: str, name: str) -> Option<model.Atom> {
+    if sign == "@" {
+        match name { "here" => return .Some(.Broadcast(.Here)), "channel" => return .Some(.Broadcast(.Channel)), "everyone" => return .Some(.Broadcast(.Everyone)), _ => {} }
+        if w.handles.lookup(name) is .Some(id) { return .Some(.Person(id)) }
+        return .None
+    }
+    for c in w.convs.values_view() { if c.chat.kind.is_channel() && c.chat.name == name { return .Some(.Chat(c.chat.key.id.clone())) } }
+    .None
+}

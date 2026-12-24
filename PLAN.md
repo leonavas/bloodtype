@@ -22,7 +22,8 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [ ] F07 Ctrl+K em app/palette (agente dados)
 - [ ] pkg/native: limite de tamanho por linha em Child.lines
 - [x] pkg/slacktext: textos das duas redes, núcleo do composer, emoji (30 testes, 4.720 vetores)
-- [ ] pkg/slack (agente slack)
+- [x] pkg/slack: 101 métodos, 55 eventos, só contra o demo; falta testar com o transport e o login reais
+- [ ] Slack não tem player de áudio: usar mpv no app (F09)
 - [ ] F05 composer em pkg/composer (agente texto)
 - [x] pkg/kit, shell, i18n, lista colapsável, rodapé, com dados inventados (74 linhas done)
 - [ ] trocar app/demo por pkg/store, conversa virtualizada, resto da F00 (agente kit)

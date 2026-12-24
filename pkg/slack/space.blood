@@ -1,0 +1,477 @@
+namespace slack
+
+const MS: u64 = 1000000
+const SEC: u64 = 1000000000
+const PAGE: u64 = 60
+const BACKGROUND: u32 = 3
+
+@derive(Copy, Eq) enum Tick {
+    Auth, Socket, Counts, Threads, Sections, Emoji, EmojiUse, Prefs, Convs, Scheduled, Later
+    Poll, Front, Minute, Users, Directory, Tickle, PresenceSub, Marks, Uploads, Idle, Restart, Cache
+}
+struct Timer { tick: Tick, due: u64 }
+
+@derive(Copy, Eq) enum Phase { Off, Auth, Loading, Up, Expired }
+@derive(Copy, Eq) enum Socket { Down, Asking, Opening, Up }
+
+/// Why a call did not work. `text` is for the log and has no credentials.
+@derive(Eq) struct Fault { kind: model.ProblemKind, code: str, text: str = "" }
+
+struct Call { job: Job, method: str, reads: bool, quiet: bool, deadline: u64, seq: u64 }
+struct Waiting { method: str, line_args: str, pick: str, job: Job, tries: u32 = 0 }
+
+/// A command in several calls: it ends when the last one does, with the first problem.
+struct Bundle { req: model.RequestId, left: u32, fault: Option<Fault> = .None, then: Then = .None }
+
+struct Conv { chat: model.Chat, raw_name: str = "", latest: str = "", last_read: str = "", seen: bool = true, asked: bool = false }
+
+/// What a message that passed by was, for commands that only have its id.
+struct Trace { root: str, mine: bool, bot: str, app: str, author: str, files: Vec<str>, ephemeral: bool }
+
+struct FileRef { url: str, name: str, mime: str, size: u64 }
+
+struct Live { seq: u64, chat: str, root: str, msg: model.Message }
+
+struct Mark { chat: str, root: str, ts: str, req: model.RequestId, tries: u32 }
+
+struct Front { chat: str, root: str, newest: str }
+
+/// One workspace. It has no IO: `out` is what to write to its transport, `up` what to tell the app.
+struct Space {
+    id: model.AccountId
+    team: str
+    token: str
+    cookie: str
+    demo: bool
+    me: str = ""
+    name: str = ""
+    domain: str = ""
+    url: str = ""
+    icon: str = ""
+    paid: bool = false
+    admin: bool = false
+    enterprise: str = ""
+    now: i64 = 0
+    mono: u64 = 0
+    focused: bool = true
+    idle_secs: u64 = 0
+    previews: bool = true
+    auto_max: u64 = 26214400
+    cache: str = ""
+    phase: Phase = .Off
+    socket: Socket = .Down
+    conn: model.Conn = .Off
+    reason: str = ""
+    backoff: u64 = 2
+    up_at: u64 = 0
+    down_at: i64 = 0
+    ever_up: bool = false
+    out: Vec<str> = []
+    up: Vec<model.Envelope> = []
+    unlink: Vec<str> = []
+    next: u64 = 1
+    seq: u64 = 0
+    calls: Map<u64, Call>
+    idle: Vec<Waiting> = []
+    running: u32 = 0
+    cool: Map<str, u64>
+    timers: Vec<Timer> = []
+    open: Set<u64>
+    bundles: Map<u64, Bundle>
+    convs: Map<str, Conv>
+    convs_done: bool = false
+    convs_busy: bool = false
+    convs_again: bool = false
+    people: Map<str, model.Person>
+    people_done: bool = false
+    users_at: u64 = 0
+    handles: Map<str, str>
+    direct_of: Map<str, str>
+    bots: Map<str, model.Person>
+    asked: Set<str>
+    sections: Vec<Sec> = []
+    stars: Vec<str> = []
+    file_stars: Vec<model.FeedItem> = []
+    names: slacktext.Names
+    saved: Set<str>
+    peek: bool = false
+    waits: Vec<(model.FeedKind, model.RequestId)> = []
+    cursors: Map<model.FeedKind, str>
+    threads: Vec<model.FeedItem> = []
+    threads_busy: bool = false
+    threads_again: bool = false
+    graves: Vec<(u64, str)> = []
+    scheduled: Vec<model.FeedItem> = []
+    directory: Vec<model.FeedItem> = []
+    commands: Vec<model.SlashCommand> = []
+    vips: Vec<str> = []
+    my_groups: Vec<str> = []
+    keywords: Vec<str> = []
+    notify: Map<str, (bool, str)>
+    prefs: model.Prefs = model.Prefs {}
+    behavior: str = ""
+    section_prefs: str = ""
+    quick: Map<str, str>
+    admin_quick: Vec<str> = []
+    invite_only_admins: bool = false
+    emoji_only_admins: bool = false
+    pause: model.Pause = model.Pause {}
+    away: bool = false
+    counted: bool = false
+    catching: bool = false
+    traces: Map<str, Trace>
+    trace_ring: Vec<str> = []
+    trace_at: u64 = 0
+    memory: Map<str, model.Message>
+    memory_ring: Vec<str> = []
+    memory_at: u64 = 0
+    files: Map<str, FileRef>
+    lives: Vec<Live> = []
+    live_at: u64 = 0
+    fronts: Vec<Front> = []
+    marks: Vec<Mark> = []
+    queues: Map<str, Queue>
+    kept: Map<str, Parcel>
+    sent: Map<str, str>
+    uploads: Map<str, str>
+    typed_at: u64 = 0
+    sub_key: str = ""
+    watched: Vec<str> = []
+    acted_at: u64 = 0
+    feeds: Set<model.FeedKind>
+    file_lists: Map<model.FeedKind, Vec<model.FeedItem>>
+    fetching: Map<str, u64>
+    cached: Vec<(str, str)> = []
+    replay: bool = false
+    pages: Vec<(str, str)> = []
+    net_down: bool = false
+    open_known: bool = false
+    open_ids: Set<str>
+    saved_info: bool = false
+    thread_sum: (bool, u32)
+    activity_sum: u32 = 0
+    pause_known: bool = false
+    acted: (str, str)
+    cache_due: bool = false
+    /// Counts that came before the chats they are about.
+    early_counts: str = ""
+    /// How often each method and event came by, for the probe.
+    tally: Map<str, u32>
+}
+
+@derive(Eq) struct Sec { id: str, kind: str, name: str, emoji: str, next: str, ids: Vec<str>, hidden: bool }
+
+fn Space.new(id: model.AccountId, team: str, demo: bool) -> Space {
+    Space {
+        id, team: team.clone(), token: "", cookie: "", demo
+        calls: Map.new(), cool: Map.new(), open: Set.new(), bundles: Map.new(), convs: Map.new(), people: Map.new()
+        handles: Map.new(), direct_of: Map.new(), bots: Map.new(), asked: Set.new(), tally: Map.new(), names: slacktext.Names.new(), saved: Set.new(), cursors: Map.new(), notify: Map.new()
+        quick: Map.new(), traces: Map.new(), memory: Map.new(), files: Map.new(), queues: Map.new(), kept: Map.new()
+        sent: Map.new(), uploads: Map.new(), feeds: Set.new(), file_lists: Map.new(), fetching: Map.new(), open_ids: Set.new(), thread_sum: (false, 0), acted: ("", "")
+    }
+}
+
+fn Space.clock(mut w: Space, now: i64, mono: u64) { w.now = now; w.mono = mono }
+
+fn Space.tell(mut w: Space, move e: model.Event) { w.up.push(model.Envelope.of(w.id, move e)) }
+
+/// Ends a command. The second time does nothing, so each command has one answer.
+fn Space.close(mut w: Space, r: model.RequestId, move e: model.Event) {
+    if r.n == 0 || !w.open.remove(r.n) { return }
+    w.up.push(model.Envelope.answer(w.id, r, move e))
+}
+fn Space.done(mut w: Space, r: model.RequestId) { w.close(r, .Done) }
+fn Space.reply(mut w: Space, r: model.RequestId, move x: model.Reply) { w.close(r, .Reply(move x)) }
+fn Space.refuse(mut w: Space, r: model.RequestId, code: str) { w.close(r, .Problem(model.Problem { kind: .Refused, code: code.clone() })) }
+fn Space.unsupported(mut w: Space, r: model.RequestId) { w.close(r, .Problem(model.Problem { kind: .Unsupported, code: "unsupported" })) }
+fn Space.fault(mut w: Space, r: model.RequestId, f: Fault) { w.close(r, .Problem(w.problem(f))) }
+fn Space.problem(w: Space, f: Fault) -> model.Problem {
+    model.Problem { kind: f.kind, code: f.code.clone(), text: f.text.clone(), retry_at: if f.kind == .Limited { w.now + 30 * model.SECOND } else { 0 } }
+}
+fn Space.finish(mut w: Space, r: model.RequestId, f: Option<Fault>) { if f is .Some(x) { w.fault(r, x) } else { w.done(r) } }
+
+fn Space.set_conn(mut w: Space, move c: model.Conn) {
+    if w.conn == c { return }
+    w.conn = c.clone()
+    w.tell(.Conn(move c))
+}
+
+fn Space.arm(mut w: Space, tick: Tick, delay: u64) {
+    if w.timers.any({ t => t.tick == tick }) { return }
+    w.timers.push(Timer { tick, due: w.mono + delay })
+}
+fn Space.rearm(mut w: Space, tick: Tick, delay: u64) { w.disarm(tick); w.arm(tick, delay) }
+fn Space.disarm(mut w: Space, tick: Tick) { w.timers.retain { t => t.tick != tick } }
+
+/// Monotonic time of the next thing to do, or 0.
+fn Space.deadline(w: Space) -> u64 {
+    let best = std.u64.MAX
+    for t in w.timers { best = std.num.min(best, t.due) }
+    for c in w.calls.values_view() { best = std.num.min(best, c.deadline) }
+    if best == std.u64.MAX { 0 } else { best }
+}
+
+fn Space.tick(mut w: Space) {
+    let late: Vec<u64> = []
+    let mono = w.mono
+    for i in 0..w.calls.len() { if w.calls.values_view()[i].deadline <= mono { late.push(w.calls.keys_view()[i]) } }
+    for id in late { w.fail_call(id, "timeout") }
+    let ready = [t.tick for t in w.timers if t.due <= mono]
+    w.timers.retain { t => t.due > mono }
+    for t in ready { w.on_tick(t) }
+    w.pump()
+}
+
+const READS: str = " auth.test team.info users.list users.info users.getPresence users.priority.list bots.info apps.profile.get users.conversations conversations.list conversations.info conversations.members admin.roles.entity.listAssignments conversations.history conversations.replies chat.scheduledMessages.list reactions.get pins.list subscriptions.thread.getView client.counts client.userBoot users.channelSections.list stars.list users.prefs.get dnd.info dnd.teamInfo emoji.list commands.list saved.list search.messages search.inline search.files activity.feed files.list files.info admin.apps.requests.list client.getWebSocketURL rtm.connect "
+
+fn is_read(method: str) -> bool { READS.contains(" $method ") }
+
+/// Answers that mean the change was there already.
+fn is_same(method: str, code: str) -> bool {
+    match method {
+        "reactions.add" => code == "already_reacted"
+        "reactions.remove" => code == "no_reaction"
+        "pins.add" => code == "already_pinned"
+        "pins.remove" => code == "no_pin" || code == "not_pinned"
+        "stars.add" => code == "already_starred"
+        "stars.remove" => code == "not_starred"
+        "dnd.endSnooze" => code == "snooze_not_active"
+        "conversations.archive" => code == "already_archived"
+        "conversations.unarchive" => code == "not_archived"
+        "conversations.invite" => code == "already_in_channel"
+        "conversations.close" => code == "already_closed" || code == "no_op"
+        "chat.delete" => code == "message_not_found"
+        _ => false
+    }
+}
+
+/// Sends a call now. `wide` is for lists: `pick` cuts the fields before they come here.
+fn Space.call(mut w: Space, method: str, move args: Args, move job: Job) { let _ = w.send_call(method, args.done(), "", move job, false) }
+
+fn Space.send_call(mut w: Space, method: str, move args: str, pick: str, move job: Job, quiet: bool) -> u64 {
+    let id = w.next
+    w.next += 1
+    w.seq += 1
+    let reads = is_read(method)
+    w.mark("call $method")
+    let line = Args.new().put("op", "call").int("id", id.to_i64()).put("method", method).raw("params", args)
+    if reads { line = Args.yes(move line, "read", true) }
+    if !pick.is_empty() { line = Args.raw(move line, "pick", pick) }
+    w.calls.insert(id, Call { job: move job, method: method.clone(), reads, quiet, deadline: w.mono + 75 * SEC, seq: w.seq })
+    if quiet { w.running += 1 }
+    w.out.push(line.done())
+    id
+}
+
+/// Queues a read that nobody waits for: a few at a time, so they do not hold what the user asks.
+fn Space.later(mut w: Space, method: str, move args: Args, move job: Job) { w.later_pick(method, move args, "", move job) }
+fn Space.later_pick(mut w: Space, method: str, move args: Args, pick: str, move job: Job) {
+    w.idle.push(Waiting { method: method.clone(), line_args: args.done(), pick: pick.clone(), job: move job })
+}
+
+fn Space.pump(mut w: Space) {
+    if w.phase == .Expired || w.phase == .Off { return }
+    let i: u64 = 0
+    let wait = std.u64.MAX
+    while w.running < BACKGROUND && i < w.idle.len() {
+        let until = w.cool.lookup(w.idle[i].method) ?? 0
+        if until > w.mono { wait = std.num.min(wait, until - w.mono); i += 1; continue }
+        let q = w.idle.try_remove(i) ?? Waiting { method: "", line_args: "", pick: "", job: .None }
+        if q.method.is_empty() { break }
+        let method = q.method.clone()
+        let args = q.line_args.clone()
+        let pick = q.pick.clone()
+        let _ = w.send_call(method, move args, pick, .Queued(Box.new(move q)), true)
+    }
+    if wait != std.u64.MAX { w.rearm(.Idle, wait) }
+}
+
+/// Another operation of the transport, with its own fields.
+fn Space.op(mut w: Space, op: str, move args: Args, move job: Job, secs: u64) -> u64 {
+    let id = w.next
+    w.next += 1
+    w.seq += 1
+    w.mark("op $op")
+    let line = args.put("op", op).int("id", id.to_i64())
+    w.calls.insert(id, Call { job: move job, method: op.clone(), reads: op != "multipart", quiet: false, deadline: w.mono + secs * SEC, seq: w.seq })
+    w.out.push(line.done())
+    id
+}
+
+fn Space.mark(mut w: Space, what: str) { let n = w.tally.lookup(what) ?? 0; w.tally.insert(what.clone(), n + 1) }
+
+fn Space.ws(mut w: Space, data: str) { w.out.push("{\"op\":\"ws_send\",\"data\":$data}") }
+
+const DENIED: str = " restricted_action not_allowed not_authorized missing_scope no_permission cant_update_message cant_delete_message cant_archive_general cant_leave_general cant_kick_self cant_kick_from_general not_in_channel is_archived user_is_restricted user_is_ultra_restricted restricted_action_read_only_channel restricted_action_thread_only_channel restricted_action_non_threadable_channel not_an_admin access_denied ekm_access_denied method_not_supported_for_channel_type posting_to_general_channel_denied "
+const DEAD: str = " invalid_auth not_authed token_revoked token_expired account_inactive "
+
+fn is_dead(code: str) -> bool { !code.is_empty() && !code.contains(" ") && DEAD.contains(" $code ") }
+
+fn Space.fault_of(w: Space, method: str, reads: bool, n: std.json.DocNode) -> Option<Fault> {
+    if !flag(n, "ok") {
+        let raw = txt(n, "error")
+        let text = w.scrub(raw)
+        if flag(n, "cancelled") { return .Some(Fault { kind: .Canceled, code: "canceled" }) }
+        if raw == "ratelimited" { return .Some(Fault { kind: .Limited, code: "ratelimited" }) }
+        if raw == "too_large" { return .Some(Fault { kind: if reads { .Refused } else { .Unknown }, code: "too_large" }) }
+        if flag(n, "uncertain") || (!reads && (raw.starts_with("http 5") || raw.starts_with("network") || raw.contains("timed out"))) { return .Some(Fault { kind: .Unknown, code: "uncertain", text }) }
+        if raw.starts_with("network") { return .Some(Fault { kind: .Offline, code: "offline", text }) }
+        if raw.starts_with("http ") { return .Some(Fault { kind: .Offline, code: "server", text }) }
+        return .Some(Fault { kind: .Refused, code: "failed", text })
+    }
+    let .Some(b) = n.get("body") else { return .None }
+    if flag(b, "ok") { return .None }
+    if !b.is_object() { return .Some(Fault { kind: if reads { .Refused } else { .Unknown }, code: "bad_answer" }) }
+    let code = clean_code(txt(b, "error"))
+    if is_same(method, code) { return .None }
+    if code == "ratelimited" || code == "rate_limited" { return .Some(Fault { kind: .Limited, code: "ratelimited" }) }
+    .Some(Fault { kind: if DENIED.contains(" $code ") { .NotAllowed } else { .Refused }, code })
+}
+
+/// Slack's codes are words; anything else does not go to the screen.
+fn clean_code(s: str) -> str {
+    if s.is_empty() || s.len() > 80 { return "unknown_error" }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c == 95 || c == 45 || c == 46) { return "unknown_error" }
+    }
+    s.clone()
+}
+
+fn Space.scrub(w: Space, s: str) -> str { scrub_with(s, w.token, w.cookie) }
+
+fn scrub_with(s: str, token: str, cookie: str) -> str {
+    let t = s.clone()
+    if !token.is_empty() { t = t.replace(token, "[token]") }
+    if !cookie.is_empty() { t = t.replace(cookie, "[cookie]") }
+    if t.contains("xox") || t.contains("token=") { return "[hidden]" }
+    clip(move t, 200)
+}
+
+/// One line of the transport.
+fn Space.line(mut w: Space, line: str) {
+    let doc = std.json.Doc.parse_with(line, std.json.ParseOptions { max_depth: 96 }) ?? std.json.Doc.new()
+    if doc.is_empty() { return }
+    let n = doc.root()
+    if !n.is_object() { return }
+    if n.get("ws") is .Some(k) {
+        match k.as_str() ?? "" {
+            "open" => w.socket_open()
+            "closed" => w.socket_closed()
+            "msg" => if n.get("data") is .Some(e) { w.event(e) }
+            _ => {}
+        }
+        w.pump()
+        return
+    }
+    let id = std.num.max(num(n, "id"), 0).to_u64()
+    if n.get("progress").is_some() {
+        w.progress(id, std.num.max(num(n, "progress"), 0).to_u64(), std.num.max(num(n, "total"), 0).to_u64())
+        return
+    }
+    let .Some(c) = w.calls.remove(id) else { return }
+    if c.quiet { w.running -= 1 }
+    w.settle(move c, n)
+    w.pump()
+}
+
+fn Space.settle(mut w: Space, move c: Call, n: std.json.DocNode) {
+    let fault = w.fault_of(c.method, c.reads, n)
+    if fault is .Some(f) { if is_dead(f.code) { w.expire(f.code); w.settle_with(move c.job, c.method, c.seq, .Some(Fault { kind: .NotAllowed, code: "expired" }), n); return } }
+    if fault is .Some(f) { if f.kind == .Limited { w.cool.insert(c.method.clone(), w.mono + 30 * SEC) } }
+    let body = n.get("body") ?? n
+    w.settle_with(move c.job, c.method, c.seq, move fault, body)
+}
+
+fn Space.settle_with(mut w: Space, move job: Job, method: str, seq: u64, move fault: Option<Fault>, b: std.json.DocNode) {
+    match move job {
+        .Queued(q) => {
+            let x = q.take()
+            if fault is .Some(f) {
+                if (f.kind == .Limited || f.kind == .Offline) && x.tries < 3 && w.phase != .Expired {
+                    x.tries += 1
+                    if f.kind == .Offline { w.cool.insert(method.clone(), w.mono + 3 * SEC * x.tries.to_u64()) }
+                    w.idle.push(move x)
+                    return
+                }
+            }
+            w.keep(method, fault.is_none(), b)
+            w.answer(move x.job, seq, move fault, b)
+        }
+        j => { w.keep(method, fault.is_none(), b); w.answer(move j, seq, move fault, b) }
+    }
+}
+
+/// Ends a call that has no answer. A write may have been done.
+fn Space.fail_call(mut w: Space, id: u64, code: str) {
+    let .Some(c) = w.calls.remove(id) else { return }
+    if c.quiet { w.running -= 1 }
+    let f = Fault { kind: if c.reads { .Offline } else { .Unknown }, code: if c.reads { code.clone() } else { "uncertain" }, text: code.clone() }
+    if c.method == "post_file" { w.out.push("{\"op\":\"cancel\",\"target\":$id}") }
+    let d = std.json.Doc.parse("{}") ?? std.json.Doc.new()
+    w.settle_with(move c.job, c.method, c.seq, .Some(move f), d.root())
+}
+
+/// The process ended: nothing it had will be answered.
+fn Space.lost(mut w: Space) {
+    let live = w.phase
+    if w.socket == .Up { w.down_at = w.now }
+    w.socket = .Down
+    w.catching = true
+    for _ in 0..12 { if w.calls.is_empty() { break }; for id in w.calls.keys() { w.fail_call(id, "transport") } }
+    w.drop_waiting(Fault { kind: .Offline, code: "transport" })
+    w.out.clear()
+    if live != .Expired && live != .Off { w.set_conn(.Offline) }
+}
+
+/// Ends every command that waits for a call that will not be made.
+fn Space.drop_waiting(mut w: Space, f: Fault) {
+    for q in move std.mem.take(mut w.idle) { w.answer(move q.job, w.seq, .Some(f.clone()), std.json.Doc.new().root()) }
+    w.idle.clear()
+    for m in move std.mem.take(mut w.marks) { w.done(m.req) }
+    for x in move std.mem.take(mut w.waits) { w.fault(x.1, f) }
+}
+
+/// `Expired` is told once. The account and what it had stay.
+fn Space.expire(mut w: Space, code: str) {
+    if w.phase == .Expired { return }
+    w.phase = .Expired
+    w.reason = code.clone()
+    w.socket = .Down
+    w.timers.clear()
+    w.out.push("{\"op\":\"ws_close\"}")
+    w.drop_waiting(Fault { kind: .NotAllowed, code: "expired" })
+    w.timers.clear()
+    w.set_conn(.Expired { reason: code.clone() })
+}
+
+/// New credentials came: the account can start again.
+fn Space.up_again(mut w: Space) { w.phase = .Off; w.set_conn(.Connecting) }
+
+fn Space.sign_out(mut w: Space, req: model.RequestId) {
+    w.lost()
+    w.phase = .Expired
+    w.timers.clear()
+    w.token = ""
+    w.cookie = ""
+    w.set_conn(.LoggedOut)
+    w.answer_only(req)
+}
+fn Space.answer_only(mut w: Space, req: model.RequestId) { let _ = w.open.insert(req.n); w.done(req) }
+
+/// A new bundle for `left` calls. With none it ends at once.
+fn Space.bundle(mut w: Space, req: model.RequestId, left: u64, then: Then) -> u64 {
+    let id = w.next
+    w.next += 1
+    if left == 0 { w.done(req) } else { w.bundles.insert(id, Bundle { req, left: left.to_u32(), then: then.clone() }) }
+    id
+}
+fn Space.part(mut w: Space, id: u64, move fault: Option<Fault>) {
+    let .Some(b) = w.bundles.remove(id) else { return }
+    if b.fault.is_none() { b.fault = move fault }
+    b.left -= 1
+    if b.left > 0 { w.bundles.insert(id, move b); return }
+    w.then(b.then)
+    w.finish(b.req, b.fault)
+}
+

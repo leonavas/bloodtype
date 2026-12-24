@@ -1,0 +1,281 @@
+namespace slack.probe
+
+fn emoji(n: str) -> model.Emoji { model.Emoji { name: n.clone() } }
+
+fn World.newest(w: World, place: model.Place, mine: bool) -> str {
+    let .Some(l) = w.store.line(place) else { return "" }
+    let id = ""
+    for r in w.store.rows(l) { for m in w.store.row_messages(l, r) { let x = w.store.message(m); if x.mine == mine && !x.key.id.starts_with("local:") { id = x.key.id.clone() } } }
+    id
+}
+
+fn World.commands(mut w: World) needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let a = w.ids[0]
+    let chat = model.ChatKey.new(a, "C0GENERAL")
+    let eng = model.ChatKey.new(a, "C0ENG")
+    let long = model.ChatKey.new(a, "C0HISTORY")
+    let dm = model.ChatKey.new(a, "D0PRIYA")
+    let p = chat.place()
+    let hi = model.Rich.plain("hello from the probe")
+    let t = 10u64
+    let _ = w.ask("open", .Open(p.clone()), t)
+    let theirs = w.newest(p, false)
+    let _ = w.ask("open long", .Open(long.place()), t)
+    let _ = w.ask("older", .Load { place: long.place(), range: .Before(first_of(w, long.place())) }, t)
+    let _ = w.ask("around", .Load { place: long.place(), range: .Around(first_of(w, long.place())) }, t)
+    let _ = w.ask("newer", .Load { place: long.place(), range: .After(w.newest(long.place(), false)) }, t)
+    w.place(long.place())
+    let root = w.thread_root(long.place())
+    let _ = w.ask("thread $root", .Open(long.thread(root.clone())), t)
+    w.place(long.thread(root))
+    let _ = w.ask("send", .Send { out: model.Outgoing { place: p.clone(), text: hi.clone() }, local: "" }, t)
+    let mine = w.newest(p, true)
+    let msg = chat.msg(mine)
+    let _ = w.ask("reply", .Send { out: model.Outgoing { place: chat.thread(mine.clone()), text: hi.clone(), broadcast: true }, local: "" }, t)
+    let _ = w.ask("emote", .Send { out: model.Outgoing { place: p.clone(), text: hi.clone(), emote: true }, local: "" }, t)
+    std.sys.Fs.write("/tmp/slack-probe.txt", std.bytes.of_str("some bytes")) ?? {}
+    let _ = w.ask("upload", .Send { out: model.Outgoing { place: p.clone(), text: hi.clone(), files: [model.Upload { path: "/tmp/slack-probe.txt", name: "probe.txt" }] }, local: "" }, 20)
+    let _ = w.ask("snippet", .SendSnippet { place: p.clone(), title: "code", lang: "python", text: "print(1)", note: hi.clone(), local: "" }, 20)
+    let _ = w.ask("schedule", .Schedule { out: model.Outgoing { place: p.clone(), text: hi.clone() }, when: w.now() + 3600 * model.SECOND }, t)
+    let _ = w.ask("scheduled", .Feed { kind: .Scheduled, more: false }, t)
+    let _ = w.ask("unschedule", .Unschedule { chat: "C0GENERAL", id: w.feed_first(.Scheduled) }, t)
+    let _ = w.ask("react", .React { msg: msg.clone(), emoji: emoji("tada"), on: true }, t)
+    let _ = w.ask("unreact", .React { msg: msg.clone(), emoji: emoji("tada"), on: false }, t)
+    let _ = w.ask("edit", .Edit { msg: msg.clone(), text: model.Rich.plain("edited") }, t)
+    let _ = w.ask("later", .SaveLater { msg: msg.clone(), on: true }, t)
+    let _ = w.ask("later list", .Feed { kind: .Later, more: false }, t)
+    let _ = w.ask("not later", .SaveLater { msg: msg.clone(), on: false }, t)
+    let _ = w.ask("remind", .Remind { msg: msg.clone(), at: w.now() + 600 * model.SECOND }, t)
+    let _ = w.ask("pin", .Pin { msg: msg.clone(), on: true }, t)
+    let _ = w.ask("pins", .Feed { kind: .Pins { chat: "C0GENERAL" }, more: false }, t)
+    let _ = w.ask("unpin", .Pin { msg: msg.clone(), on: false }, t)
+    let _ = w.ask("follow", .Follow { place: chat.thread(mine.clone()), on: true }, t)
+    let _ = w.ask("unfollow", .Follow { place: chat.thread(mine.clone()), on: false }, t)
+    let _ = w.ask("forward", .Forward { chat: chat.clone(), ids: [theirs.clone()], to: [eng.clone(), dm.clone()], note: hi.clone() }, t)
+    let _ = w.ask("remove preview", .RemovePreview { msg: msg.clone(), attachment: "1" }, t)
+    let _ = w.ask("link", .LinkTo(msg.clone()), t)
+    let _ = w.ask("find", .FindMessage(msg.clone()), t)
+    let _ = w.ask("peek", .Peek { chat: dm.clone(), limit: 5 }, t)
+    let _ = w.ask("info", .MessageInfo(msg.clone()), t)
+    let _ = w.ask("work", .RefreshWork { msg: msg.clone(), id: "x" }, t)
+    w.act_blocks(a)
+    let _ = w.ask("read", .Read { place: p.clone(), to: 0, how: .Tell }, t)
+    let _ = w.ask("read thread", .Read { place: long.thread(root.clone()), to: 0, how: .Tell }, t)
+    let _ = w.ask("unread from", .MarkUnreadFrom(chat.msg(theirs.clone())), t)
+    let _ = w.ask("read all", .ReadAll, t)
+    let _ = w.ask("typing", .Typing { place: p.clone(), state: .Writing }, t)
+    let _ = w.ask("watch", .Watch(dm.clone()), t)
+    for s in [("/shrug", "ok"), ("/me", "waves"), ("/away", ""), ("/active", ""), ("/status", ":pizza: lunch"), ("/dnd", "20 min"), ("/dnd", "off"), ("/topic", "new topic"), ("/open", "#general"), ("/msg", "@priya hi"), ("/remind", "me to rest"), ("/nope", "")] {
+        let _ = w.ask("slash ${s.0}", .Slash { place: p.clone(), name: s.0.clone(), text: s.1.clone() }, t)
+    }
+    let _ = w.ask("favorite", .FavoriteChat { chat: eng.clone(), on: true }, t)
+    let _ = w.ask("mute", .MuteChat { chat: eng.clone(), until: -1 }, t)
+    let _ = w.ask("notify", .NotifyChat { chat: eng.clone(), level: .Mentions }, t)
+    let _ = w.ask("close", .CloseChat(dm.clone()), t)
+    let _ = w.ask("open with", .OpenWith { people: ["U0PRIYA"] }, t)
+    let _ = w.ask("open group", .OpenWith { people: ["U0PRIYA", "U0DIEGO", "U0SAM"] }, t)
+    let _ = w.ask("chat info", .ChatInfo(eng.clone()), t)
+    let _ = w.ask("create", .CreateChannel { name: "Probe Room", private: false, purpose: "tests", section: "" }, t)
+    let room = w.chat_named("probe-room")
+    let rk = model.ChatKey.new(a, room)
+    let _ = w.ask("rename", .Rename { chat: rk.clone(), name: "probe two" }, t)
+    let _ = w.ask("topic", .SetTopic { chat: rk.clone(), text: "a <b>" }, t)
+    let _ = w.ask("purpose", .SetPurpose { chat: rk.clone(), text: "why" }, t)
+    let _ = w.ask("add people", .AddPeople { chat: rk.clone(), people: ["U0PRIYA"] }, t)
+    let _ = w.ask("manager", .SetManager { chat: rk.clone(), person: "U0PRIYA", on: true }, t)
+    let _ = w.ask("not manager", .SetManager { chat: rk.clone(), person: "U0PRIYA", on: false }, t)
+    let _ = w.ask("remove person", .RemovePerson { chat: rk.clone(), person: "U0PRIYA" }, t)
+    let _ = w.ask("private", .MakePrivate(rk.clone()), t)
+    let _ = w.ask("retire", .RetireChannel { chat: rk.clone(), on: true }, t)
+    let _ = w.ask("unretire", .RetireChannel { chat: rk.clone(), on: false }, t)
+    let _ = w.ask("leave", .Leave(eng.clone()), t)
+    let _ = w.ask("join", .Join(eng.clone()), t)
+    let _ = w.ask("delete channel", .DeleteChannel(rk.clone()), t)
+    let _ = w.ask("invite", .InvitePeople { emails: ["a@example.com"], channels: ["C0GENERAL"], note: "hi" }, t)
+    let _ = w.ask("section", .CreateSection { name: "Probe", emoji: "rocket" }, t)
+    w.run(2)
+    let sec = w.section_named("Probe")
+    let _ = w.ask("section move in", .MoveToSection { chat: eng.clone(), section: sec.clone() }, t)
+    let _ = w.ask("section rename", .RenameSection { id: sec.clone(), name: "Probe 2", emoji: "" }, t)
+    let _ = w.ask("section show", .ShowInSection { id: sec.clone(), show: .Unread }, t)
+    let _ = w.ask("show all", .ShowInSection { id: "", show: .All }, t)
+    let _ = w.ask("section order", .MoveSection { id: sec.clone(), before: "" }, t)
+    let _ = w.ask("section delete", .DeleteSection { id: sec.clone() }, t)
+    let _ = w.ask("profile", .Profile { person: "U0PRIYA", chat: "" }, t)
+    let _ = w.ask("profile chat", .Profile { person: "", chat: "C0GENERAL" }, t)
+    let _ = w.ask("me", .SetMe(.Title("Tester")), t)
+    let _ = w.ask("photo", .SetMe(.Photo("/tmp/slack-probe.txt")), t)
+    let _ = w.ask("status", .SetStatus(model.Status { text: "busy" }), t)
+    let _ = w.ask("away", .SetPresence { away: true }, t)
+    let _ = w.ask("back", .SetPresence { away: false }, t)
+    let _ = w.ask("pause", .PauseUntil { until: w.now() + 1800 * model.SECOND }, t)
+    let _ = w.ask("resume", .PauseUntil { until: 0 }, t)
+    let _ = w.ask("vip", .SetVip { person: "U0PRIYA", on: true }, t)
+    let _ = w.ask("not vip", .SetVip { person: "U0PRIYA", on: false }, t)
+    let _ = w.ask("add emoji", .AddEmoji { name: "probe", path: "/tmp/slack-probe.txt" }, t)
+    for k in w.kinds() { let _ = w.ask("feed $k", .Feed { kind: k.clone(), more: false }, t); println("   items ${w.feed_len(k)}") }
+    let _ = w.ask("activity more", .Feed { kind: .Activity { tab: .All, unread: false }, more: true }, t)
+    w.read_entry()
+    let file = w.feed_first(.Files { scope: .All, sort: .Newest })
+    let _ = w.ask("star file", .StarFile { id: file.clone(), on: true }, t)
+    let _ = w.ask("unstar file", .StarFile { id: file.clone(), on: false }, t)
+    let _ = w.ask("fetch", .Fetch { id: file.clone(), msg: "", chat: "", by_hand: true }, t)
+    let _ = w.ask("save", .SaveFile { id: file.clone(), to: "/tmp/slack-probe-saved/" }, t)
+    let _ = w.ask("search", .Search { text: "hello", chat: "", files: false, sort: .Newest, next: "" }, t)
+    let _ = w.ask("search in", .Search { text: "hello", chat: "C0GENERAL", files: false, sort: .Newest, next: "" }, t)
+    let _ = w.ask("search files", .Search { text: "a", chat: "", files: true, sort: .Relevant, next: "" }, t)
+    let _ = w.ask("search files", .Search { text: "roadmap", chat: "", files: true, sort: .Newest, next: "" }, t)
+    let files_chat = model.ChatKey.new(a, "C0FILES")
+    let _ = w.ask("open files", .Open(files_chat.place()), t)
+    let _ = w.ask("frame", .Fetch { id: "frame:F0VID", msg: "", chat: "", by_hand: true }, t)
+    w.run(2)
+    println("   ${w.store.fetch(a, "frame:F0VID")}")
+    let _ = w.ask("play", .Play { msg: files_chat.msg(sound_in(w, files_chat.place())), millis: 0, percent: 100 }, t)
+    let _ = w.ask("app request", .AppRequest { id: "whitelist_A0POLLS_Ar0REQ1_T0DEMO" }, t)
+    let _ = w.ask("app approve", .AnswerApp { id: "A0POLLS_Ar0REQ1_T0DEMO", approve: true }, t)
+    let _ = w.ask("app refuse", .AnswerApp { id: "A0POLLS_Ar0REQ1_T0DEMO", approve: false }, t)
+    let _ = w.ask("profile app", .Profile { person: "U0SHIP", chat: "" }, t)
+    let _ = w.ask("profile bot", .Profile { person: "bot:B0SHIP", chat: "" }, t)
+    let _ = w.ask("forward files", .Forward { chat: files_chat, ids: [with_file(w, files_chat.place())], to: [dm.clone()], note: model.Rich.plain("") }, t)
+    let _ = w.ask("delete", .Delete { chat: chat.clone(), ids: [mine.clone()], for_all: true }, t)
+    let _ = w.ask("connect", .Connect, t)
+    let _ = w.ask("reload", .Reload, t)
+    w.run(3)
+    println("fetch ${w.store.fetch(a, file)}")
+    w.show()
+}
+
+fn first_of(w: World, place: model.Place) -> str {
+    let .Some(l) = w.store.line(place) else { return "" }
+    for r in w.store.rows(l) { for m in w.store.row_messages(l, r) { return w.store.message(m).key.id.clone() } }
+    ""
+}
+fn sound_in(w: World, place: model.Place) -> str {
+    let id = ""
+    if w.store.line(place) is .Some(l) { for r in w.store.rows(l) { for m in w.store.row_messages(l, r) { let x = w.store.message(m); for b in x.body { if b is .File(f) { if f.kind is .Voice | .Audio { id = x.key.id.clone() } } } } } }
+    id
+}
+fn with_file(w: World, place: model.Place) -> str {
+    let id = ""
+    if w.store.line(place) is .Some(l) { for r in w.store.rows(l) { for m in w.store.row_messages(l, r) { let x = w.store.message(m); if x.body.any({ b => b is .File(_) }) { id = x.key.id.clone() } } } }
+    id
+}
+fn World.thread_root(w: World, place: model.Place) -> str {
+    let best = ""
+    let most: u32 = 0
+    if w.store.line(place) is .Some(l) { for r in w.store.rows(l) { for m in w.store.row_messages(l, r) { let x = w.store.message(m); if x.replies is .Some(q) { if q.count > most { most = q.count; best = x.key.id.clone() } } } } }
+    best
+}
+fn World.chat_named(w: World, name: str) -> str { for c in w.store.chats { if c.chat.name == name { return c.chat.key.id.clone() } }; "" }
+fn World.section_named(w: World, name: str) -> str { for s in w.store.account(w.ids[0]).sections { if s.name == name { return s.id.clone() } }; "" }
+fn World.feed_first(w: World, k: model.FeedKind) -> str { if w.store.feed(w.ids[0], k) is .Some(f) { if !f.items.is_empty() { return f.items[0].id.clone() } }; "" }
+fn World.feed_len(w: World, k: model.FeedKind) -> u64 { if w.store.feed(w.ids[0], k) is .Some(f) { f.items.len() } else { 0 } }
+fn World.kinds(w: World) -> Vec<model.FeedKind> {
+    let _ = w
+    [.Starred, .Later, .LaterDone, .Threads, .Sent, .Reactions, .Directory, .Contacts, .Activity { tab: .All, unread: false }, .Activity { tab: .Threads, unread: true }, .Files { scope: .All, sort: .Newest }, .Files { scope: .Mine, sort: .Name }]
+}
+
+fn World.read_entry(mut w: World) needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let kind: model.FeedKind = .Activity { tab: .All, unread: false }
+    let raw = ""
+    let id = w.feed_first(kind)
+    if w.store.feed(w.ids[0], kind) is .Some(f) { if !f.items.is_empty() { if f.items[0].entry is .Activity { raw: r, .. } { raw = r.clone() } } }
+    let _ = w.ask("activity read", .ReadActivity { id: id.clone(), raw: raw.clone(), on: true }, 10)
+    let _ = w.ask("activity unread", .ReadActivity { id, raw, on: false }, 10)
+}
+
+/// The first control of each kind in the channel of app messages.
+fn World.act_blocks(mut w: World, a: model.AccountId) needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let chat = model.ChatKey.new(a, "C0BLOCKS")
+    let _ = w.ask("open blocks", .Open(chat.place()), 10)
+    let button = false
+    let legacy = false
+    let todo: Vec<(str, model.Control)> = []
+    if w.store.line(chat.place()) is .Some(l) {
+        for r in w.store.rows(l) { for m in w.store.row_messages(l, r) {
+            let x = w.store.message(m)
+            for c in controls(x.body) {
+                if c.kind is .Legacy { if !legacy { legacy = true; todo.push((x.key.id.clone(), c.clone())) } } else if c.kind is .Button && c.url.is_empty() && !button { button = true; todo.push((x.key.id.clone(), c.clone())) }
+            }
+        } }
+    }
+    for x in todo { let _ = w.ask("act ${x.1.kind}", .Act { msg: chat.msg(x.0), control: x.1.clone(), pick: .None, state: [] }, 10) }
+}
+fn controls(body: Vec<model.Block>) -> Vec<model.Control> {
+    let out: Vec<model.Control> = []
+    for b in body {
+        match b {
+            .Actions(cs) => for c in cs { out.push(c.clone()) }
+            .Section(s) => for c in s.control { out.push(c.clone()) }
+            .Attachment(a) => { for c in a.controls { out.push(c.clone()) }; for c in controls(a.body) { out.push(c.clone()) } }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn World.login(mut w: World) needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    w.hub.sign_in_token("xoxc-demo-T0DEMO", "")
+    println("without cookie ${w.hub.sign_in()}")
+    w.hub.sign_in_token("xoxc-demo-T0SIDE", "xoxd-demo-cookie-2")
+    w.wait_login("token")
+    println("accounts ${w.ids.len()}")
+    w.until_live(15)
+    let _ = w.ask("sign out", .SignOut, 5)
+    let gone = w.ids[0]
+    w.ids.retain { x => x != gone }
+    w.hub.remove(gone, true)
+    let _ = w.store.remove_account(gone)
+    w.run(1)
+    w.hub.sign_in_web("")
+    w.wait_login("window")
+    w.until_live(15)
+    println("accounts ${w.ids.len()} live ${w.live()}")
+    w.show()
+}
+fn World.wait_login(mut w: World, what: str) needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let end = mono() + 15000000000
+    let last = ""
+    while mono() < end {
+        w.step()
+        let s = w.hub.sign_in()
+        let now = "$s"
+        if now != last { println("$what $now"); last = now }
+        if s is .Done(_) | .Failed(_) | .Idle { break }
+    }
+}
+
+fn World.faults(mut w: World, secs: u64) needs { native.Sys, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let chat = model.ChatKey.new(w.ids[0], "C0GENERAL")
+    let _ = w.ask("open", .Open(chat.place()), 10)
+    let _ = w.ask("refuse app", .AnswerApp { id: "A0POLLS_Ar0REQ1_T0DEMO", approve: false }, 10)
+    w.run(1)
+    let _ = w.ask("end quiet hours", .PauseUntil { until: 0 }, 10)
+    let first = w.store.issue(w.ids[0], .Send { out: model.Outgoing { place: chat.place(), text: model.Rich.plain("one") }, local: "" })
+    let second = w.store.issue(w.ids[0], .Send { out: model.Outgoing { place: chat.place(), text: model.Rich.plain("two") }, local: "" })
+    let (a, b) = (first.id.n, second.id.n)
+    w.hub.send(move first, w.now(), mono())
+    w.hub.send(move second, w.now(), mono())
+    let _ = w.ask("topic", .SetTopic { chat: chat.clone(), text: "x" }, secs)
+    w.run(secs)
+    std.sys.Fs.write("/tmp/slack-probe.txt", std.bytes.of_str("some bytes")) ?? {}
+    for discard in [true, false] {
+        let up = w.store.issue(w.ids[0], .Send { out: model.Outgoing { place: chat.place(), files: [model.Upload { path: "/tmp/slack-probe.txt", name: "probe.txt" }] }, local: "" })
+        let n = up.id.n
+        w.hub.send(move up, w.now(), mono())
+        w.run(1)
+        if discard {
+            let _ = w.ask("cancel upload", .CancelUpload { place: chat.place(), local: "local:$n" }, 10)
+        } else {
+            w.run(3)
+            println("upload failed ${w.answers.lookup(n) ?? "NO ANSWER"}")
+            let _ = w.ask("retry", .Retry { msg: chat.msg("local:$n") }, 10)
+        }
+        w.run(1)
+        println("upload ${w.answers.lookup(n) ?? "NO ANSWER"}")
+    }
+    println("one ${w.answers.lookup(a) ?? "NO ANSWER"}")
+    println("two ${w.answers.lookup(b) ?? "NO ANSWER"}")
+    w.show()
+    w.place(chat.place())
+}
