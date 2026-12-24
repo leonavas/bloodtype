@@ -26,7 +26,7 @@ fn marked(mut v: ui.View<Msg>, t: kit.Theme, key: str, s: str, q: str) {
         for i in 0..parts.len() {
             let (a, b) = (parts[i].0.to_u64(), parts[i].1.to_u64())
             if a > at { kit.text(mut v, t, "a$i", s[at..a].clone(), kit.Txt { size: .Small }) }
-            v.row("m$i", ui.Box { w: .Hug, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(0.32)), radius: 3.0 }) }) { mut v => kit.text(mut v, t, "s", s[a..b].clone(), kit.Txt { size: .Small }) }
+            v.row("m$i", ui.Box { w: .Hug, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(0.32)), radius: t.rad(3.0) }) }) { mut v => kit.text(mut v, t, "s", s[a..b].clone(), kit.Txt { size: .Small }) }
             at = b
         }
         if at < s.len() { kit.text(mut v, t, "z", s[at..s.len()].clone(), kit.Txt { size: .Small, w: .Fill }) }

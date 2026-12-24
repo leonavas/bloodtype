@@ -34,7 +34,7 @@ fn pages(st: store.Store) -> Vec<Page> {
 fn page_name(p: Page, st: store.Store, l: bloody.base.Lang) -> str {
     match p {
         .General => l.t("General", "Geral"), .Look => l.t("Appearance", "Aparência"), .Alerts => l.t("Notifications", "Notificações"), .Messages => l.t("Writing", "Escrita"), .Accounts => l.t("Accounts", "Contas")
-        .Files => l.t("This computer", "Este computador"), .WhatsApp => "WhatsApp", .Slack => "Slack", .One(a) => st.account(a).info.name.clone()
+        .Files => l.t("This computer", "Este computador"), .WhatsApp => "WhatsApp", .Slack => "Slack", .One(a) => bloody.base.label(st, a)
     }
 }
 fn page_icon(p: Page) -> kit.Icon { match p { .General => .GearSix, .Look => .PaintBrush, .Alerts => .Bell, .Messages => .PencilSimple, .Accounts => .Users, .Files => .FolderOpen, .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo, .One(_) => .User } }
@@ -111,9 +111,9 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
             for p in pages(st) { if p == .WhatsApp || p == .Slack { sounds.push(sound_item(p, set, l)) } }
             if !sounds.is_empty() { out.push(Batch { title: l.t("Sound", "Som"), items: move sounds }) }
             let all = bloody.rail.accounts(st)
-            if !all.is_empty() { out.push(Batch { title: l.t("Pause by account", "Pausa por conta"), items: [Item { label: st.account(a).info.name.clone(), hint: paused(st, a, c), words: "pause snooze pausar silenciar", ctl: .Pause(a) } for a in all] }) }
+            if !all.is_empty() { out.push(Batch { title: l.t("Pause by account", "Pausa por conta"), items: [Item { label: bloody.base.label(st, a), hint: paused(st, a, c), words: "pause snooze pausar silenciar", ctl: .Pause(a) } for a in all] }) }
             let web = [a for a in all if st.caps(a).notify_levels]
-            if !web.is_empty() { out.push(Batch { title: l.t("Notify me about", "Avisar sobre"), items: [notify_item(a, st, l, st.account(a).info.name) for a in web] }) }
+            if !web.is_empty() { out.push(Batch { title: l.t("Notify me about", "Avisar sobre"), items: [notify_item(a, st, l, bloody.base.label(st, a)) for a in web] }) }
             out
         }
         .Messages => [Batch { items: [
@@ -121,7 +121,7 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
             Item { label: l.t("Show the formatting buttons", "Mostrar os botões de formatação"), hint: l.t("Bold, lists, code. The keys work without them.", "Negrito, listas, código. As teclas funcionam sem eles."), words: "toolbar format formatting barra ferramentas formatação negrito", ctl: .Switch(.Toolbar) }
         ] }]
         .Accounts => {
-            let items = [Item { label: st.account(a).info.name.clone(), hint: st.account(a).info.detail.clone(), words: "account workspace conta", ctl: .Account(a) } for a in bloody.rail.accounts(st)]
+            let items = [Item { label: bloody.base.label(st, a), hint: st.account(a).info.detail.clone(), words: "account workspace conta", ctl: .Account(a) } for a in bloody.rail.accounts(st)]
             [Batch { items: move items }, Batch { items: [
                 push_button(l.t("Add account", "Adicionar conta"), l.t("One more WhatsApp or Slack, or one that was put away.", "Mais um WhatsApp ou Slack, ou uma que foi guardada."), "add new workspace adicionar nova", .Add, l.t("Add", "Adicionar"), .Some(.Plus))
                 push_button(l.t("Names and order", "Nomes e ordem"), l.t("Rename the accounts here and move them in the rail.", "Renomeie as contas aqui e mude a ordem no trilho."), "order rename manage ordem renomear gerenciar", .Manage, l.t("Manage", "Gerenciar"), .None)
@@ -152,7 +152,7 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
         .One(a) => {
             let caps = st.caps(a)
             let live = st.account(a).conn.is_live()
-            let first: Vec<Item> = [Item { label: st.account(a).info.name.clone(), words: "profile perfil", ctl: .Account(a) }]
+            let first: Vec<Item> = [Item { label: bloody.base.label(st, a), words: "profile perfil", ctl: .Account(a) }]
             if caps.status { let s = if st.find_person(model.PersonKey.new(a, st.account(a).info.me)) is .Some(p) { let x = st.people[p].person.status; if x.is_set(st.now) { "${if x.emoji is .Some(e) { "${e.glyph} " } else { "" }}${x.text}" } else { "" } } else { "" }; first.push(push_button("Status", if s.is_empty() { l.t("No status", "Sem status") } else { s }, "status emoji away", .Status(a), l.t("Change", "Mudar"), .Some(.Smiley))) }
             if caps.edit_name || caps.edit_about { first.push(push_button(l.t("Profile", "Perfil"), l.t("Photo, name and what people read about you", "Foto, nome e o que as pessoas leem sobre você"), "photo name about foto nome recado cargo", .Edit(a), l.t("Edit", "Editar"), .Some(.PencilSimple))) }
             first.push(push_button(l.t("Name in this app", "Nome neste app"), l.t("Only you see it.", "Só você vê."), "rename alias renomear apelido", .Rename(a), l.t("Rename", "Renomear"), .None))

@@ -21,7 +21,7 @@ pub fn pauses(c: bloody.base.Ctx) -> Vec<(str, str, i64)> {
 /// Pauses an account and says until when; 0 ends the pause.
 pub fn pause(id: model.AccountId, until: i64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let l = c.l
-    let at = if bloody.rail.accounts(st).len() > 1 { " · ${st.account(id).info.name}" } else { "" }
+    let at = if bloody.rail.accounts(st).len() > 1 { " · ${bloody.base.label(st, id)}" } else { "" }
     out.push(.Do { account: id, command: .PauseUntil { until } })
     out.push(bloody.base.toast(if until == 0 { "${l.t("Notifications resumed", "Notificações retomadas")}$at" } else { "${l.t("Notifications paused ${c.now.until(until / US)}", "Notificações pausadas ${c.now.until(until / US)}")}$at" }))
 }
@@ -112,7 +112,7 @@ fn State.when(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, mut v: ui.
         .Schedule(_) => (l.t("Send later", "Enviar depois"), l.t("Schedule", "Agendar"))
         _ => (l.t("Pause notifications", "Pausar notificações"), l.t("Pause", "Pausar"))
     }
-    let sub = if s.account() is .Some(a) { if bloody.rail.accounts(st).len() > 1 { l.t("Only in ${st.account(a).info.name}.", "Só em ${st.account(a).info.name}.") } else { "" } } else { "" }
+    let sub = if s.account() is .Some(a) { if bloody.rail.accounts(st).len() > 1 { l.t("Only in ${bloody.base.label(st, a)}.", "Só em ${bloody.base.label(st, a)}.") } else { "" } } else { "" }
     kit.modal(mut v, c.t, "when", sheet(c, title.clone(), sub.clone(), 560.0, 0.0), .Shut) { mut v =>
         v.key(.Left, ui.Mods {}, .Move { days: -1, slots: 0 })
         v.key(.Right, ui.Mods {}, .Move { days: 1, slots: 0 })
