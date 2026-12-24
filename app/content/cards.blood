@@ -133,7 +133,7 @@ fn contacts(mut v: ui.View<Msg>, xs: Vec<model.ContactCard>, e: Env, st: store.S
             kit.portrait(mut v, t, "p", face, kit.Portrait { size: 40.0, ground: .Some(e.ground) })
             v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                 kit.para(mut v, t, "n", name, kit.Txt { weight: .Semi })
-                if !x.phones.is_empty() { kit.text(mut v, t, "f", bloody.base.phone(x.phones[0].number), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+                if !x.phones.is_empty() && bloody.base.phone(x.phones[0].number) != (if x.name.starts_with("+") { bloody.base.phone(x.name) } else { "" }) { kit.text(mut v, t, "f", bloody.base.phone(x.phones[0].number), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
             }
         }
         if !who.is_empty() {
