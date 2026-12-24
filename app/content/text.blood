@@ -58,7 +58,7 @@ fn text_measure<M>(mut v: ui.View<M>, r: model.Rich, e: Env, st: store.Store, c:
         let pad: f32 = if p.code { 20.0 } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad, p.line)
         x.w = std.num.max(x.w, l.w + p.x + pad)
-        x.h += l.h + (if p.code { 16.0 } else { 0.0 })
+        x.h += l.h + (if p.code { 24.0 } else { 0.0 })
         x.end = if p.code { .None } else { .Some(p.x + l.end_x) }
     }
     x
@@ -72,7 +72,7 @@ fn text_draw(mut v: ui.View<Msg>, r: model.Rich, e: Env, st: store.Store, c: blo
         let p: view Piece = ps[i]
         let pad: f32 = if p.code { 10.0 } else { 0.0 }
         let l = rich.layout(mut v, p.spans, e.w - p.x - pad * 2.0, p.line)
-        v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 1.6) }) { mut v =>
+        v.stack_at("p", i, ui.Box { h: .Fixed(l.h + pad * 1.6 + (if p.code { 8.0 } else { 0.0 })), pad: ui.Insets { top: if p.code { 4.0 } else { 0.0 }, bottom: if p.code { 4.0 } else { 0.0 } } }) { mut v =>
             if p.code { v.rect("code", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, t.ink, 0.07)), radius: 8.0 }) }) }
             if p.quote { v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.line_strong), corners: .Capsule }) }) }
             if !p.bullet.is_empty() { kit.place(mut v, "b", p.x - 18.0, 1.5) { mut v => kit.text(mut v, t, "b", p.bullet, kit.Txt { color: .Some(t.soft) }) } }

@@ -219,5 +219,6 @@ fn Fake.poke(mut f: Fake, now: i64, _mono: u64) {
         let m = f.msg(key, if k == "marina" { "Marina Duarte" } else { "Ana Prado" }, "", now, [text(if f.setup.lang == "en" { "Are you there?" } else { "Você está por aí?" })])
         f.rooms[i].log.push(m.clone())
         f.out.push(model.Envelope.of(key.account, .Message { msg: move m, fresh: true }))
+        if k == "marina" { f.out.push(model.Envelope.of(key.account, .Chat { id: "marina", field: .Unread(model.Unread { any: true, count: 1, latest: now }) })) }
     }
 }

@@ -1,7 +1,7 @@
 /// One row of the timeline. The day and the "New" line are part of the row below them.
 namespace bloody.chat
 
-struct Row { st: view store.Store, c: view bloody.base.Ctx, blocks: view bloody.content.State, r: store.Row, line: u64, w: f32, lit: bool, picked: bool, fresh: bool, first: bool }
+struct Row { st: view store.Store, c: view bloody.base.Ctx, blocks: view bloody.content.State, r: store.Row, line: u64, w: f32, lit: bool, picked: bool, fresh: bool, first: bool, thread: bool }
 
 fn row(x: Row, mut v: ui.View<Msg>) {
     let c = x.c

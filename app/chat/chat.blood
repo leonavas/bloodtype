@@ -230,7 +230,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
             let flags: u64 = (if lit { 1 } else { 0 }) + (if picked { 2 } else { 0 }) + (if fresh { 4 } else { 0 }) + (if k == 0 { 8 } else { 0 })
             let rev = bloody.base.mix(bloody.base.mix(bloody.base.mix(base, st.row_rev(l, r)), bloody.content.rev(blocks, r.msg)), flags)
             v.col_rev("m${r.msg}", rev, ui.Box {}) { mut v =>
-                v.scope("r", { move m => wrap(move m) }) { mut v => row(Row { st, c, blocks, r, line: l, w, lit, picked, fresh, first: k == 0 }, mut v) }
+                v.scope("r", { move m => wrap(move m) }) { mut v => row(Row { st, c, blocks, r, line: l, w, lit, picked, fresh, first: k == 0, thread: s.me == .Thread }, mut v) }
             }
         }
     }

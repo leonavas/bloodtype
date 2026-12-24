@@ -190,6 +190,7 @@ fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32
     let r = kit.Rows.same(list.len(), ROW)
     let h = std.num.max(v.height() - HEAD - 60.0, 80.0)
     let thin = q < 0.05
+    let many = st.filter(s.list).account.is_none()
     let g = kit.open_list(mut v, "list", r, s.scroll, h)
     let travel = s.travel_until > 0 && !t.reduced
     for k in g.first..g.end {
@@ -199,7 +200,7 @@ fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32
         v.col("c$i", ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: 6.0, right: 6.0, top: 1.0, bottom: 1.0 }, style: v.style(ui.Style { animate: travel, overlay: lead, blocks_input: false, transition: if travel { .Curve(kit.REFLOW.enter) } else { .Inherit } }) }) { mut v =>
             v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, ..(if lead { ui.Style { bg: .Some(if on { t.sel } else { t.raise }), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.3, ..kit.row_style(t, on) } } else { kit.row_style(t, on) }) }) }) { mut v =>
                 v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, st.chat_name(i))
-                row(st, c, i, on, full - 12.0, q, mut v)
+                row(st, c, i, on, many, full - 12.0, q, mut v)
             }
             v.on_input() { move e => match e.kind {
                 .Down { button: .Right, clicks: _ } => .Send(.RowMenu(i, kit.pointer(e)))
@@ -212,7 +213,7 @@ fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32
     kit.end_list(mut v, t, move g, { m => .Scroll(m) }, !thin)
 }
 
-fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, w: f32, q: f32, mut v: ui.View<Msg>) {
+fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let x = st.chats[i].chat
     let ground = if on { t.sel } else { t.side }
@@ -235,7 +236,7 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, w: f32, q: f32, mu
                     if x.at > 0 { kit.text(mut v, t, "t", c.now.short(x.at / 1000000), kit.Txt { size: .Tiny, weight: if hot { .Semi } else { .Regular }, color: .Some(if hot { t.accent_ink } else { t.soft }) }) }
                 }
                 v.row("b", ui.Box { h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
-                    if bloody.base.twins(st, x.key.account) { kit.text(mut v, t, "acc", st.account(x.key.account).info.name, kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft) }); v.rect("dot", ui.Box { w: .Fixed(2.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.soft), corners: .Circle }) }) }
+                    if one && bloody.base.twins(st, x.key.account) { kit.text(mut v, t, "acc", st.account(x.key.account).info.name, kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft) }); v.rect("dot", ui.Box { w: .Fixed(2.0), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.soft), corners: .Circle }) }) }
                     preview(st, i, c, hot, mut v)
                     if hits > 0 && !mentions { kit.icon(mut v, "at", .At, 15.0, t.accent_ink, .Bold) }
                     if n > 0 { kit.badge(mut v, t, "u", n, if quiet { .Quiet } else { .Accent }) }

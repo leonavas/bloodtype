@@ -24,7 +24,7 @@ pub fn name(p: bloody.base.Place, l: bloody.base.Lang) -> str {
     }
 }
 pub fn icon(p: bloody.base.Place) -> kit.Icon {
-    match p { .Home => .House, .Dms => .ChatsCircle, .Activity => .Bell, .Later => .BookmarkSimple, .Threads => .ChatsTeardrop, .Drafts => .PencilSimpleLine, .Files => .Files, .Starred => .Star, .Archived => .Archive }
+    match p { .Home => .House, .Dms => .ChatsCircle, .Activity => .Bell, .Later => .BookmarkSimple, .Threads => .ChatTeardropText, .Drafts => .PencilSimpleLine, .Files => .Files, .Starred => .Star, .Archived => .Archive }
 }
 
 /// Called when the place or the account changes.

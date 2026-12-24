@@ -27,7 +27,7 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                 }
                 if m.delivery is .Failed(_) | .Unsure { state(x, m, mut v) }
                 reactions(x, m, t.bg, mut v)
-                if m.replies is .Some(rs) { if rs.count > 0 && m.root.is_empty() { replies(x, m, rs, mut v) } }
+                if m.replies is .Some(rs) { if rs.count > 0 && !x.thread { replies(x, m, rs, mut v) } }
             }
         }
     }

@@ -41,6 +41,8 @@ pub struct State {
     peer_fd: i32 = -1
     /// Name of the node that gets the keyboard when it shows up.
     focus: str = ""
+    /// The release of a click takes the keyboard back, so a focus is asked until it holds.
+    focus_tries: u8 = 0
     /// Who had the keyboard before something covered the columns.
     back: ui.Id = ui.Id.none()
     covered: bool = false
@@ -541,9 +543,8 @@ pub fn main() -> u8 {
                 if !over { s.back = s.probe.focus }
                 if !s.focus.is_empty() && !s.probe.held && !over {
                     if kit.find(mut r, .Main, s.focus) is .Some(f) {
-                        let _ = r.send(mut s, .Main, .Focus(f.id), on)
-                        s.focus = ""
-                        r.invalidate(.Main)
+                        if s.probe.focus == f.id || s.focus_tries > 4 { s.focus = ""; s.focus_tries = 0 }
+                        else { s.focus_tries += 1; let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) }
                     } else if s.st.front == store.NONE { s.focus = "" }
                 }
                 if !script.step(mut r, .Main) { break }
