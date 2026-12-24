@@ -65,7 +65,7 @@ pub fn draw(s: State, c: bloody.base.Ctx, st: store.Store, mut v: ui.View<Msg>) 
 
 fn inbox_button(on: bool, n: store.Tally, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
-    let st = v.style(ui.Style { radius: 12.0, bg: if on { .Some(ui.Color.mix_srgb(t.frame, t.accent, 0.16)) } else { .None }, hover_bg: .Some(if on { ui.Color.mix_srgb(t.frame, t.accent, 0.22) } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
+    let st = v.style(ui.Style { radius: t.rad(12.0), bg: if on { .Some(ui.Color.mix_srgb(t.frame, t.accent, 0.16)) } else { .None }, hover_bg: .Some(if on { ui.Color.mix_srgb(t.frame, t.accent, 0.22) } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
     v.stack("inbox", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: st }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, "Inbox")
         v.row("i", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => kit.icon_live(mut v, "i", .Tray, 23.0, if on { t.accent_ink } else { t.soft }, if on { t.accent_ink } else { t.ink }, if on { .Fill } else { .Line }) }
@@ -79,7 +79,7 @@ fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.bas
     let t = c.t
     let a = st.account(id)
     let n = st.badge(id)
-    v.row_ix(i, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 12.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.row_ix(i, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(12.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
         let who = bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, 34.0)
         kit.portrait(mut v, t, "p", who, kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
