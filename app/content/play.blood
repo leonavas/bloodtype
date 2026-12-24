@@ -7,8 +7,10 @@ fn file_of(body: Vec<model.Block>, id: str) -> Option<model.File> {
     for b in body { match b { .File(f) => if f.id == id { return .Some(f.clone()) }, .Snippet(x) => if x.file.id == id { return .Some(x.file.clone()) }, .Shared(x) => if file_of(x.body, id) is .Some(f) { return .Some(f) }, _ => {} } }
     .None
 }
-fn item_of(f: model.File, m: model.Message, l: bloody.base.Lang) -> bloody.files.Item {
-    let name = if !f.name.is_empty() { f.name.clone() } else if !f.title.is_empty() { f.title.clone() } else { "${type_name(f, l)} ${m.at / 1000000}" }
+fn item_of(f: model.File, m: model.Message, l: bloody.base.Lang) -> bloody.files.Item { item(f, m.at, l) }
+/// `at`: the time of the message, for a file without a name.
+pub fn item(f: model.File, at: i64, l: bloody.base.Lang) -> bloody.files.Item {
+    let name = if !f.name.is_empty() { f.name.clone() } else if !f.title.is_empty() { f.title.clone() } else { "${type_name(f, l)} ${at / 1000000}" }
     if extension(model.File { name: name.clone(), ..f.clone() }).is_empty() { name.push(suffix(f)) }
     bloody.files.Item { id: f.id.clone(), name, size: f.size, link: f.link.clone(), external: f.external }
 }
