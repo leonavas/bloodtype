@@ -1,0 +1,174 @@
+/// The right side: the conversation of the selected row, or what the row is.
+namespace bloody.palette
+
+const PRE_HEAD: f32 = 62.0
+
+fn what_it_is(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let picked = s.chosen()
+    match picked {
+        .Some(.Person(p)) => person_card(st, c, p, h, mut v)
+        .Some(.Act(i)) => {
+            let x: view Act = s.acts[i]
+            card(c, h, mut v, x.title, if x.note.is_empty() { l.t("In the whole app", "No app inteiro") } else { x.note.clone() }, l.t("Run", "Executar"), true) { mut v => badge(t, x.icon, mut v) }
+        }
+        .Some(.File(k, i)) => {
+            let f: view model.File = s.lanes[k].page.files[i]
+            let a = s.lanes[k].account
+            let what = f.type_label.clone()
+            if f.size > 0 { what = if what.is_empty() { bloody.base.size(f.size, l) } else { "$what · ${bloody.base.size(f.size, l)}" } }
+            let by = st.person_name(a, f.owner, "")
+            card(c, h, mut v, file_name(f), "$what\n$by · ${c.now.at(f.created / 1000000)}", l.t("Open", "Abrir"), !f.link.is_empty() || f.kind is .Image | .Gif) { mut v => file_face(st, c, a, f, w, mut v) }
+        }
+        .Some(.Number(a)) => { let (_, phone, there) = s.number(a); card(c, h, mut v, phone, if there == .Some(false) { l.t("This number is not on WhatsApp", "Este número não está no WhatsApp") } else { l.t("On ${st.account(a).info.name}", "Em ${st.account(a).info.name}") }, l.t("Start chat", "Iniciar conversa"), there != .Some(false)) { mut v => badge(t, .Phone, mut v) } }
+        .Some(.More(_)) | .Some(.AllUnread) => {}
+        _ => help(c, h, mut v)
+    }
+}
+
+fn badge(t: kit.Theme, i: kit.Icon, mut v: ui.View<Msg>) {
+    v.row("badge", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: 16.0 }) }) { mut v => kit.icon(mut v, "i", i, 30.0, t.soft) }
+}
+
+fn card(c: bloody.base.Ctx, h: f32, mut v: ui.View<Msg>, title: str, text: str, act: str, can: bool, face: |mut ui.View<Msg>| -> ()) {
+    let t = c.t
+    v.col("card", ui.Box { h: .Fixed(h), gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 32.0, right: 32.0, bottom: 40.0 }, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+        face(mut v)
+        v.spacer("g", .Fixed(1.0), .Fixed(8.0))
+        kit.centered(mut v, t, "t", title, 360.0, kit.Txt { size: .Title, weight: .Semi })
+        let k: u64 = 0
+        for line in text.split("\n") { if !line.trim_matches(" ").is_empty() { v.col_at("x", k, ui.Box {}) { mut v => kit.text(mut v, t, "s", line.clone(), kit.Txt { color: .Some(t.soft), w: .Fill, align: .Center }) } }; k += 1 }
+        v.spacer("g2", .Fixed(1.0), .Fixed(10.0))
+        if can { kit.button(mut v, t, "go", act, kit.Btn { kind: .Primary, keys: "Enter" }, .Do(.Open)) }
+    }
+}
+
+/// What a person says about their day: title, local time, status.
+fn person_facts(st: store.Store, c: bloody.base.Ctx, p: u64) -> str {
+    let l = c.l
+    let x: view store.PersonState = st.people[p]
+    let out: Vec<str> = []
+    if x.person.deleted { out.push(l.t("Deactivated account", "Conta desativada")) }
+    if !x.person.title.is_empty() { out.push(x.person.title.clone()) }
+    if !x.person.tz_name.is_empty() && x.person.tz_offset.to_i64() != c.now.zone { let there = bloody.base.Now { zone: x.person.tz_offset.to_i64(), ..c.now }; let hour = there.clock(c.now.s); out.push(l.t("$hour local time", "$hour no horário local")) }
+    if x.person.status.is_set(st.now) { let e = if x.person.status.emoji is .Some(m) { "${m.glyph} " } else { "" }; out.push("$e${x.person.status.text}") }
+    std.text.join(out, " · ")
+}
+
+fn person_card(st: store.Store, c: bloody.base.Ctx, p: u64, h: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let x: view store.PersonState = st.people[p]
+    let a = st.accounts[x.account].info.id
+    v.col("person", ui.Box { h: .Fixed(h), gap: 5.0, align: .Center, justify: .Center, pad: ui.Insets { left: 32.0, right: 32.0, bottom: 40.0 }, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+        kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, x.person.id, "", 96.0), kit.Portrait { size: 96.0, seal: true, presence: bloody.base.presence_of(st, a, x.person.id), ground: .Some(t.bg), off: x.person.deleted })
+        v.spacer("g", .Fixed(1.0), .Fixed(8.0))
+        kit.centered(mut v, t, "n", x.person.shown(), 360.0, kit.Txt { size: .Title, weight: .Semi })
+        let facts = person_facts(st, c, p)
+        if !facts.is_empty() { kit.centered(mut v, t, "f", facts, 360.0, kit.Txt { color: .Some(t.soft) }) }
+        let (line, _) = about(x.person, "")
+        if !line.is_empty() && line != x.person.title { kit.text(mut v, t, "l", line, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center }) }
+        kit.text(mut v, t, "a", "${st.account(a).info.name} · ${bloody.base.net_name(bloody.base.net(st, a))}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
+        v.spacer("g2", .Fixed(1.0), .Fixed(10.0))
+        v.row("b", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            if !x.person.deleted { kit.button(mut v, t, "m", l.t("Message", "Mensagem"), kit.Btn { kind: .Primary, keys: "Enter" }, .Do(.Open)) }
+            kit.button(mut v, t, "p", l.t("View profile", "Ver perfil"), kit.Btn { keys: "Ctrl+I" }, .Do(.Profile))
+        }
+    }
+}
+
+/// Nothing is chosen: what this field understands.
+fn help(c: bloody.base.Ctx, h: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.col("help", ui.Box { h: .Fixed(h), gap: if h < 420.0 { 5.0 } else { 12.0 }, justify: .Center, pad: ui.Insets { left: 48.0, right: 32.0, bottom: if h < 420.0 { 0.0 } else { 40.0 } } }) { mut v =>
+        kit.text(mut v, t, "t", l.t("Narrow the search", "Refine a busca"), kit.Txt { size: .Lead, weight: .Semi })
+        let rows = [("@", l.t("only people", "só pessoas")), ("#", l.t("only channels and groups", "só canais e grupos")), (">", l.t("only actions of the app", "só ações do app")), ("in:", l.t("inside a chat or a channel", "dentro de uma conversa")), ("from:", l.t("written by a person", "escritas por uma pessoa")), ("has:", l.t("with a link, a file, a reaction", "com link, arquivo, reação")), ("before:", l.t("before a day", "antes de um dia")), ("after:", l.t("after a day", "depois de um dia"))]
+        for i in 0..rows.len() { v.row_ix(i, ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+            v.row("k", ui.Box { w: .Fixed(76.0) }) { mut v => kit.text(mut v, t, "k", rows[i].0, kit.Txt { weight: .Semi }) }
+            kit.text(mut v, t, "s", rows[i].1, kit.Txt { color: .Some(t.soft), w: .Fill })
+        } }
+    }
+}
+
+fn pre_head(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let can = st.chat_actions(i)
+    let x = st.chats[i].chat
+    let line = bloody.chat.subtitle(st, i, c).0
+    let more = if x.kind == .Direct { if st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) { person_facts(st, c, p) } else { "" } } else { x.topic.to_plain() }
+    if more.is_empty() { more = x.purpose.to_plain() }
+    v.row("h", ui.Box { h: .Fixed(PRE_HEAD), gap: 12.0, align: .Center, pad: ui.Insets { left: 16.0, right: 12.0 } }) { mut v =>
+        kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 38.0), kit.Portrait { size: 38.0, seal: true, presence: bloody.base.chat_presence(st, i), ground: .Some(t.bg) }, l.t("Open profile", "Abrir perfil"), .Do(.Profile))
+        v.col("n", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            kit.text(mut v, t, "n", bloody.base.title(st, i), kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+            kit.text(mut v, t, "s", if more.is_empty() { line } else { "$line · $more" }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+        }
+        if can.mark_read { kit.icon_button(mut v, t, "r", .Checks, kit.IconBtn { size: 30.0, icon: 17.0, tip: l.t("Mark as read", "Marcar como lida"), keys: "Ctrl+E" }, .Do(.Read)) }
+        if can.mute { let is_off = x.is_muted(st.now); kit.icon_button(mut v, t, "m", if is_off { .BellSlash } else { .Bell }, kit.IconBtn { size: 30.0, icon: 17.0, active: is_off, tip: if is_off { l.t("Turn the sound on", "Ligar o som") } else { l.t("Mute", "Silenciar") }, keys: "Ctrl+M" }, .Do(.Mute)) }
+        let word = if s.chosen() is .Some(.Msg(k, j)) { if !s.hit(k, j).root.is_empty() && s.hit(k, j).root != s.hit(k, j).key.id { l.t("Open thread", "Abrir thread") } else { l.t("Jump to message", "Ir até a mensagem") } }
+            else if x.membership != .Member { l.t("View channel", "Ver canal") } else { l.t("Open", "Abrir") }
+        if can.join { kit.button(mut v, t, "j", l.t("Join channel", "Entrar no canal"), kit.Btn { small: true, kind: .Primary }, .Do(.Join)) }
+        if w >= 400.0 { kit.button(mut v, t, "o", word, kit.Btn { small: true }, .Do(.Open)) }
+    }
+    kit.rule(mut v, t, "l")
+}
+
+/// The found message, when the rest of its page is not here.
+fn alone(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let .Some(.Msg(k, i)) = s.chosen() else { return }
+    let m = s.hit(k, i)
+    v.col("a", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+        v.row("m", ui.Box { gap: 12.0, pad: ui.Insets.all(16.0), style: v.style(ui.Style { bg: .Some(t.raise), radius: 12.0 }) }) { mut v =>
+            kit.portrait(mut v, t, "p", bloody.base.author(st, c, m, 36.0), kit.Portrait { size: 36.0, ground: .Some(t.raise) })
+            v.col("w", ui.Box { w: .Fixed(w - 128.0), gap: 3.0 }) { mut v =>
+                v.row("h", ui.Box { gap: 8.0, align: .Baseline }) { mut v => kit.text(mut v, t, "n", st.author_name(m), kit.Txt { weight: .Semi }); kit.text(mut v, t, "t", c.now.at(m.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+                kit.para(mut v, t, "x", m.plain)
+            }
+        }
+    }
+}
+
+fn composer(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let .Some((p, quote)) = s.reply_to(st) else { return }
+    let .Some(i) = s.target(st) else { return }
+    let name = bloody.base.title(st, i)
+    let to = if !p.root.is_empty() { l.t("Reply in the thread", "Responder na thread") } else if !quote.is_empty() && s.chosen() is .Some(.Msg(k, j)) { let who = st.author_name(s.hit(k, j)); if s.hit(k, j).mine { l.t("Reply to your message", "Responder à sua mensagem") } else { l.t("Reply to $who", "Responder a $who") } } else { l.t("Message $name", "Mensagem para $name") }
+    let round = st.caps(p.chat.account).layout == .Bubbles
+    v.row("c", ui.Box { h: .Fixed(58.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 14.0, right: 14.0, bottom: 4.0 } }) { mut v =>
+        if s.writing {
+            let look = v.style(ui.Style { font: kit.font(.Body), color: .Some(if s.answer.value.is_empty() { t.soft } else { t.ink }), caret_ink: .Some(t.accent), bg: .Some(t.well), border_w: 1.0, border: .Some(t.accent), radius: if round { 20.0 } else { 8.0 }, pad: ui.Insets { left: 14.0, right: 14.0, top: 10.0, bottom: 10.0 } })
+            v.col("in", ui.Box { w: .Fill }) { mut v =>
+                v.text_field("text", to, s.answer, ui.FieldSpec { h: .Fixed(40.0), style: look }) { move x => .Write(move x) }
+                v.autofocus()
+                v.on_key(.Enter, ui.Mods {}, .Send)
+                v.on_key(.Escape, ui.Mods {}, .Quit)
+            }
+            kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 40.0, icon: 18.0, ink: .Fill, round, primary: !s.answer.value.trim().is_empty(), disabled: s.answer.value.trim().is_empty(), tip: l.t("Send", "Enviar"), keys: "Enter", side: .Above }, .Send)
+        } else {
+            v.row("off", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, pad: ui.Insets { left: 15.0, right: 10.0 }, style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: if round { 20.0 } else { 8.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.describe(0, to)
+                kit.text(mut v, t, "s", to, kit.Txt { color: .Some(t.soft), w: .Fill })
+                if w >= 380.0 { kit.keys(mut v, t, "k", "Ctrl+R", t.soft) }
+            }
+            v.on_click(.Do(.Reply))
+        }
+    }
+}
+
+fn file_face(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, f: model.File, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let pic = if f.poster.is_some() { f.poster.clone() } else { f.thumb.clone() }
+    let .Some(path) = bloody.base.picture(st, a, pic) else { badge(t, file_icon(f.kind), mut v); return }
+    let iw = std.num.min(w - 80.0, 320.0)
+    let ih = if f.w > 0 && f.h > 0 { std.num.min(iw * f.h.to_f32() / f.w.to_f32(), 240.0) } else { 180.0 }
+    v.stack("pic", ui.Box { w: .Fixed(iw), h: .Fixed(ih), style: v.style(ui.Style { radius: 10.0, clip_children: true, bg: .Some(t.well) }) }) { mut v =>
+        let im = c.pics.get(path, iw, ih)
+        if im.is_none() { kit.wish(mut v, path, iw, ih) } else { v.image("im", ui.Size { w: iw, h: ih }, im) }
+    }
+}

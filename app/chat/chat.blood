@@ -438,7 +438,7 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
         if s.pins { pins_list(st, c, blocks, p.chat, w, mut v, { move m => wrap(move m) }) }
         else { v.stack("log", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             if !lines { paper(t, w, s.feed.view, mut v) }
-            timeline(s, st, c, blocks, now, i, w, mut v, { move m => wrap(move m) })
+            timeline(s, st, c, blocks, now, w, mut v, { move m => wrap(move m) })
             if lines && !s.choosing { bar_of(s, st, c, mut v, { move m => wrap(move m) }) }
         } }
         if s.choosing { choose_bar(s, st, c, mut v, { move m => wrap(move m) }) }
@@ -448,9 +448,10 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     }
 }
 
-fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, i: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let .Some(p) = s.place else { return }
+    let .Some(i) = st.find_chat(p.chat) else { return }
     let .Some(l) = s.line else { return }
     let rows = st.rows(l)
     let tl = st.timeline(l)
@@ -479,7 +480,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
             let look = Look {
                 lit: s.flash != store.NONE && (r.msg == s.flash || (r.count > 1 && st.row_messages(l, r).contains(s.flash)))
                 picked: s.picked.contains(r.msg), fresh: now < s.fresh_until && s.fresh.contains(r.msg), first: k == 0, start: k == 0 && start && s.me == .Chat
-                hot: (here && inside && !s.lead && !held) || open == r.msg, over: here && !s.lead, ring: s.walk == .Some(r.msg), choosing: s.choosing, whole: s.opened.contains(r.msg), reach, reach_in
+                hot: (here && inside && !s.lead && !held) || open == r.msg, over: here && !s.lead, ring: s.walk == .Some(r.msg), choosing: s.choosing, plain: s.me == .Palette, whole: s.opened.contains(r.msg), reach, reach_in
             }
             let rev = bloody.base.mix(bloody.base.mix(bloody.base.mix(base, st.row_rev(l, r)), bloody.content.rev(blocks, r.msg)), look.rev())
             if r.fresh { rev = bloody.base.mix(rev, tl.new_count.to_u64()) }
@@ -527,7 +528,7 @@ fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
 /// All of the look in one number, for the `rev` of the row.
 fn Look.rev(k: Look) -> u64 {
     let n: u64 = 0
-    for b in [k.lit, k.picked, k.fresh, k.first, k.start, k.hot, k.over, k.ring, k.choosing, k.whole, k.editing, k.reach.on, k.reach.held, k.reach.hot] { n = n * 2 + (if b { 1 } else { 0 }) }
+    for b in [k.lit, k.picked, k.fresh, k.first, k.start, k.hot, k.over, k.ring, k.choosing, k.plain, k.whole, k.editing, k.reach.on, k.reach.held, k.reach.hot] { n = n * 2 + (if b { 1 } else { 0 }) }
     if !k.reach.on { return n }
     let z = k.reach
     for x in [z.p, z.a, z.q, z.b, k.reach_in] { n = bloody.base.mix(n, x.to_u64() + 1) }
@@ -550,7 +551,7 @@ fn bar_of<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui
     let a = st.message_actions(slot, s.me == .Thread)
     let rows = st.rows(l)
     let start = k == 0 && (if st.stretch(l) is .Some(x) { x.start } else { false }) && s.me == .Chat
-    let y = s.feed.y_of(k) + above(rows[k], k == 0, start, true) - 14.0
+    let y = s.feed.y_of(k) + above(rows[k], k == 0, start, s.me == .Thread, true) - 14.0
     if y + 34.0 < 0.0 || y > s.feed.view { return }
     v.row("bar-at", ui.Box { justify: .End, pad: ui.Insets { top: std.num.max(y, 4.0), right: 16.0 } }) { mut v =>
         v.row("tools", ui.Box { w: .Hug, h: .Fixed(34.0), gap: 1.0, align: .Center, pad: ui.Insets.xy(3.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line_strong), border_w: 1.0, radius: t.rad(9.0), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.22 }) }) { mut v =>

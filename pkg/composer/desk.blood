@@ -1,0 +1,224 @@
+/// The programs behind the composer: file chooser, clipboard, recorder, moving pictures. Nothing here waits:
+/// declare each of `fds` with `Shell.fd`, and call `poll` in each turn of the loop.
+namespace composer
+
+struct Run { c: native.Child, lines: Vec<str> = [], place: str = "", what: Choice = .Any }
+struct Tape { c: native.Child, path: str, place: str, raw: std.bytes.Bytes, all: Vec<u8> = [], samples: u64 = 0, send: bool = false, ending: bool = false }
+struct Roller { c: native.Child, path: str, px: std.bytes.Bytes }
+
+pub struct Desk {
+    /// Where pasted pictures and voice notes wait. Only files in here are ever deleted.
+    dir: str
+    /// Input arguments of ffmpeg: the default microphone. A test gives a tone.
+    mic: Vec<str>
+    pick: Option<Run> = .None
+    clip: Option<Run> = .None
+    tape: Option<Tape> = .None
+    roller: Option<Roller> = .None
+    waiting: Vec<str> = []
+    rules: Vec<Run> = []
+    drop: Option<native.Child> = .None
+    gone: Vec<u32> = []
+    n: u64 = 0
+    id: u64
+}
+
+const CHOOSER: str = "command -v omarchy-file-select >/dev/null 2>&1 || PATH=$$PATH:$${OMARCHY_PATH:-/usr/share/omarchy}/bin\nrun() {\nif command -v omarchy-file-select >/dev/null 2>&1; then\n omarchy-file-select --title \"$$1\" $${2:+--multiple} $${3:+--extensions \"$$3\"}; rc=$$?\n [ \"$$rc\" -eq 2 ] && command -v zenity >/dev/null 2>&1 || return \"$$rc\"\nfi\ncommand -v zenity >/dev/null 2>&1 || return 127\ntitle=$$1 multiple=$$2 exts=$$3\nset -- --file-selection --title=\"$$title\"\n[ -z \"$$multiple\" ] || set -- \"$$@\" --multiple --separator='\n'\nif [ -n \"$$exts\" ]; then f=; for e in $$exts; do f=\"$$f *.$$e\"; done; set -- \"$$@\" --file-filter=\"$$exts |$$f\"; fi\nzenity \"$$@\"\n}\nrun \"$$@\" 2>/dev/null\necho \"rc:$$?\""
+
+const CLIPBOARD: str = "umask 077\nmkdir -p \"$$1\"\nall=$$(wl-paste --list-types 2>/dev/null)\nfor k in png jpeg gif webp; do\n if printf '%s\n' \"$$all\" | grep -qx \"image/$$k\"; then\n  x=$$k; [ $$k = jpeg ] && x=jpg\n  f=$$1/$$2.$$x\n  wl-paste -n -t \"image/$$k\" 2>/dev/null | head -c 104857600 > \"$$f\"\n  [ -s \"$$f\" ] && echo \"file:$$f\"\n  exit\n fi\ndone\nif printf '%s\n' \"$$all\" | grep -qx text/uri-list; then wl-paste -n -t text/uri-list 2>/dev/null | head -c 1000000 | sed 's/^/uri:/'; echo; exit; fi\nwl-paste -n -t text 2>/dev/null | head -c 1000000 | sed 's/^/txt:/'; echo"
+
+/// `id` is a number that another run of the app does not have, as the time.
+pub fn Desk.new(id: u64, mic: Vec<str> = []) -> Desk needs { std.sys.Env } {
+    let base = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+    Desk { id, dir: "${if base.is_empty() { "/tmp".clone() } else { base }}/bloody-chat-composer", mic: if mic.is_empty() { ["-f", "pulse", "-i", "default"] } else { mic.clone() } }
+}
+
+fn add_fd(mut out: Vec<i32>, c: native.Child) { if c.open && c.fd >= 0 { out.push(c.fd) } }
+pub fn Desk.fds(d: Desk) -> Vec<i32> {
+    let out: Vec<i32> = []
+    if d.pick is .Some(x) { add_fd(mut out, x.c) }
+    if d.clip is .Some(x) { add_fd(mut out, x.c) }
+    if d.tape is .Some(x) { add_fd(mut out, x.c) }
+    if d.roller is .Some(x) { add_fd(mut out, x.c) }
+    if d.drop is .Some(x) { add_fd(mut out, x) }
+    for x in d.rules { add_fd(mut out, x.c) }
+    out
+}
+
+/// Also reads files dropped on the window. Leave it out when the app reads them for all its views.
+pub fn Desk.watch_drop(mut d: Desk) needs { ui.WaylandHost } { let fd = ui.WaylandHost.drop_fd(); if fd >= 0 { d.drop = .Some(native.Child.of_fd(fd)) } }
+
+pub fn Desk.run(mut d: Desk, j: Job) needs { native.Sys } {
+    match j {
+        .Choose { title, many, exts, what, for_place } => if d.pick.is_none() {
+            d.pick = .Some(Run { c: native.Child.spawn(["sh", "-c", CHOOSER, "pick", title.clone(), if many { "1" } else { "" }, exts.clone()]), place: for_place.clone(), what })
+        }
+        .ReadClipboard { for_place } => if d.clip.is_none() {
+            d.n += 1
+            d.clip = .Some(Run { c: native.Child.spawn(["sh", "-c", CLIPBOARD, "paste", d.dir.clone(), "image-${d.id}-${d.n}"]), place: for_place.clone() })
+        }
+        .Record { for_place } => {
+            if d.tape is .Some(x) { native.Sys.kill(x.c.pid, 9) }
+            d.n += 1
+            let path = "${d.dir}/voice-${d.id}-${d.n}.ogg"
+            let args: Vec<str> = ["sh", "-c", "umask 077; mkdir -p \"$$1\"; shift; exec ffmpeg \"$$@\"", "rec", d.dir.clone(), "-hide_banner", "-loglevel", "error", "-nostdin"]
+            for x in d.mic { args.push(x.clone()) }
+            for x in ["-map", "0:a", "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip", "-y"] { args.push(x.clone()) }
+            args.push(path.clone())
+            for x in ["-map", "0:a", "-ac", "1", "-ar", "8000", "-flush_packets", "1", "-f", "s16le", "pipe:1"] { args.push(x.clone()) }
+            d.tape = .Some(Tape { c: native.Child.spawn(args), path, place: for_place.clone(), raw: std.bytes.Bytes.new() })
+        }
+        .StopRecord { send } => if std.mem.replace(mut d.tape, .None) is .Some(x) {
+            let one = move x
+            one.send = send
+            one.ending = true
+            native.Sys.kill(one.c.pid, 2)
+            d.tape = .Some(move one)
+        }
+        .Measure(path) => d.rules.push(Run { place: path.clone(), c: native.Child.spawn(["ffprobe", "-v", "quiet", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", "file:$path"]) })
+        .Forget(path) => if path.starts_with("${d.dir}/") && !path.contains("/../") { let c = native.Child.spawn(["rm", "-f", "--", path.clone()]); d.gone.push(c.pid); c.close() }
+    }
+}
+
+/// At the end of the program: nothing stays recording. Files of messages on their way stay for the adapter.
+pub fn Desk.close(mut d: Desk) needs { native.Sys } { if d.tape is .Some(x) { native.Sys.kill(x.c.pid, 9) } }
+
+fn hex(b: u8) -> u8 { if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { 255 } }
+/// The path of a `file://` address, or nothing.
+pub fn path_of(uri: str) -> str {
+    let s = uri.trim()
+    if !s.starts_with("file://") { return "" }
+    let from = s[7..s.len()].find("/") ?? s.len()
+    if from == s.len() { return "" }
+    let out = std.bytes.Bytes.new()
+    let i = from + 7
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 37 && i + 2 < s.len() && hex(s.byte(i + 1)) < 16 && hex(s.byte(i + 2)) < 16 { out.push_byte(hex(s.byte(i + 1)) * 16 + hex(s.byte(i + 2))); i += 3 } else { out.push_byte(b); i += 1 }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn loudness(raw: [u8]) -> u8 {
+    let top: i32 = 0
+    for i in 0..raw.len() / 2 {
+        let x = raw[i * 2].to_i32() + raw[i * 2 + 1].to_i32() * 256
+        let y = if x > 32767 { 65536 - x } else { x }
+        if y > top { top = y }
+    }
+    std.num.min((std.f32.sqrt(top.to_f32() / 32768.0) * 100.0).to_u32(), 100).to_u8()
+}
+
+fn wave_of(all: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if all.is_empty() { return out }
+    for i in 0..64u64 { out.push(all[i * all.len() / 64]) }
+    out
+}
+
+const CHUNK: u64 = 1600
+
+pub fn Desk.poll(mut d: Desk, pt: bool) -> Vec<What> needs { native.Sys } {
+    let out: Vec<What> = []
+    let left: Vec<u32> = []
+    for p in d.gone { if native.Sys.reap(p) == -1 { left.push(p) } }
+    d.gone = move left
+    if std.mem.replace(mut d.pick, .None) is .Some(x0) {
+        let x = move x0
+        for l in move x.c.lines() { if !l.is_empty() { x.lines.push(move l) } }
+        let n = x.lines.len()
+        if (n > 0 && x.lines[n - 1].starts_with("rc:")) || !x.c.open {
+            x.c.close()
+            d.gone.push(x.c.pid)
+            if n > 0 && x.lines[n - 1] == "rc:127" { out.push(.Trouble(if pt { "Falta um seletor de arquivos: instale o zenity" } else { "There is no file chooser: install zenity" })) }
+            let some: Vec<str> = []
+            for l in x.lines { if l.starts_with("/") { some.push(l.clone()) } }
+            if !some.is_empty() { out.push(.Files { paths: some, what: x.what, temp: false, for_place: x.place.clone() }) }
+        } else { d.pick = .Some(move x) }
+    }
+    if std.mem.replace(mut d.clip, .None) is .Some(x0) {
+        let x = move x0
+        for l in move x.c.lines() { x.lines.push(move l) }
+        if x.c.open { d.clip = .Some(move x) } else {
+            x.c.close()
+            d.gone.push(x.c.pid)
+            let files: Vec<str> = []
+            let words: Vec<str> = []
+            let temp = false
+            for l in x.lines {
+                if l.starts_with("file:") { files.push(l[5..l.len()].clone()); temp = true }
+                if l.starts_with("uri:") { let p = path_of(l[4..l.len()]); if !p.is_empty() { files.push(p) } }
+                if l.starts_with("txt:") { words.push(l[4..l.len()].clone()) }
+            }
+            if !files.is_empty() { out.push(.Files { paths: files, what: .Any, temp, for_place: x.place.clone() }) }
+            else if !words.is_empty() { out.push(.Text { text: std.text.join(words, "\n"), for_place: x.place.clone() }) }
+        }
+    }
+    if std.mem.replace(mut d.tape, .None) is .Some(x0) {
+        let x = move x0
+        let _ = x.c.bytes(mut x.raw, 4194304)
+        while x.raw.len() >= CHUNK {
+            let l = loudness(x.raw.view_of()[0..CHUNK])
+            x.raw.consume(CHUNK)
+            x.samples += CHUNK / 2
+            x.all.push(l)
+            if !x.ending { out.push(.Level(l)) }
+        }
+        if x.c.open { d.tape = .Some(move x) } else {
+            x.c.close()
+            d.gone.push(x.c.pid)
+            x.samples += x.raw.len() / 2
+            if !x.ending && x.samples < 800 { out.push(.Trouble(if pt { "O microfone não abriu" } else { "The microphone did not open" })) }
+            else { out.push(.Voice { path: x.path.clone(), millis: x.samples / 8, wave: wave_of(x.all), send: x.send, for_place: x.place.clone() }) }
+        }
+    }
+    let wait: Vec<Run> = []
+    for x0 in move std.mem.replace(mut d.rules, []) {
+        let x = move x0
+        for l in move x.c.lines() { x.lines.push(move l) }
+        if x.c.open { wait.push(move x); continue }
+        x.c.close()
+        d.gone.push(x.c.pid)
+        if x.lines.is_empty() { continue }
+        let p = x.lines[0].split("x")
+        if p.len() >= 2 { out.push(.Size { path: x.place.clone(), w: (std.num.parse_u64(p[0]) ?? 0).to_u32(), h: (std.num.parse_u64(p[1]) ?? 0).to_u32() }) }
+    }
+    d.rules = move wait
+    if std.mem.replace(mut d.drop, .None) is .Some(x0) {
+        let x = move x0
+        for l in move x.lines() {
+            if l.starts_with("enter") { out.push(.Over(true)) }
+            if l.starts_with("leave") { out.push(.Over(false)) }
+            if l.starts_with("drop") { out.push(.Over(false)); if dropped(l) is .Some(w) { out.push(w.clone()) } }
+        }
+        d.drop = .Some(move x)
+    }
+    out
+}
+
+/// A `drop` line of the window. An empty place means the chat that is open.
+pub fn dropped(line: str) -> Option<What> {
+    let some: Vec<str> = []
+    for p in line.split("\t") { let f = path_of(p); if !f.is_empty() { some.push(f) } }
+    if some.is_empty() { .None } else { .Some(.Files { paths: some, what: .Any, temp: false, for_place: "" }) }
+}
+
+/// Opens the moving pictures that are on the screen, one at a time, and gives the ready ones to `art`.
+pub fn Desk.films<W: std.Copy + std.Eq, M>(mut d: Desk, s: State, b: Book, mut art: Art, mut r: ui.app.Runner<W, M>, win: W) needs { native.Sys, ui.WindowHost } {
+    for p in art.films_to_open(s.films_seen(b)) { d.waiting.push(p.clone()) }
+    if std.mem.replace(mut d.roller, .None) is .Some(x0) {
+        let x = move x0
+        let _ = x.c.bytes(mut x.px, 2097152)
+        if x.c.open { d.roller = .Some(move x) } else {
+            x.c.close()
+            d.gone.push(x.c.pid)
+            let _ = r.with_window(win) { mut w => art.take_film(x.path, x.px.view_of(), mut w) }
+            r.invalidate(win)
+        }
+    }
+    if d.roller.is_none() && !d.waiting.is_empty() {
+        let path = d.waiting[0].clone()
+        let _ = try { d.waiting.remove(0)?; true } catch { std.NotFound { .. } => false }
+        d.roller = .Some(Roller { path: path.clone(), px: std.bytes.Bytes.new(), c: native.Child.spawn(["ffmpeg", "-hide_banner", "-loglevel", "quiet", "-nostdin", "-f", "gif", "-i", "file:$path", "-vf", "fps=1000/60,scale=48:48:force_original_aspect_ratio=decrease,pad=48:48:-1:-1:color=0x00000000,format=rgba", "-frames:v", "100", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]) })
+    }
+}

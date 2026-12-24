@@ -49,7 +49,7 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let acts = st.message_actions(x.r.msg, x.thread)
     v.col("m", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: 14.0, right: 14.0, top: if x.r.head { 10.0 } else { 2.0 } } }) { mut v =>
         v.row("line", ui.Box { w: .Hug, align: .Start }) { mut v =>
-            if m.mine { if acts.react && !x.k.choosing { quick_react(x, mut v) } }
+            if m.mine { if acts.react && !x.k.still() { quick_react(x, mut v) } }
             else if faced { v.row("face", ui.Box { w: .Fixed(FACE) }) { mut v => if x.r.head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 28.0), kit.Portrait { size: 28.0 }, "", .Person(m.author.id.clone())) } } }
             if !m.mine { tail(x, fill, false, bare, mut v) }
             v.stack("bub", ui.Box { w: .Fixed(inner + PAD * 2.0) }) { mut v =>
@@ -81,10 +81,10 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                         else { stamp(m, clock, c, false, mut v) }
                     } }
                 }
-                if !x.k.choosing { chevron(x, fill, bare, mut v) }
+                if !x.k.still() { chevron(x, fill, bare, mut v) }
             }
             if m.mine { tail(x, fill, true, bare, mut v) }
-            else if acts.react && !x.k.choosing { quick_react(x, mut v) }
+            else if acts.react && !x.k.still() { quick_react(x, mut v) }
         }
         if !m.reactions.is_empty() || m.delivery is .Failed(_) | .Unsure {
             v.col("under", ui.Box { align: if m.mine { .End } else { .Start }, pad: ui.Insets { left: if m.mine { 0.0 } else { side - 8.0 }, right: if m.mine { TAIL + 6.0 } else { 0.0 }, top: 2.0, bottom: 2.0 } }) { mut v =>

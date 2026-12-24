@@ -2,13 +2,12 @@
 namespace wa
 
 const MS: u64 = 1000000
-const LINE_MAX: u64 = 33554432
 
 /// Folders as in ARCHITECTURE.md. With `demo`, `helpers/demo/whatsapp.py` takes the place of the
-/// bridge and nothing is written outside `data` and `cache`.
-pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub demo_args: Vec<str> = [] }
+/// bridge and nothing is written outside `data` and `cache`. `empty`: a demo without saved accounts.
+pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub demo_args: Vec<str> = [], pub empty: bool = false }
 
-struct Saved { key: str, name: str = "", number: str = "", me: str = "" }
+struct Saved { key: str, name: str = "", number: str = "", me: str = "", pause: i64 = 0 }
 
 struct Acct {
     id: model.AccountId
@@ -91,7 +90,7 @@ pub fn Hub.new(s: Setup) -> Hub needs { std.sys.Fs } {
     let h = Hub { setup: s.clone() }
     if s.demo {
         h.tool = .Ready("")
-        h.saved = [Saved { key: "personal", name: "Marina Duarte" }, Saved { key: "work", name: "Estúdio Lume" }]
+        if !s.empty { h.saved = [Saved { key: "personal", name: "Marina Duarte" }, Saved { key: "work", name: "Estúdio Lume" }] }
         return h
     }
     let raw = try { std.sys.Fs.read_text("${s.config}/whatsapp.json")? } catch { _ => "" }
@@ -102,7 +101,7 @@ pub fn Hub.new(s: Setup) -> Hub needs { std.sys.Fs } {
         let it = list.elems()
         while it.next(list) is .Some(a) {
             let key = text(a, "key", 64)
-            if good_key(key) && h.saved.len() < 64 { h.saved.push(Saved { key, name: text(a, "name", NAME_MAX), number: text(a, "number", 40), me: text(a, "me", NAME_MAX) }) }
+            if good_key(key) && h.saved.len() < 64 { h.saved.push(Saved { key, name: text(a, "name", NAME_MAX), number: text(a, "number", 40), me: text(a, "me", NAME_MAX), pause: int(a, "pause") }) }
         }
     }
     h
@@ -123,6 +122,7 @@ fn Hub.keep(mut h: Hub) needs { std.sys.Fs } {
         c.s("name", s.name)
         c.s("number", s.number)
         c.s("me", s.me)
+        if s.pause != 0 { c.i("pause", s.pause) }
         c.b.push_byte(125)
         out = c.b
     }
@@ -153,6 +153,7 @@ pub fn Hub.add(mut h: Hub, id: model.AccountId, key: str) {
     let k = h.saved.find_index { s => s.key == key } ?? NONE
     if k != NONE {
         let s = h.saved[k]
+        if s.pause != 0 { link.up(.MyPause(model.Pause { until: s.pause })) }
         if !s.name.is_empty() || !s.number.is_empty() {
             link.up(.AccountInfo { name: s.name.clone(), detail: phone(s.number), pic: if s.me.is_empty() { .None } else { .Remote("avatar:${s.me}") }, me: s.me.clone(), url: "", paid: false, admin: false, business: false })
         }
@@ -213,7 +214,6 @@ pub fn Hub.ready(mut h: Hub, fd: i32, now: i64, mono: u64) needs { native.Sys, s
         for c in mut h.accts[k].child { if c.fd == fd { mine = true; lines = c.lines() } }
         if !mine { continue }
         for line in lines {
-            if line.len() > LINE_MAX { continue }
             if line.starts_with("{\"t\":\"locked\"") {
                 h.accts[k].busy = true
                 h.accts[k].link.set_conn(.Failed { code: "locked" })
@@ -256,7 +256,7 @@ fn Hub.after_link(mut h: Hub, k: u64) needs { native.Sys, std.sys.Fs } {
             let new = Saved { key: h.accts[k].key.clone(), name: h.accts[k].link.my_name.clone(), number: h.accts[k].link.my_phone.clone(), me: h.accts[k].link.me.clone() }
             let old = h.saved[at]
             changed = old.name != new.name || old.number != new.number || old.me != new.me
-            if changed { h.saved[at] = move new }
+            if changed { new.pause = h.saved[at].pause; h.saved[at] = move new }
         }
         if changed { h.keep() }
     }
@@ -266,7 +266,9 @@ fn Hub.after_link(mut h: Hub, k: u64) needs { native.Sys, std.sys.Fs } {
         h.accts[k].link.restart = false
         h.dismiss(k)
         h.accts[k].link.died()
-        if h.accts[k].link.logged_out && !again {
+        let told = h.accts[k].link.conn is .Failed { code } && code != "process"
+        if told && !again { h.accts[k].start_at = 0; h.accts[k].busy = false }
+        else if h.accts[k].link.logged_out && !again {
             h.accts[k].start_at = 0
             h.accts[k].link.give_up()
         } else {
@@ -391,7 +393,7 @@ pub fn Hub.send(mut h: Hub, move r: model.Request, now: i64, mono: u64) needs { 
         return
     }
     if r.command is .Connect {
-        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced
+        let stuck = h.accts[k].child.is_empty() || h.accts[k].link.conn is .Replaced | .Failed { .. }
         if stuck {
             if h.tool is .Failed(_) { h.tool = .Wanted }
             h.dismiss(k)
@@ -401,6 +403,13 @@ pub fn Hub.send(mut h: Hub, move r: model.Request, now: i64, mono: u64) needs { 
             h.accts[k].start_at = 1
             h.accts[k].link.set_conn(.Starting)
         }
+    }
+    if r.command is .PauseUntil { until } {
+        let key = h.accts[k].key.clone()
+        let i = h.saved.find_index { s => s.key == key } ?? NONE
+        if i != NONE { h.saved[i].pause = until; h.keep() }
+        h.out.push(model.Envelope.answer(r.account, r.id, .Done))
+        return
     }
     if r.command is .Play { .. } { h.silence(.Some(r.account)) }
     h.accts[k].link.ask(r, now)

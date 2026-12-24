@@ -44,8 +44,7 @@ fn Space.answer(mut w: Space, move job: Job, seq: u64, move fault: Option<Fault>
         .ReplyTail { chat, root } => if !failed { w.on_reply_tail(chat, root, b) }
         .LastOf(chat) => if !failed {
             let msgs = w.messages(b, chat)
-            w.settle_page(mut msgs, chat, "", seq, true)
-            w.tell_page(model.RequestId {}, model.Page { place: model.ChatKey.new(w.id, chat).place(), msgs: move msgs, older: true })
+            w.tell_page(model.RequestId {}, seq, model.Page { place: model.ChatKey.new(w.id, chat).place(), msgs: move msgs, older: true })
         }
         .Missed { chat, since } => if !failed { w.on_missed(chat, since, b) }
         .Peek { chat, req } => {

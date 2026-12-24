@@ -18,12 +18,16 @@ namespace bloody.chat
     /// The keyboard is on it.
     ring: bool = false
     choosing: bool = false
+    /// A preview: nothing to do with the messages.
+    plain: bool = false
     whole: bool = false
     editing: bool = false
     reach: bloody.content.Reach = bloody.content.Reach {}
     /// Block of the message that `reach` is about, or all when `u32.MAX`.
     reach_in: u32 = 0
 }
+
+fn Look.still(k: Look) -> bool { k.choosing || k.plain }
 
 struct Row { st: view store.Store, c: view bloody.base.Ctx, blocks: view bloody.content.State, r: store.Row, line: u64, w: f32, k: Look, thread: bool }
 
@@ -34,7 +38,7 @@ const FRESH: f32 = 34.0
 const CHECKS: f32 = 44.0
 
 /// Points above the message itself.
-fn above(r: store.Row, first: bool, start: bool, lines: bool) -> f32 { (if start && lines { INTRO } else { 0.0 }) + (if first { LEAD } else { 0.0 }) + (if r.day { DAY } else { 0.0 }) + (if r.fresh { FRESH } else { 0.0 }) + (if lines { 0.0 } else if r.head { 10.0 } else { 2.0 }) }
+fn above(r: store.Row, first: bool, start: bool, thread: bool, lines: bool) -> f32 { (if start && lines { INTRO } else { 0.0 }) + (if first { LEAD } else { 0.0 }) + (if r.day && !thread { DAY } else { 0.0 }) + (if r.fresh && !thread { FRESH } else { 0.0 }) + (if lines { 0.0 } else if r.head { 10.0 } else { 2.0 }) }
 
 fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
     let c = x.c
@@ -43,11 +47,12 @@ fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
     let lines = x.st.caps(m.key.chat.account).layout == .Lines
     if x.k.start { if x.st.find_chat(m.key.chat) is .Some(i) { if lines { intro(x.st, c, i, x.w, mut v) } else { sealed(c, x.w, mut v) } } }
     if x.k.first { v.spacer("lead", .Fill, .Fixed(LEAD)) }
-    if x.r.day { day(c, c.now.day(m.at / 1000000), lines, mut v) }
+    if x.r.day && !x.thread { day(c, c.now.day(m.at / 1000000), lines, mut v) }
     if x.r.fresh && !x.thread { fresh_line(c, lines, news, mut v) }
     let enter = v.style(ui.Style { fade_enter: x.k.fresh, enter_dy: if x.k.fresh && !t.reduced { 14.0 } else { 0.0 }, transition: .Curve(kit.REFLOW.enter) })
     v.stack("in", ui.Box { style: enter }) { mut v =>
-        if x.k.lit || x.k.picked && x.k.choosing { v.rect("lit", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, if x.k.lit && lines { t.yellow } else { t.accent }, if x.k.lit { 0.18 } else { 0.12 })), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) }
+        if x.k.lit { v.row("lit", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, if lines { t.yellow } else { t.accent }, if t.dark { 0.08 } else { 0.12 })), radius: t.rad(8.0), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) } }
+        else if x.k.picked && x.k.choosing { v.rect("chosen", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.12)), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) }
         if x.r.kind == .Moves && lines { moved(x, m, mut v) }
         else if m.kind.is_notice() && !lines { chip(x, notice_text(x.st, c.l, m), mut v) }
         else if x.k.choosing && !m.kind.is_notice() {
@@ -61,6 +66,15 @@ fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
             v.on_input() { move e => match e.kind { .Down { button: .Left, clicks: _ } => .Send(.Pick(slot)), .Key { key: .Space, repeat: _ } => .Send(.Pick(slot)), .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise)), _ => .Pass } }
         }
         else if lines { flat(x, m, mut v) } else { bubble(x, m, mut v) }
+    }
+    if x.thread && x.st.timeline(x.line).root == m.key.id { if m.replies is .Some(r) { if r.count > 0 { replies_line(c, r.count.to_u64(), mut v) } } }
+}
+
+/// Between the message a thread is about and what others said.
+fn replies_line(c: bloody.base.Ctx, n: u64, mut v: ui.View<Msg>) {
+    v.row("count", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+        kit.text(mut v, c.t, "n", c.l.n(n, "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.soft) })
+        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c.t.line) }) })
     }
 }
 
@@ -115,7 +129,7 @@ fn row_bg(x: Row, mention: bool) -> Option<ui.Color> {
 }
 
 fn env(x: Row, m: model.Message, i: u64, w: f32, ground: ui.Color, lines: bool) -> bloody.content.Env {
-    let hand = m.body[i] is .Text(_) && !x.k.choosing
+    let hand = m.body[i] is .Text(_) && !x.k.still()
     let z = x.k.reach
     if x.k.reach_in != std.u32.MAX && x.k.reach_in != i.to_u32() { z = bloody.content.Reach { hot: z.hot, held: z.held } }
     let last = m.body.len() == i + 1

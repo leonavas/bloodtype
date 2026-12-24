@@ -1,22 +1,650 @@
 /// Ctrl+K: one field for people, chats, channels, messages, files and actions of every account.
+/// What is here answers in the frame of the key; what the networks find comes in below it.
 namespace bloody.palette
 
+/// `text` may begin with a scope ("@" is a new chat) and have modifiers.
 pub struct Show { pub text: str = "" }
 
-pub struct State { at: Option<Show> = .None }
-pub enum Msg { Shut }
+@derive(Copy, Eq) pub enum Tab { All, Messages, People, Channels, Files, Actions }
+const TABS: [Tab; 6] = [.All, .Messages, .People, .Channels, .Files, .Actions]
 
-pub fn open(s: State) -> bool { s.at.is_some() }
-pub fn shut(mut s: State) { s.at = .None }
-pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { s.at = .Some(move x) }
+/// What a key or a button does to the row under the selection.
+@derive(Copy, Eq) pub enum Verb { Open, Reply, Profile, Read, Mute, Link, Join }
 
-pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { match move m { .Shut => s.at = .None } }
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
+pub enum Msg {
+    Shut, Esc, Clear, Enter, Back, Complete(i64), Sort
+    Type(ui.FieldChange), Move(i64), Page(i64), Turn(Tab), Drop(u64), Pick(u64, u32), Scroll(kit.ScrollMsg), Do(Verb), Again(u64)
+    Feed(bloody.chat.Msg)
+    Write(ui.FieldChange), Send, Quit
+}
 
-pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    if s.at.is_none() { return }
-    kit.modal(mut v, c.t, "palette", kit.Dialog { title: c.l.t("Search", "Buscar"), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
-        kit.para(mut v, c.t, "p", c.l.t("This part is on its way.", "Esta parte está a caminho."), kit.Txt { color: .Some(c.t.soft) })
+/// A modifier that is whole. `chat` and `person` are native ids in `account`; `value` goes to the network.
+@derive(Eq) struct Pill { kind: store.ModKind, label: str, value: str = "", account: Option<model.AccountId> = .None, chat: str = "", person: str = "", day: i64 = 0 }
+
+enum Phase { Rest, Busy, Done, Bad(model.Problem) }
+/// The search of one account, for messages or for files.
+struct Lane { account: model.AccountId, files: bool, phase: Phase = .Rest, tag: u64 = 0, more: bool = false, page: model.SearchPage, carried: bool = false }
+struct Kept { key: str, page: model.SearchPage }
+
+@derive(Copy, Eq) enum Row {
+    Letter(u32), Unread, Recent, People, Groups, Orders, Messages, Files, You, Pick, Gap
+    Chat(u64), Person(u64), Act(u64), Msg(u64, u64), File(u64, u64), Number(model.AccountId)
+    More(Tab), AllUnread, Value(u64), Wait, Fault(u64), Nothing, Narrow
+}
+
+fn Row.can(r: Row) -> bool { r is .Chat(_) | .Person(_) | .Act(_) | .Msg(_, _) | .File(_, _) | .Number(_) | .More(_) | .AllUnread | .Value(_) }
+
+pub struct State {
+    on: bool = false
+    f: ui.TextField = ui.TextField {}
+    tab: Tab = .All
+    /// The tab it opened with: Esc closes from there.
+    home: Tab = .All
+    /// The scope was typed, and shows as a pill.
+    sigil: bool = false
+    pills: Vec<Pill> = []
+    /// The modifier being written. The field has its value, and `saved` the rest of the query.
+    edit: Option<store.ModKind> = .None
+    saved: str = ""
+    values: Vec<Pill> = []
+
+    rows: Vec<Row> = []
+    tops: kit.Rows = kit.Rows { tops: [], total: 0.0 }
+    at: u64 = 0
+    mark: str = ""
+    /// Chats and people when the rows were built: more of them can come while it is open.
+    known: u64 = 0
+    /// The load of the preview, and that it ended.
+    peeking: u64 = 0
+    looked: bool = false
+    /// Letters in one line of a message.
+    cols: u64 = 44
+    scroll: kit.Scroll = kit.Scroll {}
+    /// A new number makes the list take its place at once, without a motion.
+    turn: u64 = 0
+    counts: [u64; 6] = [0; 6]
+    /// Names that more than one row has: these rows say the account.
+    same: Vec<str> = []
+    back: u64 = store.NONE
+    all_unread: bool = false
+    acts: Vec<Act> = []
+    /// Everybody by letter, for a new chat.
+    book: Vec<(str, u64)> = []
+    book_of: u64 = 0
+
+    lanes: Vec<Lane> = []
+    kept: Vec<Kept> = []
+    asked: str = ""
+    tags: u64 = 0
+    search_at: u64 = 0
+    /// Until then rows of the networks enter with a fade.
+    fresh_until: u64 = 0
+    /// Answers that open a chat, or copy a link.
+    opening: u64 = 0
+    linking: u64 = 0
+
+    pub pre: bloody.chat.State
+    peek_at: u64 = 0
+    peeked: bool = false
+    /// The found message is in another part of the chat that is open behind: only it is shown.
+    alone: bool = false
+    answer: ui.TextField = ui.TextField {}
+    writing: bool = false
+    /// What just happened, in the footer.
+    said: str = ""
+    said_until: u64 = 0
+}
+
+pub fn State.new() -> State { State { pre: bloody.chat.State.new(.Palette) } }
+
+pub fn open(s: State) -> bool { s.on }
+pub fn shut(mut s: State) {
+    s.on = false
+    s.writing = false
+    s.search_at = 0
+    s.peek_at = 0
+    s.said_until = 0
+    bloody.chat.turn(mut s.pre, .None)
+}
+
+pub fn show(mut s: State, move x: Show, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if s.on && x.text.is_empty() { shut(mut s); return }
+    let kept = std.mem.take(mut s.kept)
+    let tags = s.tags
+    let book = std.mem.take(mut s.book)
+    s = State { kept: move kept, tags, book: move book, book_of: s.book_of, ..State.new() }
+    s.on = true
+    s.acts = actions(st, c)
+    s.f.set(x.text)
+    s.read(st, c)
+    s.home = s.tab
+    if s.tab == .People && s.f.value.is_empty() { for a in st.accounts { if !a.gone && a.info.caps.contacts { if !(st.feed(a.info.id, .Contacts) is .Some(f) && f.loaded) { out.push(.Do { account: a.info.id, command: .Feed { kind: .Contacts, more: false } }) } } } }
+    s.fresh(st, c, now)
+}
+
+fn body_h(c: bloody.base.Ctx) -> f32 { card_h(c) - HEAD - TABS_H - FOOT - 2.0 }
+
+/// The words to look for, without the modifiers.
+fn State.words(s: State) -> str { if s.edit.is_some() { s.saved.trim().clone() } else { s.f.value.trim().clone() } }
+
+/// Takes the scope and the modifiers out of the field.
+fn State.read(mut s: State, st: store.Store, c: bloody.base.Ctx) {
+    if s.edit.is_some() { return }
+    let v = s.f.value.clone()
+    let i: u64 = 0
+    while i < v.len() && v.byte(i) == 32 { i += 1 }
+    if i < v.len() && s.pills.is_empty() {
+        let to: Option<Tab> = match v.byte(i) { 64 => .Some(.People), 35 => .Some(.Channels), 62 => .Some(.Actions), _ => .None }
+        if to is .Some(x) { s.tab = x; s.sigil = true; v = v[i + 1..v.len()].clone(); s.f.set(v) }
     }
+    if s.tab is .Actions { return }
+    let q = store.parse_query(v)
+    if !q.mods.is_empty() {
+        for m in q.mods { let list = values(st, c, m.kind, m.value); if !list.is_empty() { s.add(list[0].clone()) } }
+        v = q.text.clone()
+        s.f.set(v)
+    }
+    for (word, kind) in WORDS {
+        let at = v.rfind(word) ?? store.NONE
+        if at == store.NONE || (at > 0 && v.byte(at - 1) != 32) { continue }
+        s.saved = v[0..at].clone()
+        s.edit = .Some(kind)
+        s.f.set(v[at + word.len()..v.len()])
+        return
+    }
+}
+const WORDS: [(str, store.ModKind); 5] = [("in:", .In), ("from:", .From), ("has:", .Has), ("before:", .Before), ("after:", .After)]
+
+fn State.add(mut s: State, move p: Pill) {
+    let k = p.kind
+    if k != .Has { s.pills.retain { x => x.kind != k } }
+    if p.account.is_some() { let a = p.account; s.pills.retain { x => x.account.is_none() || x.account == a } }
+    if !s.pills.contains(p) { s.pills.push(move p) }
+    if s.tab != .Files { s.tab = .Messages }
+    s.sigil = false
+}
+
+/// The query changed: what is here answers now, the networks a little later.
+fn State.fresh(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
+    if s.edit is .Some(k) { s.values = values(st, c, k, s.f.value) } else { s.values = [] }
+    s.lay_lanes(st, c, now)
+    s.build(st, c, true)
+    s.look(st, c, now)
+}
+
+fn State.sort(c: bloody.base.Ctx) -> model.Sort { if c.set.search_sort == "relevant" { .Relevant } else { .Newest } }
+
+fn State.text_for(s: State, n: model.Network, words: str) -> str {
+    let out = words.clone()
+    if n == .Slack { for p in s.pills { match p.kind {
+        .In => {}
+        .From => out.push(if p.person.is_empty() { " from:me" } else { " from:<@${p.person}>" })
+        .Has => out.push(" has:${p.value}")
+        .Before => out.push(" before:${p.value}")
+        .After => out.push(" after:${p.value}")
+    } } }
+    out.trim().clone()
+}
+fn State.inside(s: State) -> str { for p in s.pills { if p.kind == .In { return p.chat.clone() } }; "" }
+fn State.key_of(s: State, l: Lane, c: bloody.base.Ctx) -> str { "${l.account.n}|${l.files}|${State.sort(c) == .Newest}|${s.inside()}|${l.page.query}" }
+
+/// One lane for each account that can look for this. Pages that came before are used again, and until the
+/// answer comes, the messages of the last query that still match stay.
+fn State.lay_lanes(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
+    let words = s.words()
+    let old = std.mem.take(mut s.lanes)
+    let folded = store.fold(words)
+    let same = s.asked == s.pill_key()
+    s.asked = s.pill_key()
+    let only: Option<model.AccountId> = .None
+    for p in s.pills { if p.account.is_some() { only = p.account } }
+    let wait = false
+    for a in st.accounts {
+        let id = a.info.id
+        if a.gone || a.conn.needs_user() || a.conn is .Failed { .. } || (only.is_some() && only != .Some(id)) || s.tab is .Actions && s.sigil { continue }
+        let text = s.text_for(a.info.network, words)
+        let enough = if a.info.network == .Slack { text.len() >= 2 } else { words.len() >= 2 }
+        if !enough || !a.info.caps.search_messages { continue }
+        for files in [false, true] {
+            if files && (!a.info.caps.file_browser || words.is_empty()) { continue }
+            let l = Lane { account: id, files, page: model.SearchPage { query: text.clone() } }
+            let key = s.key_of(l, c)
+            if s.kept.find_index({ k => k.key == key }) is .Some(k) { l.page = s.kept[k].page.clone(); l.phase = .Done }
+            else {
+                wait = true
+                if same { for o in old { if o.account == id && o.files == files {
+                    for m in o.page.messages { if still(m.plain, folded) { l.page.messages.push(m.clone()) } }
+                    for d in o.page.files { if still("${d.title} ${d.name}", folded) { l.page.files.push(d.clone()) } }
+                    l.carried = true
+                } } }
+            }
+            s.lanes.push(move l)
+        }
+    }
+    s.search_at = if wait { now + 260000000 } else { 0 }
+}
+fn State.pill_key(s: State) -> str { let k = ""; for p in s.pills { k.push("${p.label}/${p.value}/${p.chat}/${p.person};") }; k }
+fn still(text: str, words: str) -> bool {
+    let t = " ${store.fold(text)}"
+    for w in words.split(" ") { if !t.contains(" $w") { return false } }
+    true
+}
+
+fn State.wants(s: State, l: Lane) -> bool { match s.tab { .All => true, .Messages => !l.files, .Files => l.files, _ => false } }
+
+/// Sends the searches that wait, for what the tab shows.
+fn State.send(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    s.search_at = 0
+    let chat = s.inside()
+    for i in 0..s.lanes.len() {
+        if !(s.lanes[i].phase is .Rest) || !s.wants(s.lanes[i]) { continue }
+        s.tags += 1
+        s.lanes[i].tag = s.tags
+        s.lanes[i].phase = .Busy
+        out.push(.Want { from: .Palette, tag: s.tags, account: s.lanes[i].account, command: .Search { text: s.lanes[i].page.query.clone(), chat: chat.clone(), files: s.lanes[i].files, sort: State.sort(c), next: "" } })
+    }
+    let _ = st
+}
+
+/// The next page of every lane, near the end of the list.
+fn State.next_page(mut s: State, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if !(s.tab is .Messages | .Files) || s.edit.is_some() { return }
+    let near = s.at + 5 >= s.rows.len() || s.scroll.to + s.scroll.view + 240.0 >= s.tops.total
+    if !near { return }
+    let chat = s.inside()
+    for i in 0..s.lanes.len() {
+        if !(s.lanes[i].phase is .Done) || !s.wants(s.lanes[i]) || s.lanes[i].page.next.is_empty() { continue }
+        s.tags += 1
+        s.lanes[i].tag = s.tags
+        s.lanes[i].phase = .Busy
+        s.lanes[i].more = true
+        out.push(.Want { from: .Palette, tag: s.tags, account: s.lanes[i].account, command: .Search { text: s.lanes[i].page.query.clone(), chat: chat.clone(), files: s.lanes[i].files, sort: State.sort(c), next: s.lanes[i].page.next.clone() } })
+    }
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move h {
+        .Due => {
+            if s.said_until > 0 && now >= s.said_until { s.said = ""; s.said_until = 0 }
+            if s.search_at > 0 && now >= s.search_at { s.send(st, c, mut out); s.build(st, c, false) }
+            if s.peek_at > 0 && now >= s.peek_at { s.peek(st, c, mut out) }
+        }
+        .Answer { tag, outcome } => {
+            if tag == s.peeking { s.looked = true; return }
+            if tag == s.linking {
+                match move outcome { .Reply(.Link(x)) => { out.push(.Copy(move x)); s.say(c.l.t("Link copied", "Link copiado"), now) }, .Problem(p) => s.say(bloody.base.problem(c.l, p), now), _ => {} }
+                return
+            }
+            if tag == s.opening {
+                match move outcome {
+                    .Reply(.Chat(id)) => if s.on { if s.at < s.rows.len() { if s.owner(st) is .Some(a) { shut(mut s); out.push(.Open(model.ChatKey.new(a, id))) } } }
+                    .Problem(p) => s.say(bloody.base.problem(c.l, p), now)
+                    _ => return
+                }
+                s.opening = 0
+                return
+            }
+            let .Some(i) = s.lanes.find_index { l => l.tag == tag } else { return }
+            match move outcome {
+                .Reply(.Search(p)) => {
+                    let page = move p
+                    if !s.pills.is_empty() && st.account(s.lanes[i].account).info.network == .WhatsApp { let ps: view Vec<Pill> = s.pills; page.messages.retain { m => fits(m, ps) } }
+                    if s.lanes[i].more {
+                        s.lanes[i].page.messages.append_move(std.mem.take(mut page.messages))
+                        s.lanes[i].page.files.append_move(std.mem.take(mut page.files))
+                        s.lanes[i].page.next = page.next.clone()
+                    } else {
+                        page.query = s.lanes[i].page.query.clone()
+                        s.lanes[i].page = move page
+                    }
+                    s.lanes[i].more = false
+                    s.lanes[i].carried = false
+                    s.lanes[i].phase = .Done
+                    let key = s.key_of(s.lanes[i], c)
+                    s.kept.retain { k => k.key != key }
+                    if s.kept.len() >= 64 { let _ = s.kept.try_remove(0) }
+                    s.kept.push(Kept { key, page: s.lanes[i].page.clone() })
+                }
+                .Problem(p) => { s.lanes[i].phase = .Bad(move p); s.lanes[i].more = false }
+                _ => return
+            }
+            if !s.on { return }
+            s.fresh_until = now + 300000000
+            let was = s.mark.clone()
+            s.build(st, c, false)
+            if s.mark != was { s.look(st, c, now) }
+        }
+        _ => {}
+    }
+}
+
+/// Modifiers for a network that does not know them.
+fn fits(m: model.Message, pills: Vec<Pill>) -> bool {
+    for p in pills {
+        let ok = match p.kind {
+            .In => true
+            .From => if p.person.is_empty() { m.mine } else { m.author.id == p.person }
+            .Has => match p.value { "link" => m.plain.contains("http"), "file" => m.has_files(), "reaction" => !m.reactions.is_empty(), "pin" => m.pinned, _ => true }
+            .Before => m.at / 1000000 < p.day
+            .After => m.at / 1000000 >= p.day + 86400
+        }
+        if !ok { return false }
+    }
+    true
+}
+
+fn State.say(mut s: State, text: str, now: u64) { s.said = text.clone(); s.said_until = now + 2400000000 }
+
+pub fn due(s: State) -> u64 {
+    let at: u64 = 0
+    for x in [s.search_at, s.peek_at, s.said_until] { if x > 0 && (at == 0 || x < at) { at = x } }
+    at
+}
+
+fn State.chosen(s: State) -> Option<Row> { if s.at < s.rows.len() { if s.rows[s.at].can() { return .Some(s.rows[s.at]) } }; .None }
+
+fn own(m: model.Message) -> model.Message { m.clone() }
+fn State.hit(s: State, l: u64, i: u64) -> view model.Message { s.lanes[l].page.messages[i] }
+
+/// The chat a row is about, when there is one.
+fn State.target(s: State, st: store.Store) -> Option<u64> {
+    let .Some(r) = s.chosen() else { return .None }
+    match r {
+        .Chat(i) => .Some(i)
+        .Person(p) => if st.people[p].direct != store.NONE { .Some(st.people[p].direct) } else { .None }
+        .Msg(l, i) => st.find_chat(s.hit(l, i).key.chat)
+        _ => .None
+    }
+}
+fn State.owner(s: State, st: store.Store) -> Option<model.AccountId> {
+    let .Some(r) = s.chosen() else { return .None }
+    match r {
+        .Chat(i) => .Some(st.chats[i].chat.key.account)
+        .Person(p) => .Some(st.accounts[st.people[p].account].info.id)
+        .Msg(l, _) | .File(l, _) => .Some(s.lanes[l].account)
+        .Number(a) => .Some(a)
+        .Act(i) => s.acts[i].account
+        _ => .None
+    }
+}
+
+/// The place the preview shows, and the message to light in it.
+fn State.place(s: State, st: store.Store) -> Option<(model.Place, str)> {
+    if s.chosen() is .Some(.Msg(l, i)) {
+        let m = s.hit(l, i)
+        if st.find_chat(m.key.chat).is_none() { return .None }
+        return .Some((if m.root.is_empty() || m.root == m.key.id { m.key.chat.place() } else { m.key.chat.thread(m.root) }, m.key.id.clone()))
+    }
+    let .Some(i) = s.target(st) else { return .None }
+    .Some((st.chats[i].chat.key.place(), ""))
+}
+
+/// The selection moved: the preview turns at once, and asks for what it does not have a little later.
+fn State.look(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
+    s.writing = false
+    s.answer.set("")
+    s.peeked = false
+    s.looked = false
+    s.peeking = 0
+    s.peek_at = 0
+    s.alone = false
+    let .Some((p, id)) = s.place(st) else { bloody.chat.turn(mut s.pre, .None); return }
+    bloody.chat.turn(mut s.pre, .None)
+    bloody.chat.turn(mut s.pre, .Some(p.clone()))
+    let ready = false
+    if st.line(p) is .Some(l) { ready = if id.is_empty() { st.rows(l).len() >= 20 || (st.stretch(l) is .Some(x) && x.start) } else { st.row_with(l, id).is_some() } }
+    if !ready && st.front != store.NONE && !id.is_empty() && st.chats[st.front].chat.key == p.chat { s.alone = true }
+    if !id.is_empty() && !s.alone { bloody.chat.seek(mut s.pre, id) }
+    if !ready && !s.alone { s.peek_at = now + 150000000 }
+    follow(mut s, st, c, now)
+}
+
+fn State.peek(mut s: State, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    s.peek_at = 0
+    s.peeked = true
+    if s.place(st) is .Some((p, id)) {
+        s.pre.asked = id.clone()
+        s.tags += 1
+        s.peeking = s.tags
+        out.push(.Want { from: .Palette, tag: s.tags, account: p.chat.account, command: .Load { place: p.clone(), range: if id.is_empty() { .Newest } else { .Around(id.clone()) } } })
+    }
+}
+
+/// Like the ones of `bloody.chat`, for the preview: after every change of the store, and after every frame.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
+    if !s.on { return }
+    if s.known != st.chats.len() + st.people.len() {
+        let mark = s.mark.clone()
+        s.build(st, c, false)
+        if s.mark != mark { s.look(st, c, now); return }
+    }
+    if s.alone { return }
+    let was = s.pre.seek.clone()
+    bloody.chat.follow(mut s.pre, st, c, now)
+    s.pre.below = 0
+    if !was.is_empty() && s.pre.seek.is_empty() { s.pre.flash_until = std.u64.MAX }
+}
+pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, mut out) } }
+
+pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    let was = s.mark.clone()
+    match move m {
+        .Shut => { shut(mut s); return }
+        .Type(x) => {
+            let old = s.f.value.clone()
+            let _ = s.f.apply_change(x)
+            if s.f.value == old { return }
+            s.read(st, c)
+            s.fresh(st, c, now)
+            return
+        }
+        .Clear => { s.wipe(); s.fresh(st, c, now); return }
+        .Esc => {
+            if s.edit.is_some() { s.leave_edit(); s.fresh(st, c, now); return }
+            if !s.f.value.is_empty() || !s.pills.is_empty() || s.tab != s.home { s.wipe(); s.tab = s.home; s.sigil = s.home != .All; s.fresh(st, c, now); return }
+            shut(mut s)
+            return
+        }
+        .Back => {
+            if s.edit.is_some() { s.leave_edit() }
+            else if s.pills.try_pop().is_some() { if s.pills.is_empty() && s.tab == .Messages { s.tab = .All } }
+            else if s.sigil { s.sigil = false; s.tab = .All; s.home = .All }
+            else { return }
+            s.fresh(st, c, now)
+            return
+        }
+        .Drop(i) => { let _ = s.pills.try_remove(i); s.fresh(st, c, now); out.push(.Focus(TAG)); return }
+        .Turn(x) => { s.turn_to(x, now, st, c, mut out); out.push(.Focus(TAG)); return }
+        .Complete(by) => {
+            if s.edit.is_some() { if s.chosen() is .Some(.Value(i)) { s.take(i, now, st, c) }; return }
+            let k = (TABS.find_index { x => x == s.tab } ?? 0).to_i64() + by
+            s.turn_to(TABS[((k + 6) % 6).to_u64()], now, st, c, mut out)
+            return
+        }
+        .Sort => {
+            let set = c.set.clone()
+            set.search_sort = if State.sort(c) == .Newest { "relevant" } else { "newest" }
+            out.push(.Settle(move set))
+            s.kept = []
+            for l in mut s.lanes { l.phase = .Rest; l.page.next = "" }
+            s.search_at = now + 1
+            return
+        }
+        .Again(i) => { if i < s.lanes.len() { s.lanes[i].phase = .Rest; s.send(st, c, mut out); s.build(st, c, false) }; return }
+        .Move(by) => { s.step(by); s.next_page(c, mut out) }
+        .Page(by) => { let n = std.num.max((s.scroll.view / 48.0).to_i64() - 1, 1); for _ in 0..n { s.step(by) }; s.next_page(c, mut out) }
+        .Scroll(x) => { s.scroll.on(x, s.tops.total); s.next_page(c, mut out); return }
+        .Pick(i, clicks) => {
+            let same = s.at == i
+            if i >= s.rows.len() { return }
+            s.at = i
+            s.note(st)
+            let once = !split(c) || s.rows[i] is .More(_) | .AllUnread | .Value(_)
+            if once || clicks >= 2 || same { s.act(.Open, now, st, c, mut out); return }
+            out.push(.Focus(TAG))
+        }
+        .Enter => { s.act(.Open, now, st, c, mut out); return }
+        .Do(x) => { s.act(x, now, st, c, mut out); return }
+        .Write(x) => { let _ = s.answer.apply_change(x); return }
+        .Quit => { s.writing = false; out.push(.Focus(TAG)); return }
+        .Send => { s.reply(now, st, c, mut out); return }
+        .Feed(x) => {
+            match move x {
+                .Do(_, .Profile) => s.act(.Profile, now, st, c, mut out)
+                .Person(id) => if s.owner(st) is .Some(a) { shut(mut s); out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: "" })) }
+                .Thread(root) => if s.place(st) is .Some((p, _)) { shut(mut s); out.push(.Thread(p.chat.thread(root))) }
+                .Wheel(dy, precise) => bloody.chat.on(mut s.pre, .Wheel(dy, precise), st, c, mut blocks, now, mut out)
+                .Bar(p) => bloody.chat.on(mut s.pre, .Bar(p), st, c, mut blocks, now, mut out)
+                .Newest => bloody.chat.on(mut s.pre, .Newest, st, c, mut blocks, now, mut out)
+                .Quote(id) => bloody.chat.on(mut s.pre, .Quote(id), st, c, mut blocks, now, mut out)
+                .Block(slot, .Link(x)) => bloody.chat.on(mut s.pre, .Block(slot, .Link(x)), st, c, mut blocks, now, mut out)
+                _ => {}
+            }
+            return
+        }
+    }
+    s.note(st)
+    if s.mark != was { s.look(st, c, now) }
+}
+
+fn State.wipe(mut s: State) { if !s.pills.is_empty() && s.tab == .Messages { s.tab = .All }; s.f.set(""); s.pills = []; s.edit = .None; s.saved = ""; s.all_unread = false }
+fn State.leave_edit(mut s: State) { s.edit = .None; let x = s.saved.clone(); s.f.set(x); s.saved = "" }
+
+fn State.take(mut s: State, i: u64, now: u64, st: store.Store, c: bloody.base.Ctx) {
+    if i >= s.values.len() { return }
+    let p = s.values[i].clone()
+    s.leave_edit()
+    s.add(move p)
+    s.fresh(st, c, now)
+}
+
+fn State.turn_to(mut s: State, x: Tab, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if s.edit.is_some() { s.leave_edit() }
+    s.tab = x
+    s.sigil = false
+    if s.lanes.is_empty() { s.lay_lanes(st, c, now) }
+    if s.lanes.any({ l => l.phase is .Rest }) { s.send(st, c, mut out) }
+    s.build(st, c, true)
+    s.look(st, c, now)
+}
+
+fn State.step(mut s: State, by: i64) {
+    let n = s.rows.len().to_i64()
+    let k = s.at.to_i64() + by
+    while k >= 0 && k < n && !s.rows[k.to_u64()].can() { k += by }
+    if k < 0 || k >= n { if by < 0 { s.scroll.reveal(s.tops, 0, 0.0) }; return }
+    s.at = k.to_u64()
+    let head = s.at
+    while head > 0 && !s.rows[head - 1].can() { head -= 1 }
+    if head < s.at { s.scroll.reveal(s.tops, head, 0.0) }
+    s.scroll.reveal(s.tops, s.at)
+}
+
+const TAG: str = "palette"
+
+fn State.act(mut s: State, x: Verb, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let .Some(r) = s.chosen() else { return }
+    let chat = s.target(st)
+    match x {
+        .Open => match r {
+            .Chat(i) => { shut(mut s); out.push(.Open(st.chats[i].chat.key.clone())) }
+            .Person(p) => {
+                let x: view store.PersonState = st.people[p]
+                let id = st.accounts[x.account].info.id
+                if x.direct != store.NONE { shut(mut s); out.push(.Open(st.chats[x.direct].chat.key.clone())) }
+                else if x.person.deleted { shut(mut s); out.push(.Pane(.Person { who: model.PersonKey.new(id, x.person.id), chat: "" })) }
+                else { s.open_with(id, x.person.id, mut out) }
+            }
+            .Msg(l, i) => {
+                let m = own(s.hit(l, i))
+                shut(mut s)
+                if !m.root.is_empty() && m.root != m.key.id { out.push(.Thread(m.key.chat.thread(m.root))) }
+                out.push(.Jump(m.key.clone()))
+            }
+            .Act(i) => { let run = s.acts[i].run.clone(); shut(mut s); run_it(run, c, mut out) }
+            .File(l, i) => {
+                let f = s.lanes[l].page.files[i].clone()
+                let a = s.lanes[l].account
+                if f.kind is .Image | .Gif && (f.thumb.is_some() || f.poster.is_some()) { shut(mut s); out.push(.Look(.Photo { account: a, pic: if f.poster.is_some() { f.poster.clone() } else { f.thumb.clone() }, title: file_name(f) })) }
+                else if !f.link.is_empty() { shut(mut s); out.push(.Link(f.link.clone())) }
+                else { s.say(l_none(c), now) }
+            }
+            .Number(a) => s.open_with(a, s.number(a).0, mut out)
+            .More(x) => s.turn_to(x, now, st, c, mut out)
+            .AllUnread => { s.all_unread = true; s.build(st, c, false); s.look(st, c, now) }
+            .Value(i) => s.take(i, now, st, c)
+            _ => {}
+        }
+        .Profile => {
+            if r is .Person(p) { let a = st.accounts[st.people[p].account].info.id; let id = st.people[p].person.id.clone(); shut(mut s); out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: "" })); return }
+            let .Some(i) = chat else { return }
+            shut(mut s)
+            out.push(.Pane(.Chat(st.chats[i].chat.key.clone())))
+        }
+        .Read => {
+            let .Some(i) = chat else { return }
+            let k = st.chats[i].chat.key.clone()
+            let can = st.chat_actions(i)
+            if can.mark_read { out.push(.Do { account: k.account, command: .Read { place: k.place(), to: 0, how: .Tell } }); s.say(l.t("Marked as read", "Marcada como lida"), now) }
+            else if can.mark_unread { out.push(.Do { account: k.account, command: .MarkUnread(k.clone()) }); s.say(l.t("Marked as unread", "Marcada como não lida"), now) }
+        }
+        .Mute => {
+            let .Some(i) = chat else { return }
+            if !st.chat_actions(i).mute { return }
+            let k = st.chats[i].chat.key.clone()
+            let is_off = st.chats[i].chat.is_muted(st.now)
+            out.push(.Do { account: k.account, command: .MuteChat { chat: k.clone(), until: if is_off { 0 } else { -1 } } })
+            s.say(if is_off { l.t("Sound on", "Som ligado") } else { l.t("Muted", "Silenciada") }, now)
+        }
+        .Join => if chat is .Some(i) { if st.chat_actions(i).join { let k = st.chats[i].chat.key.clone(); out.push(.Do { account: k.account, command: .Join(k.clone()) }) } }
+        .Link => {
+            if r is .Msg(l, i) { let k = s.hit(l, i).key.clone(); if st.caps(k.chat.account).message_link { s.tags += 1; s.linking = s.tags; out.push(.Want { from: .Palette, tag: s.tags, account: k.chat.account, command: .LinkTo(move k) }) }; return }
+            if r is .File(l, i) { let u = s.lanes[l].page.files[i].link.clone(); if !u.is_empty() { out.push(.Copy(u)); s.say(c.l.t("Link copied", "Link copiado"), now) }; return }
+            if chat is .Some(i) { if chat_link(st, i) is .Some(u) { out.push(.Copy(u)); s.say(l.t("Link copied", "Link copiado"), now) } }
+        }
+        .Reply => if s.can_reply(st) { s.writing = true }
+    }
+}
+fn l_none(c: bloody.base.Ctx) -> str { c.l.t("This file has no page to open", "Este arquivo não tem página para abrir") }
+
+fn chat_link(st: store.Store, i: u64) -> Option<str> {
+    let x = st.chats[i].chat
+    let a = st.account(x.key.account).info
+    if a.network == .Slack { if a.url.is_empty() { return .None }; return .Some("${if a.url.ends_with("/") { a.url[0..a.url.len() - 1] } else { a.url }}/archives/${x.key.id}") }
+    if x.kind == .Direct && !x.phone.is_empty() { let d = digits(x.phone); return .Some("https://wa.me/$d") }
+    .None
+}
+
+fn State.open_with(mut s: State, a: model.AccountId, person: str, mut out: Vec<bloody.base.Ask>) {
+    if s.opening > 0 { return }
+    s.tags += 1
+    s.opening = s.tags
+    out.push(.Want { from: .Palette, tag: s.tags, account: a, command: .OpenWith { people: [person.clone()] } })
+}
+
+fn State.can_reply(s: State, st: store.Store) -> bool { if s.target(st) is .Some(i) { st.chat_actions(i).write } else { false } }
+
+/// Where a reply goes, and the message it quotes. On Slack a reply to a message is in its thread.
+fn State.reply_to(s: State, st: store.Store) -> Option<(model.Place, str)> {
+    let .Some(i) = s.target(st) else { return .None }
+    let k = st.chats[i].chat.key.clone()
+    if s.chosen() is .Some(.Msg(l, j)) {
+        let m = s.hit(l, j)
+        if st.caps(k.account).quote_reply { return .Some((k.place(), m.key.id.clone())) }
+        let root = if m.root.is_empty() { m.key.id.clone() } else { m.root.clone() }
+        return .Some((k.thread(root), ""))
+    }
+    .Some((k.place(), ""))
+}
+
+fn State.reply(mut s: State, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let text = s.answer.value.trim().clone()
+    if text.is_empty() { return }
+    let .Some((p, quote)) = s.reply_to(st) else { return }
+    out.push(.Do { account: p.chat.account, command: .Send { out: model.Outgoing { place: p.clone(), text: model.Rich.plain(text), reply: quote }, local: "" } })
+    s.answer.set("")
+    s.writing = false
+    s.say(c.l.t("Reply sent", "Resposta enviada"), now)
+    out.push(.Focus(TAG))
 }

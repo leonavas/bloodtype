@@ -12,6 +12,28 @@ pub fn twins(st: store.Store, account: model.AccountId) -> bool {
     n > 1
 }
 
+/// Which account, in a word: for a row that must say it. The name that the user gave, else the first name,
+/// with the end of the number when two accounts of a person have the same.
+pub fn label(st: store.Store, account: model.AccountId) -> str {
+    let a = st.account(account)
+    if a.alias.is_empty() { own_label(st, account) } else { a.alias.clone() }
+}
+/// The label without the name that the user gave.
+pub fn own_label(st: store.Store, account: model.AccountId) -> str {
+    let a = st.account(account)
+    let name = if a.own_name.is_empty() { a.info.name.clone() } else { a.own_name.clone() }
+    if a.info.network is .Slack || !twins(st, account) { return name }
+    let first = first_word(name)
+    for o in st.accounts {
+        if o.gone || o.info.network != a.info.network || o.info.id == account || first_word(o.info.name) != first { continue }
+        let digits = ""
+        for i in 0..a.info.detail.len() { let b = a.info.detail.byte(i); if b >= 48 && b <= 57 { digits.push(a.info.detail[i..i + 1]) } }
+        return if digits.len() < 4 { name.clone() } else { "$first ${digits[digits.len() - 4..digits.len()]}" }
+    }
+    first
+}
+fn first_word(s: str) -> str { let t = s.trim(); t[0..t.find(" ") ?? t.len()].clone() }
+
 /// Path of a picture for `Pics.get`. Its version goes with it: a new photo can come at the same path.
 pub fn picture(st: store.Store, account: model.AccountId, pic: model.Pic) -> Option<str> {
     let .Some(p) = st.pic_path(account, pic) else { return .None }

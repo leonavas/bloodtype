@@ -19,6 +19,8 @@ pub struct Feed {
     pub reduced: bool = false
     /// Few rows hang from the top, as in a thread, and not over the composer.
     pub hang: bool = false
+    /// A list that starts at its first row and stays where it is, not a timeline.
+    pub head: bool = false
     last_ns: u64 = 0
     /// Moves with each change of the rows: a frame drawn before it is not measured.
     gen: u64 = 0
@@ -31,6 +33,14 @@ pub fn Feed.new(key: str, heights: Vec<f32>, view: f32) -> Feed {
     let f = Feed { list: make(heights, view), key: key.clone(), heights: heights.clone(), view }
     for h in heights { f.total += h }
     f.to_end()
+    f
+}
+
+/// An empty list that starts at its first row; give it rows with `reset` or `splice`.
+pub fn Feed.from_top(key: str) -> Feed {
+    let f = Feed.new(key, [], 600.0)
+    f.head = true
+    f.stick = false
     f
 }
 
@@ -47,7 +57,7 @@ pub fn Feed.max_top(f: Feed) -> f32 { std.num.max(f.total - f.view, 0.0) }
 /// Points between the end of the view and the end of the content.
 pub fn Feed.below(f: Feed) -> f32 { std.num.max(f.max_top() - f.top(), 0.0) }
 
-fn Feed.slack(f: Feed) -> f32 { if f.hang { 0.0 } else { std.num.max(f.view - f.total, 0.0) } }
+fn Feed.slack(f: Feed) -> f32 { if f.hang || f.head { 0.0 } else { std.num.max(f.view - f.total, 0.0) } }
 
 /// The rows to draw. Few rows sit at the bottom.
 pub fn Feed.at(f: Feed) -> ui.ListAt {
@@ -72,6 +82,9 @@ fn Feed.sum(f: Feed, to: u64) -> f32 {
     for i in 0..std.num.min(to, f.heights.len()) { y += f.heights[i] }
     y
 }
+
+/// Top of row `i` in the content, and its height.
+pub fn Feed.span(f: Feed, i: u64) -> (f32, f32) { (f.sum(i), f.heights[i]) }
 
 /// Changes `del` rows at `at` into rows of heights `ins`. What is on the screen does not move,
 /// except when the reader is at the end: then the new end is followed.
@@ -127,12 +140,12 @@ pub fn Feed.reset(mut f: Feed, heights: Vec<f32>) {
     f.total = 0.0
     for h in heights { f.total += h }
     f.list = make(heights, f.view)
-    f.to_end()
+    if f.head { f.gliding = false; f.aim = .None; let _ = f.list.scroll_to(0) } else { f.to_end() }
 }
 
 pub fn Feed.resize_view(mut f: Feed, h: f32) {
     if h == f.view || h < 1.0 { return }
-    let end = f.top() + f.view
+    let end = f.top() + (if f.head { h } else { f.view })
     f.view = h
     f.list = make(f.heights, h)
     let _ = f.list.scroll_to(if f.stick { std.i64.MAX } else { ui.engine.units(end - h) })
@@ -147,7 +160,7 @@ pub fn Feed.wheel(mut f: Feed, dy: f32, precise: bool) {
     } else {
         f.glide_to((if f.gliding { f.goal } else { f.top() }) + dy * 2.0)
     }
-    f.stick = (if f.gliding { f.goal } else { f.top() }) >= f.max_top() - 2.0
+    f.stick = !f.head && (if f.gliding { f.goal } else { f.top() }) >= f.max_top() - 2.0
 }
 
 pub fn Feed.glide_to(mut f: Feed, y: f32) {
@@ -210,7 +223,7 @@ pub fn Feed.scroll_part(mut f: Feed, p: f32) {
     f.aim = .None
     f.gliding = false
     let _ = f.list.scroll_to(ui.engine.units(f.max_top() * p))
-    f.stick = p > 0.999
+    f.stick = !f.head && p > 0.999
 }
 
 /// One frame of the glide; declare `sh.every("glide", 4 ms, msg)` while `gliding`.
@@ -225,7 +238,7 @@ pub fn Feed.step(mut f: Feed, now_ns: u64) {
         let _ = f.list.scroll_to(ui.engine.units(f.goal))
         f.gliding = false
         f.aim = .None
-        f.stick = f.goal >= f.max_top() - 2.0
+        f.stick = !f.head && f.goal >= f.max_top() - 2.0
         return
     }
     let _ = f.list.scroll_to(ui.engine.units(f.goal - left * std.f32.exp((0.0 - dt) / 0.06)))
