@@ -311,7 +311,7 @@ fn Store.on_page(mut s: Store, a: u64, move p: model.Page, asked: u64) {
     if ids.is_empty() && !first && !last { s.loaded(line, range); return }
     let lo = if first { floor } else if range is .After(_) && anchor != NONE { s.spot(anchor) } else if ids.is_empty() { roof.clone() } else { s.spot(ids[0]) }
     let hi = if last { roof } else if range is .Before(_) && anchor != NONE { s.spot(anchor) } else if ids.is_empty() { lo.clone() } else { s.spot(ids[ids.len() - 1]) }
-    let live = !s.accounts[a].conn.needs_user() && s.accounts[a].conn != .Offline
+    let live = !s.accounts[a].conn.needs_user() && !(s.accounts[a].conn is .Offline | .NoAnswer)
     let k = s.merge(line, ids, lo, hi, first, last && live, cached, asked, anchor)
     if s.lines[line].want is .Some(w) { if w == range { s.show_stretch(line, k); if !cached { s.lines[line].want = .None } } }
     if !cached { s.loaded(line, range) }

@@ -163,6 +163,8 @@ pub fn Caps.slack() -> Caps {
     Ready
     Degraded
     Offline
+    /// The network is there, but its server answers with an error.
+    NoAnswer
     Expired { reason: str }
     Replaced
     LoggedOut

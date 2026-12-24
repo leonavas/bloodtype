@@ -45,6 +45,7 @@ fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
         .Off | .Preparing | .Starting | .Connecting => return l.t("Connecting…", "Conectando…")
         .Syncing { percent } => return l.t("Syncing, $percent%", "Sincronizando, $percent%")
         .Offline | .Degraded => return l.t("No connection", "Sem conexão")
+        .NoAnswer => return l.t("Slack is not answering", "O Slack não está respondendo")
         .Pairing(_) => return l.t("Waiting for the phone", "Aguardando o celular")
         .Expired { .. } | .LoggedOut => return l.t("Signed out", "Desconectada")
         .Replaced => return l.t("Open in another place", "Aberta em outro lugar")

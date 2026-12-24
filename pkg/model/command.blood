@@ -140,6 +140,8 @@ pub struct Request { pub id: RequestId, pub account: AccountId, pub command: Com
     /// `by_hand` false obeys the automatic download limits.
     Fetch { id: str, msg: str, chat: str, by_hand: bool }
     SaveFile { id: str, to: str }
+    /// Stops a `SaveFile`, which then ends with `Canceled`. A network that cannot stop it saves the file all the same.
+    CancelSave { id: str, to: str }
     Play { msg: MsgKey, millis: u64, percent: u32 }
     Player(PlayerDo)
 

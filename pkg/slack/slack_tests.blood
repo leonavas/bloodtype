@@ -128,3 +128,43 @@ test "the sign-in takes only what looks like a token and a team" {
     assert after("qml: SLACKQS-STATUS hello", "SLACKQS-STATUS ") == "hello"
     assert after("nothing", "SLACKQS-STATUS ") == ""
 }
+
+test "an error of the server is not an outage, and a write is not repeated" {
+    let w = ready_space()
+    w.refresh_conn()
+    w.call("auth.test", Args.new(), .Auth)
+    w.phase = .Auth
+    say_back(mut w, calls_of(w, "auth.test")[0], "\"ok\":false,\"status\":503,\"error\":\"http 503\"")
+    assert w.conn == .NoAnswer
+    w.phase = .Up
+    w.ever_up = true
+    for (i, back) in [(1u64, "\"ok\":false,\"status\":503,\"error\":\"http 503\""), (2u64, "\"ok\":true,\"status\":500,\"body\":{\"ok\":false,\"error\":\"fatal_error\"}")] {
+        ask(mut w, i, .SetTopic { chat: model.ChatKey.new(w.id, "C1"), text: "x" })
+        say_back(mut w, calls_of(w, "conversations.setTopic")[0], back)
+        assert answers(w, i) == ["ProblemKind.Unknown"]
+        assert calls_of(w, "conversations.setTopic").is_empty()
+    }
+    w.net_down = true
+    w.ill = true
+    w.refresh_conn()
+    assert w.conn == .NoAnswer
+    w.ill = false
+    w.refresh_conn()
+    assert w.conn == .Offline
+}
+
+test "a canceled save stops its own transfer and ends once" {
+    let w = ready_space()
+    let id = "https://files.slack.com/a.png"
+    ask(mut w, 1, .SaveFile { id: id.clone(), to: "/d/a.png" })
+    ask(mut w, 2, .SaveFile { id: id.clone(), to: "/d/a (1).png" })
+    let both = calls_of(w, "download")
+    w.out.clear()
+    ask(mut w, 3, .CancelSave { id: id.clone(), to: "/d/a (1).png" })
+    assert w.out == ["{\"op\":\"cancel\",\"target\":${both[1]}}"]
+    assert answers(w, 3) == ["done"] && answers(w, 2).is_empty()
+    say_back(mut w, both[1], "\"ok\":false,\"error\":\"cancelled\",\"cancelled\":true")
+    assert answers(w, 2) == ["ProblemKind.Canceled"]
+    say_back(mut w, both[0], "\"ok\":true,\"path\":\"/d/a.png\"")
+    assert answers(w, 1) == ["reply"]
+}

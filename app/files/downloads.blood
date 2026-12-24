@@ -70,7 +70,7 @@ pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.C
         .Hold(x) => s.held = x
         .Reveal(tag) => for d in s.downs { if d.tag == tag { out.push(.Reveal(d.path.clone())) } }
         .Close(tag) => { s.held = false; for d in mut s.downs { if d.tag == tag { d.hidden = true } } }
-        .Cancel(tag) => { s.held = false; for d in mut s.downs { if d.tag == tag { d.hidden = true; d.dropped = true } } }
+        .Cancel(tag) => { s.held = false; for d in mut s.downs { if d.tag == tag { d.hidden = true; d.dropped = true; out.push(.Do { account: d.account, command: .CancelSave { id: d.item.id.clone(), to: d.path.clone() } }) } } }
         .Again(tag) => for d in mut s.downs { if d.tag == tag {
             d.step = .Going; d.why = ""; d.until = 0; d.got = 0
             out.push(.Want { from: .Files, tag, account: d.account, command: .SaveFile { id: d.item.id.clone(), to: d.path.clone() } })

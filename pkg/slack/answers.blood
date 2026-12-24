@@ -2,7 +2,7 @@ namespace slack
 
 /// The answer of a call, by what it was for. `b` is the body, or empty when there is a fault.
 fn Space.answer(mut w: Space, move job: Job, seq: u64, move fault: Option<Fault>, b: std.json.DocNode) {
-    if fault is .Some(f) { w.net_down = f.kind == .Offline } else { w.net_down = false }
+    if fault is .Some(f) { w.net_down = f.kind == .Offline; w.ill = f.code == "server" } else { w.net_down = false; w.ill = false }
     let failed = fault.is_some()
     match move job {
         .None | .Queued(_) | .Swept => {}
@@ -108,7 +108,7 @@ fn Space.answer(mut w: Space, move job: Job, seq: u64, move fault: Option<Fault>
         .UploadDone { key } => w.on_upload_done(key, fault)
         .Got { id } => w.on_got(id, fault, b)
         .Cover { id } => w.on_got(id, fault, b)
-        .SavedTo { req } => if failed { w.finish(req, fault) } else { w.reply(req, .Saved { path: txt(b, "path") }) }
+        .SavedTo { req, .. } => if failed { w.finish(req, fault) } else { w.reply(req, .Saved { path: txt(b, "path") }) }
         .Stream { req } => if failed { w.finish(req, fault) } else { w.reply(req, .Text(txt(b, "url"))) }
     }
 }

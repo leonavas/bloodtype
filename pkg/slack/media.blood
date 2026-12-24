@@ -68,7 +68,16 @@ fn Space.save_file(mut w: Space, req: model.RequestId, id: str, to: str) {
     if ref.is_none() && id.starts_with("https://") { ref = .Some(FileRef { url: id.clone(), name: url_name(id), mime: "", size: 0 }) }
     let .Some(f) = ref else { w.refuse(req, "file_not_found"); return }
     let dest = if to.ends_with("/") { "$to${safe_name(f.name)}" } else { to.clone() }
-    let _ = w.op("download", Args.new().put("url", f.url).put("dest", dest).yes("html_ok", f.mime == "text/html").yes("no_clobber", true).yes("progress", true), .SavedTo { req }, 120)
+    let _ = w.op("download", Args.new().put("url", f.url).put("dest", dest).yes("html_ok", f.mime == "text/html").yes("no_clobber", true).yes("progress", true), .SavedTo { req, id: id.clone(), to: to.clone() }, 120)
+}
+
+/// The save ends with the answer of the helper: the file may be complete already, and then the app must know its path.
+fn Space.cancel_save(mut w: Space, req: model.RequestId, id: str, to: str) {
+    for k in w.calls.keys() {
+        let .Some(c) = w.calls.get_view(k) else { continue }
+        if c.job is .SavedTo { id: i, to: t, .. } { if i == id && t == to { w.out.push("{\"op\":\"cancel\",\"target\":$k}") } }
+    }
+    w.done(req)
 }
 
 /// A local address that plays the first sound or video of a message as it comes. Slack has no player of its own.

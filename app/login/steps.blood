@@ -236,6 +236,7 @@ fn arrived(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
                 .Syncing { percent } => l.t("Bringing your chats, $percent%", "Trazendo suas conversas, $percent%")
                 .Ready => if s.shown { l.t("Its chats are in the inbox now.", "As conversas já estão no inbox.") } else { l.t("Your chats are here. Add the other network whenever you want.", "Suas conversas estão aqui. Adicione a outra rede quando quiser.") }
                 .Offline | .Degraded => l.t("The connection dropped. It goes on by itself.", "A conexão caiu. Ela continua sozinha.")
+                .NoAnswer => l.t("Slack is not answering. It goes on by itself.", "O Slack não está respondendo. Isto continua sozinho.")
                 _ => l.t("Connecting…", "Conectando…")
             }
             kit.centered(mut v, t, "d", line, 420.0, kit.Txt { color: .Some(t.soft), align: .Center })

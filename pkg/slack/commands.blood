@@ -118,6 +118,7 @@ fn Space.issue(mut w: Space, move r: model.Request) {
 
         .Fetch { id, by_hand, .. } => w.fetch(req, id, by_hand)
         .SaveFile { id, to } => w.save_file(req, id, to)
+        .CancelSave { id, to } => w.cancel_save(req, id, to)
         .Play { msg, .. } => w.play(req, msg)
         .AppRequest { id } => w.app_request(req, id, .None)
         .AnswerApp { id, approve } => w.app_request(req, id, .Some(approve))

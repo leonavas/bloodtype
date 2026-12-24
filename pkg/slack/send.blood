@@ -323,7 +323,7 @@ fn Space.progress(mut w: Space, id: u64, got: u64, total: u64) {
     match c.job {
         .UploadPut { key, file, .. } => w.tell(.Upload { local: key.clone(), file, got, total })
         .Got { id } => w.tell(.Fetch { id: id.clone(), state: .Loading { got, total } })
-        .SavedTo { req } => w.up.push(model.Envelope.answer(w.id, req, .Progress { got, total }))
+        .SavedTo { req, .. } => w.up.push(model.Envelope.answer(w.id, req, .Progress { got, total }))
         _ => {}
     }
     w.calls.insert(id, move c)

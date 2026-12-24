@@ -50,7 +50,7 @@ Host duties:
 | `video_frame` | `url, dest, at=1.0, blur=6` | `{ok, path}` | T432 |
 | `stream` | `url` | `{ok, url:"http://127.0.0.1:<port>/<secret>/<n>"}` | T554 |
 | `post_file` | `url, path` or `data`, `progress` | `{ok, status, text}` (text up to 2000 bytes), or `{ok:false, error:"cancelled", cancelled:true}` | T585 |
-| `cancel` | `target` (id of a `post_file`) | none | T1138 |
+| `cancel` | `target` (id of a `post_file` or a `download`) | none | T1138 |
 | `multipart` | `method, fields, path, field="file", mime` | `{ok, status, body}` | T638 |
 | `login_challenge` | | `{ok, challenge}`: 64 hex chars | T1077 |
 | `read_cookie` | `db` | `{ok, cookie}` | T691 |
@@ -87,6 +87,7 @@ Unsolicited events: `{"ws":"open"}`, `{"ws":"msg","data":{...}}`, `{"ws":"closed
 - `no_clobber` (save to Downloads): `name (1).ext`, reserved with O_EXCL (T571).
 - `progress`: one line at most each 0.2 s; `total` is 0 when not known.
 - Errors: `http <n>`, `html` (a login page came instead of the file; `html_ok` permits it for real HTML files), `redirects`, or validation text such as `ValueError: ...` **[CHECKED]**.
+- `cancel` closes the socket of the download, also when no bytes come, and deletes the partial file. Answer: `{ok:false, error:"cancelled", cancelled:true}`. The host waits for it: a file that was complete just before still answers `ok`.
 - **[SEC]** `dest` is **not** limited by the transport. The host must make the name safe: W2633 replaces `/` and control characters and keeps the last 80 chars; W2709-2710 also replaces a name that is only dots.
 
 ### 1.5 Other file operations

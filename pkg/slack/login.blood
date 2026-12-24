@@ -176,8 +176,8 @@ fn Hub.check_ready(mut h: Hub, i: u64) needs { native.Sys } {
         if d.is_empty() { continue }
         let n = d.root()
         if num(n, "id") != 1 { continue }
-        let .Some(b) = n.get("body") else { h.end_check(i, "offline"); return }
-        if !flag(b, "ok") { h.end_check(i, if is_dead(clean_code(txt(b, "error"))) { "bad_session" } else { "refused" }); return }
+        let .Some(b) = n.get("body") else { h.end_check(i, if is_ill(n) { "server" } else { "offline" }); return }
+        if !flag(b, "ok") { if is_ill(n) { h.end_check(i, "server"); return }; h.end_check(i, if is_dead(clean_code(txt(b, "error"))) { "bad_session" } else { "refused" }); return }
         let team = txt(b, "team_id")
         let url = txt(b, "url")
         let x = Saved { team: team.clone(), name: txt_max(b, "team", 200), user: txt_max(b, "user_id", 64), domain: domain_of(url), token: h.checks[i].token.clone(), cookie: h.checks[i].cookie.clone(), ready: true }
