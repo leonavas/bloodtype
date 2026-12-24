@@ -65,8 +65,11 @@ fn State.frame(s: State) -> Frame {
     let space = bloody.pages.space(s.x.rail.place, s.st.front != store.NONE)
     let wide = std.num.max(s.c.w * 0.45, bloody.base.PANE_MIN)
     let pane_w = if s.c.set.pane_w > 0 { std.num.clamp(s.c.set.pane_w.to_f32(), bloody.base.PANE_MIN, wide) } else { std.num.clamp(s.c.w * 0.36, 340.0, 560.0) }
-    let shown = if s.pane_on() && space != .Full { pane_w } else { 0.0 }
-    if space == .Full { return Frame { rail, list: w, full: w, thin: false, pane: 0.0, tight: false, space } }
+    let shown = if s.pane_on() { pane_w } else { 0.0 }
+    if space == .Full {
+        let pane = if s.pane_drag is .Some((_, x)) { std.num.clamp(x, bloody.base.PANE_MIN, std.num.max(w - bloody.base.CHAT_MIN, bloody.base.PANE_MIN)) } else { std.num.min(shown, std.num.max(w - bloody.base.CHAT_MIN, 0.0)) }
+        return Frame { rail, list: w - pane, full: w - pane, thin: false, pane, tight: false, space }
+    }
     let auto = if space == .Beside { std.num.clamp(w * 0.42, 340.0, 640.0) } else { std.num.clamp(w * 0.32, 340.0, 480.0) }
     let most = std.num.max(w * (if space == .Beside { 0.6 } else { 0.5 }), bloody.base.LIST_MIN)
     let kept = if space == .Beside { s.c.set.activity_w } else { s.c.set.list_w }
@@ -111,7 +114,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.net_at > 0 { sh.at("net", s.net_at, .Net) }
     let due = s.x.due()
     if due > 0 { sh.at("due", due, .Due) }
-    if s.x.chat.feed.gliding || s.x.thread.feed.gliding { sh.every("glide", std.time.millis(4), .Glide) }
+    if s.x.chat.feed.gliding || s.x.thread.feed.gliding || s.x.pages.gliding() || s.x.profile.gliding() { sh.every("glide", std.time.millis(4), .Glide) }
 }
 
 fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
@@ -135,11 +138,11 @@ fn columns(s: State, f: Frame, mut v: ui.View<Msg>) {
     let cw = std.num.max(s.c.w - f.rail - f.list - f.pane, 0.0)
     v.row("cols", ui.Box { h: .Fill }) { mut v =>
         v.scope("rail", { move m => .View(.Rail(m)) }) { mut v => bloody.rail.draw(s.x.rail, s.c, s.st, mut v) }
-        v.stack("list", ui.Box { w: .Fixed(lw), h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
+        v.stack("list", ui.Box { w: if f.space == .Full { .Fill } else { .Fixed(lw) }, h: .Fill, style: v.style(ui.Style { bg: .Some(t.side), clip_children: true }) }) { mut v => column(s, lw, f.full, mut v) }
         if f.space != .Full {
             v.stack("main", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg), clip_children: true }) }) { mut v => middle(s, f, cw, mut v) }
         }
-        if pw > 1.0 && f.space != .Full {
+        if pw > 1.0 {
             let full = if f.pane > 0.0 { f.pane } else { std.num.max(pw, bloody.base.PANE_MIN) }
             v.stack("pane", ui.Box { w: .Fixed(pw), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 v.col("p", ui.Box { w: .Fixed(full), h: .Fill }) { mut v => side(s, full, mut v) }
@@ -159,7 +162,7 @@ fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
         v.scope("strip", { move m => .View(.Login(move m)) }) { mut v => bloody.login.strip(s.x.login, s.st, s.c, w, mut v) }
         v.row("top", ui.Box { h: .Fill }) { mut v =>
             if bloody.pages.owns(place) && bloody.pages.space(place, s.st.front != store.NONE) != .Main {
-                v.scope("pages", { move m => .View(.Pages(m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, r.account, place, w, mut v) }
+                v.scope("pages", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, r.account, place, w, mut v) }
             } else {
                 let title = if place is .Dms | .Archived { bloody.pages.name(place, s.c.l) } else if r.account is .Some(a) { s.st.account(a).info.name.clone() } else { "Inbox" }
                 v.scope("inbox", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.draw(s.x.inbox, s.st, s.c, w, full, title, mut v) }
@@ -172,7 +175,7 @@ fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
 fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
     let i = s.st.front
     if i == store.NONE {
-        if f.space == .Main { v.scope("pages", { move m => .View(.Pages(m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place, w, mut v) } }
+        if f.space == .Main { v.scope("pages", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.draw(s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place, w, mut v) } }
         else { bloody.chat.none(s.c, mut v, Msg.Find) }
         return
     }
@@ -184,10 +187,11 @@ fn middle(s: State, f: Frame, w: f32, mut v: ui.View<Msg>) {
 }
 
 fn side(s: State, w: f32, mut v: ui.View<Msg>) {
-    if bloody.profile.open(s.x.profile) { v.scope("profile", { move m => .View(.Profile(m)) }) { mut v => bloody.profile.draw(s.x.profile, s.st, s.c, w, mut v) }; return }
+    if bloody.profile.open(s.x.profile) || s.x.thread.place.is_none() { v.scope("profile", { move m => .View(.Profile(move m)) }) { mut v => bloody.profile.draw(s.x.profile, s.st, s.c, w, mut v) }; return }
     v.row("t", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.c.t.bg) }) }) { mut v =>
         kit.rule_v(mut v, s.c.t, "l")
         v.col("c", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if s.x.thread.place is .Some(p) { v.scope("thread-h", { move m => .View(.Pages(move m)) }) { mut v => bloody.pages.thread_head(s.x.pages, s.st, s.c, p, mut v) } }
             v.col("thread", ui.Box { h: .Fill }) { mut v => bloody.chat.draw(s.x.thread, s.st, s.c, s.x.blocks, s.ns, false, w - 1.0, mut v, { move m => .View(.Thread(move m)) }) }
             v.scope("reply", { move m => .View(.Reply(move m)) }) { mut v => bloody.write.draw(s.x.reply, s.st, s.c, w, mut v) }
         }
@@ -281,7 +285,17 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Show { place, id } => if s.st.line(place) is .Some(l) { let _ = s.st.show_message(l, id) }
                 .Leave => s.leave()
                 .Thread(p) => { if s.st.find_chat(p.chat) is .Some(i) { if s.st.front != i { s.visit(i) } }; s.open_thread(p) }
-                .Pane(x) => if s.x.profile.at == .Some(x.clone()) { s.close_pane() } else { bloody.profile.show(mut s.x.profile, move x, s.st, s.c, mut more) }
+                .Pane(x) => if s.x.profile.at == .Some(x.clone()) { s.close_pane() } else {
+                    let was = s.frame().pane
+                    bloody.profile.show(mut s.x.profile, move x, s.st, s.c, mut more)
+                    let f = s.frame()
+                    bloody.profile.lift(mut s.x.profile, s.probe.face, s.c.w, f.pane, was, s.c)
+                }
+                .JumpIn { place, id } => if s.st.find_chat(place.chat) is .Some(i) {
+                    if s.st.front != i { s.visit(i) }
+                    s.open_thread(place)
+                    bloody.chat.seek(mut s.x.thread, id)
+                }
                 .ClosePane => s.close_pane()
                 .Go { account, place } => { s.go(account, place); bloody.pages.enter(mut s.x.pages, account, place, s.st, s.c, mut more) }
                 .Dialog(x) => bloody.dialogs.show(mut s.x.dialogs, move x, s.st, s.c, mut more)
@@ -341,6 +355,8 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
     bloody.inbox.follow(mut s.x.inbox, s.st, s.ns)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
+    bloody.pages.follow(mut s.x.pages, s.st, s.c, s.x.rail.account, s.x.rail.place)
+    bloody.profile.follow(mut s.x.profile, s.st, s.c)
     s.net_at = s.net.deadline(s.st, s.ns)
 }
 
@@ -365,6 +381,7 @@ fn State.restyle(mut s: State) needs { std.sys.Env, std.sys.Fs } {
 fn State.wall_us(mut s: State) -> i64 needs { std.sys.Clock, ui.WindowHost } {
     let w = std.sys.Clock.wall()
     s.ns = ui.WindowHost.now_ns()
+    s.c.ns = s.ns
     s.c.now.s = w.ns / 1000000000
     w.ns / 1000
 }
@@ -379,8 +396,9 @@ fn State.minute(mut s: State) needs { std.sys.Clock, ui.WindowHost } {
 fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, ui.WindowHost } {
     let asks: Vec<bloody.base.Ask> = []
     s.ns = ui.WindowHost.now_ns()
+    s.c.ns = s.ns
     match move msg {
-        .Glide => { s.x.chat.feed.step(s.ns); s.x.thread.feed.step(s.ns); return }
+        .Glide => { s.x.chat.feed.step(s.ns); s.x.thread.feed.step(s.ns); s.x.pages.step(s.ns); s.x.profile.step(s.ns); return }
         .Redraw => return
         .Focus(id) => { c.focus(id); return }
         .View(m) => if s.x.on(move m, s.c.set, s.st, s.c, s.ns, mut asks) { s.fold() }
@@ -535,6 +553,8 @@ pub fn main() -> u8 {
                 if keep && s.ns - was > 100000 { times.push(s.ns - was) }
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
+                if s.x.pages.sync(mut r, .Main) { r.invalidate(.Main) }
+                if s.x.profile.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
                 let wanted = s.c.pics.jobs(s.probe.wishes)
                 for j in move wanted { let _ = jobs.try_send(move j) }
@@ -546,6 +566,8 @@ pub fn main() -> u8 {
                 let asks: Vec<bloody.base.Ask> = []
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
+                bloody.pages.tend(mut s.x.pages, s.st, s.ns, mut asks)
+                bloody.profile.tend(mut s.x.profile, s.st, s.ns, mut asks)
                 if !s.probe.remotes.is_empty() { s.fetch(mut asks) }
                 if !asks.is_empty() { s.run(move asks); s.pump(); r.invalidate(.Main) }
                 if s.probe.cursor != cursor { cursor = s.probe.cursor; let _ = r.with_window(.Main) { mut w => let _ = w.set_cursor(cursor) } }

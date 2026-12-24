@@ -5,6 +5,8 @@ pub struct Ctx {
     pub t: kit.Theme
     pub l: Lang = .En
     pub now: Now = Now {}
+    /// Clock of `ui.WindowHost.now_ns`, for `due`.
+    pub ns: u64 = 0
     pub pics: bloody.pics.Pics
     /// Window in logical points.
     pub w: f32 = 1280.0
