@@ -2,7 +2,7 @@
 namespace bloody.inbox
 
 @derive(Eq) pub enum Act { Open(u64), Read(u64), Pin(u64), Mute(u64), Archive(u64), Show(store.Tab), Net(model.Network) }
-pub enum Msg { Open(u64), Step(i64), Only(store.Tab), Net(model.Network), Scroll(kit.ScrollMsg), Menu(kit.MenuMsg), RowMenu(u64, ui.Rect), FilterMenu(ui.Rect), Search, Compose, Unfold }
+pub enum Msg { Open(u64), Face(u64), Step(i64), Only(store.Tab), Net(model.Network), Scroll(kit.ScrollMsg), Menu(kit.MenuMsg), RowMenu(u64, ui.Rect), FilterMenu(ui.Rect), Search, Compose, Unfold }
 
 pub struct State {
     /// The list of the store that this view reads.
@@ -51,6 +51,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
     let l = c.l
     match move m {
         .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
+        .Face(i) => out.push(.Pane(.Chat(st.chats[i].chat.key.clone())))
         .Step(by) => {
             let list = st.inbox(s.list)
             if list.is_empty() { return false }
@@ -225,7 +226,8 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, w: f32,
     let n: u32 = if !waits { 0 } else if mentions && x.kind.is_channel() { hits } else { std.num.max(x.unread.count, if x.unread.marked { 1 } else { 0 }) }
     let dot = waits && n == 0
     v.row("r", ui.Box { w: .Fixed(w), h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 10.0 } }) { mut v =>
-        kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 40.0), kit.Portrait { size: 40.0, seal: true, presence: bloody.base.chat_presence(st, i), ground: .Some(ground), badge: if thin { n } else { 0 }, dot: thin && dot && !quiet, quiet_badge: quiet })
+        let look = kit.Portrait { size: 40.0, seal: true, presence: bloody.base.chat_presence(st, i), ground: .Some(ground), badge: if thin { n } else { 0 }, dot: thin && dot && !quiet, quiet_badge: quiet }
+        if thin { kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 40.0), look) } else { kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 40.0), look, c.l.t("Open profile", "Abrir perfil"), .Face(i)) }
         if q > 0.0 {
             v.col("w", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { opacity: q }) }) { mut v =>
                 let hot = waits && !quiet
