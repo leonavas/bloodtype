@@ -392,8 +392,9 @@ fn State.look(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     bloody.chat.turn(mut s.pre, .None)
     bloody.chat.turn(mut s.pre, .Some(p.clone()))
     let ready = false
-    if st.line(p) is .Some(l) { ready = if id.is_empty() { st.rows(l).len() >= 20 || (st.stretch(l) is .Some(x) && x.start) } else { st.row_with(l, id).is_some() } }
-    if !ready && st.front != store.NONE && !id.is_empty() && st.chats[st.front].chat.key == p.chat { s.alone = true }
+    if st.line(p) is .Some(l) { ready = (st.rows(l).len() >= 20 || (st.stretch(l) is .Some(x) && x.start)) && (id.is_empty() || st.row_with(l, id).is_some()) }
+    let there = if st.line(p) is .Some(l) { !id.is_empty() && st.row_with(l, id).is_some() } else { false }
+    if !ready && !there && st.front != store.NONE && !id.is_empty() && st.chats[st.front].chat.key == p.chat { s.alone = true }
     if !id.is_empty() && !s.alone { bloody.chat.seek(mut s.pre, id) }
     if !ready && !s.alone { s.peek_at = now + 150000000 }
     follow(mut s, st, c, now)

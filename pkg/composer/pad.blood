@@ -30,6 +30,8 @@ pub struct Pad {
     lit_at: u64 = 0
     touched: u64 = 0
     seen: u64 = 0
+    /// Pictures of the text to ask for.
+    missing: Vec<model.Pic> = []
     clip: Option<slacktext.Clip> = .None
     copy: Option<str> = .None
     paste: bool = false
@@ -202,7 +204,7 @@ fn Pad.on(mut p: Pad, move msg: PadMsg, now: i64, ns: u64, host: u64) needs { ui
 }
 
 /// What the box shows and how: `max` is the height where it starts to scroll. A `sheet` is all code and has no ground of its own.
-struct PadLook { tag: str, hint: str, min: f32, max: f32, sheet: bool = false, quiet: bool = false }
+struct PadLook { tag: str, hint: str, min: f32, max: f32, sheet: bool = false, quiet: bool = false, account: u32 = 0 }
 
 fn Pad.height(p: Pad, l: PadLook) -> f32 { std.num.clamp(p.page.h, l.min, l.max) }
 
@@ -214,6 +216,10 @@ fn pad_box<Msg>(mut v: ui.View<Msg>, t: kit.Theme, key: str, p: Pad, l: PadLook,
             let goal = std.num.min(p.roll.to, most)
             let off = std.num.clamp(v.spring("off", goal, if p.roll.hand { kit.FOLLOW } else { kit.SCROLL }), 0.0, most)
             let n = p.page.lines.len()
+            for i in 0..p.missing.len() {
+                v.col_ix(i, ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) }) { mut _v => }
+                match p.missing[i] { .Path(x) => kit.wish(mut v, x, EMOJI + 4.0, EMOJI + 4.0), .Remote(x) => kit.wish_remote(mut v, l.account, x), .None => {} }
+            }
             if n > 0 {
                 let from = p.page.at_y(off)
                 let to = from
