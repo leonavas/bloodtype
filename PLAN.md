@@ -27,14 +27,15 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [x] F05 composer em pkg/composer: na main, 145 de 152 linhas done
 - [ ] montar o composer em app/write, conversa e thread (agente texto)
 - [x] pkg/kit, shell, i18n, lista colapsável, rodapé, com dados inventados (74 linhas done)
-- [x] app lê o store com os adapters reais no demo; conversa virtualizada (p99 2,1 ms com 10 mil mensagens). `./preview.sh` abre a prévia
+- [x] app lê o store com os adapters reais no demo; conversa virtualizada (p99 2,1 ms com 10 mil mensagens). `./preview.sh` abre a prévia, `tools/preview.sh` a recompila
 - [ ] resto da F00, janela ao vivo e testes da conversa (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 
 - [x] F01 contas: na main, 71 linhas done; roteiro em docs/teste-real.md
 - [x] F01 resto na main. A mudança no bridge passou em go vet, mas nunca foi compilada em binário nem rodou
 - [ ] Desempenho: com a máquina carregada, p99 13 ms e pior quadro 62 ms com 10 mil mensagens; medir com a máquina livre (agente kit)
-- [ ] F12, F13, F14 em app/system, app/bar e plugin/ (agente sistema, slice/sistema)
+- [x] F12, F13, F14 na main. Instalar: `tools/install.sh --bar` (só o dono roda). Nunca rodou uma atualização nem o build do install
+- [x] F02 inbox, rail e contas na main; faltam 7 linhas
 
 ## Onda 2: fatias em paralelo (em andamento)
 Briefing comum: docs/slice-brief.md. Worktrees em /work/bloody-wt, branch slice/<nome>.

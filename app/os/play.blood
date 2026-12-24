@@ -1,0 +1,15 @@
+namespace bloody.os
+
+const PLAY: str = "for f in \"$$@\" /usr/share/sounds/freedesktop/stereo/message-new-instant.oga /usr/share/sounds/freedesktop/stereo/message.oga; do [ -f \"$$f\" ] && exec pw-play \"$$f\"; done"
+
+/// `name` is a file of `helpers/sounds`, or "system" for `own` and then the desktop's sound.
+pub fn play(helpers: str, name: str, own: str) needs { native.Sys } {
+    if name.is_empty() { return }
+    let c = native.Child.spawn(["setsid", "-f", "sh", "-c", PLAY, "play", if name == "system" { own.clone() } else { "$helpers/sounds/$name.oga" }])
+    c.close()
+}
+
+pub fn open_folder(path: str) needs { native.Sys } {
+    let c = native.Child.spawn(["setsid", "-f", "sh", "-c", "mkdir -p \"$$1\" && exec xdg-open \"$$1\"", "open", path.clone()])
+    c.close()
+}

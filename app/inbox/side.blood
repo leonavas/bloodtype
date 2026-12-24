@@ -213,7 +213,7 @@ fn side_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p
         else {
             v.row("pad", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 0.0 } }) { mut v =>
                 let base = kit.row_style(t, x.on)
-                let fill: Option<ui.Color> = if c.set.unread_fill && x.bold && !x.on { .Some(t.accent.with_alpha(0.10)) } else { base.bg }
+                let fill: Option<ui.Color> = if c.set.unread_tint && x.bold && !x.on { .Some(t.accent.with_alpha(0.10)) } else { base.bg }
                 v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { radius: t.rad(8.0), clip_children: true, bg: fill, ..base }) }) { mut v =>
                     v.describe(if x.on { ui.SELECTED } else { ui.SELECTABLE }, x.name)
                     side_body(st, c, a, line, x, full - 12.0, q, mut v)

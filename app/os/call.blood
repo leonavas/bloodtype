@@ -1,0 +1,100 @@
+/// The command line, and how a second start speaks to the program that already runs.
+namespace bloody.os
+
+pub const USAGE: str = "usage: bloody [LINK]           show the window, or open a link in it
+       bloody --open LINK      a Slack or WhatsApp link, or bloody:ACCOUNT/CHAT[/MESSAGE[/THREAD]]
+       bloody --toggle | --show | --hide | --quit
+       bloody --pause MINUTES | --resume | --status
+       bloody --hidden         start without a window
+       bloody --autostart      start as the settings say; nothing if it runs"
+
+pub struct Call {
+    /// Request for the running program.
+    line: str = ""
+    pub link: str = ""
+    pub hidden: bool = false
+    pub auto: bool = false
+    /// Without a running program there is nothing to do.
+    pub needs_app: bool = false
+    pub bad: bool = false
+}
+
+fn op(name: str) -> str { let j = Json.object(); j.s("op", name); j.end() }
+/// Schemes that a desktop entry can send here.
+fn is_link(a: str) -> bool { for s in ["slack:", "whatsapp:", "bloody:", "https://", "http://"] { if a.starts_with(s) { return true } }; false }
+
+pub fn Call.from_args(args: Vec<str>) -> Call {
+    let c = Call { line: op("show") }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        i += 1
+        match a {
+            "--toggle" => c.line = op("toggle")
+            "--show" => {}
+            "--hide" | "--quit" | "--resume" | "--status" => { c.line = op(a[2..a.len()]); c.needs_app = true }
+            "--hidden" => { c.hidden = true; c.line = "" }
+            "--autostart" => { c.auto = true; c.line = "" }
+            "--pause" => {
+                let n = try { std.num.parse_u64(next)? } catch { _ => 0 }
+                if n == 0 || n > 525600 { c.bad = true }
+                let j = Json.object()
+                j.s("op", "pause")
+                j.i("minutes", std.num.min(n, 525600).to_i64())
+                c.line = j.end()
+                c.needs_app = true
+                i += 1
+            }
+            "--open" => { if next.is_empty() { c.bad = true }; c.link = next; i += 1 }
+            _ => if is_link(a) { c.link = a }
+        }
+    }
+    if !c.link.is_empty() { let j = Json.object(); j.s("op", "open"); j.s("link", c.link); c.line = j.end() }
+    c
+}
+
+/// Hands the request over and prints what the answer has to say. Gives the exit code.
+pub fn Call.send(c: Call, path: str) -> u8 needs { native.Sys, std.sys.Stdio } {
+    if c.line.is_empty() { return 0 }
+    let p = native.Peer.of_fd(native.connect(path), 262144, 65536)
+    if !p.open { std.sys.Stdio.eprintln("bloody: the running program does not answer"); return 1 }
+    p.send(c.line)
+    for _ in 0..12u8 {
+        if !native.wait(p.fd, 250) { continue }
+        for l in p.lines() {
+            let doc = try { std.json.Doc.parse(l)? } catch { _ => continue }
+            let n = doc.root()
+            match text_of(n, "e") {
+                "ok" => { p.close(); return 0 }
+                "status" => { let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("$l\n").view_of())? } catch { _ => {} }; p.close(); return 0 }
+                "error" => { std.sys.Stdio.eprintln("bloody: ${text_of(n, "text")}"); p.close(); return 1 }
+                _ => {}
+            }
+        }
+        if !p.open { return 0 }
+    }
+    p.close()
+    std.sys.Stdio.eprintln("bloody: the running program does not answer")
+    1
+}
+
+/// Arguments that start this same program again.
+pub fn again(demo: bool) -> Vec<str> needs { native.Sys, std.sys.Env } {
+    let me = std.sys.Env.var("BLOODY_BIN") ?? ""
+    let out: Vec<str> = [if me.is_empty() { native.program() } else { me }]
+    if demo { out.push("--demo") }
+    out
+}
+pub fn icon(helpers: str) -> str needs { native.Sys } { native.whole("$helpers/../assets/bloody-chat.svg") }
+
+/// Starts the app with the session, or no longer: a desktop file of the XDG autostart.
+pub fn autostart(on: bool, config: str) needs { native.Sys, std.sys.Fs, std.sys.Env } {
+    let path = "$config/autostart/bloody-chat.desktop"
+    if !on { let _ = try { std.sys.Fs.remove(path)? } catch { _ => {} }; return }
+    let bin = std.sys.Env.var("BLOODY_BIN") ?? native.program()
+    for c in ["\"", "\\", "`", "$$", "%", "\n"] { if bin.contains(c) { return } }
+    let text = "[Desktop Entry]\nType=Application\nName=Bloody Chat\nExec=\"$bin\" --autostart\nIcon=bloody-chat\nX-GNOME-Autostart-enabled=true\n"
+    let _ = try { std.sys.Fs.create_dir_mode("$config/autostart", 448)? } catch { _ => {} }
+    let _ = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))? } catch { _ => {} }
+}
