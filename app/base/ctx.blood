@@ -6,6 +6,8 @@ pub struct Ctx {
     pub l: Lang = .En
     pub now: Now = Now {}
     pub pics: bloody.pics.Pics
+    /// What moves or sounds: draw it from here, ask with `Ask.Film`.
+    pub films: bloody.film.Films
     /// Window in logical points.
     pub w: f32 = 1280.0
     pub h: f32 = 820.0

@@ -22,7 +22,11 @@ pub enum Msg {
 }
 
 /// What the blocks remember: opened texts, players, choices. Key it by message slot.
-pub struct State {}
+pub struct State {
+    revs: Map<u64, u64> = Map.new()
+}
+/// The row of this message is drawn again.
+pub fn touch(mut s: State, slot: u64) { s.revs.insert(slot, (s.revs.lookup(slot) ?? 0) + 1) }
 
 pub fn measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) -> Extent {
     match b {
@@ -57,4 +61,4 @@ pub fn on(mut _s: State, slot: u64, move m: Msg, st: store.Store, _c: bloody.bas
 pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
 pub fn due(_s: State) -> u64 { 0 }
 /// Changes when a row must be drawn again because of this state.
-pub fn rev(_s: State, _slot: u64) -> u64 { 0 }
+pub fn rev(s: State, slot: u64) -> u64 { s.revs.lookup(slot) ?? 0 }

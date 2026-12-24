@@ -51,6 +51,8 @@ pub enum Ask {
     Settings(str)
     Toast { text: str, tone: kit.Tone, undo: Option<(str, Vec<Ask>)> }
     Copy(str)
+    /// The one clip of the app: play, pause, seek. It stops the voice notes of the bridges.
+    Film(bloody.film.Do)
     /// Only http, https, mailto and tel are opened.
     Link(str)
     /// The desktop's file chooser; `Heard.Files` brings the paths. `exts` such as "png jpg".
