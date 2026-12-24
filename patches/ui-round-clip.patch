@@ -1,6 +1,6 @@
-diff --git i/pkg/ui/gpu/encode.blood w/pkg/ui/gpu/encode.blood
+diff --git c/pkg/ui/gpu/encode.blood w/pkg/ui/gpu/encode.blood
 index 0de4e44..60de10f 100644
---- i/pkg/ui/gpu/encode.blood
+--- c/pkg/ui/gpu/encode.blood
 +++ w/pkg/ui/gpu/encode.blood
 @@ -789,6 +789,30 @@ priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: Dra
      }
@@ -43,9 +43,9 @@ index 0de4e44..60de10f 100644
              }
          }
      }
-diff --git i/pkg/ui/linux/shaders.wgsl.inc w/pkg/ui/linux/shaders.wgsl.inc
+diff --git c/pkg/ui/linux/shaders.wgsl.inc w/pkg/ui/linux/shaders.wgsl.inc
 index f1b5cce..2b47373 100644
---- i/pkg/ui/linux/shaders.wgsl.inc
+--- c/pkg/ui/linux/shaders.wgsl.inc
 +++ w/pkg/ui/linux/shaders.wgsl.inc
 @@ -796,9 +796,8 @@ fn image_fs(in: ImageVOut) -> @location(0) vec4<f32> {
          if (cslot >= arrayLength(&clips)) { discard; }
@@ -58,9 +58,23 @@ index f1b5cce..2b47373 100644
      let c = textureSampleLevel(image_tex, image_samp, in.uv, 0.0);
      let out_col = vec4<f32>(c.rgb * c.a, c.a) * f16x4(m.tint) * clip_cov;
      if (out_col.a <= 0.0005) { discard; }
-diff --git i/pkg/ui/win/shaders.hlsl w/pkg/ui/win/shaders.hlsl
+diff --git c/pkg/ui/mac/shaders.metal.inc w/pkg/ui/mac/shaders.metal.inc
+index 22f1c00..53ce8f2 100644
+--- c/pkg/ui/mac/shaders.metal.inc
++++ w/pkg/ui/mac/shaders.metal.inc
+@@ -961,7 +961,8 @@ fragment float4 image_fs(
+         if (cslot >= 16384u) discard_fragment();
+         clip_cov = clip_coverage(clips[cslot], pt, 0.5f / max(u.scale, 1.0f));
+         if (clip_cov <= 0.0005f) discard_fragment();
+-    } else if (clip_reject(m.clip, pt)) {
++    }
++    if (clip_reject(m.clip, pt)) {
+         discard_fragment();
+     }
+     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+diff --git c/pkg/ui/win/shaders.hlsl w/pkg/ui/win/shaders.hlsl
 index 50ce6ff..392dc57 100644
---- i/pkg/ui/win/shaders.hlsl
+--- c/pkg/ui/win/shaders.hlsl
 +++ w/pkg/ui/win/shaders.hlsl
 @@ -842,7 +842,8 @@ float4 image_fs(ImageVOut inp) : SV_Target0 {
          if (cslot >= clip_count) { discard; }
