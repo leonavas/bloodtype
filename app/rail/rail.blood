@@ -2,12 +2,13 @@
 namespace bloody.rail
 
 @derive(Copy) pub struct State { pub account: Option<model.AccountId> = .None, pub place: bloody.base.Place = .Home }
-@derive(Copy, Eq) pub enum Msg { Inbox, Account(model.AccountId), Go(bloody.base.Place), Add, Settings }
+@derive(Copy, Eq) pub enum Msg { Inbox, Account(model.AccountId), More(model.AccountId, ui.Rect), Go(bloody.base.Place), Add, Settings }
 
 pub fn on(s: State, m: Msg, mut out: Vec<bloody.base.Ask>) {
     match m {
         .Inbox => out.push(.Go { account: .None, place: .Home })
         .Account(a) => out.push(.Go { account: .Some(a), place: .Home })
+        .More(a, at) => out.push(.AccountMenu { account: a, at })
         .Go(p) => out.push(.Go { account: s.account, place: p })
         .Add => out.push(.AddAccount)
         .Settings => out.push(.Settings(""))
@@ -15,7 +16,7 @@ pub fn on(s: State, m: Msg, mut out: Vec<bloody.base.Ask>) {
 }
 
 /// Accounts in the order of the rail and of Ctrl+2 to Ctrl+9.
-pub fn accounts(st: store.Store) -> Vec<model.AccountId> { [a.info.id for a in st.accounts if !a.gone] }
+pub fn accounts(st: store.Store) -> Vec<model.AccountId> { st.account_list() }
 
 pub fn places(k: model.Caps) -> Vec<bloody.base.Place> {
     let out: Vec<bloody.base.Place> = [.Home]
@@ -83,8 +84,15 @@ fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.bas
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
         let who = bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, 34.0)
         kit.portrait(mut v, t, "p", who, kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: !a.conn.is_live() })
+        v.shared("account-${id.n}")
+        if a.conn.needs_user() || a.conn is .Failed { .. } {
+            kit.place(mut v, "warn", 25.0, 1.0) { mut v =>
+                v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
+            }
+        }
     }
     v.on_click(.Account(id))
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.More(id, kit.pointer(e))), _ => .Pass } }
     kit.tip(mut v, "${a.info.name} · ${bloody.base.net_name(bloody.base.net(st, id))}", .Right, "Ctrl+${i + 2}")
     v.spacer("s$i", .Fill, .Fixed(6.0))
 }

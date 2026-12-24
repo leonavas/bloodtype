@@ -132,6 +132,9 @@ fn Hub.store_secret(mut h: Hub, i: u64) needs { native.Sys } {
     h.errand("secret_store", Args.new().put("team", x.team).put("label", "Bloody Chat: ${x.name}").put("secret", secret), .Stored(x.team.clone()))
 }
 
+/// Saved accounts still wait for the keyring.
+pub fn Hub.looking(h: Hub) -> bool { h.saved.any({ x => !x.ready }) }
+
 /// Accounts to add to the store: key and name. Each one comes out once.
 pub fn Hub.found(mut h: Hub) -> Vec<(str, str)> { std.mem.take(mut h.found) }
 pub fn Hub.sign_in(h: Hub) -> SignIn { h.state.clone() }
