@@ -31,3 +31,8 @@ test "address of Slack's picture" {
     assert slack_picture("©️") == "${top}00a9-fe0f.png"
     assert slack_picture("👍🏽") == "${top}1f44d-1f3fd.png"
 }
+
+test "one dash makes the rule of a markdown table" {
+    assert is_table_rule("|:--|--:|:-:|", "|a|b|c|") && is_table_rule("|-|-|", "|a|b|") && is_table_rule("--|--", "|a|")
+    for bad in ["-", "- -", "|:|:|", "| a - |", "||", "|-|"] { assert !is_table_rule(bad, "|a|b|") }
+}
