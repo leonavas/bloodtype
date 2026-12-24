@@ -42,6 +42,8 @@ pub fn Scroll.reveal(mut s: Scroll, r: Rows, i: u64, margin: f32 = 8.0) {
     else if end > s.to + s.view { s.to = std.num.max(std.num.min(end - s.view, r.total - s.view), 0.0) }
 }
 
+const FADE: f32 = 24.0
+
 /// An open list: draw one node for each of `first..end`, then give it to `end_list`.
 pub linear struct ListGroup { pub first: u64, pub end: u64, off: f32, h: f32, total: f32, moving: bool, outer: ui.Group, inner: ui.Group }
 
@@ -60,12 +62,19 @@ pub fn open_list<Msg>(mut v: ui.View<Msg>, key: str, r: Rows, s: Scroll, h: f32)
     ListGroup { first, end, off, h, total: r.total, moving: std.f32.abs(off - goal) > 0.5, outer: move outer, inner: move inner }
 }
 
-/// Closes the list. Wheel and touchpad scroll it, and a thin bar shows near the pointer.
-pub fn end_list<Msg>(mut v: ui.View<Msg>, t: Theme, move g: ListGroup, send: |ScrollMsg| -> Msg, bar: bool = true) {
+/// Closes the list. Wheel and touchpad scroll it, and a thin bar shows near the pointer. With `ground`, the
+/// color behind the list, its rows fade at an edge that hides more of them.
+pub fn end_list<Msg>(mut v: ui.View<Msg>, t: Theme, move g: ListGroup, send: |ScrollMsg| -> Msg, bar: bool = true, ground: Option<ui.Color> = .None) {
     let ListGroup { first: _, end: _, off, h, total, moving, outer, inner } = move g
     v.end(move inner)
     v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(send(.Wheel(dy, precise, h))), _ => .Pass } }
     let most = std.num.max(total - h, 0.0)
+    if ground is .Some(g) {
+        let up = std.num.clamp(off / FADE, 0.0, 1.0)
+        let down = std.num.clamp((most - off) / FADE, 0.0, 1.0)
+        if up > 0.0 { v.rect("up", ui.Box { h: .Fixed(FADE), style: v.style(ui.Style { opacity: up, gradient: .Some(ui.Gradient { from: g, to: g.with_alpha(0.0), vertical: true }) }) }) }
+        if down > 0.0 { v.col("down", ui.Box { h: .Fixed(h), justify: .End }) { mut v => v.rect("g", ui.Box { h: .Fixed(FADE), style: v.style(ui.Style { opacity: down, gradient: .Some(ui.Gradient { from: g.with_alpha(0.0), to: g, vertical: true }) }) }) } }
+    }
     if bar && most > 1.0 {
         let near = v.hover_within(v.scope_id())
         let a = v.spring("bar", if near || moving { 1.0 } else { 0.0 }, ROUTINE)

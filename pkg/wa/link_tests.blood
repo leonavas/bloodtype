@@ -168,3 +168,26 @@ test "WhatsApp refuses this client: why, and until when" {
         assert b.l.conn == model.Conn.Failed { code: code.clone() }
     }
 }
+
+test "a group says how many of its unread messages name you" {
+    let b = bench()
+    b.hear(house(2, "b"))
+    std.test.assert_eq("asks for them", b.wire(), "{\"c\":\"unread\",\"chat\":\"$HOUSE\",\"limit\":2}\n")
+    b.hear("{\"t\":\"unread\",\"chat\":\"$HOUSE\",\"msgs\":[${said("a", ",\"mentions\":[{\"user\":\"5511900000000\",\"jid\":\"5511900000000@s.whatsapp.net\",\"name\":\"Eu\",\"me\":true}]")},${said("b", "")}]}")
+    std.test.assert_eq("one", named(b), .Some(1))
+    b.hear(house(2, "b"))
+    std.test.assert_eq("the same list asks nothing", b.wire(), "")
+    std.test.assert_eq("and keeps the number", named(b), .Some(1))
+    b.hear(house(0, "b"))
+    std.test.assert_eq("read", named(b), .None)
+}
+
+fn named(b: Bench) -> Option<u32> {
+    let out: Option<u32> = .None
+    for e in b.log { match e.event { .Chats { chats, .. } => out = chats[0].unread.mentions, .Chat { field: .Unread(u), .. } => out = u.mentions, _ => {} } }
+    out
+}
+
+const HOUSE: str = "120363000000000101@g.us"
+fn house(count: u64, last: str) -> str { "{\"t\":\"chats\",\"full\":true,\"chats\":[{\"jid\":\"$HOUSE\",\"name\":\"Casa\",\"kind\":\"group\",\"ts\":1800000000,\"unread\":$count,\"last\":{\"id\":\"$last\",\"from_me\":false,\"status\":0,\"kind\":\"text\",\"text\":\"x\"}}]}" }
+fn said(id: str, rest: str) -> str { "{\"chat\":\"$HOUSE\",\"id\":\"$id\",\"sender\":\"$ANA\",\"name\":\"Ana\",\"ts\":1800000000,\"kind\":\"text\",\"text\":\"@5511900000000 oi\"$rest}" }

@@ -171,11 +171,15 @@ fn State.days(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
 
 fn State.slots(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
+    let d = local(c)
+    let first = if s.day == d.number { ((d.hour * 60 + d.minute) / 30 + 1).to_i64() } else { 0 }
     v.col("slots", ui.Box { gap: 4.0 }) { mut v =>
-        for r in 0..8i64 {
+        for r in 0..(48 - first + 5) / 6 {
             v.row_ix(r.to_u64(), ui.Box { gap: 4.0 }) { mut v =>
                 for k in 0..6i64 {
-                    let m = (r * 6 + k) * 30
+                    let n = first + r * 6 + k
+                    if n >= 48 { v.spacer("e$k", .Fill, .Fixed(30.0)); continue }
+                    let m = n * 30
                     let past = moment(c, s.day, m) <= c.now.s
                     let on = m == s.mins
                     v.row_ix(k.to_u64(), ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_SMALL), opacity: if past { 0.35 } else { 1.0 }, bg: if on { .Some(t.accent) } else { .None }, hover_bg: if past { .None } else { .Some(if on { t.accent } else { t.hover }) }, pressed_bg: if past { .None } else { .Some(if on { t.accent } else { t.press }) }, caret_ink: .Some(if on { t.ink } else { t.accent }) }) }) { mut v =>

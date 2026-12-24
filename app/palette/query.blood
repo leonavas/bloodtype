@@ -36,6 +36,15 @@ fn values(st: store.Store, c: bloody.base.Ctx, k: store.ModKind, raw: str) -> Ve
     out
 }
 
+fn is_name(p: Pill, name: str) -> bool {
+    let x = store.fold(name)
+    if x.starts_with("@") || x.starts_with("#") { x = x[1..x.len()].clone() }
+    let y = store.fold(p.label)
+    y == x || y == "#$x" || p.value == x
+}
+/// The whole name before the names that only start like it.
+fn best(list: Vec<Pill>, name: str) -> u64 { list.find_index({ p => is_name(p, name) }) ?? 0 }
+
 fn day_pill(k: store.ModKind, number: i64, c: bloody.base.Ctx) -> Pill {
     let s = number * 86400 - c.now.zone
     let d = bloody.base.civil(s, c.now.zone)

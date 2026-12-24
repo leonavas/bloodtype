@@ -87,6 +87,9 @@ struct Out {
 
 struct RowInfo { unread: bool, marked: bool, ro: str }
 
+/// Mentions among the unread messages of a group. The list of chats does not have them, so the messages are asked for.
+struct Named { unread: model.Unread, last: str, n: u32 = 0, known: bool = false }
+
 struct Copy { req: model.RequestId, from: str, to: str }
 
 /// The protocol of one account, without IO: lines in, events and lines out.
@@ -115,6 +118,10 @@ struct Link {
     people: Map<str, model.Person>
     changed: Vec<str> = []
     rows: Map<str, RowInfo>
+    named: Map<str, Named>
+    /// Groups to ask about, and those asked and not answered yet.
+    to_count: Vec<str> = []
+    counting: Vec<str> = []
     made: Vec<model.Chat> = []
     times: Map<str, i64>
     files: Map<str, str>
@@ -139,7 +146,7 @@ struct Link {
 }
 
 fn Link.new(id: model.AccountId, data: str, cache: str) -> Link {
-    Link { id, data: data.clone(), cache: cache.clone(), people: Map.new(), rows: Map.new(), times: Map.new(), files: Map.new(), polls: Map.new(), floors: Map.new(), failed: Map.new() }
+    Link { id, data: data.clone(), cache: cache.clone(), people: Map.new(), rows: Map.new(), named: Map.new(), times: Map.new(), files: Map.new(), polls: Map.new(), floors: Map.new(), failed: Map.new() }
 }
 
 fn key_of(chat: str, id: str) -> str { "$chat|$id" }

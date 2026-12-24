@@ -89,9 +89,9 @@ fn State.go(mut s: State, g: Go, st: store.Store, c: bloody.base.Ctx, mut out: V
 fn choices(k: Sel, set: bloody.config.Settings, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
     match k {
         .Lang => [kit.item<Act>(l.t("Same as the system", "Igual ao sistema"), .Lang("")).check(set.lang.is_empty()), kit.item<Act>("English", .Lang("en")).check(set.lang == "en"), kit.item<Act>("Português (Brasil)", .Lang("pt")).check(set.lang == "pt")]
-        .Clock => [kit.item<Act>(l.t("24 hours, 17:30", "24 horas, 17:30"), .Clock(true)).check(set.clock24), kit.item<Act>(l.t("12 hours, 5:30 PM", "12 horas, 5:30 PM"), .Clock(false)).check(!set.clock24)]
+        .Clock => [kit.item<Act>(l.t("24-hour, 17:30", "24 horas, 17:30"), .Clock(true)).check(set.clock24), kit.item<Act>(l.t("12-hour, 5:30 PM", "12 horas, 5:30 PM"), .Clock(false)).check(!set.clock24)]
         .Spacing => [kit.item<Act>(l.t("Comfortable", "Confortável"), .Spacing("comfortable")).check(set.spacing != "compact"), kit.item<Act>(l.t("Compact", "Compacto"), .Spacing("compact")).check(set.spacing == "compact")]
-        .Emoji => [kit.item<Act>(l.t("Of Slack", "Do Slack"), .Emoji(true)).check(set.slack_emoji), kit.item<Act>(l.t("Of the system", "Do sistema"), .Emoji(false)).check(!set.slack_emoji)]
+        .Emoji => [kit.item<Act>(l.t("Slack", "Do Slack"), .Emoji(true)).check(set.slack_emoji), kit.item<Act>(l.t("System", "Do sistema"), .Emoji(false)).check(!set.slack_emoji)]
         .Faces => [kit.item<Act>(faces(x, l), .Faces(x.clone())).check(set.list_photos == x) for x in ["", "on", "off"]]
     }
 }
