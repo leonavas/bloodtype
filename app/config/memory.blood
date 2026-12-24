@@ -13,6 +13,16 @@ pub struct Memory {
     pub open: str = ""
     pub last: Vec<Last> = []
     pub drafts: Vec<Kept> = []
+    /// Emoji that the user chose, most first.
+    pub emoji: Vec<EmojiTimes> = []
+}
+
+@derive(std.Json, Eq) pub struct EmojiTimes { pub name: str, pub n: u32 }
+
+pub fn Memory.use_emoji(mut m: Memory, name: str) {
+    if m.emoji.find_index({ x => x.name == name }) is .Some(i) { m.emoji[i].n += 1 } else { m.emoji.push(EmojiTimes { name: name.clone(), n: 1 }) }
+    m.emoji.sort_by { a, b => b.n.cmp(a.n) }
+    m.emoji.truncate(120)
 }
 
 @derive(std.Json, Eq)

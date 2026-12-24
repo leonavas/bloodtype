@@ -55,6 +55,8 @@ pub struct Settings {
     pub sound_file: str = ""
 
     pub update_check: bool = true
+    /// Of emoji, as Slack counts: 0 or 2 to 6.
+    pub skin_tone: u32 = 0
 }
 
 pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }

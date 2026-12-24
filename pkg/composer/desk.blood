@@ -18,6 +18,9 @@ pub struct Desk {
     waiting: Vec<str> = []
     rules: Vec<Run> = []
     drop: Option<native.Child> = .None
+    /// Files are over the window, at this distance from its left edge.
+    pub over: bool = false
+    pub drop_x: f32 = 0.0
     gone: Vec<u32> = []
     n: u64 = 0
     id: u64
@@ -187,9 +190,11 @@ pub fn Desk.poll(mut d: Desk, pt: bool) -> Vec<What> needs { native.Sys } {
     if std.mem.replace(mut d.drop, .None) is .Some(x0) {
         let x = move x0
         for l in move x.lines() {
-            if l.starts_with("enter") { out.push(.Over(true)) }
-            if l.starts_with("leave") { out.push(.Over(false)) }
-            if l.starts_with("drop") { out.push(.Over(false)); if dropped(l) is .Some(w) { out.push(w.clone()) } }
+            let part = l.split("\t")
+            if part.len() > 1 { d.drop_x = (std.num.parse_u64(part[1]) ?? 0).to_f32() }
+            if l.starts_with("enter") { d.over = true; out.push(.Over(true)) }
+            if l.starts_with("leave") { d.over = false; out.push(.Over(false)) }
+            if l.starts_with("drop") { d.over = false; out.push(.Over(false)); if dropped(l) is .Some(w) { out.push(w.clone()) } }
         }
         d.drop = .Some(move x)
     }
@@ -205,7 +210,7 @@ pub fn dropped(line: str) -> Option<What> {
 
 /// Opens the moving pictures that are on the screen, one at a time, and gives the ready ones to `art`.
 pub fn Desk.films<W: std.Copy + std.Eq, M>(mut d: Desk, s: State, b: Book, mut art: Art, mut r: ui.app.Runner<W, M>, win: W) needs { native.Sys, ui.WindowHost } {
-    for p in art.films_to_open(s.films_seen(b)) { d.waiting.push(p.clone()) }
+    for p in art.films_to_open(s.films_seen(b, art)) { d.waiting.push(p.clone()) }
     if std.mem.replace(mut d.roller, .None) is .Some(x0) {
         let x = move x0
         let _ = x.c.bytes(mut x.px, 2097152)

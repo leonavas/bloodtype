@@ -1,78 +1,326 @@
-/// The composer. There are two at the same time: `View.Write` under the chat, `View.Reply` under a thread.
+/// The composer in the app: `pkg/composer` between the store and the asks. There are two at the same time:
+/// `View.Write` under the chat, `View.Reply` under a thread. `turn` changes the place, `tend` runs after each frame.
 namespace bloody.write
 
 /// What the rest of the app may put in the composer.
-pub enum Show { Reply(str), Edit(str), Files(Vec<str>), Insert(str) }
+pub enum Show { Reply(str), Edit(str), Files(Vec<str>), Insert(str), Text(model.Rich) }
 
-pub enum Msg { Text(ui.FieldChange), Send, NoReply }
-pub struct State { f: ui.TextField = ui.TextField {}, place: Option<model.Place> = .None, reply: str = "" }
+/// What an answer is for.
+enum Wait {
+    Card(str)
+    Emoji(str)
+    /// The text of a toast when it worked.
+    Say(str)
+    Schedule { said: str, out: model.Outgoing }
+    Slash { chat: model.ChatKey, person: str }
+    Send(model.Outgoing)
+    Quiet
+    Hush
+}
+
+/// Changes of the store that a part of the book was made from.
+@derive(Copy, Eq) struct Seen { account: u32, members: u64, people: u64, chats: u64, acc: u64, emoji: u64, used: u64, stickers: u64 }
+
+pub struct State {
+    me: bloody.base.View
+    s: composer.State
+    b: composer.Book
+    art: composer.Art
+    desk: composer.Desk
+    out: Vec<composer.Ask> = []
+    jobs: Vec<composer.Job> = []
+    heard: Vec<composer.What> = []
+    waits: Vec<(u64, Wait)> = []
+    n: u64 = 0
+    w: f32 = 600.0
+    h: f32 = 600.0
+    ns: u64 = 0
+    seen: Seen = Seen { account: std.u32.MAX, members: 0, people: 0, chats: 0, acc: 0, emoji: 0, used: 0, stickers: 0 }
+    /// When the names of this place are made ready, if nobody needs them before.
+    names_at: u64 = 0
+    named: Option<model.Place> = .None
+    /// The commands of the network are waited for until then.
+    slash_until: u64 = 0
+    ask_members: bool = false
+}
+
+const SLASH_NS: u64 = 20000000000
+const NAMES_NS: u64 = 150000000
+
+pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHost } {
+    State { me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else { 0 })) }
+}
 
 /// The name for `Ask.Focus`.
-pub fn tag(place: model.Place) -> str { "write:${place.chat.account.n}:${place.chat.id}:${place.root}" }
+pub fn tag(place: model.Place) -> str { composer.tag(place) }
 
-/// Another chat or thread: the draft of the old one is already in the store.
+/// Something of the composer is open over the window and takes the keyboard.
+pub fn busy(s: State) -> bool { s.s.busy_with() }
+
+fn dialect(c: model.Caps) -> slacktext.Dialect { if c.rich_compose { .Slack } else { .WhatsApp } }
+
+/// Another chat or thread. What was typed in the old one goes to its draft.
 pub fn turn(mut s: State, place: Option<model.Place>, st: store.Store) {
-    if s.place == place { return }
-    s.f.set("")
-    s.reply = ""
-    if place is .Some(p) { if st.draft(p) is .Some(d) { s.f.set(d.text.to_plain()); s.reply = d.reply.clone() } }
-    s.place = place.clone()
+    if s.s.place == place { return }
+    let draft: Option<(model.Rich, str)> = .None
+    let d: slacktext.Dialect = .Slack
+    if place is .Some(p) { d = dialect(st.caps(p.chat.account)); if st.draft(p) is .Some(x) { draft = .Some((x.text.clone(), x.reply.clone())) } }
+    composer.turn(mut s.s, place, d, s.ns, draft, mut s.out)
+    s.b.quote = .None
+    s.b.going = []
+    s.names_at = s.ns + NAMES_NS
+    s.slash_until = s.ns + SLASH_NS
 }
 
-pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+fn State.ctx(s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> Option<composer.Ctx> {
+    let .Some(p) = s.s.place else { return .None }
+    let .Some(i) = st.find_chat(p.chat) else { return .None }
+    let k = st.chats[i].chat
+    let caps = st.caps(p.chat.account)
+    .Some(composer.Ctx {
+        t: c.t.clone(), pt: c.l == .Pt, net: bloody.base.net(st, p.chat.account), caps: caps.clone(), place: p.clone(), title: st.chat_name(i)
+        kind: if k.kind.is_channel() { .Channel } else if k.kind.is_direct() && k.kind != .GroupDirect { .Direct } else { .Group }
+        write: if k.membership != .Member { .Read(.Preview) } else { k.access }
+        ns: s.ns, wall: c.now.s, zone: c.now.zone, clock24: c.now.clock24, w, h: s.h
+        enter_sends: c.set.enter_sends, toolbar: c.set.format_bar, tone: c.set.skin_tone
+    })
+}
+
+pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(k) = s.ctx(st, c, s.w) else { return }
+    if !(k.write is .Write) { return }
     match move x {
-        .Reply(id) => { s.reply = move id; s.keep(mut out) }
-        .Insert(x) => { let all = "${s.f.value}$x"; s.f.set(all); s.keep(mut out) }
-        .Edit(_) | .Files(_) => {}
+        .Reply(id) => composer.reply(mut s.s, id, k, mut s.out)
+        .Insert(x) => composer.insert(mut s.s, x, k, mut s.out)
+        .Text(x) => s.heard.push(.Failed { text: x, why: "" })
+        .Files(paths) => { composer.attach(mut s.s, paths, .Any, false, k, mut s.out); out.push(.Focus(tag(k.place))) }
+        .Edit(id) => if st.find_message(k.place.chat.msg(id)) is .Some(m) { composer.edit(mut s.s, id, text_of(st.message(m)), k, mut s.out) }
     }
-    if s.place is .Some(p) { out.push(.Focus(tag(p))) }
+    s.answer(st, c, mut out)
 }
 
-fn State.keep(s: State, mut out: Vec<bloody.base.Ask>) { if s.place is .Some(p) { out.push(.Draft { place: p.clone(), text: model.Rich.plain(s.f.value), reply: s.reply.clone() }) } }
+fn text_of(m: model.Message) -> model.Rich { if m.text_at() is .Some(i) { if m.body[i] is .Text(t) { return t.clone() } }; model.Rich {} }
 
-pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    match move m {
-        .Text(x) => { let _ = s.f.apply_change(x); s.keep(mut out) }
-        .NoReply => { s.reply = ""; s.keep(mut out) }
-        .Send => if s.place is .Some(p) {
-            let text = s.f.value.trim().clone()
-            if text.is_empty() { return }
-            out.push(.Do { account: p.chat.account, command: .Send { out: model.Outgoing { place: p.clone(), text: model.Rich.plain(text), reply: s.reply.clone() }, local: "" } })
-            s.f.set("")
-            s.reply = ""
-            s.keep(mut out)
+pub fn on(mut s: State, move m: composer.Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
+    s.ns = ui.WindowHost.now_ns()
+    let .Some(k) = s.ctx(st, c, s.w) else { return }
+    composer.on(mut s.s, move m, k, s.b, s.art, mut s.out)
+    s.answer(st, c, mut out)
+}
+
+fn State.want(mut s: State, a: model.AccountId, move w: Wait, move command: model.Command, mut out: Vec<bloody.base.Ask>) {
+    s.n += 1
+    s.waits.push((s.n, move w))
+    out.push(.Want { from: s.me, tag: s.n, account: a, command: move command })
+}
+
+/// Turns what the composer wants into asks of the app.
+fn State.answer(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    for x in move std.mem.replace(mut s.out, []) {
+        // The draft of a place that was left comes after the change of place.
+        if x is .Draft { place, text, reply } { out.push(.Draft { place: place.clone(), text: text.clone(), reply: reply.clone() }); continue }
+        if x is .Do(j) { s.jobs.push(j.clone()); continue }
+        if x is .Toast { text, tone } { out.push(.Toast { text: text.clone(), tone, undo: .None }); continue }
+        if x is .Focus(t) { out.push(.Focus(t.clone())); continue }
+        let .Some(p) = s.s.place else { continue }
+        let a = p.chat.account
+        let place = p.clone()
+        match move x {
+            .Send(o) => { let keep = o.clone(); s.want(a, .Send(move keep), .Send { out: move o, local: "" }, mut out) }
+            .Schedule { out: o, when, said } => { let keep = o.clone(); s.want(a, .Schedule { said: move said, out: move keep }, .Schedule { out: move o, when: when * model.SECOND }, mut out) }
+            .Edit { msg, text } => out.push(.Do { account: a, command: .Edit { msg: place.chat.msg(msg), text: move text } })
+            .Delete { msg } => out.push(.Dialog(.Delete { chat: place.chat.clone(), ids: [move msg] }))
+            .EditLast => if s.last_mine(st) is .Some(i) { if s.ctx(st, c, s.w) is .Some(k) { composer.edit(mut s.s, st.message(i).key.id, text_of(st.message(i)), k, mut s.out); s.answer(st, c, mut out) } }
+            .Typing(t) => out.push(.Do { account: a, command: .Typing { place: move place, state: t } })
+            .Slash { name, text } => {
+                let to = if name == "msg" || name == "dm" { addressee(st, a, text) } else { "" }
+                s.want(a, .Slash { chat: place.chat.clone(), person: to }, .Slash { place: move place, name: "/$name", text: move text }, mut out)
+            }
+            .Snippet { title, lang, text, note } => s.want(a, .Quiet, .SendSnippet { place: move place, title: move title, lang: move lang, text: move text, note: move note, local: "" }, mut out)
+            .Sticker { sticker, reply } => s.want(a, .Quiet, .SendSticker { place: move place, reply: move reply, sticker: move sticker, local: "" }, mut out)
+            .LoadStickers => s.want(a, .Quiet, .Feed { kind: .Stickers, more: false }, mut out)
+            .LinkPreview(url) => { let same = url.clone(); s.want(a, .Card(move same), .PreviewLink(move url), mut out) }
+            .AddEmoji { name, path } => { let same = name.clone(); s.want(a, .Emoji(move same), .AddEmoji { name: move name, path: move path }, mut out) }
+            .UsedEmoji(name) => out.push(.UsedEmoji(name))
+            .Cancel(local) => {
+                let k = place.chat.msg(local)
+                let bad = if st.find_message(k) is .Some(i) { !(st.message(i).delivery is .Pending) } else { false }
+                out.push(.Do { account: a, command: if bad { .Discard { msg: k } } else { .CancelUpload { place: move place, local: move local } } })
+            }
+            .Set(v) => { let set = c.set.clone(); match v { .Toolbar(on) => set.format_bar = on, .SkinTone(n) => set.skin_tone = n }; out.push(.Settle(move set)) }
+            .Join => out.push(.Do { account: a, command: .Join(place.chat.clone()) })
+            _ => {}
         }
     }
 }
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
 
-pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _w: f32, mut v: ui.View<Msg>) {
-    let t = c.t
-    let .Some(p) = s.place else { return }
-    let .Some(i) = st.find_chat(p.chat) else { return }
-    if !st.chat_actions(i).write { return }
-    let round = st.caps(p.chat.account).layout == .Bubbles
-    let ready = !s.f.value.trim().is_empty()
-    let to = bloody.base.title(st, i)
-    v.col("write", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, bottom: 14.0 } }) { mut v =>
-        if !s.reply.is_empty() { if st.find_message(p.chat.msg(s.reply)) is .Some(q) {
-            let m = st.message(q)
-            v.row("q", ui.Box { h: .Fixed(44.0), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, right: 6.0 } }) { mut v =>
-                kit.icon(mut v, "i", .ArrowBendUpLeft, 17.0, t.accent_ink)
-                v.col("w", ui.Box { w: .Fill }) { mut v =>
-                    kit.text(mut v, t, "n", st.author_name(m), kit.Txt { size: .Small, weight: .Semi, w: .Fill })
-                    kit.text(mut v, t, "x", m.plain, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
-                }
-                kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 15.0, tip: c.l.t("Do not reply", "Não responder") }, .NoReply)
-            }
-        } }
-        v.row("line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            v.row("f", ui.Box { w: .Fill }) { mut v =>
-                kit.field(mut v, t, "text", s.f, kit.Field { placeholder: if p.root.is_empty() { c.l.t("Message $to", "Mensagem para $to") } else { c.l.t("Reply…", "Responder…") }, h: 42.0, round, tag: tag(p) }, .None, { move x => .Text(move x) }, .Some(.Send))
-            }
-            kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 42.0, icon: 19.0, ink: .Fill, round, primary: ready, disabled: !ready, tip: c.l.t("Send", "Enviar"), keys: "Enter", side: .Above }, .Send)
+/// Name of who gets the message of "/msg <@id> words"; empty without words.
+fn addressee(st: store.Store, a: model.AccountId, text: str) -> str {
+    let cut = text.find(" ") ?? 0
+    if cut == 0 { return "" }
+    let w = text[0..cut].clone()
+    if !w.starts_with("<@") || !w.ends_with(">") { return w.replace("@", "") }
+    st.person_name(a, w[2..w.find("|") ?? w.len() - 1].clone(), "")
+}
+
+/// The newest message of the user here that can change.
+fn State.last_mine(s: State, st: store.Store) -> Option<u64> {
+    let .Some(p) = s.s.place else { return .None }
+    let .Some(l) = st.line(p) else { return .None }
+    let .Some(x) = st.stretch(l) else { return .None }
+    let i = x.ids.len()
+    while i > 0 {
+        i -= 1
+        if st.message(x.ids[i]).mine { if st.message_actions(x.ids[i], !p.root.is_empty()).edit { return .Some(x.ids[i]) } }
+    }
+    .None
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move h {
+        .Answer { tag, outcome } => {
+            if outcome is .Progress { .. } { return }
+            let .Some(i) = s.waits.find_index { x => x.0 == tag } else { return }
+            let w: Wait = .Quiet
+            let left: Vec<(u64, Wait)> = []
+            for x in move std.mem.replace(mut s.waits, []) { let (n, y) = move x; if n == tag { w = move y } else { left.push((n, move y)) } }
+            s.waits = move left
+            let _ = i
+            s.settled(move w, outcome, st, c, mut out)
         }
+        .Due => { if s.ctx(st, c, s.w) is .Some(k) { composer.tick(mut s.s, k, mut s.art, mut s.out) }; s.answer(st, c, mut out) }
+        _ => {}
     }
 }
-pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}
+
+fn State.settled(mut s: State, move w: Wait, o: model.Outcome, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let bad: Option<model.Problem> = if o is .Problem(p) { .Some(p.clone()) } else { .None }
+    let quiet = if bad is .Some(p) { p.kind == .Canceled } else { false }
+    match move w {
+        .Card(url) => s.heard.push(.Preview { url, card: if o is .Reply(r) { if r is .LinkPreview(k) { k.clone() } else { .None } } else { .None } })
+        .Emoji(name) => s.heard.push(if bad is .Some(p) { .EmojiRefused(if p.text.is_empty() { bloody.base.problem(l, p) } else { p.text.clone() }) } else { .EmojiAdded(name) })
+        .Say(text) => if bad is .None { out.push(.Toast { text, tone: .Good, undo: .None }) }
+        .Schedule { said, out: one } => if bad is .Some(p) {
+            out.push(.Toast { text: l.t("Not scheduled: ${reason(l, p)}", "Não agendada: ${reason(l, p)}"), tone: .Alert, undo: .Some((l.t("Edit", "Editar"), [.Write { place: one.place.clone(), show: .Text(one.text.clone()) }])) })
+        } else { out.push(.Toast { text: said, tone: .Good, undo: .None }) }
+        .Slash { chat, person } => {
+            if bad is .Some(p) { out.push(.Toast { text: slash_problem(l, p), tone: .Alert, undo: .None }); return }
+            let .Reply(r) = o else { return }
+            if r is .Text(x) { out.push(.Toast { text: x.split("\n")[0].clone(), tone: .Quiet, undo: .None }) }
+            if r is .Chat(id) { if person.is_empty() { out.push(.Open(model.ChatKey.new(chat.account, id))) } else { out.push(.Toast { text: l.t("Sent to $person", "Enviada para $person"), tone: .Good, undo: .None }) } }
+        }
+        .Send(one) => if bad is .Some(p) {
+            if quiet { return }
+            let undo: Option<(str, Vec<bloody.base.Ask>)> = .None
+            if p.kind != .Unknown && !one.text.is_blank() { if failed(st, one) is .Some(m) {
+                undo = .Some((l.t("Edit", "Editar"), [.Do { account: m.chat.account, command: .Discard { msg: m.clone() } }, .Write { place: one.place.clone(), show: .Text(one.text.clone()) }]))
+            } }
+            out.push(.Toast { text: l.t("Not sent: ${reason(l, p)}", "Não enviada: ${reason(l, p)}"), tone: .Alert, undo: move undo })
+        }
+        .Hush => {}
+        .Quiet => if bad is .Some(p) { if !quiet { out.push(bloody.base.toast(bloody.base.problem(l, p))) } }
+    }
+}
+
+/// A reason inside a sentence.
+fn reason(l: bloody.base.Lang, p: model.Problem) -> str {
+    let x = bloody.base.problem(l, p)
+    if x.is_empty() || x.byte(0) > 127 { return x }
+    "${std.text.lower(x[0..1].clone())}${x[1..x.len()]}"
+}
+
+fn slash_problem(l: bloody.base.Lang, p: model.Problem) -> str {
+    match p.code {
+        "unknown_command" => l.t("This command does not exist. To send it as a message, put a space before the /.", "Esse comando não existe. Para enviar como mensagem, coloque um espaço antes da /.")
+        "needs_status" => l.t("Write the status after /status, or “clear”.", "Escreva o status depois de /status, ou “clear”.")
+        "needs_time" => l.t("Say for how long, as in /dnd 1h.", "Diga por quanto tempo, como em /dnd 1h.")
+        "no_text" => l.t("Write what you did after /me.", "Escreva o que você fez depois de /me.")
+        _ => bloody.base.problem(l, p)
+    }
+}
+
+/// The message in the list that these words became, when it failed.
+fn failed(st: store.Store, one: model.Outgoing) -> Option<model.MsgKey> {
+    let .Some(l) = st.line(one.place) else { return .None }
+    let .Some(x) = st.stretch(l) else { return .None }
+    let i = x.ids.len()
+    let left: u64 = 30
+    while i > 0 && left > 0 {
+        i -= 1
+        left -= 1
+        let m = st.message(x.ids[i])
+        if !m.local.is_empty() && m.delivery is .Failed(_) { if text_of(m) == one.text { return .Some(m.key.clone()) } }
+    }
+    .None
+}
+
+pub fn due(s: State) -> u64 {
+    if s.s.place.is_none() { return 0 }
+    let at = composer.due(s.s)
+    if s.b.commands_wait && s.slash_until > s.ns && (at == 0 || s.slash_until < at) { at = s.slash_until }
+    if s.named != s.s.place && (at == 0 || s.names_at < at) { at = s.names_at }
+    at
+}
+
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<composer.Msg>) { if s.ctx(st, c, w) is .Some(k) { composer.draw(s.s, k, s.b, s.art, mut v) } }
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<composer.Msg>) { if s.ctx(st, c, s.w) is .Some(k) { if k.write is .Write { composer.layer(s.s, k, s.b, s.art, mut v) } } }
+
+pub fn State.fds(s: State) -> Vec<i32> { s.desk.fds() }
+/// Before the end of the program. What was typed last goes to its draft.
+pub fn State.close(mut s: State, mut st: store.Store) needs { native.Sys } {
+    turn(mut s, .None, st)
+    for x in move std.mem.replace(mut s.out, []) { if x is .Draft { place, text, reply } { st.set_draft(place, text.clone(), reply) } }
+    s.desk.close()
+}
+/// The one that reads files dropped on the window.
+pub fn State.watch_drop(mut s: State) needs { ui.WaylandHost } { s.desk.watch_drop() }
+
+/// Files over the window go to the thread when they are over it.
+pub fn share_drop(mut chat: State, mut thread: State, edge: f32) {
+    let there = thread.s.place.is_some() && chat.desk.drop_x >= edge
+    let mine: Vec<composer.What> = []
+    for w in move std.mem.replace(mut chat.heard, []) {
+        let loose = if w is .Files { for_place, .. } { for_place.is_empty() } else { false }
+        if loose && there { thread.heard.push(move w) } else if !(w is .Over(_)) { mine.push(move w) }
+    }
+    chat.heard = move mine
+    chat.heard.push(.Over(chat.desk.over && !there))
+    thread.heard.push(.Over(chat.desk.over && there))
+}
+
+/// What the programs behind the composer said.
+pub fn State.listen(mut s: State, l: bloody.base.Lang) needs { native.Sys } {
+    for j in move std.mem.replace(mut s.jobs, []) { s.desk.run(j) }
+    for w in move s.desk.poll(l == .Pt) { s.heard.push(move w) }
+}
+
+/// Runs after each frame: answers, names, pictures, layout. `buried`: the newest messages are not on the screen,
+/// so files on their way show over the box.
+pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, c: bloody.base.Ctx, probe: kit.Probe, emoji: Vec<bloody.config.EmojiTimes>, w: f32, h: f32, buried: bool, mut out: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
+    s.ns = ui.WindowHost.now_ns()
+    s.w = w
+    s.h = h
+    let .Some(k) = s.ctx(st, c, w) else { s.heard = []; s.answer(st, c, mut out); return }
+    let fresh = s.book(st, c, k, emoji, buried)
+    if s.ask_members { s.ask_members = false; s.want(k.place.chat.account, .Hush, .ChatInfo(k.place.chat.clone()), mut out) }
+    for x in move std.mem.replace(mut s.heard, []) {
+        if x is .Over(_) { composer.heard(mut s.s, move x, k, s.b, mut s.out); continue }
+        composer.heard(mut s.s, move x, k, s.b, mut s.out)
+        fresh = true
+    }
+    let art = s.art.rev
+    s.art.pictures = k.caps.custom_emoji && c.set.slack_emoji
+    for x in probe.remotes {
+        let cut = x.find("\u{1}") ?? 0
+        if cut == 0 || (std.num.parse_u64(x[0..cut]) ?? 0) != k.place.chat.account.n.to_u64() { continue }
+        let url = x[cut + 1..x.len()].clone()
+        if st.fetch(k.place.chat.account, url) is .Ready(path) { let _ = s.art.land(url, path) }
+    }
+    for x in probe.wishes { let id = c.pics.at(x); s.art.put(x, id) }
+    if fresh || art != s.art.rev { r.invalidate(win) }
+    composer.settle(mut s.s, mut r, win, k, s.b, s.art, mut s.out)
+    s.desk.films(s.s, s.b, mut s.art, mut r, win)
+    s.answer(st, c, mut out)
+    for j in move std.mem.replace(mut s.jobs, []) { s.desk.run(j) }
+}

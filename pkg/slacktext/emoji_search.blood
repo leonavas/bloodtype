@@ -317,6 +317,24 @@ pub fn emoji_search(query: str, custom: Vec<model.CustomEmoji>, frequent: Vec<st
     let words = by_words(q, portuguese, recent)
     let out: Vec<EmojiHit> = []
     let seen = [false for _ in 0..EMOJI_COUNT]
+    if portuguese {
+        // Names are in English: a common emoji by its word goes before a rare one by its name.
+        let common: Vec<(u64, u64)> = []
+        for w in words {
+            if w.1 < 600 { continue }
+            let rank = if EMOJI_POPULAR[w.0] == 255 { NONE } else { 100 + EMOJI_POPULAR[w.0].to_u64() }
+            let text = Glyph { n: w.0.to_u32() }.text()
+            for i in 0..recent.len() { if recent[i] == text { rank = i; break } }
+            if rank != NONE { common.push((rank, w.0)) }
+        }
+        common.sort()
+        for w in common {
+            if out.len() >= max { return out }
+            seen[w.1] = true
+            let g = Glyph { n: w.1.to_u32() }
+            out.push(EmojiHit { name: g.name(), emoji: g.emoji(0), glyph: .Some(g) })
+        }
+    }
     for round in 0..5u64 {
         if round % 2 == 0 {
             for h in names {

@@ -27,6 +27,9 @@ pub fn Pics.get(p: Pics, path: str, w: f32, h: f32, gray: bool = false) -> ui.Im
     if p.ready.get_view(kit.wish_key(path, w, h, gray)) is .Some(x) { x.id } else { ui.ImageId.none() }
 }
 
+/// By the key of a wish.
+pub fn Pics.at(p: Pics, key: str) -> ui.ImageId { if p.ready.get_view(key) is .Some(x) { x.id } else { ui.ImageId.none() } }
+
 /// Jobs for the wishes that nobody asked yet. Also remembers what is still on the screen.
 pub fn Pics.jobs(mut p: Pics, wishes: Vec<str>) -> Vec<Job> {
     p.turn += 1

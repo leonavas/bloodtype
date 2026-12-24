@@ -118,6 +118,8 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.picker.fd() >= 0 { sh.fd(s.picker.fd(), .Picked) }
     sh.fd(s.waker.read_fd, .Pics)
     for f in s.net.fds() { sh.fd(f, .NetFd(f)) }
+    for f in s.x.write.fds() { sh.fd(f, .Redraw) }
+    for f in s.x.reply.fds() { sh.fd(f, .Redraw) }
     if s.theme_at > 0 { sh.at("theme", s.theme_at, .ThemeRead) }
     if s.font_at > 0 { sh.at("font", s.font_at, .FontRead) }
     if s.save_at > 0 { sh.at("save", s.save_at, .Save) }
@@ -404,6 +406,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Focus(name) => { s.focus = move name; s.focus_over = true; s.focus_until = 0 }
                 .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
                 .Draft { place, text, reply } => { s.st.set_draft(place, move text, reply); s.save() }
+                .UsedEmoji(name) => { s.mem.use_emoji(name); s.save() }
                 .Filter(f) => { s.st.set_filter(s.x.inbox.list, f); bloody.inbox.renew(mut s.x.inbox) }
                 .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; s.c.set = move set; s.restyle(); s.save() }
             }
@@ -592,7 +595,11 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             }
             return
         }
-        .Esc => if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else { s.leave() }
+        .Esc => if s.pane_on() { s.close_pane() } else if s.peek { s.peek = false } else {
+            let i = s.st.front
+            let waits = i != store.NONE && s.st.waits(i) && s.st.caps(s.st.chats[i].chat.key.account).mark_unread_from
+            if waits { let k = s.st.chats[i].chat.key.clone(); asks.push(.Do { account: k.account, command: .Read { place: k.place(), to: 0, how: .Tell } }) } else { s.leave() }
+        }
         .Window(i) => if i.w > 0.0 {
             s.st.set_focused(i.focused || s.headless)
             s.c.shown = !i.hidden || s.headless
@@ -700,6 +707,7 @@ pub fn main() -> u8 {
             s.pump()
             let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
             kit.fonts(mut r, family(s.c.set), true)
+            if !script.headless { s.x.write.watch_drop() }
             let cursor = ui.PointerCursor.Default
             let times: Vec<u64> = []
             let keep = args.contains("--stats")
@@ -720,6 +728,7 @@ pub fn main() -> u8 {
                     r.invalidate(.Main)
                 }
                 let asks: Vec<bloody.base.Ask> = []
+                s.compose(mut r, mut asks)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
                 if !s.probe.remotes.is_empty() { s.fetch(mut asks) }
@@ -757,7 +766,9 @@ pub fn main() -> u8 {
                 let n = times.len()
                 std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us")
             }
-            if s.save_at > 0 { s.write() }
+            s.x.write.close(mut s.st)
+            s.x.reply.close(mut s.st)
+            s.write()
             std.sync.Channel.close(jobs)
             std.tasks.Task.join_ok(move w1)
             std.tasks.Task.join_ok(move w2)
@@ -766,6 +777,21 @@ pub fn main() -> u8 {
         std.sync.Channel.release(move done)
         0
     }
+}
+
+/// The two composers after each frame.
+fn State.compose(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut asks: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
+    let f = s.frame()
+    let zoom = s.c.set.zoom.to_f32() / 100.0
+    s.x.write.listen(s.c.l)
+    s.x.reply.listen(s.c.l)
+    let thread = s.x.thread.place.is_some() && f.pane > 0.0 && !bloody.profile.open(s.x.profile)
+    bloody.write.share_drop(mut s.x.write, mut s.x.reply, if thread { (s.c.w - f.pane) * zoom } else { std.f32.MAX })
+    let h = s.x.chat.feed.view
+    let up = !s.x.chat.feed.stick
+    s.x.write.tend(mut r, .Main, s.st, s.c, s.probe, s.mem.emoji, std.num.max(s.c.w - f.rail - f.list - f.pane, 0.0), h, up, mut asks)
+    let up2 = !s.x.thread.feed.stick
+    s.x.reply.tend(mut r, .Main, s.st, s.c, s.probe, s.mem.emoji, f.pane - 1.0, s.x.thread.feed.view, up2, mut asks)
 }
 
 /// Pictures that only an account can open. One ask for each address: the store knows what is on its way.
