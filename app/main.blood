@@ -833,6 +833,7 @@ pub fn main() -> u8 {
                 }
                 let asks: Vec<bloody.base.Ask> = []
                 s.compose(mut r, mut asks)
+                bloody.content.write(mut s.x.blocks, mut r, .Main, s.st, s.c, mut asks)
                 if bloody.content.follow(mut s.x.blocks, s.st, s.c, mut asks) { r.invalidate(.Main) }
                 let under: Option<ui.Rect> = .None
                 if bloody.viewer.seeks(s.x.viewer) { if kit.find(mut r, .Main, "media-${bloody.viewer.shown(s.x.viewer)}") is .Some(f) { under = .Some(f.rect) } }

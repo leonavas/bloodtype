@@ -12,7 +12,7 @@ pub enum PadMsg {
     Text(str)
     Composing(str)
     Focus(bool)
-    Wheel { dy: f32, precise: bool }
+    Wheel { dx: f32, dy: f32, precise: bool }
     Bar(f32)
 }
 
@@ -35,6 +35,11 @@ pub struct Pad {
     clip: Option<slacktext.Clip> = .None
     copy: Option<str> = .None
     paste: bool = false
+    /// Lines of code keep their length and have a number; the pad moves to the side.
+    numbers: bool = false
+    gutter: f32 = 0.0
+    side: f32 = 0.0
+    wide: f32 = 0.0
 }
 
 const BLINK: u64 = 530000000
@@ -70,7 +75,14 @@ fn Pad.shown(p: Pad) -> Vec<model.Para> {
 
 fn Pad.fit(mut p: Pad, w: f32, host: u64, t: kit.Theme, art: Art) needs { ui.WindowHost } {
     let rev = t.rev * 1000003 + art.rev
-    if p.preedit.is_empty() { p.page.fit(p.ed.doc.paras, w, host, rev, t, art) } else { p.page.fit(p.shown(), w, host, rev, t, art) }
+    p.wide = w
+    p.gutter = 0.0
+    let room = w
+    if p.numbers {
+        p.gutter = rich.host_width(host, "${p.ed.doc.paras.len()}", ui.Font.sized(12.5, kit.FACE_MONO)) + 10.0
+        room = 40000.0
+    } else { p.side = 0.0 }
+    if p.preedit.is_empty() { p.page.fit(p.ed.doc.paras, room, host, rev, t, art) } else { p.page.fit(p.shown(), room, host, rev, t, art) }
 }
 
 /// Where the caret is drawn: x, top and height on the page.
@@ -79,12 +91,23 @@ fn Pad.caret(p: Pad, host: u64) -> (f32, f32, f32) needs { ui.WindowHost } {
     p.page.caret(slacktext.Spot { line: s.line, col: s.col + p.preedit.len() }, host)
 }
 
+/// How far the longest line goes past the right edge.
+fn Pad.most_side(p: Pad) -> f32 {
+    let far: f32 = 0.0
+    for l in p.page.lines { far = std.num.max(far, l.x + l.lay.end_x) }
+    std.num.max(far + 24.0 + p.gutter - p.wide, 0.0)
+}
+
 fn Pad.most(p: Pad) -> f32 { std.num.max(p.page.h - p.view, 0.0) }
 
 /// Scrolls the least that shows the caret. At once: the words must be there with the key.
 fn Pad.follow(mut p: Pad, host: u64) needs { ui.WindowHost } {
-    let (_, y, h) = p.caret(host)
+    let (x, y, h) = p.caret(host)
     p.roll.hand = true
+    if p.numbers {
+        let room = std.num.max(p.wide - p.gutter, 60.0)
+        if x < p.side + 16.0 { p.side = std.num.max(x - 40.0, 0.0) } else if x > p.side + room - 16.0 { p.side = x - room + 40.0 }
+    }
     if y < p.roll.to { p.roll.to = y } else if y + h > p.roll.to + p.view { p.roll.to = y + h - p.view }
     p.roll.to = std.num.clamp(p.roll.to, 0.0, p.most())
 }
@@ -98,11 +121,11 @@ fn Pad.tick(mut p: Pad, ns: u64) {
 }
 
 /// Keys that the box uses. The others go on to the shortcuts of the window.
-fn takes(k: ui.KeyIn, m: ui.Mods, list: bool) -> bool {
+fn takes(k: ui.KeyIn, m: ui.Mods, list: bool, sheet: bool) -> bool {
     if m.ctrl { return false }
     match k {
         .Enter | .Backspace | .Delete | .Space => !m.opt
-        .Tab => list && !m.cmd
+        .Tab => (list || (sheet && !m.shift)) && !m.cmd
         .Left | .Right | .Home | .End | .Up | .Down => !m.opt
         .PageUp | .PageDown => !m.cmd && !m.opt
         .Char { ch } => m.cmd && !m.opt && (match ch { 'a' | 'c' | 'x' | 'v' | 'z' | 'y' | 'b' | 'i' | 'A' | 'X' | 'V' | 'Z' => true, _ => false })
@@ -151,7 +174,7 @@ fn Pad.key(mut p: Pad, k: ui.KeyIn, m: ui.Mods, now: i64, host: u64, names: slac
         .Delete => { let _ = p.ed.delete(if m.cmd { .Word } else { .Char }, true) }
         .Enter => p.ed.newline()
         .Space => p.ed.insert_text(" ", now)
-        .Tab => { let _ = p.ed.indent(if m.shift { -1 } else { 1 }) }
+        .Tab => if p.ed.in_code() { p.ed.insert_text("  ", now) } else { let _ = p.ed.indent(if m.shift { -1 } else { 1 }) }
         .Char { ch } => match ch {
             'a' | 'A' => p.ed.select_all()
             'c' => p.take_copy(false)
@@ -186,10 +209,10 @@ fn Pad.on(mut p: Pad, move msg: PadMsg, now: i64, ns: u64, host: u64) needs { ui
         .Down { x, y, clicks, extend } => {
             p.goal = .None
             p.preedit = ""
-            let at = slacktext.place_of(p.ed.doc, p.page.hit(x, y + p.roll.to, host))
+            let at = slacktext.place_of(p.ed.doc, p.page.hit(x + p.side - p.gutter, y + p.roll.to, host))
             if clicks == 2 { p.ed.select_word(at) } else if clicks >= 3 { p.ed.select_line(at) } else { p.ed.set_caret(at, extend); p.dragging = true }
         }
-        .Drag { x, y } => if p.dragging { p.ed.set_caret(slacktext.place_of(p.ed.doc, p.page.hit(x, y + p.roll.to, host)), true); p.follow(host) }
+        .Drag { x, y } => if p.dragging { p.ed.set_caret(slacktext.place_of(p.ed.doc, p.page.hit(x + p.side - p.gutter, y + p.roll.to, host)), true); p.follow(host) }
         .Up => p.dragging = false
         .Text(s) => { p.goal = .None; p.preedit = ""; p.ed.insert_text(s, now) }
         .Composing(s) => {
@@ -197,7 +220,7 @@ fn Pad.on(mut p: Pad, move msg: PadMsg, now: i64, ns: u64, host: u64) needs { ui
             p.preedit = move s
         }
         .Focus(on) => { p.focused = on; if !on { p.dragging = false; p.preedit = "" } }
-        .Wheel { dy, precise } => { p.roll.hand = precise; p.roll.to = std.num.clamp(p.roll.to + dy * (if precise { 1.0 } else { 1.6 }), 0.0, p.most()) }
+        .Wheel { dx, dy, precise } => { if p.numbers { p.side = std.num.clamp(p.side + dx, 0.0, p.most_side()) }; p.roll.hand = precise; p.roll.to = std.num.clamp(p.roll.to + dy * (if precise { 1.0 } else { 1.6 }), 0.0, p.most()) }
         .Bar(q) => { p.roll.hand = true; p.roll.to = p.most() * q }
         .Key { key: _, mods: _ } => {}
     }
@@ -243,8 +266,8 @@ fn pad_box<Msg>(mut v: ui.View<Msg>, t: kit.Theme, key: str, p: Pad, l: PadLook,
                 .Down { button, clicks } => if button == .Left { .Send(send(.Down { x: e.x, y: e.y, clicks, extend: e.mods.shift })) } else { .Pass }
                 .Move => if p.dragging { .Send(send(.Drag { x: e.x, y: e.y })) } else { .Pass }
                 .Up { button: _ } | .Cancel => if p.dragging { .Send(send(.Up)) } else { .Pass }
-                .Wheel { dx: _, dy, precise } => if p.page.h > h + 0.5 { .Send(send(.Wheel { dy, precise })) } else { .Pass }
-                .Key { key, repeat: _ } => if use.has(key, e.mods) || takes(key, e.mods, list) { .Send(send(.Key { key, mods: e.mods })) } else { .Pass }
+                .Wheel { dx, dy, precise } => if p.page.h > h + 0.5 || p.numbers { .Send(send(if e.mods.shift && p.numbers { .Wheel { dx: dx + dy, dy: 0.0, precise } } else { .Wheel { dx, dy, precise } })) } else { .Pass }
+                .Key { key, repeat: _ } => if use.has(key, e.mods) || takes(key, e.mods, list, l.sheet) { .Send(send(.Key { key, mods: e.mods })) } else { .Pass }
                 .Text { text } => .Send(send(.Text(move text)))
                 .Composing { text, caret: _ } => .Send(send(.Composing(move text)))
                 .Focus => .Send(send(.Focus(true)))
@@ -300,7 +323,24 @@ fn line_row<Msg>(mut v: ui.View<Msg>, t: kit.Theme, p: Pad, sheet: bool, i: u64,
             let w = v.measure_text(sign, kit.font(.Body))
             kit.place(mut v, "sign", std.num.max(l.x - w - 7.0, q), 2.0) { mut v => kit.text(mut v, t, "s", sign, kit.Txt { color: .Some(t.soft), weight: if l.para.kind == .Bullet { .Bold } else { .Regular } }) }
         }
-        kit.place(mut v, "at", l.x, l.air.0) { mut v =>
+        if p.numbers {
+            v.row("no", ui.Box { w: .Fixed(p.gutter - 4.0), h: .Fixed(l.lay.h + l.air.0), align: .End, justify: .End, pad: ui.Insets { top: l.air.0 } }) { mut v => v.text_box("n", "${i + 1}", .Hug, .Fixed(l.lay.line_h), v.style(ui.Style { font: ui.Font.sized(12.5, kit.FACE_MONO), color: .Some(t.faint) })) }
+            v.decorative()
+            let moved = l.lay.clone()
+            for k in 0..moved.frags.len() { moved.frags[k].x += l.x - p.side }
+            moved.end_x += l.x - p.side
+            kit.place(mut v, "at", p.gutter, l.air.0) { mut v =>
+                v.stack("cut", ui.Box { w: .Fixed(std.num.max(p.wide - p.gutter, 40.0)), h: .Fixed(l.lay.h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    v.stack("words", ui.Box { h: .Fixed(l.lay.h) }) { mut v =>
+                        rich.paint(mut v, l.spans, moved, covered(p, i, a, b), mark)
+                        if p.focused && p.lit && i == c.line {
+                            let (cx, _) = rich.caret(mut v, l.spans, moved, (slacktext.shown_of(l.para, c.col) + p.preedit.len()).to_u32())
+                            if cx > -1.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.max(cx - 0.5, 0.0), y: 2.0, w: 2.0, h: l.lay.line_h - 4.0 }, fill: t.accent, radius: 1.0 }) }
+                        }
+                    }
+                }
+            }
+        } else { kit.place(mut v, "at", l.x, l.air.0) { mut v =>
             v.stack("words", ui.Box { w: .Fixed(std.num.max(p.page.w - l.x, 40.0)), h: .Fixed(l.lay.h) }) { mut v =>
                 rich.paint(mut v, l.spans, l.lay, covered(p, i, a, b), mark)
                 if p.focused && p.lit && i == c.line {
@@ -309,6 +349,6 @@ fn line_row<Msg>(mut v: ui.View<Msg>, t: kit.Theme, p: Pad, sheet: bool, i: u64,
                 }
                 rich.pictures(mut v, l.spans, l.lay)
             }
-        }
+        } }
     }
 }

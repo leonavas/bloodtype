@@ -172,6 +172,13 @@ fn pieces(r: model.Rich, e: Env, st: store.Store, c: bloody.base.Ctx) -> Vec<Pie
                 x.font = kit.font(size, .Medium)
             }
             if !(to is .None) { one.to.push(move to); x.link = one.to.len().to_u32() }
+            if s.atom is .App { pic } { if bloody.base.mark_of(st, c, e.account, pic, pt + 1.0) is .Some(k) {
+                let i = k.span(ui.Font.sized(pt - 3.0, kit.FACE_TEXT), x.color)
+                i.link = x.link
+                one.back.push(x.bg)
+                one.spans.push(move i)
+                one.smiles.push(move k)
+            } }
             one.back.push(std.mem.replace(mut x.bg, .None))
             one.spans.push(move x)
             if swatch is .Some(k) { one.spans.push(rich.Span { text: " ■", font: ui.Font.sized(pt + 1.0, kit.FACE_TEXT), color: k }); one.back.push(.None) }

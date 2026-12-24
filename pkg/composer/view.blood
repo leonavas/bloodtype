@@ -512,12 +512,15 @@ fn snippet_dialog(s: State, c: Ctx, mut v: ui.View<Msg>) {
         v.key(.Enter, ui.Mods { cmd: true }, .Ok)
         v.col("in", ui.Box { gap: 14.0, h: .Hug }) { mut v =>
             v.row("top", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
-                v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.field(mut v, t, "n", s.name, kit.Field { label: c.say("Title (optional)", "Título (opcional)"), placeholder: c.say("Untitled", "Sem título"), tag: "composer-name" }, .None) { move x => .Name(move x) } }
+                v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.field(mut v, t, "n", s.name, kit.Field { label: c.say("Title (optional)", "Título (opcional)"), placeholder: "snippet.${LANGS[s.lang].2}", tag: "composer-name" }, .None) { move x => .Name(move x) } }
                 v.col("b", ui.Box { w: .Fixed(170.0), h: .Hug }) { mut v => kit.select(mut v, t, "l", lang_name(s.lang, c), kit.Field { label: c.say("Type", "Tipo") }) { r => .Lang(r) } }
             }
-            v.col("t", ui.Box { h: .Fixed(NOTE_H + 20.0), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(kit.R), border_w: 1.0, border: .Some(if s.note.focused { t.accent } else { t.line }), pad: ui.Insets.all(9.0) }) }) { mut v =>
-                pad_box(mut v, t, "pad", s.note, PadLook { tag: "composer-note", hint: c.say("Content", "Conteúdo"), min: NOTE_H, max: NOTE_H, sheet: true }, NOTE_H, nothing) { move m => .Note(move m) }
+            let high = note_h(c)
+            v.col("t", ui.Box { h: .Fixed(high + 20.0), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(kit.R), border_w: 1.0, border: .Some(if s.note.focused { t.accent } else { t.line }), pad: ui.Insets.all(9.0) }) }) { mut v =>
+                pad_box(mut v, t, "pad", s.note, PadLook { tag: "composer-note", hint: c.say("Content", "Conteúdo"), min: high, max: high, sheet: true }, high, nothing) { move m => .Note(move m) }
             }
+            v.row("wrap", ui.Box { h: .Hug }) { mut v => kit.checkbox(mut v, t, "w", kit.Choice { label: c.say("Wrap", "Quebrar linhas"), on: s.wrap }, .Wrap) }
+            area(mut v, t, "with", s.words_with, AreaSpec { tag: "composer-with", placeholder: c.say("Add a message, if you'd like.", "Adicione uma mensagem, se quiser.") }) { move m => .With(move m) }
         }
         kit.actions(mut v, "do") { mut v =>
             kit.button(mut v, t, "no", c.say("Cancel", "Cancelar"), kit.Btn { kind: .Ghost }, .Shut)
@@ -526,7 +529,7 @@ fn snippet_dialog(s: State, c: Ctx, mut v: ui.View<Msg>) {
     }
 }
 const NOTE_W: f32 = 520.0
-const NOTE_H: f32 = 250.0
+fn note_h(c: Ctx) -> f32 { std.num.clamp(c.h - 300.0, 90.0, 240.0) }
 
 fn emoji_dialog(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
     let t: view kit.Theme = c.t
@@ -559,7 +562,7 @@ fn emoji_dialog(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
 fn State.lay(mut s: State, c: Ctx, art: Art) needs { ui.WindowHost } {
     if s.host == 0 { return }
     s.pad.settle(text_w(c), text_max(c), s.host, c.t, art)
-    if s.dlg is .Snippet { s.note.settle(NOTE_W - 20.0, NOTE_H, s.host, c.t, art) }
+    if s.dlg is .Snippet { s.note.settle(NOTE_W - 20.0, note_h(c), s.host, c.t, art) }
 }
 
 fn Pad.settle(mut p: Pad, w: f32, max: f32, host: u64, t: kit.Theme, art: Art) needs { ui.WindowHost } {
@@ -582,6 +585,7 @@ pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>,
     if s.ghost is .Some(g) { if !g.fly { let next = g.clone(); next.fly = true; s.ghost = .Some(move next); moved = true } }
     if s.pad.copy is .Some(x) { let _ = r.with_window(win) { mut w => let _ = w.clipboard_write(x) } ; s.pad.copy = .None }
     if s.note.copy is .Some(x) { let _ = r.with_window(win) { mut w => let _ = w.clipboard_write(x) } ; s.note.copy = .None }
+    if s.dlg is .Snippet { s.words_with.settle(mut r, win, c.t, "composer-with") }
     if s.note.paste {
         s.note.paste = false
         let text = ""

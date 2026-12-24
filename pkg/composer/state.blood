@@ -14,7 +14,7 @@ pub enum Msg {
     NoFile(u64), ShowFile(u64), Cancel(str)
     /// A click on the ground of the box.
     Poke
-    Mic, RecDrop, RecSend, Join
+    Mic, RecDrop, RecSend, Join, With(PadMsg), Wrap
     Pick(PickMsg)
     Shut, Address(ui.FieldChange), Words(ui.FieldChange), Name(ui.FieldChange), Lang(ui.Rect), Ok, ChooseEmoji
 }
@@ -55,6 +55,9 @@ pub struct State {
     name: ui.TextField = ui.TextField {}
     lang: u64 = 0
     note: Pad
+    /// Lines of the snippet wrap. And the message that goes with it.
+    wrap: bool = false
+    words_with: Area
     emoji_path: str = ""
     named: bool = false
     busy: bool = false
@@ -74,11 +77,12 @@ pub struct State {
     film_at: u64 = 0
 }
 
-pub fn State.new() -> State { State { pad: Pad.new(.Slack), note: Pad.new(.Slack) } }
+pub fn State.new() -> State { State { pad: Pad.new(.Slack), note: Pad.new(.Slack), words_with: Area.new() } }
 
-pub const LANGS: [(str, str); 16] = [("Plain text", "text"), ("Bash", "shell"), ("C", "c"), ("C++", "cpp"), ("CSS", "css"), ("Go", "go"), ("HTML", "html"), ("Java", "java"), ("JavaScript", "javascript"), ("JSON", "json"), ("Markdown", "markdown"), ("Python", "python"), ("Rust", "rust"), ("SQL", "sql"), ("TypeScript", "typescript"), ("YAML", "yaml")]
+/// Name, `snippet_type` of Slack and the ending of the file. The first ones are the usual.
+pub const LANGS: [(str, str, str); 26] = [("Auto Detect Type", "", "txt"), ("Plain Text", "text", "txt"), ("Markdown", "markdown", "md"), ("JavaScript", "javascript", "js"), ("TypeScript", "typescript", "ts"), ("JSON", "json", "json"), ("Python", "python", "py"), ("Shell", "shell", "sh"), ("SQL", "sql", "sql"), ("YAML", "yaml", "yaml"), ("HTML", "html", "html"), ("CSS", "css", "css"), ("XML", "xml", "xml"), ("Java", "java", "java"), ("Kotlin", "kotlin", "kt"), ("C#", "csharp", "cs"), ("C", "c", "c"), ("C++", "cpp", "cpp"), ("Go", "go", "go"), ("Rust", "rust", "rs"), ("PHP", "php", "php"), ("Ruby", "ruby", "rb"), ("Swift", "swift", "swift"), ("Dart", "dart", "dart"), ("Diff", "diff", "diff"), ("Dockerfile", "dockerfile", "dockerfile")]
 
-fn lang_name(i: u64, c: Ctx) -> str { if i == 0 { c.say("Plain text", "Texto simples") } else { LANGS[i].0.clone() } }
+fn lang_name(i: u64, c: Ctx) -> str { match i { 0 => c.say("Auto Detect Type", "Detectar tipo"), 1 => c.say("Plain Text", "Texto simples"), _ => LANGS[i].0.clone() } }
 
 const DRAFT_NS: u64 = 500000000
 const TELL_NS: u64 = 3000000000
@@ -252,6 +256,8 @@ pub fn on(mut s: State, move m: Msg, c: Ctx, b: Book, art: Art, mut out: Vec<Ask
             s.note.on(move p, c.now(), c.ns, s.host)
             if key is .Some(k) { s.note.key(k.0, k.1, c.now(), s.host, b.names) }
         }
+        .With(p) => if s.words_with.on(move p) { on(mut s, .Ok, c, b, art, mut out) }
+        .Wrap => { s.wrap = !s.wrap; s.note.numbers = !s.wrap; s.note.seen = 0 }
         .Fmt(f) => s.format(f, c, mut out)
         .Toolbar => { out.push(.Set(.Toolbar(!c.toolbar))); s.focus(mut out) }
         .Send => s.send(c, b, .None, mut out)
@@ -385,6 +391,9 @@ fn State.act(mut s: State, a: Act, c: Ctx, b: Book, mut out: Vec<Ask>) {
         }
         .Snippet => {
             s.note = Pad.new(.Slack)
+            s.note.numbers = !s.wrap
+            s.words_with = Area.new()
+            s.words_with.h = 58.0
             s.note.ed.toggle_kind(.Code)
             s.note.ed.insert_text(s.pad.ed.doc.to_plain(), 0)
             s.name.set("")
@@ -608,7 +617,7 @@ fn State.ok(mut s: State, c: Ctx, b: Book, mut out: Vec<Ask>) {
         }
         .Snippet => {
             if s.note.ed.is_blank() { return }
-            out.push(.Snippet { title: s.name.value.trim().clone(), lang: LANGS[s.lang].1.clone(), text: s.note.ed.doc.to_plain(), note: model.Rich {} })
+            out.push(.Snippet { title: s.name.value.trim().clone(), lang: LANGS[s.lang].1.clone(), text: s.note.ed.doc.to_plain(), note: s.words_with.words() })
             s.dlg = .None
             s.sent(c, false, mut out)
         }
@@ -674,7 +683,7 @@ fn sooner(mut at: u64, x: u64) { if x > 0 && (at == 0 || x < at) { at = x } }
 pub fn due(s: State) -> u64 {
     let at: u64 = 0
     sooner(mut at, s.pad.due())
-    if s.dlg is .Snippet { sooner(mut at, s.note.due()) }
+    if s.dlg is .Snippet { sooner(mut at, s.note.due()); sooner(mut at, s.words_with.due()) }
     sooner(mut at, s.draft_at)
     sooner(mut at, s.quiet_at)
     sooner(mut at, s.card_at)
