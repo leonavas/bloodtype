@@ -1,6 +1,6 @@
 namespace kit
 
-pub struct Dialog { pub title: str = "", pub w: f32 = 420.0, pub h: f32 = 0.0, pub close: str = "", pub plain: bool = false }
+pub struct Dialog { pub title: str = "", pub sub: str = "", pub w: f32 = 420.0, pub h: f32 = 0.0, pub close: str = "", pub plain: bool = false }
 
 /// A dialog over the whole window. Draw it at the root. Esc and a click outside send `shut`.
 /// Give it `h` when its body scrolls; without it the body decides.
@@ -18,9 +18,12 @@ pub fn modal<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, d: Dialog,
             v.col("card", ui.Box { w: .Fixed(std.num.min(d.w, v.width() - 32.0)), h, gap: S4, style: st }) { mut v =>
                 v.describe_dialog()
                 if !d.title.is_empty() {
-                    v.row("head", ui.Box { h: .Fixed(28.0), align: .Center, gap: S2 }) { mut v =>
-                        text(mut v, t, "t", d.title, Txt { size: .Title, weight: .Semi, w: .Fill })
-                        icon_button(mut v, t, "x", .X, IconBtn { size: 28.0, icon: 16.0, tip: d.close.clone() }, shut.clone())
+                    v.row("head", ui.Box { gap: S2 }) { mut v =>
+                        v.col("w", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets { top: 1.0 } }) { mut v =>
+                            para(mut v, t, "t", d.title, Txt { size: .Title, weight: .Semi })
+                            if !d.sub.is_empty() { para(mut v, t, "s", d.sub, Txt { size: .Small, color: .Some(t.soft) }) }
+                        }
+                        icon_button(mut v, t, "x", .X, IconBtn { size: 28.0, icon: 16.0, tip: d.close.clone(), keys: "Esc" }, shut.clone())
                     }
                 }
                 body(mut v)
