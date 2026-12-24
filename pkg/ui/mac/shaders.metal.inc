@@ -961,7 +961,8 @@ fragment float4 image_fs(
         if (cslot >= 16384u) discard_fragment();
         clip_cov = clip_coverage(clips[cslot], pt, 0.5f / max(u.scale, 1.0f));
         if (clip_cov <= 0.0005f) discard_fragment();
-    } else if (clip_reject(m.clip, pt)) {
+    }
+    if (clip_reject(m.clip, pt)) {
         discard_fragment();
     }
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
