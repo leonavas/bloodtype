@@ -403,6 +403,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
+                .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
                 .Film(d) => { if d is .Play { .. } | .Await { .. } { s.net.silence(.None) }; s.c.films.run(d, s.ns) }
                 .Save { account, files } => for f in files { let to = bloody.os.free_path(s.downloads, f.name, bloody.files.taken(s.x.files)); bloody.files.save(mut s.x.files, account, f, to, s.ns, mut more) }
                 .OpenDoc { account, file } => bloody.files.open_doc(mut s.x.files, account, file, s.st, s.c, mut more)
@@ -479,6 +480,7 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         let notes = std.mem.replace(mut s.st.notes, [])
         if !notes.is_empty() {
             bloody.system.news(mut s.x.system, notes, s.st, s.c, mut more)
+            for n in notes { if n.kind == .Outside { more.push(.Toast { text: s.c.l.t("Open the message in Slack to continue.", "Abra a mensagem no Slack para continuar."), tone: .Quiet, undo: .Some((s.c.l.t("Open", "Abrir"), [.Want { from: .Content, tag: bloody.content.OUTSIDE, account: n.account, command: .LinkTo(model.ChatKey.new(n.account, n.chat).msg(n.msg)) }])) }) } }
             for n in notes { if n.kind == .Problem { more.push(.Toast { text: bloody.base.said(s.c.l, n.text), tone: .Alert, undo: .None }) } }
         }
         s.dress()

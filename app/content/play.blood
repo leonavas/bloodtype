@@ -27,7 +27,7 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
         .Person(id) => out.push(.Pane(.Person { who: model.PersonKey.new(a, id), chat: k.chat.id.clone() }))
         .Chat(id) => out.push(.Open(model.ChatKey.new(a, id)))
         .Look(file) => {
-            if stage(st, a, file) is .Lost | .Held { out.push(fetch(k, file)) }
+            if file_in(msg, file).is_some() && stage(st, a, file) is .Lost | .Held { out.push(fetch(k, file)) }
             out.push(.Look(.Media { msg: k.clone(), file }))
         }
         .Do(cmd) => out.push(.Do { account: a, command: move cmd })
@@ -47,7 +47,7 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
         .Expand(id) => out.push(.Look(.Media { msg: k.clone(), file: id }))
         .Open(id) => if file_in(msg, id) is .Some(f) { out.push(.OpenDoc { account: a, file: item_of(f, msg, l) }) }
         .Save(id) => if file_in(msg, id) is .Some(f) { out.push(.Save { account: a, files: [item_of(f, msg, l)] }) }
-        .CopyLink(id) => if file_in(msg, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
+        .CopyLink(id) => if id.starts_with("work/") { if work_in(msg, id[5..id.len()].clone()) is .Some(w) { out.push(.Copy(if w.link.is_empty() { w.url.clone() } else { w.link.clone() })); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) } } else if file_in(msg, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
         .Copy(x, said) => { out.push(.Copy(x)); out.push(bloody.base.toast(said)) }
         .More(id, at) => if file_in(msg, id) is .Some(f) {
             let items: Vec<kit.Item<Pop>> = [kit.item(l.t("Open in default app", "Abrir no aplicativo padrão"), Pop.Open(id.clone())).with_icon(.ArrowSquareOut)]
@@ -59,13 +59,35 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
         .Fold(name) => { if name.starts_with("code/") && !s.has(slot, name) { s.want(slot, name[5..name.len()].clone(), false, st, mut out) }; s.flip(slot, name) }
         .CopyCode(id) => if s.texts.lookup(key_of(a, id)) is .Some(x) { out.push(.Copy(x)); out.push(bloody.base.toast(l.t("Snippet copied", "Trecho copiado"))) } else { s.want(slot, id, true, st, mut out) }
         .Slide(name, by) => { let k = "$slot/$name"; let to = std.num.max((s.slides.lookup(k) ?? 0.0) + by, 0.0); s.slides.insert(k, to); touch(mut s, slot) }
+        .Press(x, at) => press(mut s, slot, x, at, st, c, mut out)
+        .Choose(x, value) => choose(slot, x, value, st, l, mut out)
+        .Field(x, ch) => typed(mut s, slot, x, move ch, st, mut out)
+        .Enter(x) => if x.sends { answer(slot, x, st.pick(slot, x), st, l, mut out) }
+        .Original(to) => out.push(.Jump(to))
+        .DropPreview(id) => out.push(.Dialog(.Confirm { title: l.t("Remove preview?", "Remover a prévia?"), text: l.t("The link stays in the message. Everybody stops seeing its preview.", "O link continua na mensagem. Ninguém mais vê a prévia."), yes: l.t("Remove", "Remover"), danger: true, msg: .None, asks: [.Do { account: a, command: .RemovePreview { msg: k.clone(), attachment: id } }] }))
+        .Work(id, at) => if work_in(msg, id) is .Some(w) {
+            let items: Vec<kit.Item<Pop>> = [kit.item(x.text, Pop.Act(x.clone())) for x in w.more]
+            if !items.is_empty() { items.push(kit.item_line()) }
+            if !w.url.is_empty() { items.push(kit.item(l.t("Open link", "Abrir link"), Pop.Url(w.url.clone())).with_icon(.ArrowSquareOut)) }
+            items.push(kit.item(l.t("Copy link", "Copiar link"), Pop.Link("work/${w.id}")).with_icon(.Link))
+            s.menu_slot = slot
+            s.menu.show(at, move items)
+        }
+        .Refresh(id) => {
+            s.tag += 1
+            let tag = FRESH + s.tag
+            s.fresh.push((tag, slot, id.clone()))
+            touch(mut s, slot)
+            out.push(.Want { from: .Content, tag, account: a, command: .RefreshWork { msg: k.clone(), id } })
+        }
         .Browser => out.push(.Want { from: .Content, tag: OUTSIDE, account: a, command: .LinkTo(k.clone()) })
         .Vote(i) => for b in msg.body { if b is .Poll(x) { out.push(.Do { account: a, command: .Vote { msg: k.clone(), options: vote_of(x, i.to_u64()) } }) } }
         .Votes => s.votes = .Some(slot)
         .Rest | .Hand(_) => {}
-        _ => {}
     }
 }
+fn work_in(m: model.Message, id: str) -> Option<model.WorkObject> { for b in m.body { if b is .Work(w) { if w.id == id { return .Some(w.clone()) } } }; .None }
+const FRESH: u64 = 1u64 << 61
 fn fetch(k: model.MsgKey, file: str) -> bloody.base.Ask { .Do { account: k.chat.account, command: .Fetch { id: file.clone(), msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } } }
 
 /// The `tag` of the address of a message that opens in the browser.
@@ -150,27 +172,43 @@ fn State.seek(mut s: State, slot: u64, f: model.File, part: f32, st: store.Store
     out.push(.Film(.Seek((std.num.max(c.films.clip.total, f.millis).to_f32() * part).to_u64())))
 }
 
-pub enum Act { Menu(kit.MenuMsg), Shut, Voter(str) }
+pub enum Act { Menu(kit.MenuMsg), Shut, Voter(str), Pin(Pin), Unreview, Verdict }
 
 pub fn act(mut s: State, move m: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match move m {
         .Shut => s.votes = .None
+        .Pin(p) => s.pin(move p, st, c, mut out)
+        .Unreview => s.review = .None
+        .Verdict => s.verdict(st, mut out)
         .Voter(id) => if s.votes is .Some(slot) { let k = st.message(slot).key.chat.clone(); s.votes = .None; out.push(.Pane(.Person { who: model.PersonKey.new(k.account, id), chat: k.id.clone() })) }
         .Menu(x) => if s.menu.on(x) is .Some(p) {
             let slot = s.menu_slot
-            on(mut s, slot, match move p { .Open(id) => .Open(id), .Save(id) => .Save(id), .Link(id) => .CopyLink(id), .Speed(p) => .Speed(p) }, st, c, mut out)
+            if p is .Choice(x, o) { if o.url.is_empty() { answer(slot, x, .One(o.value.clone()), st, c.l, mut out) } else { out.push(.Link(o.url.clone())) }; return }
+            if p is .Act(x) { press(mut s, slot, x, ui.Rect.zero(), st, c, mut out); return }
+            if p is .Url(x) { out.push(.Link(x.clone())); return }
+            on(mut s, slot, match move p { .Open(id) => .Open(id), .Save(id) => .Save(id), .Link(id) => .CopyLink(id), .Speed(p) => .Speed(p), _ => return }, st, c, mut out)
         }
     }
 }
 /// Menus of the blocks, over the whole window.
 pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Act>) {
     if s.votes is .Some(slot) { votes_dialog(mut v, slot, st, c) }
+    if s.review is .Some(r) { review_layer(r, st, c, mut v) }
+    if s.picker is .Some(p) { picker_layer(p, st, c, mut v) }
     kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
 }
 
 pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Answer { tag, outcome } = move h else { return }
     if tag == OUTSIDE { if outcome is .Reply(.Link(url)) { out.push(.Link(url.clone())) }; return }
+    if tag == REVIEW || tag == VERDICT { s.reviewed(tag == VERDICT, outcome, c.l, mut out); return }
+    if tag > FRESH {
+        let done: Vec<u64> = [q.1 for q in s.fresh if q.0 == tag]
+        for q in done { touch(mut s, q) }
+        s.fresh.retain() { q => q.0 != tag }
+        if outcome is .Problem(_) { out.push(bloody.base.toast(c.l.t("Failed to refresh", "Não deu para atualizar"))) }
+        return
+    }
     let (slot, id) = if s.wait is .Some(w) { if w.tag != tag { return }; (w.slot, w.file.clone()) } else { return }
     let m = st.message(slot)
     let .Some(f) = file_in(m, id) else { return }
