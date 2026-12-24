@@ -558,7 +558,7 @@ pub fn main() -> u8 {
                     while done.try_recv() is .Ok(d) { let _ = r.with_window(.Main) { mut w => s.c.pics.take(d, mut w) } }
                     r.invalidate(.Main)
                 }
-                if s.c.films.turn(mut r, .Main, s.ns, s.st.focused, s.c.h) {
+                if s.c.films.turn(mut r, .Main, s.ns, s.c.shown && s.st.focused, s.c.h) {
                     for slot in s.c.films.moved { bloody.content.touch(mut s.x.blocks, slot) }
                     s.c.films.moved = []
                     r.invalidate(.Main)
