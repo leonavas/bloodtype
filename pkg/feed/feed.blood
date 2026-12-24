@@ -1,23 +1,34 @@
 /// A chat timeline over `ui.VList`: starts at the newest row, stays there while you are there,
 /// keeps the screen still when history arrives above, glides for wheel notches and jumps.
+/// Give each list a `key`: `mark` writes it on the node, and `sync` finds the node by it.
 namespace feed
 
 pub struct Feed {
     pub list: ui.VList
+    pub key: str
     heights: Vec<f32> = []
+    total: f32 = 0.0
+    /// The reader is at the newest row, and new rows are followed.
     pub stick: bool = true
     pub view: f32
     goal: f32 = 0.0
+    /// Row that the glide goes to, and where it stops in the view. Its place is worked out again in each step.
+    aim: Option<u64> = .None
+    aim_at: f32 = 0.0
     pub gliding: bool = false
+    pub reduced: bool = false
     last_ns: u64 = 0
+    /// Moves with each change of the rows: a frame drawn before it is not measured.
+    gen: u64 = 0
 }
 
 const OVER: f32 = 400.0
 
 /// A feed whose rows start at `heights` points (guesses are fine: `sync` corrects them).
-pub fn Feed.new(heights: Vec<f32>, view: f32) -> Feed {
-    let f = Feed { list: make(heights, view), heights: heights.clone(), view }
-    let _ = f.list.scroll_to(std.i64.MAX)
+pub fn Feed.new(key: str, heights: Vec<f32>, view: f32) -> Feed {
+    let f = Feed { list: make(heights, view), key: key.clone(), heights: heights.clone(), view }
+    for h in heights { f.total += h }
+    f.to_end()
     f
 }
 
@@ -28,58 +39,107 @@ fn make(heights: Vec<f32>, view: f32) -> ui.VList {
     ui.VList.from(n * 2 + 4096, n / 2 + 2048, units, heads, view, OVER)
 }
 
+pub fn Feed.len(f: Feed) -> u64 { f.heights.len() }
 pub fn Feed.top(f: Feed) -> f32 { ui.engine.points(f.list.offset()) }
-pub fn Feed.max_top(f: Feed) -> f32 {
-    let t: f32 = 0.0
-    for h in f.heights { t += h }
-    std.num.max(t - f.view, 0.0)
+pub fn Feed.max_top(f: Feed) -> f32 { std.num.max(f.total - f.view, 0.0) }
+/// Points between the end of the view and the end of the content.
+pub fn Feed.below(f: Feed) -> f32 { std.num.max(f.max_top() - f.top(), 0.0) }
+
+/// The rows to draw. Few rows sit at the bottom.
+pub fn Feed.at(f: Feed) -> ui.ListAt {
+    let a = f.list.shown()
+    a.top += std.num.max(f.view - f.total, 0.0)
+    a
 }
 
-fn Feed.rebuild(mut f: Feed) {
-    let top = f.list.offset()
-    f.list = make(f.heights, f.view)
-    let _ = f.list.scroll_to(top)
+/// Call right after the list node is closed.
+pub fn mark<Msg>(mut v: ui.View<Msg>, f: Feed) { v.describe(0, "\u{1}L${f.key}\u{1}${f.gen}") }
+
+/// Goes to the newest row now, without a glide.
+pub fn Feed.to_end(mut f: Feed) {
+    f.stick = true
+    f.gliding = false
+    f.aim = .None
+    let _ = f.list.scroll_to(std.i64.MAX)
 }
 
-/// Adds a row under the last one. Follows it when the reader was at the end.
-pub fn Feed.push(mut f: Feed, h: f32) {
-    f.heights.push(h)
-    if !f.list.push(h, false) { f.rebuild() }
-    if f.stick { f.glide_to(f.max_top()) }
+fn Feed.sum(f: Feed, to: u64) -> f32 {
+    let y: f32 = 0.0
+    for i in 0..std.num.min(to, f.heights.len()) { y += f.heights[i] }
+    y
 }
 
-/// Adds rows above the first one, nearest last. What is on screen does not move.
-pub fn Feed.prepend(mut f: Feed, hs: Vec<f32>) {
-    let all = hs.clone()
+/// Changes `del` rows at `at` into rows of heights `ins`. What is on the screen does not move,
+/// except when the reader is at the end: then the new end is followed.
+pub fn Feed.splice(mut f: Feed, at: u64, del: u64, ins: Vec<f32>) {
+    let n = f.heights.len()
+    if at > n || at + del > n { return }
+    f.gen += 1
     let grown: f32 = 0.0
-    let ok = true
-    for i in 0..hs.len() {
-        let h = hs[hs.len() - 1 - i]
-        grown += h
-        if ok { ok = f.list.prepend(h, false) }
+    for h in ins { grown += h }
+    for i in at..at + del { grown -= f.heights[i] }
+    f.total += grown
+    if f.aim is .Some(row) { if row >= at + del { f.aim = .Some(row + ins.len() - del) } else if row >= at { f.aim = .Some(at) } }
+    let above = at < f.list.shown().anchor
+    let fast = false
+    if del == 0 && at == n {
+        fast = true
+        for h in ins { f.heights.push(h); if fast { fast = f.list.push(h, false) } }
+    } else if del == 0 && at == 0 {
+        fast = true
+        let k = ins.len()
+        while k > 0 { k -= 1; if fast { fast = f.list.prepend(ins[k], false) } }
+        let all = ins.clone()
+        all.append_cloned(f.heights)
+        f.heights = move all
+    } else {
+        let tail: Vec<f32> = f.heights.slice(at + del, n)
+        f.heights.truncate(at)
+        f.heights.append_copy(ins)
+        f.heights.append_copy(tail)
     }
-    let top = f.top()
-    all.append_cloned(f.heights)
-    f.heights = move all
-    if !ok {
-        let _ = top
-        f.rebuild()
+    if !fast {
+        let a = f.list.shown()
+        let row = a.anchor
+        let within = 0.0 - a.top
+        if row >= at + del { row = row + ins.len() - del } else if row >= at && del > 0 { row = at; within = 0.0 }
+        f.list = make(f.heights, f.view)
+        let _ = f.list.scroll_to(ui.engine.units(f.sum(row) + within))
     }
-    if f.gliding { f.goal += grown }
+    if f.gliding && above && f.aim.is_none() { f.goal += grown }
+    if f.stick { if f.reduced { f.to_end() } else { f.glide_to(f.max_top()) } }
+}
+
+pub fn Feed.push(mut f: Feed, h: f32) { f.splice(f.heights.len(), 0, [h]) }
+/// Adds rows above the first one, nearest last.
+pub fn Feed.prepend(mut f: Feed, hs: Vec<f32>) { f.splice(0, 0, hs) }
+pub fn Feed.insert(mut f: Feed, at: u64, h: f32) { f.splice(at, 0, [h]) }
+pub fn Feed.remove(mut f: Feed, at: u64) { f.splice(at, 1, []) }
+
+/// Starts again with other rows, at the end.
+pub fn Feed.reset(mut f: Feed, heights: Vec<f32>) {
+    f.gen += 1
+    f.heights = heights.clone()
+    f.total = 0.0
+    for h in heights { f.total += h }
+    f.list = make(heights, f.view)
+    f.to_end()
 }
 
 pub fn Feed.resize_view(mut f: Feed, h: f32) {
-    if h == f.view { return }
+    if h == f.view || h < 1.0 { return }
+    let end = f.top() + f.view
     f.view = h
-    f.rebuild()
-    if f.stick { let _ = f.list.scroll_to(std.i64.MAX) }
+    f.list = make(f.heights, h)
+    let _ = f.list.scroll_to(if f.stick { std.i64.MAX } else { ui.engine.units(end - h) })
 }
 
 /// One wheel event. A notch glides; a touchpad follows the fingers.
 pub fn Feed.wheel(mut f: Feed, dy: f32, precise: bool) {
-    if precise {
+    f.aim = .None
+    if precise || f.reduced {
         f.gliding = false
-        let _ = f.list.scroll_by(dy)
+        let _ = f.list.scroll_by(if precise { dy } else { dy * 2.0 })
     } else {
         f.glide_to((if f.gliding { f.goal } else { f.top() }) + dy * 2.0)
     }
@@ -88,20 +148,40 @@ pub fn Feed.wheel(mut f: Feed, dy: f32, precise: bool) {
 
 pub fn Feed.glide_to(mut f: Feed, y: f32) {
     f.goal = std.num.clamp(y, 0.0, f.max_top())
+    if !f.gliding { f.last_ns = 0 }
     f.gliding = true
-    f.last_ns = 0
 }
 
-/// Top of `row` a third of the way down the view.
-pub fn Feed.show_row(mut f: Feed, row: u64) {
-    let y: f32 = 0.0
-    for i in 0..row { y += f.heights[i] }
+/// Back to the newest row, with a glide.
+pub fn Feed.glide_end(mut f: Feed) {
+    f.aim = .None
+    if f.reduced { f.to_end(); return }
+    let far = f.max_top() - f.top()
+    if far > f.view * 1.5 { let _ = f.list.scroll_to(ui.engine.units(f.max_top() - f.view * 0.6)) }
+    f.stick = true
+    f.glide_to(f.max_top())
+}
+
+/// Brings `row` to a third of the view. From far it starts 0.6 of a view away, so a jump is short.
+pub fn Feed.show_row(mut f: Feed, row: u64, glide: bool = true) {
+    if row >= f.heights.len() { return }
     f.stick = false
-    let to = y - f.view / 3.0
+    f.aim = .Some(row)
+    f.aim_at = std.num.max(std.num.min(f.view / 3.0, f.view - f.heights[row] - 24.0), 8.0)
+    let to = std.num.clamp(f.sum(row) - f.aim_at, 0.0, f.max_top())
     let far = to - f.top()
-    if far > f.view * 2.0 { let _ = f.list.scroll_to(ui.engine.units(to - f.view)) }
-    if far < 0.0 - f.view * 2.0 { let _ = f.list.scroll_to(ui.engine.units(to + f.view)) }
+    if !glide || f.reduced { let _ = f.list.scroll_to(ui.engine.units(to)); f.goal = to; f.gliding = true; f.last_ns = 0; return }
+    if far > f.view * 1.5 { let _ = f.list.scroll_to(ui.engine.units(to - f.view * 0.6)) }
+    if far < 0.0 - f.view * 1.5 { let _ = f.list.scroll_to(ui.engine.units(to + f.view * 0.6)) }
     f.glide_to(to)
+}
+
+/// Drag of a scrollbar: `p` from 0 to 1.
+pub fn Feed.scroll_part(mut f: Feed, p: f32) {
+    f.aim = .None
+    f.gliding = false
+    let _ = f.list.scroll_to(ui.engine.units(f.max_top() * p))
+    f.stick = p > 0.999
 }
 
 /// One frame of the glide; declare `sh.every("glide", 4 ms, msg)` while `gliding`.
@@ -110,38 +190,64 @@ pub fn Feed.step(mut f: Feed, now_ns: u64) {
     let dt = if f.last_ns == 0 { 0.008 } else { std.num.min((now_ns - f.last_ns).to_f32() / 1000000000.0, 0.05) }
     f.last_ns = now_ns
     if f.stick { f.goal = f.max_top() }
-    let at = f.top()
-    let left = f.goal - at
-    let next = f.goal - left * std.f32.exp((0.0 - dt) / 0.06)
-    if std.f32.abs(left) < 0.6 { let _ = f.list.scroll_to(ui.engine.units(f.goal)); f.gliding = false; return }
-    let _ = f.list.scroll_to(ui.engine.units(next))
+    if f.aim is .Some(row) { f.goal = std.num.clamp(f.sum(row) - f.aim_at, 0.0, f.max_top()) }
+    let left = f.goal - f.top()
+    if std.f32.abs(left) < 0.6 {
+        let _ = f.list.scroll_to(ui.engine.units(f.goal))
+        f.gliding = false
+        f.aim = .None
+        f.stick = f.goal >= f.max_top() - 2.0
+        return
+    }
+    let _ = f.list.scroll_to(ui.engine.units(f.goal - left * std.f32.exp((0.0 - dt) / 0.06)))
 }
 
-/// Takes the real heights from the last layout. Call after `Runner.next`; true asks for one more frame.
+/// Takes the real heights and the height of the view from the last layout. Call after
+/// `Runner.next`; true asks for one more frame.
 pub fn Feed.sync<W: std.Copy + std.Eq, Msg>(mut f: Feed, mut r: ui.app.Runner<W, Msg>, win: W) -> bool {
     let changed = false
+    let view = f.view
     if r.find_slot(win) is .Some(ix) {
         if r.take_slot(ix) is .Some(lw) {
-            let d: view ui.engine.Decl = lw.session.scene.slab.v.decl
-            for i in 0..d.kind.len() {
-                if d.kind[i] is .List { at } {
-                    let la = d.lists[at.to_u64()]
-                    if la.count == f.list.len() && f.list.measured(d, lw.session.scene.slab.laid, i.to_u32()) {
-                        changed = true
-                        let row = la.first
-                        let j = i + 1
-                        while j < d.end[i].to_u64() && row < f.heights.len() {
-                            f.heights[row] = lw.session.scene.slab.laid.target[j].h
-                            row += 1
-                            j = d.end[j].to_u64()
+            {
+                let d: view ui.engine.Decl = lw.session.scene.slab.v.decl
+                let node = find(d, "\u{1}L${f.key}\u{1}${f.gen}")
+                if node is .Some(n) {
+                    let i = n.to_u64()
+                    if d.kind[i] is .List { at } {
+                        let la = d.lists[at.to_u64()]
+                        view = lw.session.scene.slab.laid.target[i].h
+                        if la.count == f.list.len() && f.list.measured(d, lw.session.scene.slab.laid, n) {
+                            changed = true
+                            let row = la.first
+                            let j = i + 1
+                            while j < d.end[i].to_u64() && row < f.heights.len() {
+                                let h = lw.session.scene.slab.laid.target[j].h
+                                f.total += h - f.heights[row]
+                                f.heights[row] = h
+                                row += 1
+                                j = d.end[j].to_u64()
+                            }
                         }
                     }
-                    break
                 }
             }
             r.restore_slot(ix, move lw)
         }
     }
+    if view != f.view { f.resize_view(view); changed = true }
     if changed && f.stick && !f.gliding { let _ = f.list.scroll_to(std.i64.MAX) }
     changed
+}
+
+fn find(d: view ui.engine.Decl, want: str) -> Option<u32> {
+    for m in d.marks {
+        if m.value_len.to_u64() != want.len() { continue }
+        let from = m.value_at.to_u64()
+        let b = d.bytes.view_of()[from..from + want.len()]
+        let same = true
+        for i in 0..want.len() { if b[i] != want.byte(i) { same = false; break } }
+        if same { return .Some(m.node) }
+    }
+    .None
 }
