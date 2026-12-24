@@ -1,0 +1,210 @@
+/// Every setting as data: where it is, what it says, which words find it and which control it has.
+namespace bloody.prefs
+
+/// Name of the file in `helpers/sounds`, and how it is called. Empty is silent; "system" is the sound of the desktop.
+pub struct Tune { pub id: str, en: str, pt: str }
+pub const SOUNDS: [Tune; 12] = [
+    Tune { id: "", en: "None", pt: "Nenhum" }, Tune { id: "chime", en: "Glass chime", pt: "Sino de vidro" }, Tune { id: "pluck", en: "Synth pluck", pt: "Sintetizador" }, Tune { id: "kalimba", en: "Kalimba tap", pt: "Kalimba" }
+    Tune { id: "ping", en: "Crystal ping", pt: "Ping de cristal" }, Tune { id: "mention", en: "Mention", pt: "Menção" }, Tune { id: "droplet", en: "Droplet", pt: "Gota" }, Tune { id: "vibraphone", en: "Vibraphone", pt: "Vibrafone" }
+    Tune { id: "woodblocks", en: "Wood blocks", pt: "Blocos de madeira" }, Tune { id: "retroblip", en: "Retro blip", pt: "Blip retrô" }, Tune { id: "paper", en: "Paper chime", pt: "Sino de papel" }, Tune { id: "system", en: "Sound of the desktop", pt: "Som do sistema" }
+]
+fn tune(id: str, l: bloody.base.Lang) -> str { for x in SOUNDS { if x.id == id { return l.t(x.en, x.pt) } }; id.clone() }
+
+@derive(Copy, Eq) pub enum Page { General, Look, Alerts, Messages, Accounts, Files, WhatsApp, Slack, One(model.AccountId) }
+@derive(Copy, Eq) pub enum Flip { Reduced, ThemeFont, Bar, Tint, Notify, Preview, Reactions, Enter, Toolbar, Updates, Receipts, Photos, Doodle, LinkImages }
+@derive(Copy, Eq) pub enum Sel { Lang, Clock, Spacing, Emoji, Faces }
+@derive(Copy, Eq) pub enum Go { Keys, About, Config, Cache, Add, Manage, Update, Me(model.AccountId), Edit(model.AccountId), Rename(model.AccountId), Status(model.AccountId), Out(model.AccountId), Again(model.AccountId), Web(model.AccountId) }
+
+enum Ctl {
+    Switch(Flip), Select(Sel, str), Zoom, Sound(kit.Net)
+    Button { go: Go, label: str, icon: Option<kit.Icon>, danger: bool }
+    Pause(model.AccountId), Account(model.AccountId), Update, Plain
+}
+/// `words`: more words that find it, in both languages.
+struct Item { label: str, hint: str = "", words: str = "", ctl: Ctl, off: bool = false }
+struct Batch { title: str = "", items: Vec<Item> }
+
+fn pages(st: store.Store) -> Vec<Page> {
+    let out: Vec<Page> = [.General, .Look, .Alerts, .Messages, .Accounts, .Files]
+    let all = bloody.rail.accounts(st)
+    for n in [kit.Net.WhatsApp, .Slack] { if all.any({ a => bloody.base.net(st, a) == n }) { out.push(if n == .Slack { .Slack } else { .WhatsApp }) } }
+    for a in all { out.push(.One(a)) }
+    out
+}
+fn page_name(p: Page, st: store.Store, l: bloody.base.Lang) -> str {
+    match p {
+        .General => l.t("General", "Geral"), .Look => l.t("Appearance", "Aparência"), .Alerts => l.t("Notifications", "Notificações"), .Messages => l.t("Writing", "Escrita"), .Accounts => l.t("Accounts", "Contas")
+        .Files => l.t("This computer", "Este computador"), .WhatsApp => "WhatsApp", .Slack => "Slack", .One(a) => st.account(a).info.name.clone()
+    }
+}
+fn page_icon(p: Page) -> kit.Icon { match p { .General => .GearSix, .Look => .PaintBrush, .Alerts => .Bell, .Messages => .PencilSimple, .Accounts => .Users, .Files => .FolderOpen, .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo, .One(_) => .User } }
+/// Where the settings of a page count.
+fn reach(p: Page, st: store.Store, l: bloody.base.Lang) -> str {
+    match p {
+        .WhatsApp => l.t("Counts for all WhatsApp accounts", "Vale para todas as contas de WhatsApp")
+        .Slack => l.t("Counts for all Slack workspaces", "Vale para todos os workspaces do Slack")
+        .One(a) => l.t("Counts only for this ${bloody.base.net_name(bloody.base.net(st, a))} account", "Vale só para esta conta de ${bloody.base.net_name(bloody.base.net(st, a))}")
+        _ => l.t("Counts for the whole app", "Vale para todo o app")
+    }
+}
+
+fn flag(s: bloody.config.Settings, f: Flip) -> bool {
+    match f {
+        .Reduced => s.reduced, .ThemeFont => s.theme_font, .Bar => s.unread_bar, .Tint => s.unread_tint, .Notify => s.notify, .Preview => s.notify_preview, .Reactions => s.notify_reactions
+        .Enter => s.enter_sends, .Toolbar => s.format_bar, .Updates => s.update_check, .Receipts => s.read_receipts, .Photos => s.auto_photos, .Doodle => s.doodle, .LinkImages => s.link_images
+    }
+}
+fn flip(mut s: bloody.config.Settings, f: Flip) {
+    let on = !flag(s, f)
+    match f {
+        .Reduced => s.reduced = on, .ThemeFont => s.theme_font = on, .Bar => s.unread_bar = on, .Tint => s.unread_tint = on, .Notify => s.notify = on, .Preview => s.notify_preview = on, .Reactions => s.notify_reactions = on
+        .Enter => s.enter_sends = on, .Toolbar => s.format_bar = on, .Updates => s.update_check = on, .Receipts => s.read_receipts = on, .Photos => s.auto_photos = on, .Doodle => s.doodle = on, .LinkImages => s.link_images = on
+    }
+}
+
+fn level(st: store.Store, a: model.AccountId, l: bloody.base.Lang) -> str {
+    match st.account(a).prefs.notify {
+        .Inherit | .All => l.t("All new messages", "Todas as novas mensagens")
+        .Mentions => l.t("Direct messages, mentions and keywords", "Mensagens diretas, menções e palavras-chave")
+        .Vips => l.t("Only VIPs", "Só VIPs"), .Nothing => l.t("Nothing", "Nada")
+    }
+}
+fn paused(st: store.Store, a: model.AccountId, c: bloody.base.Ctx) -> str {
+    let p = st.account(a).pause
+    if !p.is_on(st.now) { c.l.t("Not paused", "Sem pausa") } else if p.until > 0 { c.l.t("Paused ${c.now.until(p.until / model.SECOND)}", "Pausada ${c.now.until(p.until / model.SECOND)}") } else { c.l.t("Paused", "Pausada") }
+}
+
+fn push_button(label: str, hint: str, words: str, go: Go, act: str, icon: Option<kit.Icon>, danger: bool = false) -> Item { Item { label: label.clone(), hint: hint.clone(), words: words.clone(), ctl: .Button { go, label: act.clone(), icon, danger } } }
+
+fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx) -> Vec<Batch> {
+    let l = c.l
+    match p {
+        .General => [
+            Batch { title: l.t("Language and time", "Idioma e hora"), items: [
+                Item { label: l.t("Language", "Idioma"), words: "language idioma português english inglês", ctl: .Select(.Lang, match set.lang { "pt" => "Português (Brasil)", "en" => "English", _ => l.t("Same as the system", "Igual ao sistema") }) }
+                Item { label: l.t("Clock", "Relógio"), words: "clock time hour relógio hora 24 12", ctl: .Select(.Clock, if set.clock24 { l.t("24 hours, ${sample(c, true)}", "24 horas, ${sample(c, true)}") } else { l.t("12 hours, ${sample(c, false)}", "12 horas, ${sample(c, false)}") }) }
+            ] }
+            Batch { title: l.t("Help", "Ajuda"), items: [
+                push_button(l.t("Keyboard shortcuts", "Atalhos do teclado"), l.t("All keys, with search. Ctrl+/ opens it from any place.", "Todas as teclas, com busca. Ctrl+/ abre de qualquer lugar."), "shortcuts keys hotkeys atalhos teclas", .Keys, l.t("See", "Ver"), .Some(.Keyboard))
+                push_button(l.t("About Bloody Chat", "Sobre o Bloody Chat"), l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), "about version sobre versão", .About, l.t("Open", "Abrir"), .Some(.Info))
+            ] }
+        ]
+        .Look => [
+            Batch { title: l.t("Text", "Texto"), items: [
+                Item { label: "Zoom", hint: l.t("Also Ctrl+Plus, Ctrl+Minus and Ctrl+0", "Também Ctrl+Mais, Ctrl+Menos e Ctrl+0"), words: "zoom size tamanho letra escala scale", ctl: .Zoom }
+                Item { label: l.t("Use the font of the theme", "Usar a fonte do tema"), hint: l.t("Off, the app uses the sans-serif font of the system.", "Desligado, o app usa a fonte sem serifa do sistema."), words: "font fonte letra monospace theme tema", ctl: .Switch(.ThemeFont) }
+                Item { label: l.t("Space between messages", "Espaço entre mensagens"), words: "spacing compact comfortable espaçamento compacto confortável", ctl: .Select(.Spacing, if set.spacing == "compact" { l.t("Compact", "Compacto") } else { l.t("Comfortable", "Confortável") }) }
+            ] }
+            Batch { title: l.t("Unread conversations", "Conversas não lidas"), items: [
+                Item { label: l.t("Bar at the edge", "Barra na borda"), hint: l.t("A short bar at the left of each unread conversation.", "Uma barrinha à esquerda de cada conversa não lida."), words: "unread bar sidebar não lidas barra lateral", ctl: .Switch(.Bar) }
+                Item { label: l.t("Tinted background", "Fundo colorido"), hint: l.t("A soft color behind each unread conversation.", "Uma cor suave atrás de cada conversa não lida."), words: "unread tint background não lidas fundo cor", ctl: .Switch(.Tint) }
+            ] }
+            Batch { title: l.t("Motion", "Movimento"), items: [Item { label: l.t("Reduce motion", "Reduzir movimento"), hint: l.t("Fades take the place of slides.", "Transições suaves no lugar dos deslocamentos."), words: "motion animation accessibility movimento animação acessibilidade", ctl: .Switch(.Reduced) }] }
+        ]
+        .Alerts => {
+            let out: Vec<Batch> = [Batch { items: [
+                Item { label: l.t("Show notifications", "Mostrar notificações"), hint: l.t("The same switch as the one of the bar.", "A mesma chave que a da barra."), words: "notifications desktop notificações avisos alertas", ctl: .Switch(.Notify) }
+                Item { label: l.t("Show the message", "Mostrar a mensagem"), hint: l.t("Off, a notification says only who wrote and where.", "Desligado, a notificação diz só quem escreveu e onde."), words: "preview privacy prévia privacidade texto", ctl: .Switch(.Preview), off: !set.notify }
+                Item { label: l.t("Reactions to my messages", "Reações às minhas mensagens"), words: "reactions reações emoji", ctl: .Switch(.Reactions), off: !set.notify }
+            ] }]
+            let sounds: Vec<Item> = []
+            for p in pages(st) { if p == .WhatsApp || p == .Slack { sounds.push(sound_item(p, set, l)) } }
+            if !sounds.is_empty() { out.push(Batch { title: l.t("Sound", "Som"), items: move sounds }) }
+            let all = bloody.rail.accounts(st)
+            if !all.is_empty() { out.push(Batch { title: l.t("Pause by account", "Pausa por conta"), items: [Item { label: st.account(a).info.name.clone(), hint: paused(st, a, c), words: "pause snooze pausar silenciar", ctl: .Pause(a) } for a in all] }) }
+            let web = [a for a in all if st.caps(a).notify_levels]
+            if !web.is_empty() { out.push(Batch { title: l.t("Notify me about", "Avisar sobre"), items: [notify_item(a, st, l, st.account(a).info.name) for a in web] }) }
+            out
+        }
+        .Messages => [Batch { items: [
+            Item { label: l.t("Enter sends the message", "Enter envia a mensagem"), hint: if set.enter_sends { l.t("Shift+Enter makes a new line.", "Shift+Enter faz uma linha nova.") } else { l.t("Enter makes a new line, and Ctrl+Enter sends.", "Enter faz uma linha nova, e Ctrl+Enter envia.") }, words: "enter send enviar teclado", ctl: .Switch(.Enter) }
+            Item { label: l.t("Show the formatting buttons", "Mostrar os botões de formatação"), hint: l.t("Bold, lists, code. The keys work without them.", "Negrito, listas, código. As teclas funcionam sem eles."), words: "toolbar format formatting barra ferramentas formatação negrito", ctl: .Switch(.Toolbar) }
+        ] }]
+        .Accounts => {
+            let items = [Item { label: st.account(a).info.name.clone(), hint: st.account(a).info.detail.clone(), words: "account workspace conta", ctl: .Account(a) } for a in bloody.rail.accounts(st)]
+            [Batch { items: move items }, Batch { items: [
+                push_button(l.t("Add account", "Adicionar conta"), l.t("One more WhatsApp or Slack, or one that was put away.", "Mais um WhatsApp ou Slack, ou uma que foi guardada."), "add new workspace adicionar nova", .Add, l.t("Add", "Adicionar"), .Some(.Plus))
+                push_button(l.t("Names and order", "Nomes e ordem"), l.t("Rename the accounts here and move them in the rail.", "Renomeie as contas aqui e mude a ordem no trilho."), "order rename manage ordem renomear gerenciar", .Manage, l.t("Manage", "Gerenciar"), .None)
+            ] }]
+        }
+        .Files => [
+            Batch { title: l.t("Updates", "Atualização"), items: [
+                Item { label: l.t("Look for new versions", "Procurar versões novas"), hint: l.t("A little after the app starts, and every six hours. Off, only when you ask.", "Um pouco depois de abrir, e a cada seis horas. Desligado, só quando você pede."), words: "update updates version atualizar atualização versão", ctl: .Switch(.Updates) }
+                Item { label: l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), hint: update_words(c), words: "check now version verificar agora versão", ctl: .Update }
+            ] }
+            Batch { title: l.t("On this computer", "Neste computador"), items: [
+                push_button(l.t("Settings and sessions", "Configurações e sessões"), if c.config.is_empty() { l.t("The demo keeps nothing", "A demonstração não guarda nada") } else { c.config.clone() }, "folder config settings.json pasta", .Config, l.t("Open", "Abrir"), .Some(.FolderOpen))
+                push_button(l.t("Photos and files", "Fotos e arquivos"), if c.cache.is_empty() { l.t("The demo keeps nothing", "A demonstração não guarda nada") } else { c.cache.clone() }, "folder cache media pasta mídia", .Cache, l.t("Open", "Abrir"), .Some(.FolderOpen))
+            ] }
+        ]
+        .WhatsApp => [Batch { items: [
+            Item { label: l.t("Read receipts", "Confirmação de leitura"), hint: l.t("Off, people do not get the blue ticks for what you read here.", "Desligado, as pessoas não recebem os tiques azuis do que você lê aqui."), words: "read receipts blue ticks leitura tiques azuis privacidade", ctl: .Switch(.Receipts) }
+            Item { label: l.t("Download photos by itself", "Baixar fotos sozinho"), hint: l.t("Off, a photo comes when you click it.", "Desligado, a foto vem quando você clica."), words: "download photos automatic baixar fotos automático dados", ctl: .Switch(.Photos) }
+            Item { label: l.t("Drawings behind the chat", "Desenhos no fundo da conversa"), words: "doodle wallpaper background papel de parede fundo", ctl: .Switch(.Doodle) }
+            sound_item(p, set, l)
+        ] }]
+        .Slack => [Batch { items: [
+            Item { label: l.t("Emoji", "Emoji"), hint: "😀 😂 😍 👍 🎉 🚀 👀 🔥", words: "emoji style estilo", ctl: .Select(.Emoji, if set.slack_emoji { l.t("Of Slack", "Do Slack") } else { l.t("Of the system", "Do sistema") }) }
+            Item { label: l.t("Photos in the list of people", "Fotos na lista de pessoas"), hint: l.t("Off, direct messages show only presence.", "Desligado, as mensagens diretas mostram só a presença."), words: "photos avatars sidebar fotos presença barra lateral", ctl: .Select(.Faces, faces(set.list_photos, l)) }
+            Item { label: l.t("Pictures of links", "Imagens dos links"), hint: l.t("Off, the sites of the links are not opened. Pictures of Slack always show.", "Desligado, os sites dos links não são abertos. Imagens do Slack sempre aparecem."), words: "link preview images prévia imagens privacidade", ctl: .Switch(.LinkImages) }
+            sound_item(p, set, l)
+        ] }]
+        .One(a) => {
+            let caps = st.caps(a)
+            let live = st.account(a).conn.is_live()
+            let first: Vec<Item> = [Item { label: st.account(a).info.name.clone(), words: "profile perfil", ctl: .Account(a) }]
+            if caps.status { let s = if st.find_person(model.PersonKey.new(a, st.account(a).info.me)) is .Some(p) { let x = st.people[p].person.status; if x.is_set(st.now) { "${if x.emoji is .Some(e) { "${e.glyph} " } else { "" }}${x.text}" } else { "" } } else { "" }; first.push(push_button("Status", if s.is_empty() { l.t("No status", "Sem status") } else { s }, "status emoji away", .Status(a), l.t("Change", "Mudar"), .Some(.Smiley))) }
+            if caps.edit_name || caps.edit_about { first.push(push_button(l.t("Profile", "Perfil"), l.t("Photo, name and what people read about you", "Foto, nome e o que as pessoas leem sobre você"), "photo name about foto nome recado cargo", .Edit(a), l.t("Edit", "Editar"), .Some(.PencilSimple))) }
+            first.push(push_button(l.t("Name in this app", "Nome neste app"), l.t("Only you see it.", "Só você vê."), "rename alias renomear apelido", .Rename(a), l.t("Rename", "Renomear"), .None))
+            let alerts: Vec<Item> = [Item { label: l.t("Pause notifications", "Pausar notificações"), hint: paused(st, a, c), words: "pause snooze pausar silenciar", ctl: .Pause(a) }]
+            if caps.notify_levels { alerts.push(notify_item(a, st, l, l.t("Notify me about", "Avisar sobre"))) }
+            let state = if live { l.t("Connected", "Conectada") } else { bloody.dialogs.account_state(a, st, c) }
+            let link: Vec<Item> = [
+                if live { Item { label: if caps.number_lookup { l.t("Linked device", "Aparelho conectado") } else { l.t("Connection", "Conexão") }, hint: state, words: "linked device connection conexão aparelho", ctl: .Plain } }
+                else { push_button(if caps.number_lookup { l.t("Linked device", "Aparelho conectado") } else { l.t("Connection", "Conexão") }, state, "linked device connection conexão aparelho", .Again(a), if st.account(a).conn.needs_user() { l.t("Sign in", "Entrar") } else { l.t("Try again", "Tentar de novo") }, .Some(.ArrowsClockwise)) }
+                push_button(l.t("Sign out", "Sair"), l.t("You choose if the files of this computer go too.", "Você escolhe se os arquivos deste computador vão junto."), "sign out log out sair desconectar remover", .Out(a), l.t("Sign out", "Sair"), .Some(.SignOut), true)
+            ]
+            [Batch { items: move first }, Batch { title: l.t("Notifications", "Notificações"), items: move alerts }, Batch { title: l.t("Session", "Sessão"), items: move link }]
+        }
+    }
+}
+fn faces(k: str, l: bloody.base.Lang) -> str { match k { "on" => l.t("Show", "Mostrar"), "off" => l.t("Hide", "Esconder"), _ => l.t("As in Slack", "Como no Slack") } }
+fn sound_item(p: Page, set: bloody.config.Settings, l: bloody.base.Lang) -> Item {
+    let net: kit.Net = if p == .Slack { .Slack } else { .WhatsApp }
+    Item { label: l.t("Sound of ${bloody.base.net_name(net)}", "Som do ${bloody.base.net_name(net)}"), words: "sound notification som notificação toque", ctl: .Sound(net), off: !set.notify }
+}
+fn notify_item(a: model.AccountId, st: store.Store, l: bloody.base.Lang, name: str) -> Item { push_button(name, level(st, a, l), "level mentions keywords nível menções palavras slack.com preferences preferências", .Web(a), l.t("Change on slack.com", "Mudar no slack.com"), .Some(.ArrowSquareOut)) }
+fn sample(c: bloody.base.Ctx, clock24: bool) -> str {
+    let now = c.now.clone()
+    now.clock24 = clock24
+    now.clock(c.now.s)
+}
+fn update_words(c: bloody.base.Ctx) -> str {
+    let l = c.l
+    match c.update {
+        .Idle => "", .Checking => l.t("Checking…", "Procurando…"), .Latest => l.t("This is the newest one.", "É a mais nova."), .Ready(n) => l.t("Version $n is ready to install.", "A versão $n pode ser instalada.")
+        .Running => l.t("Installing…", "Instalando…"), .Restart(n) => l.t("Version $n is installed. Restart the app to use it.", "A versão $n foi instalada. Reinicie o app para usar."), .Manual(n) => l.t("Version $n is out. Update it with Omarchy.", "Saiu a versão $n. Atualize pelo Omarchy.")
+        .Failed => l.t("The search did not answer. Try again later.", "A busca não respondeu. Tente mais tarde.")
+    }
+}
+
+/// Shown again in the page of its network or account, so a search gives only that one.
+fn twice(p: Page, x: Ctl) -> bool { (p == .Alerts && x is .Sound(_) | .Pause(_) | .Button { .. }) || (p == .Accounts && x is .Account(_)) }
+
+fn found(q: str, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx) -> Vec<(Page, Vec<Batch>)> {
+    let ws = [w.clone() for w in store.fold(q).split(" ") if !w.is_empty()]
+    let out: Vec<(Page, Vec<Batch>)> = []
+    for p in pages(st) {
+        let head = store.fold(page_name(p, st, c.l))
+        let gs: Vec<Batch> = []
+        for g in groups(p, set, st, c) {
+            let hits: Vec<Item> = []
+            let title = store.fold(g.title)
+            let Batch { items, .. } = move g
+            for x in move items { if twice(p, x.ctl) { continue }; let all = "$head $title ${store.fold("${x.label} ${x.hint} ${x.words}")}"; if ws.all({ w => all.contains(w) }) { hits.push(move x) } }
+            if !hits.is_empty() { gs.push(Batch { items: move hits }) }
+        }
+        if !gs.is_empty() { out.push((p, move gs)) }
+    }
+    out
+}

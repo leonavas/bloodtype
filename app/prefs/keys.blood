@@ -161,7 +161,7 @@ fn line(keys: str, en: str, pt: str) -> Line { Line { keys: keys.split(" "), en:
 pub fn guide() -> Vec<Group> {
     [
         Group { en: "Navigation", pt: "Navegação", lines: [
-            line("Ctrl+K Ctrl+T Ctrl+G Ctrl+Alt+/", "Search, or jump to a conversation", "Buscar, ou ir para uma conversa")
+            line("Ctrl+K Ctrl+T Ctrl+G Ctrl+Alt+/", "Search or open", "Buscar ou abrir")
             line("Ctrl+F Ctrl+Alt+Shift+F", "Search in this conversation", "Buscar nesta conversa")
             line("Alt+↑ Ctrl+Alt+Shift+[", "Previous conversation", "Conversa anterior")
             line("Alt+↓ Ctrl+Alt+Shift+]", "Next conversation", "Próxima conversa")

@@ -1,48 +1,285 @@
-/// Preferences of the app itself. Those of the networks and accounts join as sections.
+/// One settings screen for the app, each network and each account. The left side says where a setting counts.
 namespace bloody.prefs
 
-@derive(Copy, Eq) pub enum Act { Lang(u64) }
-pub enum Msg { Close, Clock, Reduced, Zoom(f32), LangMenu(ui.Rect), Menu(kit.MenuMsg) }
-pub struct State { shown: bool = false, section: str = "", menu: kit.Menu<Act> = kit.Menu.new<Act>() }
+enum Act { Lang(str), Clock(bool), Spacing(str), Emoji(bool), Faces(str) }
+pub enum Msg {
+    Close, Find(ui.FieldChange), Clear, Turn(Page), Step(i64), Flip(Flip), Open(Sel, ui.Rect), Menu(kit.MenuMsg), Zoom(f32), Zoomed(f32)
+    Sounds(kit.Net), Tune(kit.Net, u64), Play(u64), Pause(model.AccountId, ui.Rect), PauseMenu(kit.MenuMsg), Go(Go)
+}
+pub struct State {
+    shown: bool = false
+    page: Page = .General
+    n: u64 = 0
+    f: ui.TextField = ui.TextField {}
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    pause: kit.Menu<bloody.dialogs.Act> = kit.Menu.new<bloody.dialogs.Act>()
+    who: Option<model.AccountId> = .None
+    /// The open list of sounds.
+    tunes: Option<kit.Net> = .None
+    /// The slider moves, but the window changes only when it rests.
+    zoom: Option<f32> = .None
+    at: u64 = 0
+}
 
 pub fn open(s: State) -> bool { s.shown }
-pub fn shut(mut s: State) { s.shown = false }
-/// `section`: empty, or the key of an account.
-pub fn show(mut s: State, section: str) { s.shown = true; s.section = section.clone() }
+pub fn shut(mut s: State) { s.shown = false; s.menu.close(); s.pause.close() }
+/// `section`: empty, "notify", or the key of an account.
+pub fn show(mut s: State, section: str, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    s = State { shown: true, n: s.n + 1 }
+    if section == "notify" { s.page = .Alerts }
+    for a in bloody.rail.accounts(st) { if st.account(a).info.key == section { s.page = .One(a) } }
+    out.push(.Focus("prefs-find"))
+}
 
-pub fn on(mut s: State, move m: Msg, now: bloody.config.Settings, _st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+pub fn on(mut s: State, move m: Msg, now: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, ns: u64, mut out: Vec<bloody.base.Ask>) {
     let set = now.clone()
     let l = c.l
     match move m {
-        .Close => s.shown = false
-        .Clock => set.clock24 = !set.clock24
-        .Reduced => set.reduced = !set.reduced
-        .Zoom(x) => set.zoom = x.to_u64()
-        .LangMenu(at) => s.menu.show(at, [kit.item<Act>(l.t("Same as the system", "Igual ao sistema"), .Lang(0)).check(set.lang.is_empty()), kit.item<Act>("English", .Lang(1)).check(set.lang == "en"), kit.item<Act>("Português (Brasil)", .Lang(2)).check(set.lang == "pt")], .Below, at.w)
-        .Menu(x) => if s.menu.on(x) is .Some(.Lang(i)) { set.lang = match i { 1 => "en", 2 => "pt", _ => "" } }
+        .Close => shut(mut s)
+        .Find(x) => { let _ = s.f.apply_change(x); s.tunes = .None }
+        .Clear => { s.f.set(""); out.push(.Focus("prefs-find")) }
+        .Turn(p) => { s.page = p; s.n += 1; s.f.set(""); s.tunes = .None }
+        .Step(by) => {
+            let all = pages(st)
+            let i = (all.find_index { x => x == s.page } ?? 0).to_i64() + by
+            let n = all.len().to_i64()
+            s.page = all[((i + n) % n).to_u64()]
+            s.n += 1
+            s.tunes = .None
+        }
+        .Flip(f) => flip(mut set, f)
+        .Zoom(x) => { s.zoom = .Some(x); s.at = ns + 320000000 }
+        .Zoomed(x) => { s.zoom = .None; s.at = 0; set.zoom = std.num.clamp(x, 70.0, 180.0).to_u64() }
+        .Open(k, at) => s.menu.show(at, choices(k, set, l), .Below, at.w)
+        .Menu(x) => if s.menu.on(x) is .Some(act) { match act {
+            .Lang(v) => set.lang = v.clone(), .Clock(v) => set.clock24 = v, .Spacing(v) => set.spacing = v.clone(), .Emoji(v) => set.slack_emoji = v, .Faces(v) => set.list_photos = v.clone()
+        } }
+        .Sounds(n) => s.tunes = if s.tunes == .Some(n) { .None } else { .Some(n) }
+        .Tune(n, i) => { let id = SOUNDS[i].id.clone(); if !id.is_empty() { out.push(.Sound(id.clone())) }; if n == .Slack { set.sound_slack = id } else { set.sound_wa = id } }
+        .Play(i) => out.push(.Sound(SOUNDS[i].id.clone()))
+        .Pause(a, at) => {
+            s.who = .Some(a)
+            if st.account(a).pause.is_on(st.now) { bloody.dialogs.pause(a, 0, st, c, mut out) } else { let items = bloody.dialogs.pause_items(a, st, c); items.truncate(items.len() - 2); s.pause.show(at, move items, .Below) }
+        }
+        .PauseMenu(x) => if s.pause.on(x) is .Some(act) { if s.who is .Some(a) { match act { .Until(t) => bloody.dialogs.pause(a, t, st, c, mut out), .Custom => out.push(.Dialog(.Pause(a))), _ => {} } } }
+        .Go(g) => s.go(g, st, c, mut out)
     }
     if set != now { out.push(.Settle(move set)) }
 }
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
 
-pub fn layer(s: State, set: bloody.config.Settings, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+fn State.go(mut s: State, g: Go, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match g {
+        .Keys => out.push(.Dialog(.Shortcuts))
+        .About => out.push(.Dialog(.About))
+        .Config => if !c.config.is_empty() { out.push(.Folder(c.config.clone())) }
+        .Cache => if !c.cache.is_empty() { out.push(.Folder(c.cache.clone())) }
+        .Update => out.push(match c.update { .Ready(_) | .Restart(_) => .DoUpdate, _ => .CheckUpdate })
+        .Add => out.push(.AddAccount)
+        .Manage => out.push(.Accounts(.None))
+        .Me(a) => { out.push(.Pane(.Me(a))); shut(mut s) }
+        .Edit(a) => out.push(.Dialog(.EditMe(a)))
+        .Status(a) => out.push(.Dialog(.Status(a)))
+        .Rename(a) => out.push(.Accounts(.Some(a)))
+        .Out(a) => out.push(.SignOut(a))
+        .Again(a) => out.push(if st.account(a).conn.needs_user() { .SignIn(a) } else { .Do { account: a, command: .Connect } })
+        .Web(a) => { let u = st.account(a).info.url.trim_matches("/").clone(); out.push(.Link("${if u.is_empty() { "https://app.slack.com" } else { u }}/account/notifications")) }
+    }
+}
+
+fn choices(k: Sel, set: bloody.config.Settings, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    match k {
+        .Lang => [kit.item<Act>(l.t("Same as the system", "Igual ao sistema"), .Lang("")).check(set.lang.is_empty()), kit.item<Act>("English", .Lang("en")).check(set.lang == "en"), kit.item<Act>("Português (Brasil)", .Lang("pt")).check(set.lang == "pt")]
+        .Clock => [kit.item<Act>(l.t("24 hours, 17:30", "24 horas, 17:30"), .Clock(true)).check(set.clock24), kit.item<Act>(l.t("12 hours, 5:30 PM", "12 horas, 5:30 PM"), .Clock(false)).check(!set.clock24)]
+        .Spacing => [kit.item<Act>(l.t("Comfortable", "Confortável"), .Spacing("comfortable")).check(set.spacing != "compact"), kit.item<Act>(l.t("Compact", "Compacto"), .Spacing("compact")).check(set.spacing == "compact")]
+        .Emoji => [kit.item<Act>(l.t("Of Slack", "Do Slack"), .Emoji(true)).check(set.slack_emoji), kit.item<Act>(l.t("Of the system", "Do sistema"), .Emoji(false)).check(!set.slack_emoji)]
+        .Faces => [kit.item<Act>(faces(x, l), .Faces(x.clone())).check(set.list_photos == x) for x in ["", "on", "off"]]
+    }
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, _st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if h is .Due { if s.zoom is .Some(x) { let set = c.set.clone(); set.zoom = x.to_u64(); out.push(.Settle(move set)) }; s.zoom = .None; s.at = 0 }
+}
+pub fn due(s: State) -> u64 { s.at }
+
+const WIDE: f32 = 920.0
+const TALL: f32 = 680.0
+const NAV: f32 = 236.0
+const CONTROL: f32 = 214.0
+
+pub fn layer(s: State, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
+    let l = c.l
     if s.shown {
-        kit.modal(mut v, t, "prefs", kit.Dialog { title: c.l.t("Settings", "Configurações"), w: 480.0, close: c.l.t("Close", "Fechar") }, .Close) { mut v =>
-            v.col("b", ui.Box { gap: 14.0 }) { mut v =>
-                kit.select(mut v, t, "lang", match set.lang { "pt" => "Português (Brasil)", "en" => "English", _ => c.l.t("Same as the system", "Igual ao sistema") }, kit.Field { label: c.l.t("Language", "Idioma"), icon: .Some(.Globe) }) { r => .LangMenu(r) }
-                v.row("z", ui.Box { h: .Fixed(28.0), align: .Center, gap: 12.0, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
-                    kit.text(mut v, t, "l", "Zoom", kit.Txt { w: .Fill })
-                    kit.slider(mut v, t, "s", "Zoom", set.zoom.to_f32(), kit.Range { min: 70.0, max: 180.0, step: 10.0, w: 200.0 }) { x => .Zoom(x) }
-                    kit.text(mut v, t, "n", "${set.zoom}%", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fixed(40.0), align: .Right })
-                }
-                v.col("sw", ui.Box { gap: 2.0 }) { mut v =>
-                    kit.switch(mut v, t, "c", kit.Choice { label: c.l.t("24-hour clock", "Relógio de 24 horas"), on: set.clock24 }, .Clock)
-                    kit.switch(mut v, t, "r", kit.Choice { label: c.l.t("Reduce motion", "Reduzir movimento"), hint: c.l.t("Fades instead of slides", "Troca deslocamento por fade"), on: set.reduced }, .Reduced)
+        kit.modal(mut v, t, "prefs", kit.Dialog { w: WIDE, h: TALL, plain: true }, .Close) { mut v =>
+            v.describe(0, l.t("Settings", "Configurações"))
+            let q = s.f.value.trim().clone()
+            if !q.is_empty() { v.key(.Escape, ui.Mods {}, .Clear) } else { v.key(.Up, ui.Mods {}, .Step(-1)); v.key(.Down, ui.Mods {}, .Step(1)) }
+            v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, .Clear)
+            let thin = v.width() < 720.0
+            v.row("in", ui.Box { h: .Fill }) { mut v =>
+                s.nav(thin, q, st, c, mut v)
+                kit.rule_v(mut v, t, "edge")
+                v.col("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.row("head", ui.Box { h: .Fixed(68.0), gap: kit.S2, align: .Center, pad: ui.Insets { left: if thin { 16.0 } else { 26.0 }, right: 16.0 } }) { mut v =>
+                        if thin { s.find(c, mut v) } else {
+                            v.col("w", ui.Box { w: .Fill }) { mut v =>
+                                kit.text(mut v, t, "t", if q.is_empty() { page_name(s.page, st, l) } else { l.t("Results", "Resultados") }, kit.Txt { size: .Title, weight: .Semi, w: .Fill })
+                                kit.text(mut v, t, "s", if q.is_empty() { reach(s.page, st, l) } else { l.t("In all settings", "Em todas as configurações") }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                            }
+                        }
+                        kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Close", "Fechar"), keys: "Esc" }, .Close)
+                    }
+                    let pad = ui.Insets { left: if thin { 6.0 } else { 16.0 }, right: if thin { 6.0 } else { 16.0 }, bottom: 24.0 }
+                    if q.is_empty() {
+                        v.scroll("p${s.n}", ui.Box { h: .Fill, gap: 18.0, pad }) { mut v => draw_groups(s, groups(s.page, set, st, c), 0, set, st, c, mut v) }
+                    } else {
+                        let all = found(q, set, st, c)
+                        if all.is_empty() { v.col("none", ui.Box { h: .Fill }) { mut v => kit.empty(mut v, t, "e", .MagnifyingGlass, l.t("Nothing for “$q”", "Nada com “$q”"), l.t("Try another word, such as sound or zoom.", "Tente outra palavra, como som ou zoom.")) { mut _v => } } }
+                        else { v.scroll("found", ui.Box { h: .Fill, gap: 18.0, pad }) { mut v =>
+                            for i in 0..all.len() {
+                                v.col_ix(i, ui.Box { gap: 4.0 }) { mut v =>
+                                    v.row("h", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_SMALL), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(10.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                                        kit.text(mut v, t, "t", page_name(all[i].0, st, l), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink) })
+                                        kit.icon(mut v, "c", .CaretRight, 11.0, t.accent_ink, .Bold)
+                                    }
+                                    v.on_click(.Turn(all[i].0))
+                                    v.col("g", ui.Box { gap: 4.0 }) { mut v => draw_groups(s, all[i].1, (i + 1) * 100, set, st, c, mut v) }
+                                }
+                            }
+                        } }
+                    }
                 }
             }
         }
     }
     kit.menu(mut v, t, s.menu) { m => .Menu(m) }
+    kit.menu(mut v, t, s.pause) { m => .PauseMenu(m) }
+}
+
+fn State.find(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    v.col("find", ui.Box { w: .Fill }) { mut v => kit.field(mut v, c.t, "f", s.f, kit.Field { placeholder: c.l.t("Search", "Buscar"), icon: .Some(.MagnifyingGlass), h: 34.0, tag: "prefs-find" }, .Some(.Clear), { move x => .Find(move x) }) }
+}
+
+fn State.nav(s: State, thin: bool, q: str, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.col("nav", ui.Box { w: .Fixed(if thin { 60.0 } else { NAV }), h: .Fill }) { mut v =>
+        if !thin { v.row("top", ui.Box { h: .Fixed(68.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v => s.find(c, mut v) } } else { v.spacer("top", .Fill, .Fixed(12.0)) }
+        v.scroll("list", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 12.0 } }) { mut v =>
+            let kind: u64 = 9
+            for p in pages(st) {
+                let k: u64 = match p { .WhatsApp | .Slack => 1, .One(_) => 2, _ => 0 }
+                if k != kind {
+                    if thin { if k > 0 { v.col("r$k", ui.Box { h: .Fixed(13.0), justify: .Center }) { mut v => kit.rule(mut v, t, "r") } } }
+                    else { v.row("h$k", ui.Box { h: .Fixed(if k == 0 { 24.0 } else { 38.0 }), align: .End, pad: ui.Insets { left: 10.0, bottom: 5.0 } }) { mut v => kit.text(mut v, t, "t", match k { 0 => l.t("Whole app", "Todo o app"), 1 => l.t("One network", "Uma rede"), _ => l.t("One account", "Uma conta") }, kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft) }) } }
+                    kind = k
+                }
+                let on = q.is_empty() && p == s.page
+                let name = page_name(p, st, l)
+                let key = match p { .One(a) => "a${a.n}", _ => "p-${page_name(p, st, .En)}" }
+                v.row(key, ui.Box { h: .Fixed(36.0), gap: 10.0, align: .Center, justify: if thin { .Center } else { .Start }, style: v.style(ui.Style { pad: ui.Insets.xy(if thin { 0.0 } else { 10.0 }, 0.0), ..kit.row_style(t, on) }) }) { mut v =>
+                    v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, name)
+                    if p is .One(a) { kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, a, st.account(a).info.pic, kit.Who { id: st.account(a).info.key.clone(), name: name.clone(), net: bloody.base.net(st, a) }, 22.0), kit.Portrait { size: 22.0, ground: .Some(t.raise) }) }
+                    else { v.row("i", ui.Box { w: .Fixed(22.0), justify: .Center }) { mut v => kit.icon(mut v, "i", page_icon(p), 18.0, if on { t.accent_ink } else { t.soft }) } }
+                    if !thin { kit.text(mut v, t, "n", name, kit.Txt { weight: if on { .Semi } else { .Regular }, w: .Fill }) }
+                }
+                v.on_click(.Turn(p))
+                if thin { kit.tip(mut v, name, .Right) }
+            }
+        }
+    }
+}
+
+fn draw_groups(s: State, all: Vec<Batch>, from: u64, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    for i in 0..all.len() {
+        v.col_ix(from + i, ui.Box { gap: 2.0 }) { mut v =>
+            if !all[i].title.is_empty() { v.row("t", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => kit.text(mut v, c.t, "t", all[i].title, kit.Txt { size: .Small, weight: .Semi, color: .Some(c.t.soft) }) } }
+            for k in 0..all[i].items.len() { v.col_ix(k, ui.Box {}) { mut v => s.item(all[i].items[k], set, st, c, mut v) } }
+        }
+    }
+}
+
+fn words(mut v: ui.View<Msg>, t: kit.Theme, x: Item) {
+    v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+        kit.text(mut v, t, "l", x.label, kit.Txt { w: .Fill })
+        if !x.hint.is_empty() { kit.para(mut v, t, "h", x.hint, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+    }
+}
+fn strip() -> ui.Box { ui.Box { gap: kit.S4, align: .Center, min_h: 48.0, pad: ui.Insets.xy(10.0, 7.0) } }
+
+fn State.item(s: State, x: Item, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    match x.ctl {
+        .Switch(f) => kit.switch(mut v, t, "c", kit.Choice { label: x.label.clone(), hint: x.hint.clone(), on: flag(set, f), disabled: x.off }, .Flip(f))
+        .Select(k, now) => v.row("c", strip()) { mut v =>
+            words(mut v, t, x)
+            v.col("s", ui.Box { w: .Fixed(CONTROL) }) { mut v => kit.select(mut v, t, "s", now, kit.Field { placeholder: x.label.clone(), h: 34.0 }) { r => .Open(k, r) } }
+        }
+        .Zoom => v.row("c", strip()) { mut v =>
+            words(mut v, t, x)
+            let z = s.zoom ?? set.zoom.to_f32()
+            v.row("z", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                kit.icon_button(mut v, t, "less", .Minus, kit.IconBtn { size: 28.0, icon: 15.0, disabled: z <= 70.0, tip: l.t("Smaller", "Menor"), keys: "Ctrl+-" }, .Zoomed(z - 10.0))
+                kit.slider(mut v, t, "s", "Zoom", z, kit.Range { min: 70.0, max: 180.0, step: 10.0, w: 150.0 }) { y => .Zoom(y) }
+                kit.icon_button(mut v, t, "more", .Plus, kit.IconBtn { size: 28.0, icon: 15.0, disabled: z >= 180.0, tip: l.t("Larger", "Maior"), keys: "Ctrl++" }, .Zoomed(z + 10.0))
+                kit.text(mut v, t, "n", "${z.to_u64()}%", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fixed(44.0), align: .Right })
+                kit.icon_button(mut v, t, "reset", .ArrowCounterClockwise, kit.IconBtn { size: 28.0, icon: 15.0, disabled: z == 100.0, tip: l.t("Back to 100%", "Voltar a 100%"), keys: "Ctrl+0" }, .Zoomed(100.0))
+            }
+        }
+        .Sound(net) => {
+            let id = if net == .Slack { set.sound_slack.clone() } else { set.sound_wa.clone() }
+            let open = s.tunes == .Some(net) && !x.off
+            v.col("c", ui.Box { style: v.style(ui.Style { opacity: if x.off { 0.45 } else { 1.0 } }) }) { mut v =>
+                v.row("top", strip()) { mut v =>
+                    words(mut v, t, x)
+                    kit.button(mut v, t, "b", tune(id, l), kit.Btn { small: true, icon: .Some(if id.is_empty() { .SpeakerSlash } else { .SpeakerHigh }), trail: .Some(if open { .CaretUp } else { .CaretDown }), disabled: x.off }, .Sounds(net))
+                }
+                if open { v.col("all", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } }) { mut v =>
+                    for i in 0..SOUNDS.len() {
+                        v.row_ix(i, ui.Box { h: .Fixed(36.0), align: .Center, gap: 4.0 }) { mut v =>
+                            v.col("r", ui.Box { w: .Fill }) { mut v => kit.radio(mut v, t, "r", kit.Choice { label: l.t(SOUNDS[i].en, SOUNDS[i].pt), on: SOUNDS[i].id == id }, .Tune(net, i)) }
+                            if i > 0 { kit.icon_button(mut v, t, "p", .Play, kit.IconBtn { size: 28.0, icon: 14.0, tip: l.t("Play", "Tocar"), side: .Left }, .Play(i)) }
+                        }
+                    }
+                } }
+            }
+        }
+        .Button { go, label, icon, danger } => v.row("c", strip()) { mut v => words(mut v, t, x); kit.button(mut v, t, "b", label, kit.Btn { small: true, kind: if danger { .Danger } else { .Plain }, icon }, .Go(go)) }
+        .Pause(a) => v.row("c", strip()) { mut v =>
+            let on = st.account(a).pause.is_on(st.now)
+            if on { kit.icon(mut v, "z", .BellZ, 18.0, t.yellow_ink) }
+            words(mut v, t, x)
+            v.row("b", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.08)), hover_bg: .Some(t.ink.with_alpha(0.14)), pressed_bg: .Some(t.ink.with_alpha(0.2)), radius: t.rad(kit.R), pad: ui.Insets.xy(10.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                kit.text(mut v, t, "l", if on { l.t("Resume", "Retomar") } else { l.t("Pause", "Pausar") }, kit.Txt { size: .Small, weight: .Medium })
+                if !on { kit.icon(mut v, "c", .CaretDown, 11.0, t.soft, .Bold) }
+            }
+            kit.anchor_input(mut v) { r => .Pause(a, r) }
+        }
+        .Account(a) => {
+            let i = bloody.rail.accounts(st).find_index({ y => y == a }) ?? 0
+            let me = st.person_name(a, st.account(a).info.me, "")
+            let front = st.front != store.NONE && st.chats[st.front].chat.key.account == a
+            let one = s.page == .One(a) && s.f.value.is_empty()
+            v.row("c", ui.Box { gap: 14.0, align: .Center, h: .Fixed(68.0), style: v.style(ui.Style { radius: t.rad(kit.R_CARD), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets.xy(10.0, 0.0), caret_ink: .Some(t.accent) }) }) { mut v =>
+                kit.portrait(mut v, t, "p", if one { bloody.base.person(st, c, a, st.account(a).info.me, "", 48.0) } else { bloody.base.with_pic(st, c, a, st.account(a).info.pic, kit.Who { id: st.account(a).info.key.clone(), name: x.label.clone(), net: bloody.base.net(st, a) }, 48.0) }, kit.Portrait { size: 48.0, seal: true, presence: if one { bloody.base.my_presence(st, a) } else { .None }, ground: .Some(t.raise) })
+                v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    v.row("n", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        kit.text(mut v, t, "n", if one && !me.is_empty() { me } else { x.label.clone() }, kit.Txt { size: .Lead, weight: .Semi })
+                        if front && !one { kit.label(mut v, t, "now", l.t("Open now", "Aberta agora"), .Accent) }
+                    }
+                    kit.text(mut v, t, "d", "${st.account(a).info.detail}${if me.is_empty() || one { "" } else { " · $me" }} · ${bloody.dialogs.account_state(a, st, c)}", kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                }
+                if one { kit.text(mut v, t, "k", l.t("See profile", "Ver perfil"), kit.Txt { size: .Small, color: .Some(t.soft) }) } else if i < 8 { kit.keys(mut v, t, "k", "Ctrl+${i + 2}", t.soft) }
+                kit.icon(mut v, "c", .CaretRight, 13.0, t.soft, .Bold)
+            }
+            v.on_click(if one { .Go(.Me(a)) } else { .Turn(.One(a)) })
+        }
+        .Update => v.row("c", strip()) { mut v =>
+            words(mut v, t, x)
+            let busy = c.update is .Checking | .Running
+            kit.button(mut v, t, "b", match c.update { .Ready(_) => l.t("Update", "Atualizar"), .Restart(_) => l.t("Restart", "Reiniciar"), _ => l.t("Check now", "Procurar agora") }, kit.Btn { small: true, kind: if c.update is .Ready(_) | .Restart(_) { .Primary } else { .Plain }, loading: busy }, .Go(.Update))
+        }
+        .Plain => v.row("c", strip()) { mut v => words(mut v, t, x) }
+    }
 }
