@@ -50,6 +50,7 @@ pub struct State {
     back: ui.Id = ui.Id.none()
     covered: bool = false
     copy: Option<str> = .None
+    downloads: str = ""
     raise: bool = false
     fonts: bool = false
     zoomed: bool = true
@@ -307,6 +308,11 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Toast { text, tone, undo } => s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None })
                 .Copy(x) => s.copy = .Some(x)
                 .Film(d) => { if d is .Play { .. } | .Await { .. } { s.net.silence(.None) }; s.c.films.run(d, s.ns) }
+                .Save { account, files } => for f in files { let to = bloody.os.free_path(s.downloads, f.name, bloody.files.taken(s.x.files)); bloody.files.save(mut s.x.files, account, f, to, s.ns, mut more) }
+                .OpenDoc { account, file } => bloody.files.open_doc(mut s.x.files, account, file, s.st, s.c, mut more)
+                .OpenPath(path) => if s.headless { s.toast.say(s.ns, "Open ${bloody.os.name_of(path)}") } else if !bloody.os.open_path(path) { s.toast.say(s.ns, s.c.l.t("This kind of file can run programs, so its folder opened instead.", "Esse tipo de arquivo pode executar programas, então a pasta dele foi aberta.")) }
+                .Reveal(path) => if s.headless { s.toast.say(s.ns, "Show ${bloody.os.name_of(path)}") } else { bloody.os.reveal(path) }
+                .Discard(path) => bloody.os.discard(s.downloads, path)
                 .Link(url) => if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
                 .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
                 .Focus(name) => { s.focus = move name; s.focus_over = true; s.focus_until = 0 }
@@ -533,7 +539,7 @@ pub fn main() -> u8 {
             let s = State {
                 c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless), demo: is_demo, set: set.clone(), w: set.window_w.to_f32(), h: set.window_h.to_f32() }
                 st: move st, net: move net, x: move x, cfg, picker: bloody.os.Picker.new(), waker, headless: script.headless
-                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig")), peer_fd: peer, reel_fd: film.Reel.news()
+                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig")), peer_fd: peer, reel_fd: film.Reel.news(), downloads: if is_demo { "${dirs.runtime}/Downloads" } else { bloody.os.downloads() }
             }
             s.minute()
             s.restyle()
@@ -564,6 +570,8 @@ pub fn main() -> u8 {
                     r.invalidate(.Main)
                 }
                 let asks: Vec<bloody.base.Ask> = []
+                if bloody.content.follow(mut s.x.blocks, s.st, s.c, mut asks) { r.invalidate(.Main) }
+                bloody.files.follow(mut s.x.files, s.st, s.c, s.ns, mut asks)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
                 if !s.probe.remotes.is_empty() { s.fetch(mut asks) }
