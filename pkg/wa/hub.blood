@@ -266,7 +266,9 @@ fn Hub.after_link(mut h: Hub, k: u64) needs { native.Sys, std.sys.Fs } {
         h.accts[k].link.restart = false
         h.dismiss(k)
         h.accts[k].link.died()
-        if h.accts[k].link.logged_out && !again {
+        let told = h.accts[k].link.conn is .Failed { code } && code != "process"
+        if told && !again { h.accts[k].start_at = 0; h.accts[k].busy = false }
+        else if h.accts[k].link.logged_out && !again {
             h.accts[k].start_at = 0
             h.accts[k].link.give_up()
         } else {
