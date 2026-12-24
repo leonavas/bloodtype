@@ -1,7 +1,7 @@
 /// A look at a place of the account from the rail, without going there.
 namespace bloody.rail
 
-@derive(Copy) pub enum PeekMsg { Scroll(kit.ScrollMsg), Unread, Pick(u64) }
+@derive(Copy) pub enum PeekMsg { Scroll(kit.ScrollMsg), Unread, Starred, Pick(u64) }
 
 struct Peek {
     /// Under the pointer, on the screen, and the one whose rows are loaded.
@@ -12,6 +12,9 @@ struct Peek {
     open_at: u64 = 0
     shut_at: u64 = 0
     unread: bool = false
+    starred: bool = false
+    /// Its height before a switch: a card that shrinks would leave the pointer outside.
+    hold: f32 = 0.0
     chats: Vec<u64> = []
     scroll: kit.Scroll = kit.Scroll {}
 }
@@ -23,11 +26,11 @@ fn Peek.near(mut p: Peek, x: bloody.base.Place, r: ui.Rect, here: bloody.base.Pl
     p.want = .Some(x)
     p.rect = r
     p.shut_at = 0
-    if p.at.is_some() { if p.at != p.want { p.at = p.want; p.scroll.to = 0.0 }; p.open_at = 0 } else { p.open_at = now + 200000000 }
+    if p.at.is_some() { if p.at != p.want { p.at = p.want; p.scroll.to = 0.0; p.hold = 0.0 }; p.open_at = 0 } else { p.open_at = now + 200000000 }
 }
 fn Peek.far(mut p: Peek, now: u64) { p.want = .None; p.open_at = 0; if p.at.is_some() { p.shut_at = now + 250000000 } }
 fn Peek.stay(mut p: Peek) { p.shut_at = 0 }
-fn Peek.shut(mut p: Peek) { p.want = .None; p.at = .None; p.of = .None; p.open_at = 0; p.shut_at = 0 }
+fn Peek.shut(mut p: Peek) { p.hold = 0.0; p.want = .None; p.at = .None; p.of = .None; p.open_at = 0; p.shut_at = 0 }
 fn Peek.due(p: Peek) -> u64 { if p.open_at > 0 { p.open_at } else { p.shut_at } }
 /// The place to load, when the card opens now.
 fn Peek.tick(mut p: Peek, now: u64) -> Option<bloody.base.Place> {
@@ -47,47 +50,62 @@ fn Peek.fill(mut p: Peek, x: bloody.base.Place, a: model.AccountId, st: store.St
     p.chats = move list
 }
 
-fn feed_of(p: bloody.base.Place, unread: bool) -> model.FeedKind {
-    match p { .Files => .Files { scope: .All, sort: .Newest }, .Later => .Later, _ => .Activity { tab: .All, unread } }
+fn feed_of(p: bloody.base.Place, x: Peek) -> model.FeedKind {
+    match p { .Files => if x.starred { .Starred } else { .Files { scope: .All, sort: .Viewed } }, .Later => .Later, _ => .Activity { tab: .All, unread: x.unread } }
 }
 
 fn State.load(mut s: State, p: bloody.base.Place, st: store.Store, mut out: Vec<bloody.base.Ask>) {
     let a = s.account ?? return
     s.peek.of = .Some(p)
     s.peek.fill(p, a, st)
-    if p != .Dms { out.push(.Do { account: a, command: .Feed { kind: feed_of(p, s.peek.unread), more: false } }) }
+    if p != .Dms { out.push(.Do { account: a, command: .Feed { kind: feed_of(p, s.peek), more: false } }) }
 }
 
 fn rows_of(s: State, st: store.Store, a: model.AccountId, p: bloody.base.Place) -> u64 {
     if p == .Dms { return s.peek.chats.len() }
-    if st.feed(a, feed_of(p, s.peek.unread)) is .Some(f) { f.items.len() } else { 0 }
+    if st.feed(a, feed_of(p, s.peek)) is .Some(f) { if p == .Files { std.num.min(f.items.len(), 30) } else { f.items.len() } } else { 0 }
 }
 
 const LINE: f32 = 60.0
 
-fn State.peek_on(mut s: State, m: PeekMsg, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+fn tall(s: State, st: store.Store, a: model.AccountId, p: bloody.base.Place) -> f32 {
+    let n = rows_of(s, st, a, p)
+    std.num.max(std.num.min((if n > 0 { n.to_f32() * LINE } else { 200.0 }) + 58.0, 540.0), s.peek.hold)
+}
+
+fn State.peek_on(mut s: State, m: PeekMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let p = s.peek.at ?? return
     let a = s.account ?? return
     match m {
         .Scroll(x) => { let total = rows_of(s, st, a, p).to_f32() * LINE; s.peek.scroll.on(x, total) }
-        .Unread => { s.peek.unread = !s.peek.unread; s.peek.scroll.to = 0.0; s.load(p, st, mut out) }
+        .Unread => { s.peek.hold = tall(s, st, a, p); s.peek.unread = !s.peek.unread; s.peek.scroll.to = 0.0; s.load(p, st, mut out) }
+        .Starred => {
+            s.peek.hold = tall(s, st, a, p)
+            s.peek.starred = !s.peek.starred
+            s.peek.scroll.to = 0.0
+            let set = c.set.clone()
+            set.files_starred = s.peek.starred
+            out.push(.Settle(move set))
+            s.load(p, st, mut out)
+        }
         .Pick(i) => {
             if p == .Dms { if i < s.peek.chats.len() { out.push(.Open(st.chats[s.peek.chats[i]].chat.key.clone())) } }
-            else if st.feed(a, feed_of(p, s.peek.unread)) is .Some(f) { if i < f.items.len() { open(f.items[i], a, mut out) } }
+            else if st.feed(a, feed_of(p, s.peek)) is .Some(f) { if i < f.items.len() { open(f.items[i], a, c, mut out) } }
             s.peek.shut()
         }
     }
 }
 
-fn open(x: model.FeedItem, a: model.AccountId, mut out: Vec<bloody.base.Ask>) {
+fn open(x: model.FeedItem, a: model.AccountId, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match x.entry {
         .Activity { chat, msg, .. } => if msg is .Some(m) { out.push(.Jump(m.key.clone())) } else { out.push(.Open(model.ChatKey.new(a, chat))) }
         .Later { chat, msg, .. } => if msg is .Some(m) { out.push(.Jump(m.key.clone())) } else { out.push(.Open(model.ChatKey.new(a, chat))) }
-        _ => out.push(.Go { account: .Some(a), place: .Files })
+        .File(f) => bloody.files.open(a, f, c, mut out)
+        _ => {}
     }
 }
 
-struct Card { who: kit.Who, title: str, line: str, at: i64, hot: bool = false, presence: kit.Presence = .None, emoji: Option<model.Emoji> = .None }
+struct Card { who: kit.Who, title: str, line: str, at: i64, hot: bool = false, presence: kit.Presence = .None, emoji: Option<model.Emoji> = .None, file: Option<model.File> = .None }
 
 fn person_card(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, id: str, name: str, line: str, at: i64) -> Card {
     Card { who: bloody.base.person(st, c, a, id, name, 34.0), title: st.person_name(a, id, name), line: line.replace("\n", " "), at }
@@ -101,7 +119,7 @@ fn card_of(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p:
         return Card { who: bloody.base.chat(st, c, k, 34.0), title: st.chat_name(k), line: bloody.inbox.last_line(st, k, c), at: st.chats[k].chat.at, hot: st.waits(k), presence: bloody.base.chat_presence(st, k) }
     }
     let blank = Card { who: kit.Who { id: "", name: "", net: bloody.base.net(st, a), icon: .Some(.File) }, title: l.t("No longer here", "Não está mais aqui"), line: "", at: 0 }
-    let .Some(f) = st.feed(a, feed_of(p, s.peek.unread)) else { return blank }
+    let .Some(f) = st.feed(a, feed_of(p, s.peek)) else { return blank }
     if i >= f.items.len() { return blank }
     let x = f.items[i]
     match x.entry {
@@ -122,7 +140,13 @@ fn card_of(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p:
             if !gone { blank.title = place_name(st, a, chat) }
             blank
         }
-        .File(file) => { blank.title = file.name.clone(); blank.line = bloody.base.size(file.size, l); blank.at = x.at; blank }
+        .File(file) => {
+            blank.title = if file.title.is_empty() { file.name.clone() } else { file.title.clone() }
+            let at = std.num.max(file.updated, file.created) / model.SECOND
+            if at > 0 { blank.line = l.t("Updated ${c.now.ago(at)}", "Atualizado ${c.now.ago(at)}") }
+            blank.file = .Some(file.clone())
+            blank
+        }
         _ => blank
     }
 }
@@ -134,8 +158,8 @@ fn peek_card(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, 
     let n = rows_of(s, st, a, p)
     let wait = false
     let bad = false
-    if p != .Dms && n == 0 { if st.feed(a, feed_of(p, s.peek.unread)) is .Some(f) { bad = f.problem.is_some(); wait = !bad && (f.loading || !f.loaded) } else { wait = true } }
-    let h = std.num.min(std.num.min((if n > 0 { n.to_f32() * LINE } else { 200.0 }) + 58.0, 540.0), v.height() - 24.0)
+    if p != .Dms && n == 0 { if st.feed(a, feed_of(p, s.peek)) is .Some(f) { bad = f.problem.is_some(); wait = !bad && (f.loading || !f.loaded) } else { wait = true } }
+    let h = std.num.min(tall(s, st, a, p), v.height() - 24.0)
     let (x, y) = kit.beside(s.peek.rect, .Right, 340.0, h, v.width(), v.height(), 6.0)
     v.stack("peek", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         kit.place(mut v, "at", x, y) { mut v =>
@@ -143,13 +167,14 @@ fn peek_card(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, 
                 v.row("head", ui.Box { h: .Fixed(50.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, right: 12.0 } }) { mut v =>
                     kit.text(mut v, t, "t", bloody.pages.name(p, l), kit.Txt { size: .Title, weight: .Semi, w: .Fill })
                     if p is .Dms | .Activity { v.row("u", ui.Box { w: .Fixed(156.0) }) { mut v => kit.switch(mut v, t, "s", kit.Choice { label: l.t("Unread", "Não lidas"), on: s.peek.unread }, .Peek(.Unread)) } }
+                    if p == .Files { v.row("f", ui.Box { w: .Fixed(156.0) }) { mut v => kit.switch(mut v, t, "s", kit.Choice { label: l.t("Starred", "Favoritos"), on: s.peek.starred }, .Peek(.Starred)) } }
                 }
                 let room = h - 56.0
                 if wait { v.row("wait", ui.Box { h: .Fixed(room), align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 22.0, t.accent_ink) } }
                 else if n == 0 {
                     v.col("none", ui.Box { h: .Fixed(room), align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
                         kit.icon(mut v, "i", if bad { .WarningCircle } else { bloody.pages.icon(p) }, 28.0, t.faint)
-                        kit.text(mut v, t, "s", if bad { l.t("Could not load this", "Não foi possível carregar") } else if s.peek.unread { l.t("Nothing unread", "Nada não lido") } else { l.t("Nothing here yet", "Nada aqui ainda") }, kit.Txt { color: .Some(t.soft) })
+                        kit.text(mut v, t, "s", if bad { l.t("Could not load this", "Não foi possível carregar") } else if p == .Files && s.peek.starred { l.t("No starred files", "Nenhum arquivo favorito") } else if p != .Files && s.peek.unread { l.t("Nothing unread", "Nada não lido") } else { l.t("Nothing here yet", "Nada aqui ainda") }, kit.Txt { color: .Some(t.soft) })
                     }
                 } else {
                     let g = kit.open_list(mut v, "list", kit.Rows.same(n, LINE), s.peek.scroll, room)
@@ -167,7 +192,8 @@ fn peek_row(x: Card, i: u64, st: store.Store, a: model.AccountId, c: bloody.base
     v.row_ix(i, ui.Box { h: .Fixed(LINE), pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
         v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 10.0 }, style: v.style(kit.row_style(t, false)) }) { mut v =>
             v.describe(ui.SELECTABLE, x.title)
-            kit.portrait(mut v, t, "p", x.who, kit.Portrait { size: 34.0, presence: x.presence, ground: .Some(t.raise) })
+            if x.file is .Some(f) { bloody.content.type_icon(mut v, t, "i", f, 34.0) }
+            else { kit.portrait(mut v, t, "p", x.who, kit.Portrait { size: 34.0, presence: x.presence, ground: .Some(t.raise) }) }
             v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                 v.row("a", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                     kit.text(mut v, t, "n", x.title, kit.Txt { weight: if x.hot { .Semi } else { .Medium }, w: .Fill })
