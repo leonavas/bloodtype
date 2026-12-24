@@ -45,7 +45,7 @@ fn State.browse(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
     let t = c.t
     let l = c.l
     let wait = if st.feed(a, .Directory) is .Some(f) { f.loading || !f.loaded } else { true }
-    kit.modal(mut v, c.t, "browse", sheet(c, l.t("Channels", "Canais"), st.account(a).info.name.clone(), 720.0, 640.0), .Shut) { mut v =>
+    kit.modal(mut v, c.t, "browse", sheet(c, l.t("Channels", "Canais"), bloody.base.label(st, a), 720.0, 640.0), .Shut) { mut v =>
         list_keys(mut v, 8)
         clear_key(s, 0, mut v)
         v.row("top", ui.Box { gap: kit.S2 }) { mut v =>
@@ -230,7 +230,7 @@ fn State.people(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
     let t = c.t
     let l = c.l
     let q = s.f[0].value.trim().clone()
-    kit.modal(mut v, c.t, "people", sheet(c, l.t("People", "Pessoas"), "${st.account(a).info.name} · ${l.n(s.rows.len(), "person", "people", "pessoa", "pessoas")}", 860.0, 680.0), .Shut) { mut v =>
+    kit.modal(mut v, c.t, "people", sheet(c, l.t("People", "Pessoas"), "${bloody.base.label(st, a)} · ${l.n(s.rows.len(), "person", "people", "pessoa", "pessoas")}", 860.0, 680.0), .Shut) { mut v =>
         v.key(.Up, ui.Mods {}, .Step(0 - CARDS.to_i64()))
         v.key(.Down, ui.Mods {}, .Step(CARDS.to_i64()))
         if q.is_empty() { v.key(.Left, ui.Mods {}, .Step(-1)); v.key(.Right, ui.Mods {}, .Step(1)) }
@@ -335,7 +335,7 @@ fn State.fill_channels(mut s: State, a: model.AccountId, st: store.Store) {
 fn State.invite(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
-    kit.modal(mut v, c.t, "invite", sheet(c, l.t("Invite people", "Convidar pessoas"), l.t("To ${st.account(a).info.name}", "Para ${st.account(a).info.name}"), 520.0, 0.0), .Shut) { mut v =>
+    kit.modal(mut v, c.t, "invite", sheet(c, l.t("Invite people", "Convidar pessoas"), l.t("To ${bloody.base.label(st, a)}", "Para ${bloody.base.label(st, a)}"), 520.0, 0.0), .Shut) { mut v =>
         v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Go)
         v.col("to", ui.Box { gap: 8.0 }) { mut v =>
             if s.f[0].value.is_empty() && !s.mails.is_empty() { v.key(.Backspace, ui.Mods {}, .Drop(1000 + s.mails.len() - 1)) }

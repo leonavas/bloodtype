@@ -159,7 +159,7 @@ fn State.row_line(s: State, r: Row, st: store.Store, c: bloody.base.Ctx) -> str 
         _ => return ""
     }
     if !many { return line }
-    let name = st.account(a).info.name.clone()
+    let name = bloody.base.label(st, a)
     if line.is_empty() { name } else { "$line · $name" }
 }
 
@@ -249,7 +249,7 @@ fn loading(st: store.Store, c: bloody.base.Ctx, s: State) -> bool {
 fn State.compose(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
-    kit.modal(mut v, c.t, "compose", sheet(c, l.t("New conversation", "Nova conversa"), if s.who is .Some(a) { l.t("In ${st.account(a).info.name}", "Em ${st.account(a).info.name}") } else { "" }, 520.0, 560.0), .Shut) { mut v =>
+    kit.modal(mut v, c.t, "compose", sheet(c, l.t("New conversation", "Nova conversa"), if s.who is .Some(a) { l.t("In ${bloody.base.label(st, a)}", "Em ${bloody.base.label(st, a)}") } else { "" }, 520.0, 560.0), .Shut) { mut v =>
         list_keys(mut v, 6)
         clear_key(s, 0, mut v)
         if s.f[0].value.is_empty() && !s.picks.is_empty() { v.key(.Backspace, ui.Mods {}, .Drop(s.picks.len() - 1)) }
