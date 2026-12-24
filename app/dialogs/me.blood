@@ -56,6 +56,7 @@ pub fn account_state(id: model.AccountId, st: store.Store, c: bloody.base.Ctx) -
         .Off | .Preparing | .Starting | .Connecting => l.t("Connecting…", "Conectando…")
         .Syncing { percent } => l.t("Syncing, $percent%", "Sincronizando, $percent%")
         .Offline | .Degraded => l.t("No connection", "Sem conexão")
+        .NoAnswer => l.t("Slack is not answering", "O Slack não está respondendo")
         .Pairing(_) => l.t("Waiting for the phone", "Aguardando o celular")
         .Expired { .. } | .LoggedOut => l.t("Signed out", "Desconectada")
         .Replaced => l.t("Open in another place", "Aberta em outro lugar")

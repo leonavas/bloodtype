@@ -21,7 +21,7 @@ fn Space.start(mut w: Space) {
     w.idle.clear()
     w.asked.clear()
     w.cool.clear()
-    if !(w.conn is .Offline | .Degraded) { w.set_conn(.Connecting) }
+    if !(w.conn is .Offline | .NoAnswer | .Degraded) { w.set_conn(.Connecting) }
     w.call("auth.test", Args.new(), .Auth)
 }
 
@@ -39,7 +39,7 @@ fn Space.refresh_conn(mut w: Space) {
             if w.people_done { n += 20 }
             w.set_conn(.Syncing { percent: n })
         }
-        .Up => w.set_conn(if w.socket == .Up { .Ready } else if !w.ever_up && w.backoff == 2 && !w.net_down { .Syncing { percent: 95 } } else if w.net_down { .Offline } else { .Degraded })
+        .Up => w.set_conn(if w.socket == .Up { .Ready } else if !w.ever_up && w.backoff == 2 && !w.net_down { .Syncing { percent: 95 } } else if w.ill { .NoAnswer } else if w.net_down { .Offline } else { .Degraded })
     }
 }
 
@@ -51,7 +51,7 @@ fn Space.loaded(mut w: Space) {
 fn Space.on_auth(mut w: Space, fault: Option<Fault>, b: std.json.DocNode) {
     if fault is .Some(f) {
         if w.phase == .Expired { return }
-        w.set_conn(if f.kind == .Offline || f.kind == .Limited { .Offline } else { .Failed { code: f.code.clone() } })
+        w.set_conn(if f.code == "server" { .NoAnswer } else if f.kind == .Offline || f.kind == .Limited { .Offline } else { .Failed { code: f.code.clone() } })
         w.arm(.Auth, 15 * SEC)
         return
     }

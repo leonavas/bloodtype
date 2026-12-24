@@ -147,6 +147,8 @@ struct Space {
     replay: bool = false
     pages: Vec<(str, str)> = []
     net_down: bool = false
+    /// The last call got an error of the server, not of the network.
+    ill: bool = false
     open_known: bool = false
     open_ids: Set<str>
     saved_info: bool = false
@@ -317,19 +319,24 @@ fn Space.fault_of(w: Space, method: str, reads: bool, n: std.json.DocNode) -> Op
         if flag(n, "cancelled") { return .Some(Fault { kind: .Canceled, code: "canceled" }) }
         if raw == "ratelimited" { return .Some(Fault { kind: .Limited, code: "ratelimited" }) }
         if raw == "too_large" { return .Some(Fault { kind: if reads { .Refused } else { .Unknown }, code: "too_large" }) }
-        if flag(n, "uncertain") || (!reads && (raw.starts_with("http 5") || raw.starts_with("network") || raw.contains("timed out"))) { return .Some(Fault { kind: .Unknown, code: "uncertain", text }) }
+        if flag(n, "uncertain") || (!reads && (is_ill(n) || raw.starts_with("network") || raw.contains("timed out"))) { return .Some(Fault { kind: .Unknown, code: "uncertain", text }) }
         if raw.starts_with("network") { return .Some(Fault { kind: .Offline, code: "offline", text }) }
-        if raw.starts_with("http ") { return .Some(Fault { kind: .Offline, code: "server", text }) }
+        if is_ill(n) { return .Some(Fault { kind: .Offline, code: "server", text }) }
+        if raw.starts_with("http ") { return .Some(Fault { kind: if method == "download" { .Refused } else { .Offline }, code: "http", text }) }
         return .Some(Fault { kind: .Refused, code: "failed", text })
     }
     let .Some(b) = n.get("body") else { return .None }
     if flag(b, "ok") { return .None }
+    if is_ill(n) { return .Some(if reads { Fault { kind: .Offline, code: "server" } } else { Fault { kind: .Unknown, code: "uncertain" } }) }
     if !b.is_object() { return .Some(Fault { kind: if reads { .Refused } else { .Unknown }, code: "bad_answer" }) }
     let code = clean_code(txt(b, "error"))
     if is_same(method, code) { return .None }
     if code == "ratelimited" || code == "rate_limited" { return .Some(Fault { kind: .Limited, code: "ratelimited" }) }
     .Some(Fault { kind: if DENIED.contains(" $code ") { .NotAllowed } else { .Refused }, code })
 }
+
+/// The server failed: HTTP 5xx.
+fn is_ill(n: std.json.DocNode) -> bool { let s = num(n, "status"); (s >= 500 && s < 600) || txt(n, "error").starts_with("http 5") }
 
 /// Slack's codes are words; anything else does not go to the screen.
 fn clean_code(s: str) -> str {

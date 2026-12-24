@@ -8,7 +8,7 @@ fn troubled(st: store.Store, c: bloody.base.Ctx) -> (Vec<model.AccountId>, Vec<m
     let bad: Vec<model.AccountId> = []
     let off: Vec<model.AccountId> = []
     for id in bloody.rail.accounts(st) {
-        if !trouble(st, id, c).0.is_empty() { bad.push(id) } else if st.account(id).conn is .Offline { off.push(id) }
+        if !trouble(st, id, c).0.is_empty() { bad.push(id) } else if st.account(id).conn is .Offline | .NoAnswer { off.push(id) }
     }
     (bad, off)
 }
@@ -50,10 +50,11 @@ pub fn strip(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vi
         } }
         if !off.is_empty() {
             let name = st.account(off[0]).info.name.clone()
-            let words = if off.len() == st.account_list().len() { l.t("No connection. Trying again.", "Sem conexão. Tentando de novo.") } else if off.len() == 1 { l.t("$name has no connection. Trying again.", "$name está sem conexão. Tentando de novo.") } else { l.t("${off.len()} accounts have no connection", "${off.len()} contas estão sem conexão") }
+            let ill = [id for id in off if st.account(id).conn is .NoAnswer].len()
+            let words = if ill == off.len() { if ill > 1 || st.account_list().len() == 1 { l.t("Slack is not answering", "O Slack não está respondendo") } else { l.t("$name: Slack is not answering", "$name: o Slack não está respondendo") } } else if off.len() == st.account_list().len() { l.t("No connection. Trying again.", "Sem conexão. Tentando de novo.") } else if off.len() == 1 { l.t("$name has no connection. Trying again.", "$name está sem conexão. Tentando de novo.") } else { l.t("${off.len()} accounts have no connection", "${off.len()} contas estão sem conexão") }
             v.row("off", ui.Box { w: if thin { .Hug } else { .Fill }, h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: t.rad(8.0), fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
                 v.describe(0, words)
-                kit.icon(mut v, "i", .WifiSlash, 15.0, t.soft)
+                kit.icon(mut v, "i", if ill == off.len() { .CloudSlash } else { .WifiSlash }, 15.0, t.soft)
                 if !thin { kit.text(mut v, t, "s", words, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
             }
             if thin { kit.tip(mut v, words, .Right) }

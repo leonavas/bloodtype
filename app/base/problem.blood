@@ -5,7 +5,7 @@ pub fn problem(l: Lang, p: model.Problem) -> str {
     let own = by_code(l, p.code)
     if !own.is_empty() && !(p.kind is .Offline | .Unknown) { return own }
     match p.kind {
-        .Offline => l.t("No connection. Try again when it is back.", "Sem conexão. Tente de novo quando voltar.")
+        .Offline => if p.code == "server" { l.t("Slack is not answering. Try again in a moment.", "O Slack não está respondendo. Tente de novo daqui a pouco.") } else { l.t("No connection. Try again when it is back.", "Sem conexão. Tente de novo quando voltar.") }
         .Limited => l.t("Too many requests. Wait a little and try again.", "Pedidos demais. Espere um pouco e tente de novo.")
         .NotAllowed => l.t("Your account cannot do this.", "Sua conta não pode fazer isso.")
         .Unsupported => l.t("This cannot be done here.", "Isso não pode ser feito aqui.")

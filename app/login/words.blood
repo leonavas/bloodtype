@@ -15,6 +15,7 @@ fn slack_problem(l: bloody.base.Lang, code: str) -> str {
         "no_webengine" => l.t("The sign-in window needs qt6-webengine. Install it (sudo pacman -S qt6-webengine), or sign in with a token.", "A janela de login precisa do qt6-webengine. Instale (sudo pacman -S qt6-webengine) ou entre com um token.")
         "bad_session" => l.t("Slack refused this session. Check the token and the cookie.", "O Slack recusou esta sessão. Confira o token e o cookie.")
         "offline" => l.t("Slack did not answer. Check the connection and try again.", "O Slack não respondeu. Confira a conexão e tente de novo.")
+        "server" => l.t("Slack is not answering. Try again in a moment.", "O Slack não está respondendo. Tente de novo daqui a pouco.")
         "transport" => l.t("The Slack helper stopped (python3). Try again.", "O programa auxiliar do Slack parou (python3). Tente de novo.")
         _ => l.t("Slack did not accept the sign-in. Try again.", "O Slack não aceitou o login. Tente de novo.")
     }
@@ -87,6 +88,7 @@ pub fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
         .Off | .Starting | .Connecting => l.t("Connecting", "Conectando")
         .Syncing { percent } => l.t("Syncing, $percent%", "Sincronizando, $percent%")
         .Offline | .Degraded => l.t("No connection, trying again", "Sem conexão, tentando de novo")
+        .NoAnswer => l.t("Slack is not answering, trying again", "O Slack não está respondendo, tentando de novo")
         _ => l.t("Connected", "Conectada")
     }
 }
