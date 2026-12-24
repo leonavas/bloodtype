@@ -230,6 +230,48 @@ fn Store.read_wish(mut s: Store, place: model.Place) {
     let _ = s.put_chat(c, .Unread(model.Unread { read_to: to, latest: to, mentions: if u.mentions.is_some() { .Some(0) } else { .None } }))
 }
 
+/// What was unread before `read_ahead`, to put it back.
+pub struct Unreads { pub at: i64 = 0, pub accounts: Vec<model.AccountId> = [], pub chats: Vec<(u64, model.Unread, u32)> = [], threads: Vec<(u64, u32, u32)> = [], totals: Vec<(u64, bool, u32)> = [] }
+
+/// Shows every conversation of these accounts as read, and tells no network. `Command.ReadAll` makes it true.
+pub fn Store.read_ahead(mut s: Store, accounts: Vec<model.AccountId>) -> Unreads {
+    let u = Unreads { at: s.now, accounts: accounts.clone() }
+    for id in accounts {
+        let a = id.n.to_u64()
+        for x in 0..s.chats.len() { if s.chats[x].account == a && !s.chats[x].gone && s.waits(x) { u.chats.push((x, s.chats[x].chat.unread, s.chats[x].mentions)) } }
+        for t in 0..s.threads.len() { if s.chats[s.threads[t].chat].account == a && s.threads[t].unread + s.threads[t].mentions > 0 { u.threads.push((t, s.threads[t].unread, s.threads[t].mentions)) } }
+        u.totals.push((a, s.accounts[a].threads_unread, s.accounts[a].threads_mentions))
+        s.read_all_wish(a)
+    }
+    u
+}
+
+/// Undoes `read_ahead`, but not in what changed after it.
+pub fn Store.unread_again(mut s: Store, u: Unreads) {
+    for (x, was, hits) in u.chats {
+        if s.chats[x].gone || s.waits(x) { continue }
+        s.lift(x)
+        s.chats[x].chat.unread = was
+        s.chats[x].mentions = hits
+        s.settle(x)
+    }
+    for (t, n, hits) in u.threads { if s.threads[t].unread == 0 { s.threads[t].unread = n; s.threads[t].mentions = hits } }
+    for (a, any, hits) in u.totals {
+        if s.accounts[a].gone { continue }
+        s.accounts[a].threads_unread = s.accounts[a].threads_unread || any
+        s.accounts[a].threads_mentions = std.num.max(s.accounts[a].threads_mentions, hits)
+        s.accounts[a].sidebar_rev = s.bump()
+    }
+}
+
+fn Store.read_all_wish(mut s: Store, a: u64) {
+    for x in 0..s.chats.len() { if s.chats[x].account == a && s.waits(x) { let p = s.chats[x].chat.key.place(); s.read_wish(p) } }
+    for t in mut s.threads { if s.chats[t.chat].account == a { t.unread = 0; t.mentions = 0 } }
+    s.accounts[a].threads_unread = false
+    s.accounts[a].threads_mentions = 0
+    s.accounts[a].sidebar_rev = s.bump()
+}
+
 /// Shows the effect of a command. Commands whose effect only the network knows pass through.
 fn Store.foresee(mut s: Store, account: model.AccountId, id: model.RequestId, move c: model.Command, mut undo: Vec<Undo>) -> model.Command {
     let a = account.n.to_u64()
@@ -270,9 +312,7 @@ fn Store.foresee_rest(mut s: Store, a: u64, account: model.AccountId, c: model.C
         .Open(p) => s.load_wish(p, .Newest, true, mut undo)
         .Load { place, range } => s.load_wish(place, range, false, mut undo)
         .Read { place, .. } => s.read_wish(place)
-        .ReadAll => for x in 0..s.chats.len() {
-            if s.chats[x].account == a && s.waits(x) { let p = s.chats[x].chat.key.place(); s.read_wish(p) }
-        }
+        .ReadAll => s.read_all_wish(a)
         .MarkUnread(k) => if s.find_chat(k) is .Some(x) { let u = s.chats[x].chat.unread; u.marked = true; s.chat_wish(k, .Unread(u), mut undo) }
         .MarkUnreadFrom(k) => if s.find_message(k) is .Some(i) {
             let at = s.message(i).at

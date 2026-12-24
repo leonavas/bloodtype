@@ -96,10 +96,10 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, now: u
                 .Enter => { let i = s.hot; s.pick(i, st, mut out) }
             }
         }
-        .Near(p, r) => if !s.menu.open && s.pile.is_none() { s.peek.near(p, r, s.place, now); if s.peek.at == .Some(p) && s.peek.of != .Some(p) { s.load(p, st, mut out) } }
+        .Near(p, r) => { s.peek.starred = c.set.files_starred; if !s.menu.open && s.pile.is_none() { s.peek.near(p, r, s.place, now); if s.peek.at == .Some(p) && s.peek.of != .Some(p) { s.load(p, st, mut out) } } }
         .Far => s.peek.far(now)
         .Inside => s.peek.stay()
-        .Peek(x) => s.peek_on(x, st, mut out)
+        .Peek(x) => s.peek_on(x, st, c, mut out)
         .Back => s.walk(back_to(s, st), st, mut out)
         .Forward => s.walk(if s.at + 1 < s.trail.len() { .Some(s.at + 1) } else { .None }, st, mut out)
         .Recent(at) => s.menu.show(at, recent_items(s, st, l), .Below, 220.0)

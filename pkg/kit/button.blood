@@ -30,16 +30,19 @@ fn look(t: Theme, k: Kind) -> Look {
 
 const OFF: f32 = 0.42
 
+/// A button that is off keeps text that can be read, on a plate with no color.
+fn off_look(t: Theme, k: Kind) -> Look { Look { bg: if k == .Ghost { .None } else { .Some(t.ink.with_alpha(0.05)) }, over: t.hover, down: t.press, ink: t.soft, border: .None } }
+
 fn describe_off<Msg>(mut v: ui.View<Msg>, off: bool) { if off { v.describe(ui.DISABLED, "") } }
 
 pub fn button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, s: str, b: Btn, move msg: Msg) {
-    let k = look(t, b.kind)
+    let k = if b.disabled { off_look(t, b.kind) } else { look(t, b.kind) }
     let h: f32 = if b.small { 28.0 } else { CONTROL }
     let px: f32 = if b.small { 10.0 } else { 14.0 }
     let off = b.disabled || b.loading
     let st = v.style(ui.Style {
         bg: k.bg, hover_bg: if off { .None } else { .Some(k.over) }, pressed_bg: if off { .None } else { .Some(k.down) }
-        radius: t.rad(R), opacity: if b.disabled { OFF } else { 1.0 }, caret_ink: .Some(t.accent)
+        radius: t.rad(R), caret_ink: .Some(t.accent)
         pad: ui.Insets { left: if b.icon.is_some() || b.loading { px - 3.0 } else { px }, right: if b.trail.is_some() { px - 3.0 } else { px } }
     })
     let z: ui.Sizing = if b.wide { .Fill } else { .Hug }
@@ -73,14 +76,14 @@ pub struct IconBtn {
 
 fn icon_body<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, i: Icon, b: IconBtn) {
     let off = b.disabled || b.loading
-    let k = look(t, .Primary)
+    let k = if b.disabled { off_look(t, .Primary) } else { look(t, .Primary) }
     let rest = if b.primary { k.ink } else if b.danger { t.red_ink } else if b.color is .Some(c) { c } else if b.active { t.accent_ink } else { t.soft }
     let lit = if b.primary { k.ink } else if b.danger { t.red_ink } else if b.active { t.accent_ink } else { t.ink }
     let bg: Option<ui.Color> = if b.primary { k.bg } else if b.active { .Some(t.accent.with_alpha(0.15)) } else { .None }
     let st = v.style(ui.Style {
         bg, hover_bg: if off { .None } else { .Some(if b.primary { k.over } else if b.active { t.accent.with_alpha(0.22) } else { t.hover }) }
         pressed_bg: if off { .None } else { .Some(if b.primary { k.down } else { t.press }) }
-        radius: if b.round { t.pill(b.size) } else { t.rad(R) }, opacity: if b.disabled { OFF } else { 1.0 }, caret_ink: .Some(t.accent)
+        radius: if b.round { t.pill(b.size) } else { t.rad(R) }, opacity: if b.disabled && !b.primary { OFF } else { 1.0 }, caret_ink: .Some(t.accent)
     })
     v.row(key, ui.Box { w: .Fixed(b.size), h: .Fixed(b.size), align: .Center, justify: .Center, style: st }) { mut v =>
         describe_off(mut v, off)
@@ -114,6 +117,9 @@ pub fn anchor_input<Msg>(mut v: ui.View<Msg>, open: |ui.Rect| -> Msg) {
         if hit { .Send(open(e.rect)) } else { .Pass }
     }
 }
+
+/// The node just closed is the portrait of the open conversation, from where it grows into the profile.
+pub fn face_home<Msg>(mut v: ui.View<Msg>) { v.describe(0, "\u{1}O") }
 
 /// A portrait that opens a profile: it lifts a little under the pointer.
 pub fn portrait_button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portrait, name: str, move msg: Msg) {

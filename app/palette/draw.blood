@@ -285,7 +285,7 @@ fn quiet_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, w: f32, mut 
         _ => {}
     }
     let title = match r {
-        .Unread => l.t("Unread", "Não lidas"), .Recent => l.t("Recent", "Recentes"), .People => l.t("People", "Pessoas"), .Groups => l.t("Channels and groups", "Canais e grupos")
+        .Before => l.t("Previous", "Anterior"), .Unread => l.t("Unread", "Não lidas"), .Recent => l.t("Recent", "Recentes"), .People => l.t("People", "Pessoas"), .Groups => l.t("Channels and groups", "Canais e grupos")
         .Orders => l.t("Actions", "Ações"), .Files => l.t("Files", "Arquivos"), .You => l.t("Notes to yourself", "Notas para você")
         .Pick => match s.edit { .Some(.In) => l.t("Look inside", "Buscar dentro de"), .Some(.From) => l.t("Written by", "Escritas por"), .Some(.Has) => l.t("With", "Com"), .Some(.Before) => l.t("Before", "Antes de"), _ => l.t("After", "Depois de") }
         .Letter(b) => { let x: [u8; 1] = [b.to_u8()]; std.text.from_utf8_lossy(x) }
@@ -348,8 +348,7 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             let x = st.chats[i].chat
             let waits = st.waits(i) && !st.is_quiet(i)
             let n = if x.kind.is_channel() { st.mentions(i) } else { x.unread.count }
-            let back = i == s.back
-            let end = if back { l.t("Previous", "Anterior") } else if x.at > 0 { c.now.short(x.at / 1000000) } else { "" }
+            let end = if x.at > 0 { c.now.short(x.at / 1000000) } else { "" }
             let ew = std.f32.ceil(v.measure_text(end, kit.font(.Tiny, .Medium))) + 2.0
             let bw = if waits && n > 0 { kit.badge_width(mut v, n) + 8.0 } else if waits { 16.0 } else { 0.0 }
             let mw: f32 = if x.is_muted(st.now) { 19.0 } else { 0.0 }
@@ -363,7 +362,7 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             two_lines(c, q, if me { "${bloody.base.title(st, i)} ${l.t("(You)", "(Você)")}" } else { bloody.base.title(st, i) }, who, if !line.is_empty() { line } else if q.is_empty() && st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) { about(st.people[p].person, "").0 } else { bloody.inbox.last_line(st, i, c) }, lq, ground, w - 58.0 - ew - bw - mw, waits, mut v)
             v.row("end", ui.Box { w: .Fixed(ew + bw + mw), gap: 8.0, align: .Center, justify: .End }) { mut v =>
             if mw > 0.0 { kit.icon(mut v, "m", .BellSlash, 13.0, t.soft) }
-            kit.text(mut v, t, "e", end, kit.Txt { size: .Tiny, weight: if back { .Medium } else { .Regular }, color: .Some(if waits && !back { t.accent_ink } else { t.soft }) })
+            kit.text(mut v, t, "e", end, kit.Txt { size: .Tiny, color: .Some(if waits { t.accent_ink } else { t.soft }) })
             if waits { if n > 0 { kit.badge(mut v, t, "b", n) } else { v.rect("d", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Circle }) }) } }
             }
         }
@@ -386,12 +385,13 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
         .Act(i) => {
             let x: view Act = s.acts[i]
             v.row("i", ui.Box { w: .Fixed(34.0), align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", x.icon, 19.0, t.soft) }
-            let nw = if x.note.is_empty() { 0.0 } else { std.num.min(std.f32.ceil(v.measure_text(x.note, kit.font(.Small))) + 30.0, w * 0.4) }
+            let bare = w < 400.0 && x.account.is_some()
+            let nw = if bare { 18.0 } else if x.note.is_empty() { 0.0 } else { std.num.min(std.f32.ceil(v.measure_text(x.note, kit.font(.Small))) + 30.0, w * 0.4) }
             marked(mut v, t, "n", x.title, q, kit.Txt { weight: .Medium }, ground, w - 82.0 - nw)
             kit.fill(mut v, "f")
             if !x.note.is_empty() { v.row("a", ui.Box { w: .Fixed(nw), h: .Fixed(18.0), gap: 6.0, align: .Center, justify: .End }) { mut v =>
                 if x.account is .Some(a) { let who = st.account(a).info; kit.portrait(mut v, t, "k", bloody.base.with_pic(st, c, a, who.pic, kit.Who { id: who.key.clone(), name: who.name.clone(), net: bloody.base.net(st, a) }, 18.0), kit.Portrait { size: 18.0, ground: .Some(ground) }) }
-                kit.text(mut v, t, "s", x.note, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                if !bare { kit.text(mut v, t, "s", x.note, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
             } }
         }
         .Msg(k, i) => found_message(s, st, c, k, i, q, ground, w, mut v)

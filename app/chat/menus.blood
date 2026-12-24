@@ -2,7 +2,7 @@
 namespace bloody.chat
 
 enum Act {
-    React(model.Emoji), MoreEmoji, Info, Reply, Thread, Copy, CopyPicture, Forward, Star, Save, Edit, Select, Delete, Unread, Remind(i64), Follow, Pin, Link, Retry, Discard, Download, Sticker
+    React(model.Emoji), MoreEmoji, Info, Reply, Thread, Copy, CopyPicture, Forward, Star, Save, Edit, Select, Delete, Unread, Remind(i64), Follow, Pin, Link, Retry, Discard, Rewrite, Download, Sticker
     Profile, Choose, Mute(i64), Level(model.NotifyLevel), Favorite, CloseChat, Clear, DeleteChat, Read, ChatLink, Browser, Leave, Join, Restore, Topic, People
 }
 
@@ -170,6 +170,7 @@ fn State.act(mut s: State, move a: Act, slot: u64, st: store.Store, c: bloody.ba
         }
         .Sticker => { out.push(.Do { account: id, command: .FavoriteSticker { msg: k, on: true } }); out.push(say(l.t("Added to favorites", "Adicionada às favoritas"))) }
         .Retry => out.push(.Do { account: id, command: .Retry { msg: k } })
+        .Rewrite => { let text = bloody.write.text_of(m); out.push(.Do { account: id, command: .Discard { msg: k } }); out.push(.Write { place, show: .Text(move text) }) }
         .Discard => out.push(.Do { account: id, command: .Discard { msg: k } })
         x => s.act_chat(move x, st, c, mut out)
     }

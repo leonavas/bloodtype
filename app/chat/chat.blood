@@ -76,6 +76,10 @@ pub struct State {
     peer: Option<(u64, u64, ui.Rect)> = .None
     peer_at: u64 = 0
     peer_on: bool = false
+    /// The list took the keyboard. `tend` starts the walk, unless the pointer did it.
+    enter: bool = false
+    /// The keyboard goes back to the composer.
+    homing: bool = false
     /// The emoji of the text under the pointer; then the first of `peer` is `NONE`.
     near: str = ""
 }
@@ -106,7 +110,7 @@ pub fn choosing(s: State) -> bool { s.choosing || s.pins }
 
 /// Escape: takes back one step inside the conversation. False when there is none.
 pub fn back(mut s: State) -> bool {
-    if s.choosing { s.choosing = false; s.picked = []; return true }
+    if s.choosing { s.choosing = false; s.picked = []; s.homing = true; return true }
     if s.grab.is_some() { s.grab = .None; return true }
     if s.pins { s.pins = false; return true }
     false
@@ -194,7 +198,10 @@ fn State.arrive(mut s: State, st: store.Store, r: store.Row, now: u64) {
 
 /// Asks for what the position needs: older or newer history, a message that is far, reading. Call it after
 /// each frame; it is cheap when nothing changed.
-pub fn tend(mut s: State, st: store.Store, focused: bool, mut out: Vec<bloody.base.Ask>) {
+/// `held`: a button of the pointer is down.
+pub fn tend(mut s: State, st: store.Store, focused: bool, held: bool, mut out: Vec<bloody.base.Ask>) {
+    if s.homing { s.homing = false; s.home(mut out) }
+    if s.enter { s.enter = false; if !held { s.step_walk(-1, st, mut out) } }
     let .Some(p) = s.place else { return }
     let .Some(l) = s.line else { return }
     let a = p.chat.account
@@ -299,10 +306,11 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
             s.menu.show(at, [kit.item(c.l.t("Edit topic", "Editar tópico"), Act.Topic).with_icon(.PencilSimple).off(!k.edit), kit.item(c.l.t("Add people", "Adicionar pessoas"), Act.People).with_icon(.UserPlus).off(!k.add_people)])
         }
         .InMenu(x) => {
+            let n = out.len()
             if s.menu.on(x) is .Some(act) { if s.menu_for == store.NONE { s.act_chat(move act, st, c, mut out) } else { s.act(move act, s.menu_for, st, c, now, mut out) } }
-            if !s.menu.open && s.picker.is_none() { s.menu_for = store.NONE; if s.walk.is_some() { out.push(.Focus(list_tag(p))) } }
+            if !s.menu.open && s.picker.is_none() { s.menu_for = store.NONE; if !leaves(out, n) { s.home(mut out) } }
         }
-        .Shut => { s.picker = .None; s.people = .None; s.menu_for = store.NONE; if s.walk.is_some() { out.push(.Focus(list_tag(p))) } }
+        .Shut => { s.picker = .None; s.people = .None; s.menu_for = store.NONE; s.home(mut out) }
         .People(slot, at) => { s.peer = .None; s.people = .Some((slot, at)) }
         .Peer(slot, i, at) => { if s.peer is .Some(x) { if x.0 == slot && x.1 == i { return } }; s.peer = .Some((slot, i, at)); s.peer_on = false; s.peer_at = now + PEER_NS }
         .PeerOff => { s.peer = .None; s.peer_on = false }
@@ -324,9 +332,9 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
         }
         .ChooseDo(act) => s.choose_do(act, st, c, mut out)
         .ChooseEnd => { let _ = back(mut s) }
-        .WalkIn => { s.away = false; if s.walk.is_none() && !s.blank { s.step_walk(-1, st, mut out) } }
-        .Blank => { s.blank = true; s.lead = false; s.type_on("", mut out) }
-        .WalkOut => { s.blank = false; if !s.away && !s.menu.open && s.picker.is_none() { s.walk = .None; s.lead = false } }
+        .WalkIn => { s.away = false; s.enter = s.walk.is_none() && !s.blank }
+        .Blank => { s.blank = true; s.enter = false; s.lead = false; s.type_on("", mut out) }
+        .WalkOut => { s.blank = false; s.enter = false; if !s.away && !s.menu.open && s.picker.is_none() { s.walk = .None; s.lead = false } }
         .WalkKey(k, mods) => s.walk_key(k, mods, st, c, now, mut out)
         .WalkText(x) => if s.walk.is_none() || !(LETTERS.contains(x)) { s.type_on(x, mut out) }
         .Block(slot, b) => match move b {
@@ -335,6 +343,17 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
             b => bloody.content.on(mut blocks, slot, move b, st, c, mut out)
         }
     }
+}
+
+/// Gives the keyboard back after a menu or a card.
+fn State.home(mut s: State, mut out: Vec<bloody.base.Ask>) {
+    let .Some(p) = s.place else { return }
+    if s.walk.is_some() { out.push(.Focus(list_tag(p))) } else if !choosing(s) { out.push(.Focus(bloody.write.tag(p))) }
+}
+/// One of the asks from `n` on takes the keyboard to another place.
+fn leaves(out: Vec<bloody.base.Ask>, n: u64) -> bool {
+    for i in n..out.len() { if !(out[i] is .Do { .. } | .Copy(_) | .Toast { .. } | .Save { .. } | .Want { .. }) { return true } }
+    false
 }
 
 /// Filter of the search for one conversation.
@@ -372,7 +391,7 @@ fn State.step_walk(mut s: State, n: i64, st: store.Store, mut out: Vec<bloody.ba
 }
 
 fn State.walk_key(mut s: State, k: ui.KeyIn, mods: ui.Mods, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) needs { std.sys.Env, std.sys.Fs } {
-    let .Some(w) = s.walk else { return }
+    let .Some(w) = s.walk else { if k is .Up | .Down { s.step_walk(-1, st, mut out) }; return }
     let .Some(p) = s.place else { return }
     if k is .Up { s.step_walk(-1, st, mut out); return }
     if k is .Down { s.step_walk(1, st, mut out); return }

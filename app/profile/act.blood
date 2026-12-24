@@ -210,7 +210,6 @@ fn more_items(x: Subject, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<
         if can_write(st, x) { out.push(kit.item<Do>(if app { l.t("Open app", "Abrir app") } else { l.t("Message", "Mensagem") }, .Message).with_icon(.ChatCircle)) }
         if x.me && caps.edit_name { out.push(kit.item<Do>(l.t("Edit profile", "Editar perfil"), .Edit).with_icon(.PencilSimple)) }
         if caps.search_modifiers && !app { out.push(kit.item<Do>(l.t("View messages from ${name_of(st, x)}", "Ver mensagens de ${name_of(st, x)}"), .From).with_icon(.MagnifyingGlass)) }
-        if x.room != store.NONE && !x.me { out.push(kit.item<Do>(l.t("Search in conversation", "Buscar na conversa"), .Search).with_icon(.MagnifyingGlass)) }
         out.push(kit.item_line<Do>())
         if caps.people_directory { out.push(kit.item<Do>(if app { l.t("Copy bot ID", "Copiar ID do bot") } else { l.t("Copy member ID", "Copiar ID de membro") }, .CopyId).with_icon(.Copy)) }
         if !app && (caps.people_directory || !email.is_empty()) { out.push(kit.item<Do>(l.t("Copy email address", "Copiar e-mail"), .CopyEmail).with_icon(.EnvelopeSimple).off(email.is_empty())) }
@@ -221,7 +220,6 @@ fn more_items(x: Subject, st: store.Store, l: bloody.base.Lang) -> Vec<kit.Item<
         if !caps.people_directory { out.push(kit.item<Do>(l.t("Copy number", "Copiar número"), .CopyId).with_icon(.Copy)) }
         return out
     }
-    out.push(kit.item<Do>(l.t("Search in conversation", "Buscar na conversa"), .Search).with_icon(.MagnifyingGlass))
     if x.room != store.NONE {
         let can = st.chat_actions(x.room)
         if can.link { out.push(kit.item<Do>(l.t("Copy link", "Copiar link"), .CopyLink).with_icon(.Link)) }

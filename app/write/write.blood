@@ -56,9 +56,6 @@ pub fn State.new(me: bloody.base.View, tags: u64 = 0) -> State needs { std.sys.E
 /// The name for `Ask.Focus`.
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
 
-/// How much more than a small box it takes from the bottom of the window: toasts go up by this.
-pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
-
 /// The emoji card for another view, with the names, the pictures and the skin tone of this place.
 pub fn emoji_open(s: State, mut p: composer.Picker, at: ui.Rect, st: store.Store, c: bloody.base.Ctx) -> bool { let .Some(k) = s.ctx(st, c, s.w) else { return false }; p.open_at(at, k, s.b); true }
 pub fn emoji_use(mut s: State, mut p: composer.Picker, move m: composer.PickMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> Option<model.Emoji> {
@@ -117,7 +114,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
     s.answer(st, c, mut out)
 }
 
-fn text_of(m: model.Message) -> model.Rich { if m.text_at() is .Some(i) { if m.body[i] is .Text(t) { return t.clone() } }; model.Rich {} }
+pub fn text_of(m: model.Message) -> model.Rich { if m.text_at() is .Some(i) { if m.body[i] is .Text(t) { return t.clone() } }; model.Rich {} }
 
 pub fn on(mut s: State, move m: composer.Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     s.ns = ui.WindowHost.now_ns()
@@ -248,6 +245,7 @@ fn State.settled(mut s: State, move w: Wait, o: model.Outcome, st: store.Store, 
             if p.kind != .Unknown && !one.text.is_blank() { if failed(st, one) is .Some(m) {
                 undo = .Some((l.t("Edit", "Editar"), [.Do { account: m.chat.account, command: .Discard { msg: m.clone() } }, .Write { place: one.place.clone(), show: .Text(one.text.clone()) }]))
             } }
+            if undo.is_some() && st.front < st.chats.len() && one.place.chat == st.chats[st.front].chat.key && one.place.root == st.front_root { return }
             out.push(.Toast { text: l.t("Not sent: ${reason(l, p)}", "Não enviada: ${reason(l, p)}"), tone: .Alert, undo: move undo })
         }
         .Hush => {}

@@ -57,6 +57,9 @@ pub enum Ask {
     Accounts(Option<model.AccountId>)
     /// Asks how an account leaves: signed out, or only put away.
     SignOut(model.AccountId)
+    /// Everything read, in one account or in all, with a toast that can undo it. The networks hear of it when the toast ends.
+    ReadAll(Option<model.AccountId>)
+    UnreadAgain
     /// An account that must sign in again.
     SignIn(model.AccountId)
     /// Settings, at the key of an account or the name of a section: see `bloody.prefs.show`.

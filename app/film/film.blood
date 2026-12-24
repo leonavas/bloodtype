@@ -65,6 +65,7 @@ pub struct Films {
     pub beat: u64 = 0
     /// Without sound: scripted runs.
     pub quiet: bool = false
+    pub able: bool = true
     pub due: u64 = 0
     /// Says it one time when a clip could not play.
     pub problem: bool = false
@@ -86,7 +87,18 @@ const LOOP_STEP: u64 = 40000000
 const MS: u64 = 1000000
 const LOOPS: u64 = 12
 
-pub fn Films.new(quiet: bool) -> Films { let c = native.Child.of_fd(-1); c.open = false; Films { quiet, sound: move c } }
+/// The programs that draw the frames and play the sound are here. Without them a video or a sound is a file card.
+pub fn able() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let dirs = (std.sys.Env.var("PATH") ?? "").split(":")
+    for name in ["ffmpeg", "mpv"] {
+        let here = false
+        for d in dirs { if !d.is_empty() && (try { std.sys.Fs.exists("$d/$name")? } catch { _ => false }) { here = true; break } }
+        if !here { return false }
+    }
+    true
+}
+
+pub fn Films.new(quiet: bool, able: bool = true) -> Films { let c = native.Child.of_fd(-1); c.open = false; Films { quiet, able, sound: move c } }
 
 fn name_of(m: Mode, path: str, w: f32, h: f32) -> str { "${match m { .Loop => "l", .Clip => "c", .Full => "f" }}\u{1}${std.f32.ceil(w).to_u64()}\u{1}${std.f32.ceil(h).to_u64()}\u{1}$path" }
 

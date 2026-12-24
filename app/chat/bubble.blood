@@ -38,7 +38,9 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let (name, given) = if named { sender(x, m) } else { ("", "") }
     let inner: f32 = if named { std.num.min(v.measure_text(name, kit.font(.Small, .Semi)) + (if given.is_empty() { 0.0 } else { v.measure_text(given, kit.font(.Small)) + 8.0 }) + 2.0, most) } else { 0.0 }
     let last = bloody.content.Extent { w: 0.0 }
-    for i in 0..n { last = if album { bloody.content.album_measure(env(x, m, i, most, fill, false), slots.len()) } else { bloody.content.measure(mut v, m.body[i], env(x, m, i, most, fill, false), x.blocks, st, c) }; inner = std.num.max(inner, last.w) }
+    let frame: f32 = 0.0
+    for i in 0..n { last = if album { bloody.content.album_measure(env(x, m, i, most, fill, false), slots.len()) } else { bloody.content.measure(mut v, m.body[i], env(x, m, i, most, fill, false), x.blocks, st, c) }; inner = std.num.max(inner, last.w); if last.over && !bare { frame = last.w; most = std.num.min(most, std.num.max(last.w, 200.0)) } }
+    if frame > 0.0 { inner = std.num.min(inner, most) }
     let beside = false
     if last.end is .Some(e) { if e + 12.0 + sw <= most && last.h > 0.0 { beside = true; inner = std.num.max(inner, e + 12.0 + sw) } }
     let over = !beside && n > 0 && !bare && (album || last.over)
@@ -74,7 +76,7 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                             else { v.col("c", ui.Box {}) { mut v => v.scope("b", { move b => .Block(x.r.msg, move b) }) { mut v => bloody.content.draw(mut v, m.body[i], env(x, m, i, inner, fill, false), x.blocks, st, c) } } }
                             if beside && i + 1 == n { kit.place(mut v, "st", inner - sw, last.h - 16.0) { mut v => stamp(m, clock, c, false, mut v) } }
                             if over && i + 1 == n { v.col("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
-                                v.row("g", ui.Box { h: .Fixed(28.0), justify: .End, align: .Center, pad: ui.Insets { right: 8.0 }, style: v.style(ui.Style { radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 6.0, bl: 6.0 }), gradient: .Some(ui.Gradient { from: ui.Color.clear(), to: ui.Color.srgb(0, 0, 0, 0.55) }) }) }) { mut v => stamp(m, clock, c, true, mut v) }
+                                v.row("g", ui.Box { w: .Fixed(std.num.min(last.w, inner)), h: .Fixed(28.0), justify: .End, align: .Center, pad: ui.Insets { right: 8.0 }, style: v.style(ui.Style { radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: t.rad(10.0), bl: t.rad(10.0) }), gradient: .Some(ui.Gradient { from: ui.Color.clear(), to: ui.Color.srgb(0, 0, 0, 0.55) }) }) }) { mut v => stamp(m, clock, c, true, mut v) }
                             } }
                         }
                     }
@@ -197,7 +199,7 @@ fn stamp(m: model.Message, clock: str, c: bloody.base.Ctx, over: bool, mut v: ui
         if ticks(m) {
             let bad = m.delivery is .Failed(_) | .Unsure
             let seen = m.delivery is .Read | .Played
-            kit.icon(mut v, "k", match m.delivery { .Pending => .Clock, .Failed(_) | .Unsure => .WarningCircle, .Sent | .None => .Check, _ => .Checks }, 16.0, if bad { t.red_ink } else if seen { kit.readable(t.accent_ink, [ground], 3.0) } else { ink }, if bad { .Fill } else { .Line })
+            kit.icon(mut v, "k", match m.delivery { .Pending => .Clock, .Failed(_) | .Unsure => .WarningCircle, .Sent | .None => .Check, _ => .Checks }, 16.0, if bad { t.red_ink } else if seen && over { ui.Color.mix_srgb(ui.Color.srgb(255, 255, 255, 1.0), t.accent, 0.4) } else if seen { kit.readable(t.accent_ink, [ground], 3.0) } else { ink }, if bad { .Fill } else { .Line })
         }
     }
 }

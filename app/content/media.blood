@@ -176,11 +176,16 @@ fn sticker(mut v: ui.View<Msg>, f: model.File, e: Env, st: store.Store, c: blood
             dot(mut v, "w2")
             kit.wish(mut v, p, z.w, z.h)
         } else {
-            let lost = stage(st, e.account, f.id) == .Lost
+            let has = stage(st, e.account, f.id)
             v.row("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                if lost { kit.icon(mut v, "i", .Smiley, 40.0, c.t.faint) } else { kit.skeleton(mut v, c.t, "k", 120.0, 120.0, 24.0) }
+                if has is .Lost | .Held {
+                    v.row("again", ui.Box { w: .Fixed(120.0), h: .Fixed(120.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(e.ground, c.t.ink, 0.07)), radius: c.t.rad(24.0), caret_ink: .Some(c.t.accent) }) }) { mut v => plate(mut v, 52.0, if has == .Lost { .ArrowClockwise } else { .DownloadSimple }, false) }
+                    v.on_click(.Get(f.id.clone()))
+                    kit.hand(mut v)
+                    kit.tip(mut v, if has == .Lost { c.l.t("Try again", "Tentar de novo") } else { c.l.t("Download", "Baixar") }, .Above)
+                } else { kit.skeleton(mut v, c.t, "k", 120.0, 120.0, 24.0) }
             }
-            if stage(st, e.account, f.id) == .Away { dot(mut v, "auto"); kit.wish_remote(mut v, e.account.n, f.id) }
+            if has == .Away { dot(mut v, "auto"); kit.wish_remote(mut v, e.account.n, f.id) }
         }
     }
     v.describe(0, c.l.t("Sticker", "Figurinha"))

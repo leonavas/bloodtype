@@ -480,7 +480,7 @@ fn touches_clip(at: ui.Rect, clip: ui.Rect, pad: f32) -> bool {
         && at.x - pad < clip.x + clip.w && at.x + at.w + pad > clip.x
 }
 
-const FOCUS_OUTSET: f32 = 3.5
+const FOCUS_OUTSET: f32 = 4.0
 
 /// Metal's quad_vs pads by 1.5 pt, or 2.4 blur radii + |dy| + 2 pt
 /// for a shadow. Leave room for the border and the outset focus ring too.
@@ -789,6 +789,30 @@ priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: Dra
     }
 }
 
+/// The round clip of image `node`. When the viewport cuts the nearest rounded ancestor, an intersection
+/// rectangle cannot hold its arc, so this gives the whole ancestor: the shader also applies the inline
+/// `ImageInst.clip`, which holds the cut.
+@budget(max_heap_allocs: 0)
+priv fn whole_round_clip(decl: ui.engine.Decl, shown: ui.engine.Shown, node: u64, clip: ui.Rect) -> (ui.Rect, [f32; 4]) {
+    let own = (clip, shown.clip_radii_at(node))
+    if ui.engine.is_no_clip(clip) { return own }
+    let up = decl.parent[node]
+    for _ in 0u64..12u64 {
+        if up == ui.NO_NODE { return own }
+        let k = up.to_u64()
+        if k >= shown.presented.len() { return own }
+        if shown.style[k].clip_children {
+            let (box, radii) = ui.engine.inner_clip_box(shown.style[k], shown.presented[k])
+            if ui.has_clip_radii(radii) {
+                let cut = box.x < clip.x - 0.01 || box.y < clip.y - 0.01 || box.x + box.w > clip.x + clip.w + 0.01 || box.y + box.h > clip.y + clip.h + 0.01
+                return if cut { ui.engine.clip_rounded_to(ui.Rect.zero(), [0.0, 0.0, 0.0, 0.0], box, radii) } else { own }
+            }
+        }
+        up = decl.parent[k]
+    }
+    own
+}
+
 @inline
 @budget(max_heap_allocs: 0)
 priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
@@ -812,7 +836,8 @@ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_n
                 let flags: u32 = (if overlay { ui.engine.QUAD_OVERLAY } else { 0u32 })
                     | (band << ui.engine.IMAGE_DRAW_BAND_SHIFT)
                 let inst = ui.engine.image_inst(at, clip, im.image, flags, alpha)
-                fb.images.push(apply_image_clip(inst, clip, shown.clip_radii_at(node), mut fb))
+                let (frame, radii) = whole_round_clip(decl, shown, node, clip)
+                fb.images.push(apply_image_clip(inst, frame, radii, mut fb))
             }
         }
     }
@@ -879,6 +904,17 @@ pub fn surface_reach(st: ui.Style, at: ui.Rect, alpha: f32, focus: FocusRing, bo
     reach
 }
 
+@inline
+@budget(max_heap_allocs: 0)
+priv fn grown(x: f32, by: f32) -> f32 { if x > 0.0 { x + by } else { 0.0 } }
+
+@budget(max_heap_allocs: 0)
+priv fn focus_quad(shown: ui.engine.Shown, theme: ui.tokens.Theme, at: ui.Rect, outset: f32, clip: ui.Rect, flags: u32, r: [f32; 4], alpha: f32) -> ui.engine.QuadInst {
+    let ink = shown.focus_ink ?? theme_palette(theme).text
+    ui.engine.quad(at.inset(-outset), clip, ui.engine.QUAD_RECT, flags, grown(r[0u64], outset), 2.0, ui.Color.clear(), ink, 0.0, 0.0, 0.0, alpha)
+        .with_radii(grown(r[0u64], outset), grown(r[1u64], outset), grown(r[2u64], outset), grown(r[3u64], outset))
+}
+
 /// A live binding needs a body even when its initial fill is clear.
 /// The body always follows the optional keyboard focus ring.
 @inline
@@ -912,19 +948,12 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let reach = surface_reach(shown.style[i], at, alpha, if draw_focus { .On } else { .Off }, if has_body { .Present } else { .Absent })
     let flags: u32 = (if eff_squircle { ui.engine.QUAD_SQUIRCLE } else { 0u32 })
         | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
-    if draw_focus {
-        // Leave two points of the surface between the control and its
-        // 1.5 pt ring. Both contours have the same corner centers.
-        let inset = FOCUS_OUTSET
-        let base_ink = shown.style[i].caret_ink ?? theme_palette(theme).text
-        let ink = ui.Color { a: 0.80, ..base_ink }
-        let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
-            1.5, clear, ink, 0.0, 0.0, 0.0, alpha)
-        let fq2 = if asym {
-            fq.with_radii(eff_radii[0u64] + inset, eff_radii[1u64] + inset, eff_radii[2u64] + inset, eff_radii[3u64] + inset)
-        } else { fq }
-        fb.quads.push(apply_quad_clip(fq2, clip, clip_r, mut fb))
-    }
+    // Leave two points of the surface between the control and its 2 pt ring. Both contours have
+    // the same corner centers. A control at the edge of its clip has the ring inside, over its body.
+    let room = clip.inset(FOCUS_OUTSET)
+    let outset = if at.x >= room.x && at.y >= room.y && at.right() <= room.right() && at.bottom() <= room.bottom() { FOCUS_OUTSET } else { 0.0 }
+    defer { if draw_focus && outset == 0.0 { fb.quads.push(apply_quad_clip(focus_quad(shown, theme, at, 0.0, clip, flags, eff_radii, alpha), clip, clip_r, mut fb)) } }
+    if draw_focus && outset > 0.0 { fb.quads.push(apply_quad_clip(focus_quad(shown, theme, at, outset, clip, flags, eff_radii, alpha), clip, clip_r, mut fb)) }
     if !has_body { return false }
     if !vibrancy && (frost > 0.0 || is_glass) {
         fb.glass_layers |= if overlay { 2u8 } else { 1u8 }

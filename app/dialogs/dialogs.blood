@@ -514,8 +514,8 @@ fn State.erase(s: State, k: model.ChatKey, ids: Vec<str>, st: store.Store, c: bl
     let l = c.l
     let me = st.caps(k.account).delete_for_me
     let title = if ids.len() == 1 { l.t("Delete this message?", "Apagar esta mensagem?") } else { l.t("Delete ${ids.len()} messages?", "Apagar ${ids.len()} mensagens?") }
-    let text = if s.flag && me { l.t("For everyone: it leaves the conversation of all people. For you: only your devices.", "Para todos: some da conversa de todas as pessoas. Para você: só dos seus aparelhos.") }
-        else if me { l.t("It leaves your devices only. The others keep it.", "Some só dos seus aparelhos. As outras pessoas continuam com ela.") }
+    let text = if s.flag && me { l.t("For everyone: it is removed for all people. For me: only from your devices.", "Para todos: some da conversa de todas as pessoas. Para você: só dos seus aparelhos.") }
+        else if me { l.t("It is removed only from your devices. The others keep it.", "Some só dos seus aparelhos. As outras pessoas continuam com ela.") }
         else { l.t("This cannot be undone.", "Isso não pode ser desfeito.") }
     kit.modal(mut v, c.t, "delete", sheet(c, title.clone(), "", 520.0, 0.0), .Shut) { mut v =>
         kit.para(mut v, c.t, "p", text, kit.Txt { color: .Some(c.t.soft) })

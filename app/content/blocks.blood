@@ -123,7 +123,7 @@ pub fn open(s: State) -> bool { s.votes.is_some() || s.review.is_some() || s.pic
 pub fn measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) -> Extent {
     match b {
         .Text(r) => text_measure(mut v, r, e, st, c)
-        .File(f) => file_measure(f, e)
+        .File(f) => file_measure(f, e, st, c)
         .Snippet(_) => Extent { w: snippet_w(e) }
         .Link(_) | .Location(_) | .Contacts(_) | .Poll(_) | .Event(_) | .Invite(_) | .Call(_) | .Card(_) | .ViewOnce(_) | .Waiting | .Unsupported(_) | .Deleted | .Huddle | .System(_) => cards_measure(mut v, b, e, s, st, c)
         .Heading { .. } | .Section(_) | .Context(_) | .Actions(_) | .Input(_) | .Divider | .Table(_) | .Attachment(_) | .Shared(_) | .Work(_) | .Image(_) | .Video(_) => blockkit_measure(mut v, b, e, s, st, c)

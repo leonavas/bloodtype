@@ -93,6 +93,8 @@ pub fn Message.has_files(m: Message) -> bool { m.body.any { b => b is .File(_) |
     pub millis: u64 = 0
     pub expires: i64 = 0
     pub detail: Vec<Block> = []
+    /// `text` with its marks and mentions, only when it has some.
+    pub rich: Rich = Rich {}
 }
 
 pub fn Message.last(m: Message) -> Last {
@@ -101,6 +103,7 @@ pub fn Message.last(m: Message) -> Last {
     for b in m.body {
         match b {
             .File(f) => l.millis = f.millis
+            .Text(r) => if m.kind is .Text | .Me && l.rich.paras.is_empty() { l.rich = r.line() }
             .Call(_) | .System(_) | .Poll(_) | .Event(_) | .Contacts(_) | .ViewOnce(_) => if l.detail.is_empty() { l.detail.push(b.clone()) }
             _ => {}
         }

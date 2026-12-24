@@ -2,7 +2,7 @@
 namespace bloody.base
 
 /// Where a new version of the app is. `Manual` cannot be installed from here.
-@derive(Eq) pub enum Update { Idle, Checking, Latest, Ready(str), Running, Restart(str), Manual(str), Failed }
+@derive(Eq) pub enum Update { Idle, Checking, Latest, Ready(str), Running(str), Restart(str), Manual(str), Failed }
 
 pub const VERSION: str = "0.1.0"
 

@@ -81,10 +81,7 @@ pub fn run(d: Do, rail: bloody.rail.State, st: store.Store, c: bloody.base.Ctx, 
             for a in all { if rail.account.is_none() || rail.account == .Some(a) { out.push(.Do { account: a, command: .Reload }) } }
             out.push(bloody.base.toast(l.t("Reloading…", "Recarregando…")))
         }
-        .ReadAll => {
-            for a in all { if rail.account.is_none() || rail.account == .Some(a) { out.push(.Do { account: a, command: .ReadAll }) } }
-            out.push(bloody.base.toast(l.t("Everything marked as read", "Tudo marcado como lido")))
-        }
+        .ReadAll => out.push(.ReadAll(rail.account))
         .Go(p) => {
             if rail.place == p { out.push(.Go { account: rail.account, place: .Home }) }
             else if who(st, rail.account, { k => bloody.rail.places(k).contains(p) }) is .Some(a) { out.push(.Go { account: .Some(a), place: p }) }

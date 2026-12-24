@@ -36,6 +36,15 @@ fn values(st: store.Store, c: bloody.base.Ctx, k: store.ModKind, raw: str) -> Ve
     out
 }
 
+fn is_name(p: Pill, name: str) -> bool {
+    let x = store.fold(name)
+    if x.starts_with("@") || x.starts_with("#") { x = x[1..x.len()].clone() }
+    let y = store.fold(p.label)
+    y == x || y == "#$x" || p.value == x
+}
+/// The whole name before the names that only start like it.
+fn best(list: Vec<Pill>, name: str) -> u64 { list.find_index({ p => is_name(p, name) }) ?? 0 }
+
 fn day_pill(k: store.ModKind, number: i64, c: bloody.base.Ctx) -> Pill {
     let s = number * 86400 - c.now.zone
     let d = bloody.base.civil(s, c.now.zone)
@@ -150,7 +159,7 @@ fn run_it(r: Run, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
         .PauseMore(a) => out.push(.Dialog(.Pause(a)))
         .Status(a) => out.push(.Dialog(.Status(a)))
         .Away(a, x) => out.push(.Do { account: a, command: .SetPresence { away: x } })
-        .ReadAll(a) => out.push(.Do { account: a, command: .ReadAll })
+        .ReadAll(a) => out.push(.ReadAll(.Some(a)))
         .Settings => out.push(.Settings(""))
         .Add => out.push(.AddAccount)
         .Keys => out.push(.Dialog(.Shortcuts))

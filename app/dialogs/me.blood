@@ -25,7 +25,7 @@ fn State.lines_of(_s: State, id: model.AccountId, st: store.Store, c: bloody.bas
     out.push(Line { act: .Guide, icon: .Keyboard, label: l.t("Keyboard shortcuts", "Atalhos do teclado"), hint: "Ctrl+/" })
     out.push(update_line(c, true))
     out.push(Line { act: .About, icon: .Info, label: l.t("About Bloody Chat", "Sobre o Bloody Chat") })
-    out.push(Line { act: .SignOut, icon: .SignOut, label: l.t("Sign out of ${a.info.name}", "Sair de ${a.info.name}"), ink: 3, rule: true })
+    out.push(Line { act: .SignOut, icon: .SignOut, label: l.t("Sign out of ${bloody.base.label(st, id)}", "Sair de ${bloody.base.label(st, id)}"), ink: 3, rule: true })
     out
 }
 
@@ -36,10 +36,10 @@ fn update_line(c: bloody.base.Ctx, rule: bool) -> Line {
         .Checking => { x.label = l.t("Checking for updates…", "Procurando atualizações…"); x.busy = true }
         .Latest => x.hint = l.t("Up to date", "Atualizado")
         .Ready(n) => { x.label = l.t("Update to $n", "Atualizar para $n"); x.icon = .DownloadSimple; x.ink = 1 }
-        .Running => { x.label = l.t("Updating…", "Atualizando…"); x.busy = true }
+        .Running(_) => { x.label = l.t("Updating…", "Atualizando…"); x.busy = true }
         .Restart(_) => { x.label = l.t("Restart to update", "Reiniciar para atualizar"); x.ink = 1 }
         .Manual(n) => { x.label = l.t("Version $n is out", "Saiu a versão $n"); x.hint = l.t("Update it in Omarchy", "Atualize no Omarchy"); x.ink = 1 }
-        .Failed => x.hint = l.t("Did not answer", "Sem resposta")
+        .Failed => x.hint = l.t("Could not check", "Sem resposta")
         .Idle => {}
     }
     x
@@ -89,8 +89,8 @@ fn State.card(s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bl
                 kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, 44.0), kit.Portrait { size: 44.0, seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.raise) })
                 v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                     let name = st.person_name(id, a.info.me, "")
-                    kit.text(mut v, t, "n", if name.is_empty() { a.info.name } else { name }, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
-                    kit.text(mut v, t, "s", "${a.info.name} · ${account_state(id, st, c)}", kit.Txt { size: .Small, color: .Some(if a.pause.is_on(st.now) { t.yellow_ink } else { t.soft }), w: .Fill })
+                    kit.text(mut v, t, "n", if name.is_empty() { bloody.base.label(st, id) } else { name }, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+                    kit.text(mut v, t, "s", "${if a.info.network is .Slack || a.info.detail.is_empty() { bloody.base.label(st, id) } else { a.info.detail.clone() }} · ${account_state(id, st, c)}", kit.Txt { size: .Small, color: .Some(if a.pause.is_on(st.now) { t.yellow_ink } else { t.soft }), w: .Fill })
                 }
             }
             v.on_click(.Card(.Profile))
@@ -189,7 +189,7 @@ const READY: [Ready; 5] = [
 ]
 fn after_name(k: u8, l: bloody.base.Lang) -> str {
     match k {
-        0 => l.t("Keep the present time", "Manter o horário atual"), 2 => l.t("In 30 minutes", "Em 30 minutos"), 3 => l.t("In 1 hour", "Em 1 hora"), 4 => l.t("In 4 hours", "Em 4 horas")
+        0 => l.t("Keep the current time", "Manter o horário atual"), 2 => l.t("In 30 minutes", "Em 30 minutos"), 3 => l.t("In 1 hour", "Em 1 hora"), 4 => l.t("In 4 hours", "Em 4 horas")
         5 => l.t("Today", "Hoje"), 6 => l.t("This week", "Esta semana"), 7 => l.t("At a date and time", "Em data e horário"), _ => l.t("Don't clear", "Não limpar")
     }
 }
@@ -220,7 +220,7 @@ fn State.status(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
     let l = c.l
     let ends = s.ends(a, st, c)
     let long = count(s.f[0].value) > 100
-    kit.modal(mut v, c.t, "status", sheet(c, l.t("Set a status", "Definir status"), st.account(a).info.name.clone(), 480.0, 0.0), .Shut) { mut v =>
+    kit.modal(mut v, c.t, "status", sheet(c, l.t("Set a status", "Definir status"), bloody.base.label(st, a), 480.0, 0.0), .Shut) { mut v =>
         clear_key(s, 0, mut v)
         v.row("r", ui.Box { gap: kit.S2 }) { mut v =>
             s.smile_button(a, st, c, mut v)
@@ -292,7 +292,7 @@ fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.C
     let limits: [u64; 3] = if caps.edit_title { [80, 80, 120] } else { [25, 139, 0] }
     let bad = s.f[0].value.trim().is_empty()
     for i in 0..s.f.len() { if count(s.f[i].value) > limits[i] { bad = true } }
-    kit.modal(mut v, c.t, "me", sheet(c, l.t("Edit your profile", "Editar seu perfil"), "${bloody.base.net_name(bloody.base.net(st, a))} · ${info.name}", 480.0, 0.0), .Shut) { mut v =>
+    kit.modal(mut v, c.t, "me", sheet(c, l.t("Edit your profile", "Editar seu perfil"), "${bloody.base.net_name(bloody.base.net(st, a))} · ${bloody.base.label(st, a)}", 480.0, 0.0), .Shut) { mut v =>
         v.row("photo", ui.Box { gap: kit.S4, align: .Center, style: v.style(ui.Style { radius: t.rad(kit.R_CARD), bg: if s.over { .Some(t.accent.with_alpha(0.14)) } else { .None }, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
             kit.portrait(mut v, t, "p", who, kit.Portrait { size: 72.0, ground: .Some(t.raise), loading: s.busy && !s.path.is_empty() })
             if caps.edit_photo {
@@ -362,9 +362,9 @@ fn State.about(_s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Ms
             for i in 0..std.num.min(all.len(), 7) {
                 let a = st.account(all[i])
                 v.row_ix(i, ui.Box { h: .Fixed(44.0), gap: kit.S3, align: .Center }) { mut v =>
-                    kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, all[i], a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, all[i]) }, 30.0), kit.Portrait { size: 30.0, ground: .Some(t.raise) })
+                    kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, all[i], a.info.pic, kit.Who { id: a.info.key.clone(), name: bloody.base.label(st, all[i]), net: bloody.base.net(st, all[i]) }, 30.0), kit.Portrait { size: 30.0, ground: .Some(t.raise) })
                     v.col("w", ui.Box { w: .Fill }) { mut v =>
-                        kit.text(mut v, t, "n", a.info.name, kit.Txt { weight: .Medium, w: .Fill })
+                        kit.text(mut v, t, "n", bloody.base.label(st, all[i]), kit.Txt { weight: .Medium, w: .Fill })
                         kit.text(mut v, t, "d", a.info.detail, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
                     }
                     let (words, ink) = if c.demo { (l.t("Demo account", "Conta de demonstração"), t.accent_ink) } else if a.conn is .Ready { (l.t("Connected", "Conectada"), t.green_ink) }
