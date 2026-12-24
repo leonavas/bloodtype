@@ -174,7 +174,7 @@ W-172	F03-conversa	done
 W-173	F03-conversa	done	
 W-174	F03-conversa	done	
 W-175	F03-conversa	done	
-W-176	F03-conversa	todo	feito; falta a preferência que desliga os desenhos (c.set, slice/sistema)
+W-176	F03-conversa	done	
 W-177	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-178	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-179	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
@@ -195,7 +195,7 @@ W-193	F03-conversa	done
 W-194	F03-conversa	done	
 W-195	F03-conversa	done	
 W-196	F03-conversa	done	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
-W-197	F03-conversa	todo	falta a preferência de confirmação de leitura (slice/sistema); hoje sempre .Tell
+W-197	F03-conversa	done	
 W-198	F03-conversa	todo	o store lê expires mas não remove a mensagem vencida (pkg/store)
 W-199	F03-conversa	done	
 W-200	F03-conversa	done	
@@ -983,7 +983,7 @@ S-291	F03-conversa	done
 S-292	F03-conversa	done	
 S-293	F03-conversa	done	
 S-294	F03-conversa	done	
-S-295	F03-conversa	todo	falta a preferência de espaçamento (slice/sistema)
+S-295	F03-conversa	done	
 S-296	F03-conversa	done	a edição acontece no composer, com a mensagem marcada
 S-297	F03-conversa	done	
 S-298	F03-conversa	done	
