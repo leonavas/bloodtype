@@ -142,7 +142,7 @@ fn peek_card(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, 
             v.col("card", ui.Box { w: .Fixed(340.0), h: .Fixed(h), style: v.style(card_look(t)) }) { mut v =>
                 v.row("head", ui.Box { h: .Fixed(50.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, right: 12.0 } }) { mut v =>
                     kit.text(mut v, t, "t", bloody.pages.name(p, l), kit.Txt { size: .Title, weight: .Semi, w: .Fill })
-                    if p is .Dms | .Activity { v.row("u", ui.Box { w: .Fixed(128.0) }) { mut v => kit.switch(mut v, t, "s", kit.Choice { label: l.t("Unread", "Não lidas"), on: s.peek.unread }, .Peek(.Unread)) } }
+                    if p is .Dms | .Activity { v.row("u", ui.Box { w: .Fixed(156.0) }) { mut v => kit.switch(mut v, t, "s", kit.Choice { label: l.t("Unread", "Não lidas"), on: s.peek.unread }, .Peek(.Unread)) } }
                 }
                 let room = h - 56.0
                 if wait { v.row("wait", ui.Box { h: .Fixed(room), align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 22.0, t.accent_ink) } }

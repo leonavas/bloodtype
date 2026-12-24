@@ -206,7 +206,7 @@ fn side_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p
     let mine = if s.pull is .Some(p) { p.line == k } else { false }
     let held = if s.pull is .Some(p) { p.live && p.line == k } else { false }
     let x = look(s, st, c, a, place, k)
-    let wash: Option<ui.Color> = if into { .Some(t.accent.with_alpha(0.07)) } else { .None }
+    let wash: Option<ui.Color> = if into { .Some(ui.Color.mix_srgb(t.side, t.accent, 0.12)) } else { .None }
     v.stack(key, ui.Box { h: .Fixed(tall), style: v.style(ui.Style { bg: wash, opacity: if held { 0.4 } else { 1.0 } }) }) { mut v =>
         if into && line is .Section(_) { v.rect("mark", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.accent) }) }) }
         if line is .Section(i) { section_row(s, st, c, a, i, k, x, gap(s, k) * q, full, q, mut v) }
@@ -320,9 +320,9 @@ fn section_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId
     let sec = s.secs[i]
     let shut = folded(st, a, c.set).contains(sec.id)
     let mine = if s.pull is .Some(p) { p.line == k } else { false }
-    if q < 1.0 { v.row("line", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: std.num.clamp(1.0 - q * 2.0, 0.0, 1.0), blocks_input: false }) }) { mut v => if k > 0 { v.rect("l", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line_strong) }) }) } } }
+    if q < 1.0 { v.row("line", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: std.num.clamp(1.0 - q * 2.5, 0.0, 1.0), blocks_input: false }) }) { mut v => if k > 0 { v.rect("l", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line_strong) }) }) } } }
     if q <= 0.05 { return }
-    v.row("pad", ui.Box { w: .Fixed(full), h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: above }, style: v.style(ui.Style { opacity: q }) }) { mut v =>
+    v.row("pad", ui.Box { w: .Fixed(full), h: .Fill, pad: ui.Insets { left: 6.0, right: 6.0, top: above }, style: v.style(ui.Style { opacity: std.num.clamp((q - 0.4) / 0.6, 0.0, 1.0) }) }) { mut v =>
         v.row("hit", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 16.0, right: 4.0 }, style: v.style(ui.Style { radius: t.rad(8.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
             v.describe(ui.SELECTABLE, x.name)
             let near = v.hover_within(v.scope_id()) && s.pull.is_none()

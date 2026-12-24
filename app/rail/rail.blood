@@ -254,7 +254,7 @@ pub fn draw(s: State, c: bloody.base.Ctx, st: store.Store, mut v: ui.View<Msg>) 
             if s.account is .Some(a) {
                 let p = st.account(a).pause
                 let on = p.is_on(st.now)
-                kit.icon_button_at(mut v, t, "moon", .Moon, kit.IconBtn { size: 36.0, icon: 19.0, round: true, active: on, ink: if on { .Fill } else { .Line }, tip: if !on { l.t("Pause notifications", "Pausar notificações") } else if p.until > 0 { l.t("Notifications paused ${c.now.until(p.until / model.SECOND)}. Click to resume.", "Notificações pausadas ${c.now.until(p.until / model.SECOND)}. Clique para retomar.") } else { l.t("Notifications paused. Click to resume.", "Notificações pausadas. Clique para retomar.") }, side: .Right }) { r => .Moon(r) }
+                kit.icon_button_at(mut v, t, "moon", .Moon, kit.IconBtn { size: 36.0, icon: 19.0, round: true, active: on, ink: if on { .Fill } else { .Line }, tip: if !on { l.t("Pause notifications", "Pausar notificações") } else if p.until > 0 { l.t("Paused ${c.now.until(p.until / model.SECOND)}. Click to resume", "Pausadas ${c.now.until(p.until / model.SECOND)}. Clique e retome") } else { l.t("Paused. Click to resume", "Pausadas. Clique e retome") }, side: .Right }) { r => .Moon(r) }
                 v.spacer("g5", .Fill, .Fixed(4.0))
             }
             kit.icon_button_at(mut v, t, "add", .Plus, kit.IconBtn { size: 36.0, icon: 19.0, round: true, tip: l.t("Create", "Criar"), side: .Right }) { r => .Create(r) }

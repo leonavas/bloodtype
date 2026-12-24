@@ -67,7 +67,10 @@ pub fn on(mut s: State, move m: Msg, id: model.AccountId, st: store.Store, c: bl
     }
 }
 
-pub fn layer(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) { kit.menu(mut v, c.t, s.menu) { m => .Menu(m) } }
+pub fn layer(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { opt: true }, .Open(ui.Rect { x: bloody.base.RAIL + 8.0, y: c.h - 54.0, w: 40.0, h: 48.0 }))
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+}
 
 /// The second line: a problem first, then the status, then the account.
 fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
