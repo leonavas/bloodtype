@@ -47,6 +47,8 @@ fn State.keys(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let (lh, rh) = (0.0f32, 0.0f32)
     for i in 0..all.len() { if !wide || lh <= rh { left.push(i); lh += group_h(all[i]) } else { right.push(i); rh += group_h(all[i]) } }
     kit.modal(mut v, c.t, "keys", sheet(c, l.t("Keyboard shortcuts", "Atalhos do teclado"), l.n(n, "shortcut", "shortcuts", "atalho", "atalhos"), 960.0, 700.0), .Shut) { mut v =>
+        v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { cmd: true }, .Shut)
+        v.key(ui.KeyIn.F { n: 1 }, ui.Mods {}, .Shut)
         if !q.is_empty() { v.key(.Escape, ui.Mods {}, .Clear(0)) }
         clear_key(s, 0, mut v)
         v.key(.Up, ui.Mods {}, .Roll(.Wheel(-80.0, false, s.roll.view)))

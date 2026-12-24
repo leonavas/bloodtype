@@ -297,7 +297,7 @@ fn State.forward(s: State, k: model.ChatKey, ids: Vec<str>, st: store.Store, c: 
     kit.modal(mut v, c.t, "forward", sheet(c, l.t("Forward", "Encaminhar"), sub.clone(), 520.0, if one { 0.0 } else { 580.0 }), .Shut) { mut v =>
         if one {
             s.chips(480.0, st, c, mut v)
-            if caps.forward_note { s.field(1, mut v, c, kit.Field { placeholder: l.t("Add a message, if you'd like", "Escreva uma mensagem, se quiser") }) }
+            if caps.forward_note { composer.area(mut v, c.t, "note", s.note, composer.AreaSpec { tag: "d1", placeholder: l.t("Add a message, if you'd like", "Escreva uma mensagem, se quiser") }) { move m => .Note(move m) } }
         } else {
             list_keys(mut v, 5)
             clear_key(s, 0, mut v)

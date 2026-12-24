@@ -63,6 +63,7 @@ pub enum Msg {
     /// The other one: "Delete for me", "Clear status".
     Other(u64)
     Field(u64, ui.FieldChange), Clear(u64), Enter(u64)
+    Note(composer.PadMsg)
     Aim(str)
     Step(i64), Take(u64), Drop(u64)
     Roll(kit.ScrollMsg)
@@ -85,6 +86,9 @@ pub struct State {
     /// Counts the dialogs, so that an answer for a closed one is dropped.
     n: u64 = 0
     f: Vec<ui.TextField> = []
+    /// The text area that some dialogs have in the place of `f[1]`, whose field holds one line only.
+    note: composer.Area = composer.Area.new(0, true)
+    noted: bool = false
     err: str = ""
     busy: bool = false
     rows: Vec<Row> = []
@@ -118,7 +122,20 @@ pub struct State {
 pub fn open(s: State) -> bool { s.at.is_some() }
 pub fn shut(mut s: State) { s.at = .None; s.menu.close(); s.emo.open = false }
 
-fn State.text(s: State, i: u64) -> str { s.f[i].value.trim().clone() }
+fn State.has_note(s: State, st: store.Store) -> bool {
+    match s.at { .Some(.Forward { chat, .. }) => st.caps(chat.account).forward_note && !s.picks.is_empty(), .Some(.EditMe(a)) => !st.caps(a).edit_title, _ => false }
+}
+fn State.start_note(mut s: State, most: u64, h: f32, text: str) {
+    s.note = composer.Area.new(most, true)
+    s.noted = true
+    s.note.h = h
+    s.note.grow = 132.0
+    s.note.set(text)
+}
+/// Once after each frame.
+pub fn tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, t: kit.Theme) needs { ui.WindowHost } { if s.has_note(st) { s.note.settle(mut r, win, t, "d1") } }
+
+fn State.text(s: State, i: u64) -> str { if i == 1 && s.noted { s.note.text().trim().clone() } else { s.f[i].value.trim().clone() } }
 
 fn State.reset(mut s: State, fields: Vec<str>, tag: str, mut out: Vec<bloody.base.Ask>) {
     let n = s.n + 1
@@ -140,6 +157,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
         .EditChat(k) => s.start_edit(k, st, mut out)
         .Forward { chat, .. } => {
             s.reset(["", ""], "d0", mut out)
+            s.start_note(0, 38.0, "")
             s.who = .Some(chat.account)
             if st.caps(chat.account).forward_many { out.push(.Want { from: .Dialogs, tag: s.tag(LINES), account: chat.account, command: .ChatLines }) }
         }
@@ -227,7 +245,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx) {
     s.fill(st, c)
 }
 
-pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     match move m {
         .Shut => { shut(mut s); return }
         .Aim(name) => { out.push(.Focus(name)); return }
@@ -241,6 +259,11 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
             let _ = s.f[i].apply_change(x)
             s.err = ""
             s.typed(i, st, c)
+        }
+        .Note(x) => {
+            let send = s.note.on(move x)
+            s.err = ""
+            if send { s.go(st, c, mut out) } else { return }
         }
         .Clear(i) => { s.f[i].set(""); s.err = ""; s.typed(i, st, c); out.push(.Focus("d$i")) }
         .Step(by) => s.step(by, mut out)
@@ -311,7 +334,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
         _ => {}
     }
 }
-pub fn due(_s: State) -> u64 { 0 }
+pub fn due(s: State) -> u64 { if s.note.focused() && s.at is .Some(.EditMe(_) | .Forward { .. }) { s.note.due() } else { 0 } }
 
 fn State.answered(mut s: State, k: u64, move o: model.Outcome, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match move o {

@@ -76,6 +76,8 @@ fn State.card(s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: bl
     if a.info.caps.status { h += 44.0 }
     for x in lines { h += ROW_H; if x.rule { h += 9.0 } }
     kit.popover(mut v, t, "card", at, .Above, CARD_W, h, .Shut) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'p' }, ui.Mods { cmd: true }, .Shut)
+        v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { opt: true }, .Shut)
         v.key(.Up, ui.Mods {}, .Card(.Step(-1)))
         v.key(.Down, ui.Mods {}, .Card(.Step(1)))
         v.key(.Tab, ui.Mods {}, .Card(.Step(1)))
@@ -262,10 +264,11 @@ fn State.start_me(mut s: State, a: model.AccountId, st: store.Store, mut out: Ve
     if st.caps(a).edit_title { s.reset([if x.real_name.is_empty() { x.name.clone() } else { x.real_name.clone() }, x.name.clone(), x.title.clone()], "d0", mut out) }
     else {
         let about = if st.profile(a, st.account(a).info.me, "") is .Some(p) { p.about.clone() } else { "" }
-        s.reset([if x.push_name.is_empty() { st.person_name(a, st.account(a).info.me, "") } else { x.push_name.clone() }, about], "d0", mut out)
+        s.reset([if x.push_name.is_empty() { st.person_name(a, st.account(a).info.me, "") } else { x.push_name.clone() }, about.clone()], "d0", mut out)
+        s.start_note(139, 58.0, about)
         out.push(s.want(LIST, a, .Profile { person: st.account(a).info.me.clone(), chat: "" }))
     }
-    s.names = [f.value.clone() for f in s.f]
+    s.names = [s.text(i) for i in 0..s.f.len()]
 }
 fn State.changes(s: State, a: model.AccountId, st: store.Store) -> Vec<model.MyField> {
     let title = st.caps(a).edit_title
@@ -316,7 +319,8 @@ fn State.edit_me(s: State, a: model.AccountId, st: store.Store, c: bloody.base.C
         } else {
             s.field(0, mut v, c, kit.Field { label: if info.business { l.t("Business name", "Nome da empresa") } else { l.t("Name", "Nome") }, disabled: info.business, error: if s.f[0].value.trim().is_empty() { l.t("Your name can't be empty.", "O nome não pode ficar vazio.") } else { s.over(0, limits[0], l) }, hint: s.left(0, 25, 1) })
             let p = st.profile(a, info.me, "")
-            s.field(1, mut v, c, kit.Field { label: l.t("About", "Recado"), loading: p.is_none() && s.err.is_empty(), placeholder: if p.is_none() { l.t("Loading…", "Carregando…") } else { l.t("A few words about you", "Algumas palavras sobre você") }, error: s.over(1, limits[1], l), hint: s.left(1, 139, 1) })
+            let there = p.is_some() || !s.err.is_empty()
+            composer.area(mut v, t, "about", s.note, composer.AreaSpec { tag: "d1", label: l.t("About", "Recado"), placeholder: if there { l.t("A few words about you", "Algumas palavras sobre você") } else { l.t("Loading…", "Carregando…") }, disabled: !there }) { move m => .Note(move m) }
             if !info.detail.is_empty() { fact(mut v, c, "tel", .Phone, number(info.detail), l.t("Your number. Click to copy it.", "Seu número. Clique para copiar."), .Some(.Other(5))) }
         }
         oops(s, c, mut v)

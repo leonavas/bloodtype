@@ -733,6 +733,7 @@ pub fn main() -> u8 {
                 }
                 let asks: Vec<bloody.base.Ask> = []
                 s.compose(mut r, mut asks)
+                bloody.dialogs.tend(mut s.x.dialogs, mut r, .Main, s.st, s.c.t)
                 bloody.chat.tend(mut s.x.chat, s.st, s.st.focused, mut asks)
                 bloody.chat.tend(mut s.x.thread, s.st, s.st.focused, mut asks)
                 bloody.palette.tend(mut s.x.palette, s.st, mut asks)

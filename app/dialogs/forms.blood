@@ -186,7 +186,7 @@ fn State.finished(mut s: State, k: u64, move r: Option<model.Reply>, st: store.S
         REQUEST => { s.busy = false; if r is .Some(.AppRequest(q)) { s.app = .Some(q.clone()) }; return }
         JOIN => { s.path = ""; return }
         LIST => {
-            if x is .EditMe(a) { if st.profile(a, st.account(a).info.me, "") is .Some(p) { if s.f.len() == 2 { if s.f[1].value == s.names[1] { s.f[1].set(p.about) }; s.names[1] = p.about.clone() } } }
+            if x is .EditMe(a) { if st.profile(a, st.account(a).info.me, "") is .Some(p) { if s.f.len() == 2 { if s.text(1) == s.names[1] { s.note.set(p.about) }; s.names[1] = p.about.trim().clone() } } }
             return
         }
         CHAT => {
