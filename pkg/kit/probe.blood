@@ -52,6 +52,7 @@ fn cursor_at(d: view ui.engine.Decl, node: u32) -> ui.PointerCursor {
         if b[0] != 1 { continue }
         if b[1] == 'g' && m.node == node { return .ResizeEW }
         if b[1] == 'i' && field { return .Text }
+        if b[1] == 'l' && m.node == node { return .Pointer }
     }
     .Default
 }
