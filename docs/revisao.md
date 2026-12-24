@@ -18,3 +18,20 @@ Fonte: revisores que não escreveram o código. PNGs em `/work/bloody-wt/.out/re
 | N10 | Shift+Esc no inbox marca tudo como lido sem volta | toast com Desfazer, comando sai só depois | inbox | aberto |
 | N11 | Pequenos: cartão de hover, ponto de silenciada na lista fina | medir em 3 linhas e pôr a conta; mostrar o ponto | inbox | aberto |
 | N12 | Pequenos: cartões de Pessoas, seletor de hora, corte das listas, "Counts for the whole app", busca dupla no perfil | conforme a revisão | dialogos, paginas | aberto |
+
+## Conversa e mídia (build a171882)
+
+PNGs e roteiros em `/work/bloody-wt/.out/review2/`.
+
+| # | Problema | Decisão | Dono | Estado |
+|---|---|---|---|---|
+| C1 | Clique em lugar vazio leva ao fim da conversa (`app/chat/chat.blood:327`, `499`) | a caminhada por teclas só começa com foco vindo do teclado | conversa | aberto |
+| C2 | Texto digitado se perde depois de Esc no menu ou na barra de reações | o foco volta ao composer | conversa | aberto |
+| C3 | Toast cobre a mensagem que falhou; centrado na janela | sem toast quando a linha já mostra a falha; senão, centrado na conversa e fora da última linha | conversa, base | aberto |
+| C4 | Telefone "+55 20 9 000 0-0 102" (`app/base/lang.blood:188`) | `phone()` usa só os dígitos; não repetir o número | conversa | aberto |
+| C5 | Prévia de PDF cortada (`app/content/files.blood:176`) | proporção da miniatura, alinhada ao topo | conteudo | aberto |
+| C6 | Vídeo redondo perde o círculo nas bordas | recortar pelo retângulo original e depois pela área visível | conteudo | aberto |
+| C7 | Figurinha que falha é uma caixa vazia (`app/content/media.blood:136`) | mesma marca de repetir do vídeo | conteudo | aberto |
+| C8 | Balões: faixa de não lidas encosta no balão; legenda mais larga que a foto; tiques azuis sobre foto no tema claro | 8 px; limitar à largura da foto; tiques claros e sombra recortada | conversa | aberto |
+
+Falta ver: larguras 2150, 1280 e 760, página Arquivos, lista fina, movimento reduzido, envio e cancelamento de anexos, voz, figurinhas, progresso de download, seleção, seletores de data dos apps, teclado nas mensagens.
