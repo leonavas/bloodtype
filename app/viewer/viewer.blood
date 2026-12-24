@@ -1,27 +1,241 @@
-/// Photos, videos and documents over the whole window.
+/// Photos, videos and GIFs over the whole window: they grow out of the message and go back into it.
 namespace bloody.viewer
 
 pub enum Show {
-    /// The media of a chat, starting at a file of this message.
+    /// The media of a chat, starting at a file of this message. `file` can also be the address of a picture
+    /// that an app put in the message.
     Media { msg: model.MsgKey, file: str }
     /// One picture, such as a profile photo.
     Photo { account: model.AccountId, pic: model.Pic, title: str }
+    /// A file without its message, as in the list of files.
+    File { account: model.AccountId, file: model.File }
 }
 
-pub struct State { at: Option<Show> = .None }
-pub enum Msg { Shut }
+const NONE: u64 = 18446744073709551615
 
-pub fn open(s: State) -> bool { s.at.is_some() }
-pub fn shut(mut s: State) { s.at = .None }
-pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { s.at = .Some(move x) }
+struct Item { slot: u64, account: model.AccountId, file: Option<model.File> = .None, pic: model.Pic = .None, title: str = "", w: u32 = 0, h: u32 = 0 }
 
-pub fn on(mut s: State, move m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) { match move m { .Shut => s.at = .None } }
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
+fn Item.id(x: Item) -> str { if x.file is .Some(f) { f.id.clone() } else { match x.pic { .Path(p) | .Remote(p) => p.clone(), .None => "" } } }
+fn Item.moves(x: Item) -> bool { if x.file is .Some(f) { f.kind is .Video | .VideoNote } else { false } }
+fn Item.loops(x: Item) -> bool { if x.file is .Some(f) { f.kind == .Gif || f.animated } else { false } }
 
-pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    if s.at.is_none() { return }
-    kit.modal(mut v, c.t, "viewer", kit.Dialog { title: c.l.t("Media", "Mídia"), close: c.l.t("Close", "Fechar") }, .Shut) { mut v =>
-        kit.para(mut v, c.t, "p", c.l.t("This part is on its way.", "Esta parte está a caminho."), kit.Txt { color: .Some(c.t.soft) })
+/// `Ask`: where it comes from is not known yet. `Small`: one frame at that place. `Leave`: on its way back.
+@derive(Copy, Eq) enum Step { Ask, Small, Big, Leave }
+
+/// `zoom` 0 fits the picture to the window; else points for each pixel of the picture. `px`, `py`: how far
+/// the middle of the picture is from the middle of its room.
+pub struct State {
+    items: Vec<Item> = []
+    on: u64 = 0
+    zoom: f32 = 0.0
+    px: f32 = 0.0
+    py: f32 = 0.0
+    held: Option<(f32, f32)> = .None
+    /// The slot and the key of what must be here, to close when it goes.
+    place: Option<model.Place> = .None
+    step: Step = .Ask
+    from: Option<ui.Rect> = .None
+    until: u64 = 0
+}
+
+pub enum Msg {
+    Shut
+    Step(i64)
+    At(u64)
+    /// Times the zoom, around a point from the middle of the room.
+    Zoom { by: f32, x: f32, y: f32 }
+    Actual, Fit
+    Twice { x: f32, y: f32 }
+    Pan { x: f32, y: f32, end: bool }
+    Arrow(f32, f32)
+    Jump(i64)
+    Block(bloody.content.Msg)
+    Star(bool), Forward, Save, Open, Link, Again
+}
+
+pub fn open(s: State) -> bool { !s.items.is_empty() && s.step != .Leave }
+pub fn shut(mut s: State) { s.items = []; s.on = 0; s.place = .None; s.home(); s.step = .Ask; s.from = .None; s.until = 0 }
+/// True when `follow` needs the place of the picture under the viewer.
+pub fn seeks(s: State) -> bool { !s.items.is_empty() && (s.step == .Ask || (s.step == .Leave && s.until == 0)) }
+/// Name of the file on the screen, for the empty place in its message.
+pub fn shown(s: State) -> str { if s.on < s.items.len() { bloody.content.key_of(s.items[s.on].account, s.items[s.on].id()) } else { "" } }
+
+fn State.home(mut s: State) { s.zoom = 0.0; s.px = 0.0; s.py = 0.0; s.held = .None }
+
+fn wanted(f: model.File) -> bool { f.kind is .Image | .Video | .Gif | .VideoNote }
+fn gather(body: Vec<model.Block>, slot: u64, a: model.AccountId, mut out: Vec<Item>) {
+    for b in body {
+        match b {
+            .File(f) => if wanted(f) { out.push(Item { slot, account: a, title: if f.title.is_empty() { f.name.clone() } else { f.title.clone() }, w: f.w, h: f.h, file: .Some(f.clone()) }) }
+            .Image(i) => out.push(Item { slot, account: a, pic: i.pic.clone(), title: if i.title.is_empty() { i.alt.clone() } else { i.title.clone() }, w: i.w, h: i.h })
+            .Section(x) => if x.pic.is_some() { out.push(Item { slot, account: a, pic: x.pic.clone(), title: x.alt.clone() }) }
+            .Attachment(x) => { gather(x.body, slot, a, mut out); if x.image is .Some(i) { out.push(Item { slot, account: a, pic: i.pic.clone(), title: x.title.clone(), w: i.w, h: i.h }) } else if x.thumb.is_some() { out.push(Item { slot, account: a, pic: x.thumb.clone(), title: x.title.clone() }) } }
+            .Shared(x) => gather(x.body, slot, a, mut out)
+            _ => {}
+        }
     }
+}
+
+pub fn show(mut s: State, move x: Show, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    shut(mut s)
+    match move x {
+        .Photo { account, pic, title } => s.items = [Item { slot: NONE, account, pic, title }]
+        .File { account, file } => s.items = [Item { slot: NONE, account, title: if file.title.is_empty() { file.name.clone() } else { file.title.clone() }, w: file.w, h: file.h, file: .Some(file.clone()) }]
+        .Media { msg, file } => {
+            let .Some(slot) = st.find_message(msg) else { return }
+            let p = msg.chat.place()
+            let m = st.message(slot)
+            let roots: Vec<str> = ["", if m.root.is_empty() { m.key.id.clone() } else { m.root.clone() }]
+            for root in roots {
+                p.root = root.clone()
+                let .Some(line) = st.line(p) else { continue }
+                let all: Vec<Item> = []
+                for r in st.rows(line) { for q in st.row_messages(line, r) { gather(st.message(q).body, q, msg.chat.account, mut all) } }
+                if all.any({ i => i.slot == slot }) { s.items = move all; s.place = .Some(p.clone()); break }
+            }
+            if s.items.is_empty() { let all: Vec<Item> = []; gather(m.body, slot, msg.chat.account, mut all); s.items = move all }
+            for i in 0..s.items.len() { if s.items[i].slot == slot && s.items[i].id() == file { s.on = i } }
+        }
+    }
+    s.arrive(st, _c, mut out)
+}
+
+/// What the item on the screen needs: its file, and for a video the player.
+fn State.arrive(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    s.home()
+    if s.on >= s.items.len() { return }
+    let x = s.items[s.on].clone()
+    let key = bloody.content.key_of(x.account, x.id())
+    let mine = c.films.is(key)
+    if x.moves() {
+        if x.slot == NONE { if !here(st, x) { s.again(st, mut out) } }
+        else if !mine || (!c.films.clip.playing && !c.films.clip.loading) { out.push(.Block { slot: x.slot, msg: .Play(x.id()) }) }
+        return
+    }
+    if !c.films.clip.key.is_empty() && c.films.clip.video { out.push(.Film(.Pause)) }
+    if !here(st, x) { s.again(st, mut out) }
+}
+fn State.again(s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let x: view Item = s.items[s.on]
+    if x.file is .Some(f) {
+        if st.fetch(x.account, f.id) is .Loading { .. } { return }
+        let (msg, chat) = if x.slot == NONE { ("", "") } else { let m = st.message(x.slot); (m.key.id.clone(), m.key.chat.id.clone()) }
+        out.push(.Do { account: x.account, command: .Fetch { id: f.id.clone(), msg, chat, by_hand: true } })
+    }
+}
+fn here(st: store.Store, x: Item) -> bool { path_of(st, x).is_some() }
+fn path_of(st: store.Store, x: Item) -> Option<str> {
+    if x.file is .Some(f) { return if st.fetch(x.account, f.id) is .Ready(p) { .Some(p.clone()) } else { .None } }
+    st.pic_path(x.account, x.pic)
+}
+
+const TOP: f32 = 64.0
+fn State.foot(s: State) -> f32 { if s.items.len() > 1 { 84.0 } else { 20.0 } }
+/// Room of the picture: width, height, and the middle of it.
+fn State.room(s: State, c: bloody.base.Ctx, words: f32) -> (f32, f32, f32, f32) {
+    let h = std.num.max(c.h - TOP - s.foot() - words, 80.0)
+    let side: f32 = if s.items.len() > 1 { 72.0 } else { 24.0 }
+    (std.num.max(c.w - side * 2.0, 80.0), h, c.w * 0.5, TOP + h * 0.5)
+}
+/// Size of the picture in points at zoom 1.
+fn State.size_of(s: State, st: store.Store, c: bloody.base.Ctx) -> ui.Size {
+    let x: view Item = s.items[s.on]
+    if !x.moves() { if path_of(st, x) is .Some(p) { if c.films.frame(.Full, p, 4096.0, 4096.0) is .Some((_, w, h)) { return ui.Size { w: std.num.max(w, x.w).to_f32(), h: std.num.max(h, x.h).to_f32() } } } }
+    if x.w > 0 && x.h > 0 { ui.Size { w: x.w.to_f32(), h: x.h.to_f32() } } else { ui.Size { w: 960.0, h: 600.0 } }
+}
+fn State.fit(s: State, st: store.Store, c: bloody.base.Ctx) -> f32 {
+    let z = s.size_of(st, c)
+    let (w, h, _, _) = s.room(c, caption_h(s, st))
+    let most: f32 = if s.items[s.on].file.is_some() && !s.items[s.on].moves() { 1.0 } else { 3.0 }
+    std.num.min(std.num.min(w / z.w, h / z.h), most)
+}
+fn State.keep_in(mut s: State, st: store.Store, c: bloody.base.Ctx) {
+    let z = s.size_of(st, c)
+    let k = if s.zoom > 0.0 { s.zoom } else { s.fit(st, c) }
+    let mx = std.num.max((z.w * k - c.w) * 0.5 + 40.0, 0.0)
+    let my = std.num.max((z.h * k - c.h) * 0.5 + 40.0 + TOP, 0.0)
+    if z.w * k <= c.w { s.px = 0.0 } else { s.px = std.num.clamp(s.px, 0.0 - mx, mx) }
+    if z.h * k <= c.h { s.py = 0.0 } else { s.py = std.num.clamp(s.py, 0.0 - my, my) }
+}
+fn State.scale(mut s: State, to: f32, x: f32, y: f32, st: store.Store, c: bloody.base.Ctx) {
+    if s.items[s.on].moves() { return }
+    let fit = s.fit(st, c)
+    let was = if s.zoom > 0.0 { s.zoom } else { fit }
+    let next = std.num.clamp(to, std.num.min(fit, 1.0), 8.0)
+    if next <= fit * 1.001 && fit <= 1.0 { s.home(); return }
+    let k = next / was
+    s.px = x - (x - s.px) * k
+    s.py = y - (y - s.py) * k
+    s.zoom = next
+    s.keep_in(st, c)
+}
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if !open(s) { return }
+    let x = s.items[s.on].clone()
+    let l = c.l
+    let now = if s.zoom > 0.0 { s.zoom } else { s.fit(st, c) }
+    match move m {
+        .Shut => { if x.moves() && c.films.is(bloody.content.key_of(x.account, x.id())) && x.slot == NONE { out.push(.Film(.Stop)) }; s.home(); s.step = .Leave; s.until = 0 }
+        .Step(by) => { let to = s.on.to_i64() + by; if to >= 0 && to < s.items.len().to_i64() { s.on = to.to_u64(); s.arrive(st, c, mut out) } }
+        .At(i) => if i < s.items.len() && i != s.on { s.on = i; s.arrive(st, c, mut out) }
+        .Zoom { by, x: cx, y: cy } => s.scale(now * by, cx, cy, st, c)
+        .Actual => s.scale(1.0, 0.0, 0.0, st, c)
+        .Fit => s.home()
+        .Twice { x: cx, y: cy } => if s.zoom > 0.0 { s.home() } else { s.scale(std.num.max(now * 2.0, 1.0), cx, cy, st, c) }
+        .Pan { x: dx, y: dy, end } => {
+            let from = s.held ?? (s.px, s.py)
+            s.px = from.0 + dx
+            s.py = from.1 + dy
+            s.held = if end { .None } else { .Some(from) }
+            s.keep_in(st, c)
+        }
+        .Arrow(dx, dy) => if s.zoom > 0.0 { s.px -= dx * 80.0; s.py -= dy * 80.0; s.keep_in(st, c) } else if x.moves() && dy == 0.0 { s.jump(if dx > 0.0 { 5 } else { -5 }, c, mut out) } else if dy == 0.0 { on(mut s, .Step(if dx > 0.0 { 1 } else { -1 }), st, c, mut out) }
+        .Jump(by) => if x.moves() { s.jump(by, c, mut out) }
+        .Block(b) => if x.slot != NONE { out.push(.Block { slot: x.slot, msg: move b }) } else { match b { .Play(_) => out.push(.Film(.Flip)), .Seek(_, p) => out.push(.Film(.Seek((c.films.clip.total.to_f32() * p).to_u64()))), .Mute => out.push(.Film(.Mute)), .Volume(v) => out.push(.Film(.Volume(v))), .Speed(p) => out.push(.Film(.Speed(p))), _ => {} } }
+        .Star(on) => if x.slot != NONE { let k = st.message(x.slot).key.clone(); out.push(.Do { account: x.account, command: .Star { chat: k.chat.clone(), ids: [k.id.clone()], on } }) } else if x.file is .Some(f) { out.push(.Do { account: x.account, command: .StarFile { id: f.id.clone(), on } }) }
+        .Forward => if x.slot != NONE { let k = st.message(x.slot).key.clone(); shut(mut s); out.push(.Dialog(.Forward { chat: k.chat.clone(), ids: [k.id.clone()] })) }
+        .Save => if x.file is .Some(f) { out.push(.Save { account: x.account, files: [bloody.content.item(f, if x.slot == NONE { f.created } else { st.message(x.slot).at }, l)] }) }
+        .Open => if x.file is .Some(f) { out.push(.OpenDoc { account: x.account, file: bloody.content.item(f, if x.slot == NONE { f.created * model.SECOND } else { st.message(x.slot).at }, l) }) } else if x.pic is .Remote(u) { out.push(.Link(u.clone())) }
+        .Link => if x.file is .Some(f) { if !f.link.is_empty() { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) } }
+        .Again => s.again(st, mut out)
+    }
+}
+fn State.jump(s: State, by: i64, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let _ = s
+    let to = c.films.clip.at.to_i64() + by * 1000
+    let end = std.num.max(c.films.clip.total.to_i64() - 300, 0)
+    out.push(.Film(.Seek(std.num.clamp(to, 0, end).to_u64())))
+}
+
+pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn due(s: State) -> u64 { if s.step == .Leave { s.until } else { 0 } }
+
+/// Closes when the message goes. A video without a message plays when its file comes. `at`: where the picture
+/// is under the viewer, when `seeks`. True asks for a new frame.
+pub fn follow(mut s: State, at: Option<ui.Rect>, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool {
+    if s.on >= s.items.len() { return false }
+    let was = s.step
+    match s.step {
+        .Ask => { s.from = at; s.step = .Small }
+        .Small => s.step = .Big
+        .Leave => if s.until == 0 { s.from = at; s.until = now + (if c.t.reduced { 1 } else { 170000000 }); return true } else if now >= s.until { shut(mut s); return true } else { return false }
+        .Big => {}
+    }
+    s.tend(st, c, mut out)
+    was != s.step
+}
+fn State.tend(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let x: view Item = s.items[s.on]
+    if x.slot == NONE {
+        if x.moves() { if path_of(st, x) is .Some(p) {
+            let key = bloody.content.key_of(x.account, x.id())
+            if !c.films.is(key) { out.push(.Film(.Play { key, slot: bloody.film.NO_ROW, src: p, video: true, at: 0, total: if x.file is .Some(f) { f.millis } else { 0 } })) }
+        } }
+        return
+    }
+    let all: Vec<Item> = []
+    gather(st.message(x.slot).body, x.slot, x.account, mut all)
+    let id = x.id()
+    if st.account(x.account).gone || !all.any({ i => i.id() == id }) { shut(mut s) }
 }

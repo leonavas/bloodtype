@@ -19,6 +19,8 @@ pub enum Ask {
     Open(model.ChatKey)
     /// Opens the chat at a message, and shows it for a moment.
     Jump(model.MsgKey)
+    /// Opens a thread in the right pane, at one of its messages.
+    JumpIn { place: model.Place, id: str }
     /// Brings a loaded message to the screen, when it is in another part of the history.
     Show { place: model.Place, id: str }
     /// Leaves the open chat.
@@ -63,6 +65,8 @@ pub enum Ask {
     Copy(str)
     /// The answer in a control of a message, kept until the app reads it.
     Pick { slot: u64, control: model.Control, pick: model.Pick }
+    /// The same as a click on a block of this message, such as play or save.
+    Block { slot: u64, msg: bloody.content.Msg }
     /// The one clip of the app: play, pause, seek. It stops the voice notes of the bridges.
     Film(bloody.film.Do)
     /// Saves files of an account to Downloads, with a card that follows each.

@@ -94,6 +94,7 @@ pub fn State.people_shown(s: State) -> Vec<u64> {
     out
 }
 /// The user is at a name, a channel or a command: `Book` must be ready.
+pub fn State.recording(s: State) -> bool { s.rec.is_some() }
 /// Where the box begins on the screen; 0 before the first frame.
 pub fn State.box_top(s: State) -> f32 { s.frame.y }
 pub fn State.asks_names(s: State) -> bool { if s.pad.focused { s.pad.ed.token().is_some() } else { false } }

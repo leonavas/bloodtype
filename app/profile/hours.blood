@@ -1,0 +1,53 @@
+/// Opening hours of a business: open now or not, and what changes next, on its own clock.
+namespace bloody.profile
+
+struct Opening { open: bool, always: bool = false, next: str = "", day: u32 }
+
+fn day_name(d: u32, l: bloody.base.Lang) -> str {
+    match d {
+        0 => l.t("Monday", "Segunda-feira"), 1 => l.t("Tuesday", "Terça-feira"), 2 => l.t("Wednesday", "Quarta-feira"), 3 => l.t("Thursday", "Quinta-feira")
+        4 => l.t("Friday", "Sexta-feira"), 5 => l.t("Saturday", "Sábado"), _ => l.t("Sunday", "Domingo")
+    }
+}
+fn two(n: u32) -> str { if n < 10 { "0$n" } else { "$n" } }
+fn clock_at(m: u32) -> str { "${two((m / 60) % 24)}:${two(m % 60)}" }
+
+fn day_hours(h: Vec<model.Hours>, d: u32, l: bloody.base.Lang) -> str {
+    let out = ""
+    for x in h {
+        if x.day != d { continue }
+        if !out.is_empty() { out.push(", ") }
+        out.push(match x.mode { .AllDay => l.t("Open 24 hours", "Aberto 24 horas"), .Appointment => l.t("By appointment only", "Com agendamento"), .Range => "${clock_at(x.open)} - ${clock_at(x.close)}" })
+    }
+    if out.is_empty() { l.t("Closed", "Fechado") } else { out }
+}
+
+fn whole_day(h: Vec<model.Hours>, d: u32) -> bool { h.any { x => x.day == d && x.mode == .AllDay } }
+
+fn opening(h: Vec<model.Hours>, tz: Option<i32>, now: i64, zone: i64, l: bloody.base.Lang) -> Opening {
+    let c = bloody.base.civil(now, if tz is .Some(z) { z.to_i64() } else { zone })
+    let day = ((c.weekday + 6) % 7).to_u32()
+    let min = (c.hour * 60 + c.minute).to_u32()
+    let every = true
+    for d in 0..7u32 { if !whole_day(h, d) { every = false } }
+    if every { return Opening { open: true, always: true, day } }
+    if whole_day(h, day) { return Opening { open: true, next: l.t("24 hours today", "24 horas hoje"), day } }
+    for x in h {
+        if x.mode != .Range { continue }
+        let end = if x.close <= x.open { x.close + 1440 } else { x.close }
+        if (x.day == day && min >= x.open && min < end) || (x.day == (day + 6) % 7 && min + 1440 < end) { return Opening { open: true, next: l.t("until ${clock_at(x.close)}", "até às ${clock_at(x.close)}"), day } }
+    }
+    for k in 0..8u32 {
+        let d = (day + k) % 7
+        let first: u32 = 9999
+        for x in h {
+            if x.day != d || x.mode == .Appointment { continue }
+            let at: u32 = if x.mode == .AllDay { 0 } else { x.open }
+            if (k > 0 || at > min) && at < first { first = at }
+        }
+        if first == 9999 { continue }
+        let at = clock_at(first)
+        return Opening { open: false, next: if k == 0 { l.t("opens at $at", "abre às $at") } else if k == 1 { l.t("opens tomorrow at $at", "abre amanhã às $at") } else { l.t("opens ${day_name(d, l)} at $at", "abre ${std.text.lower(day_name(d, l))} às $at") }, day }
+    }
+    Opening { open: false, day }
+}

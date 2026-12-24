@@ -36,8 +36,13 @@ fn number_of(year: i64, m: i64, d: i64) -> i64 {
     era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
 }
 fn day_text(number: i64) -> str { let d = bloody.base.civil(number * 86400, 0); let y = "${d.year}"; while y.len() < 4 { y = "0$y" }; "$y-${two(d.month)}-${two(d.day)}" }
-/// "Today", "Tomorrow", "January 15, 2027".
-fn day_words(day: str, c: bloody.base.Ctx) -> str { if day_number(day) is .Some(n) { c.now.day(n * 86400 + 43200 - c.now.zone) } else { day.clone() } }
+/// "Today", "Tomorrow", "Jan 15th, 2027".
+fn day_words(day: str, c: bloody.base.Ctx) -> str {
+    let .Some(n) = day_number(day) else { return day.clone() }
+    let at = n * 86400 + 43200 - c.now.zone
+    let far = n - bloody.base.civil(c.now.s, c.now.zone).number
+    if far >= -1 && far <= 1 { c.now.day(at) } else { c.now.date(bloody.base.civil(n * 86400, 0)) }
+}
 /// Minutes of the day in "09:30", also as a person types it.
 fn minutes_of(s: str) -> Option<u64> {
     let x = std.text.lower(s.trim())
@@ -163,7 +168,7 @@ fn wrong(k: model.FieldKind, s: str, l: bloody.base.Lang) -> str {
 fn mark_row(mut v: ui.View<Msg>, t: kit.Theme, i: u64, o: model.Choice, on: bool, square: bool, move msg: Msg) {
     v.row_ix(i, ui.Box { gap: 9.0, pad: ui.Insets.xy(6.0, 5.0), style: v.style(ui.Style { radius: t.rad(7.0), hover_bg: .Some(t.hover), caret_ink: .Some(t.accent) }) }) { mut v =>
         v.describe(if on { ui.CHECKED } else { 0 }, o.text)
-        mark(mut v, t, on, square)
+        if square { mark(mut v, t, on, true) } else { v.row("dot", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, border: .Some(if on { t.accent } else { t.soft }), border_w: if on { 2.0 } else { 1.5 } }) }) { mut v => if on { v.rect("in", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(t.accent) }) }) } } }
         v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             kit.para(mut v, t, "s", o.text)
             if !o.about.is_empty() { kit.para(mut v, t, "a", o.about, kit.Txt { size: .Small, color: .Some(t.soft) }) }

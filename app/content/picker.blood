@@ -42,6 +42,7 @@ fn Picker.of(slot: u64, x: model.Control, at: ui.Rect, st: store.Store, c: blood
     p.look_for(st, c)
     let on = p.found.len()
     for i in 0..p.found.len() { if on == p.found.len() && p.is_on(p.found[i].id) { on = i } }
+    if p.minute is .Some(m) { on = std.num.min(m / 30, 47) }
     if on < p.found.len() { p.on = on; p.scroll.to = std.num.clamp(on.to_f32() * PICK_ROW - PICK_LIST * 0.4, 0.0, std.num.max(p.found.len().to_f32() * PICK_ROW - PICK_LIST, 0.0)) }
     p
 }
@@ -69,11 +70,22 @@ fn Picker.look_for(mut p: Picker, st: store.Store, c: bloody.base.Ctx) {
             _ => for o in p.control.choices { if q.is_empty() || store.fold(o.text).contains(q) { out.push(Opt { id: o.value.clone(), name: o.text.clone(), about: o.about.clone() }) } }
         }
     }
-    if from != .Choices { out.sort_by { x, y => store.fold(x.name).cmp(store.fold(y.name)) } }
+    if from != .Choices {
+        let seats = [(rank_of(p, out[i], q), store.fold(out[i].name), i) for i in 0..out.len()]
+        seats.sort_by { x, y => if x.0 != y.0 { x.0.cmp(y.0) } else { x.1.cmp(y.1) } }
+        out = [out[x.2].clone() for x in seats]
+    }
     if out.len() > 500 { out.truncate(500) }
     p.found = move out
     p.on = 0
     p.scroll.to = 0.0
+}
+
+/// What is picked already comes first, then names with a word that starts with the search.
+fn rank_of(p: Picker, x: Opt, q: str) -> u8 {
+    if q.is_empty() { return if p.marks.contains(x.id) { 0 } else { 1 } }
+    let n = store.fold(x.name)
+    if n.starts_with(q) || n.starts_with("@$q") || n.starts_with("#$q") { 0 } else if n.contains(" $q") { 1 } else { 2 }
 }
 
 enum Pin { Shut, Type(ui.FieldChange), Scroll(kit.ScrollMsg), Step(i64), Take(u64), Mine, Month(i64), Day(i64), Done }

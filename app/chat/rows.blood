@@ -100,7 +100,7 @@ fn day(c: bloody.base.Ctx, s: str, lines: bool, mut v: ui.View<Msg>) {
     }
 }
 fn day_chip<M>(t: kit.Theme, s: str, lines: bool, mut v: ui.View<M>) {
-    v.row("p", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { bg: .Some(if lines { t.bg } else { t.raise }), border: .Some(t.line), border_w: if lines { 1.0 } else { 0.0 }, corners: .Capsule, shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: if lines { 0.0 } else { 0.14 } }) }) { mut v =>
+    v.row("p", ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: v.style(ui.Style { bg: .Some(if lines { t.bg } else { t.raise }), border: .Some(t.line), border_w: if lines { 1.0 } else { 0.0 }, radius: t.pill(26.0), shadow_blur: 1.0, shadow_dy: 1.0, shadow_alpha: if lines { 0.0 } else { 0.14 } }) }) { mut v =>
         kit.text(mut v, t, "d", s, kit.Txt { size: .Small, weight: if lines { .Semi } else { .Medium }, color: .Some(if lines { t.ink } else { t.soft }) })
     }
 }

@@ -103,7 +103,7 @@ pub fn run(d: Do, rail: bloody.rail.State, st: store.Store, c: bloody.base.Ctx, 
     let x = st.chats[st.front].chat
     let can = st.chat_actions(st.front)
     match d {
-        .FindHere => out.push(.Pane(.Search { chat: x.key.clone(), text: "" }))
+        .FindHere => bloody.chat.find_here(st, st.front, mut out)
         .Details => out.push(.Pane(.Chat(x.key.clone())))
         .React => if last(st) is .Some(k) { out.push(.Dialog(.React(k))) }
         .Archive => if can.archive {

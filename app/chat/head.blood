@@ -46,16 +46,7 @@ fn header<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, p
     let t = c.t
     let x = st.chats[i].chat
     let lines = st.caps(x.key.account).layout == .Lines
-    if s.me == .Thread {
-        v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 12.0, align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
-            v.col("n", ui.Box { w: .Fill }) { mut v =>
-                kit.text(mut v, t, "n", "Thread", kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
-                kit.text(mut v, t, "s", bloody.base.title(st, i), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
-            }
-            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: c.l.t("Close", "Fechar"), keys: "Esc" }, wrap(.Close))
-        }
-        return
-    }
+    if s.me == .Thread { return }
     let (sub, news) = subtitle(st, i, c)
     let name = bloody.base.title(st, i)
     v.row("head", ui.Box { h: .Fixed(kit.HEADER), gap: 4.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 } }) { mut v =>

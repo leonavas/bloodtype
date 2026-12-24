@@ -1,0 +1,546 @@
+/// The parts of the pane about a person, a group or a channel.
+namespace bloody.profile
+
+const SIDE: f32 = 20.0
+
+fn part_key(p: Part) -> str {
+    match p {
+        .Face => "face", .Tabs => "tabs", .Wait => "wait", .Bad => "bad", .Facts => "facts", .About => "about", .Business => "business", .Topics => "topics", .Shelf => "shelf", .Sound => "sound"
+        .CommonHead => "common", .Common(i) => "c$i", .Danger => "danger", .Ident => "ident", .AddRow => "add", .Member(p) => "m$p", .Outside => "outside", .Outsider(p) => "o$p", .Pick(p) => "p$p", .NoMatch => "none"
+        .Tiles(i) => "t$i", .Doc(i) => "d$i", .Url(i) => "u$i", .Hit(i) => "h$i", .Star(i) => "s$i", .Pin(i) => "n$i", .Copy => "copy", .Readers(i) => "r$i", .Reader { kind, person } => "r$kind:$person", .More => "more"
+    }
+}
+
+fn State.tab_names(s: State, st: store.Store, l: bloody.base.Lang) -> Vec<str> {
+    let .Some(x) = s.shown() else { return [] }
+    let sub = subject(x, st)
+    if !s.now_info() || s.adding || !sub.crowd() || sub.room == store.NONE { return [] }
+    let n: u32 = st.chats[sub.room].chat.members
+    if facts(st, sub) is .Some(p) { if p.members_known { n = count_here(st, sub, p).to_u32() } }
+    let out: Vec<str> = [l.t("About", "Sobre"), if n > 0 { l.t("Members $n", "Membros $n") } else { l.t("Members", "Membros") }]
+    if has_settings(st, sub) { out.push(l.t("Settings", "Ajustes")) }
+    out
+}
+fn count_here(st: store.Store, x: Subject, p: model.Profile) -> u64 { let n: u64 = 0; for m in p.members { if !is_gone(st, x.account, m.person) { n += 1 } }; n }
+fn has_settings(st: store.Store, x: Subject) -> bool {
+    let k = st.chat_actions(x.room)
+    let ch = st.chats[x.room].chat
+    k.retire || k.restore || k.make_private || (ch.general && ch.kind.is_channel())
+}
+
+fn State.build(s: State, x: Show, st: store.Store, c: bloody.base.Ctx) -> Vec<Part> {
+    let sub = subject(x, st)
+    if s.adding { return s.pick_parts(sub, st) }
+    match x {
+        .Person { .. } | .Chat(_) | .Me(_) => {}
+        .Search { .. } => return [.Hit(i) for i in 0..s.hits.len()]
+        .Media(_) | .Starred(_) | .Pinned(_) => return s.list_parts(x, st)
+        .MessageInfo(m) => return s.info_parts(m, st)
+    }
+    let out: Vec<Part> = [.Face]
+    let has = facts(st, sub)
+    if s.bad.is_some() && has.is_none() { out.push(.Bad) } else if s.wait && has.is_none() && !sub.crowd() { out.push(.Wait) }
+    if sub.crowd() {
+        if sub.room == store.NONE { return out }
+        out.push(.Tabs)
+        match s.tab {
+            1 => s.member_parts(sub, st, mut out)
+            2 => out.push(.Danger)
+            _ => {
+                out.push(.Topics)
+                if st.chat_actions(sub.room).mute { out.push(.Sound) }
+                out.push(.Shelf)
+                if can_go(st, sub) { out.push(.Danger) }
+                out.push(.Ident)
+            }
+        }
+        return out
+    }
+    if has is .Some(p) {
+        if !p.about.is_empty() || !p.app_about.is_empty() { out.push(.About) }
+        if p.business.is_some() { out.push(.Business) }
+    } else if st.find_person(model.PersonKey.new(sub.account, sub.person)) is .Some(i) { if st.people[i].person.business { out.push(.Business) } }
+    if !fact_list(st, sub, c).is_empty() { out.push(.Facts) }
+    if sub.room != store.NONE && !sub.me { if st.chat_actions(sub.room).mute { out.push(.Sound) }; out.push(.Shelf) }
+    if has is .Some(p) {
+        let rooms = [st.find_chat(model.ChatKey.new(sub.account, id.clone())) ?? store.NONE for id in p.common]
+        rooms.retain { i => i != store.NONE }
+        if !rooms.is_empty() { out.push(.CommonHead); for i in rooms { out.push(.Common(i)) } }
+    }
+    if sub.room != store.NONE && !sub.me { if can_go(st, sub) { out.push(.Danger) } }
+    out
+}
+fn can_go(st: store.Store, x: Subject) -> bool { let k = st.chat_actions(x.room); k.clear || k.delete || k.leave }
+
+struct Fact { icon: kit.Icon, text: str, label: str, said: str }
+
+fn fact_list(st: store.Store, x: Subject, c: bloody.base.Ctx) -> Vec<Fact> {
+    let l = c.l
+    let out: Vec<Fact> = []
+    let .Some(i) = st.find_person(model.PersonKey.new(x.account, x.person)) else { return out }
+    let p = st.people[i].person
+    let app = p.kind == .App
+    if !p.email.is_empty() && !p.business { out.push(Fact { icon: .EnvelopeSimple, text: p.email.clone(), label: l.t("Email address", "E-mail"), said: l.t("Email copied", "E-mail copiado") }) }
+    if !p.phone.is_empty() { out.push(Fact { icon: .Phone, text: tel(p.phone), label: l.t("Phone", "Telefone"), said: l.t("Number copied", "Número copiado") }) }
+    if !p.handle.is_empty() && !app { out.push(Fact { icon: .At, text: p.handle.clone(), label: l.t("Username", "Nome de usuário"), said: l.t("Copied", "Copiado") }) }
+    if !p.tz_name.is_empty() { out.push(Fact { icon: .GlobeHemisphereWest, text: p.tz_name.clone(), label: l.t("Time zone", "Fuso horário"), said: "" }) }
+    if st.caps(x.account).people_directory { out.push(Fact { icon: .IdentificationBadge, text: x.person.clone(), label: if app { l.t("Bot ID", "ID do bot") } else { l.t("Member ID", "ID de membro") }, said: l.t("ID copied", "ID copiado") }) }
+    out
+}
+
+fn State.part(s: State, x: Show, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: u64, w: f32, mut v: ui.View<Msg>) {
+    let sub = subject(x, st)
+    let t = c.t
+    let l = c.l
+    match s.parts[k] {
+        .Face => s.face(sub, st, c, w, mut v)
+        .Tabs => {
+            v.row("tabs", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0 } }) { mut v => kit.tabs(mut v, t, "t", s.tab_names(st, l), s.tab) { i => .Tab(i) } }
+            if s.tab == 1 { s.find_row(c, l.t("Find members", "Buscar membros"), w, mut v) } else { v.spacer("g", .Fill, .Fixed(6.0)) }
+        }
+        .Wait => v.col("wait", ui.Box { gap: 14.0, pad: ui.Insets { left: SIDE, right: SIDE, top: 18.0 } }) { mut v => for i in 0..3u64 { v.row_ix(i, ui.Box { gap: 14.0, align: .Center }) { mut v => kit.skeleton(mut v, t, "i", 20.0, 20.0, 10.0); v.col("w", ui.Box { gap: 7.0 }) { mut v => kit.skeleton(mut v, t, "a", 150.0 + 30.0 * i.to_f32(), 11.0); kit.skeleton(mut v, t, "b", 84.0, 9.0) } } } }
+        .Bad => v.col("bad", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0 } }) { mut v =>
+            kit.notice(mut v, t, "n", .Alert, .CloudSlash, if s.bad is .Some(p) { l.t("It did not load. ${bloody.base.problem(l, p)}", "Não carregou. ${bloody.base.problem(l, p)}") } else { "" }) { mut v => kit.button(mut v, t, "again", l.t("Try again", "Tentar de novo"), kit.Btn { small: true }, .Again) }
+        }
+        .About => if facts(st, sub) is .Some(p) { section(mut v, t, l.t("About", if p.app_about.is_empty() { "Recado" } else { "Sobre" })) { mut v => prose(mut v, st, c, sub.account, linked(if p.app_about.is_empty() { p.about } else { p.app_about }), w - SIDE * 2.0) } }
+        .Business => s.business(sub, st, c, w, mut v)
+        .Facts => v.col("facts", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v =>
+            let list = fact_list(st, sub, c)
+            for i in 0..list.len() { let f = list[i]; fact(mut v, t, i, f.icon, f.text, f.label, f.said, l) }
+        }
+        .Topics => s.topics(sub, st, c, w, mut v)
+        .Shelf => shelf(sub, st, c, mut v)
+        .Sound => sound(sub, st, c, mut v)
+        .CommonHead => {
+            let n: u64 = 0
+            for p in s.parts { if p is .Common(_) { n += 1 } }
+            title(mut v, t, l.n(n, "group in common", "groups in common", "grupo em comum", "grupos em comum"))
+        }
+        .Common(i) => {
+            let y = st.chats[i].chat
+            let names: Vec<str> = [st.person_name(y.key.account, f, "") for f in y.faces]
+            v.col("room", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => kit.person_row(mut v, t, "row", kit.Person { who: bloody.base.chat(st, c, i, 36.0), name: st.chat_name(i), line: if y.last.text.is_empty() { std.text.join(names, ", ") } else { y.last.text.replace("\n", " ") } }, .Room(i)) }
+        }
+        .Danger => if sub.crowd() && s.tab == 2 { s.settings(sub, st, c, mut v) } else { s.leave_rows(sub, st, c, mut v) }
+        .Ident => ident(sub, st, c, mut v)
+        .AddRow => action(mut v, t, "add", .UserPlus, l.t("Add people", "Adicionar pessoas"), "", false, .Adding(true))
+        .Member(p) => s.member(sub, p, true, k, st, c, mut v)
+        .Outsider(p) => s.member(sub, p, false, k, st, c, mut v)
+        .Outside => title(mut v, t, l.t("Not in this channel", "Fora deste canal"))
+        .Pick(p) => s.pick_row(sub, p, k, st, c, mut v)
+        .NoMatch => v.col("none", ui.Box { pad: ui.Insets { top: 40.0 } }) { mut v => kit.empty(mut v, t, "e", .MagnifyingGlass, if s.adding && s.find.value.is_empty() { l.t("Everyone is already here", "Todo mundo já está aqui") } else { l.t("No matches", "Ninguém encontrado") }, if s.find.value.is_empty() { "" } else { l.t("Check the spelling or try another name.", "Confira a grafia ou tente outro nome.") }) { mut _v => } }
+        .Tiles(i) => s.tiles(i, st, c, w, mut v)
+        .Doc(i) => s.doc(i, st, c, mut v)
+        .Url(i) => s.url(i, st, c, w, mut v)
+        .Hit(i) => s.hit(i, k, sub, st, c, w, mut v)
+        .Star(i) | .Pin(i) => s.kept(x, i, st, c, w, mut v)
+        .Copy => if x is .MessageInfo(m) { s.bubble(m, st, c, blocks, w, mut v) }
+        .Readers(i) => s.readers(i, x, st, c, mut v)
+        .Reader { kind, person } => s.reader(kind, person, sub, st, c, mut v)
+        .More => v.row("more", ui.Box { h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 16.0, t.soft) }
+    }
+    if k + 1 == s.parts.len() { v.spacer("tail", .Fill, .Fixed(20.0)) }
+}
+
+fn title(mut v: ui.View<Msg>, t: kit.Theme, s: str) { v.row("title", ui.Box { h: .Fixed(38.0), align: .End, pad: ui.Insets { left: SIDE, right: SIDE, bottom: 7.0 } }) { mut v => kit.text(mut v, t, "s", s, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft), w: .Fill }) } }
+fn section(mut v: ui.View<Msg>, t: kit.Theme, s: str, body: |mut ui.View<Msg>| -> ()) {
+    title(mut v, t, s)
+    v.col("body", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: 6.0 } }) { mut v => body(mut v) }
+}
+fn prose(mut v: ui.View<Msg>, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, r: model.Rich, w: f32) {
+    v.scope("prose", { move m => .Link(move m) }) { mut v => bloody.content.draw(mut v, .Text(r.clone()), bloody.content.Env { msg: store.NONE, account: a, mine: false, lines: true, w, ground: c.t.side }, bloody.content.State.new(), st, c) }
+}
+
+/// Plain text with its addresses made into links.
+fn linked(s: str) -> model.Rich {
+    let r = model.Rich {}
+    for line in s.split("\n") {
+        let p = model.Para {}
+        let run = ""
+        let first = true
+        for word in line.split(" ") {
+            if !first { run.push(" ") }
+            first = false
+            if word.starts_with("https://") || word.starts_with("http://") {
+                if !run.is_empty() { p.spans.push(model.Span.plain(run)); run = "" }
+                p.spans.push(model.Span { text: word.clone(), link: word.clone() })
+            } else { run.push(word) }
+        }
+        if !run.is_empty() { p.spans.push(model.Span.plain(run)) }
+        r.paras.push(move p)
+    }
+    r
+}
+
+/// One value: a click copies it, when `said` is not empty.
+fn fact(mut v: ui.View<Msg>, t: kit.Theme, i: u64, ic: kit.Icon, text: str, label: str, said: str, l: bloody.base.Lang) {
+    v.col_ix(i, ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(50.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(if said.is_empty() { ui.Style {} } else { kit.row_style(t, false) }) }) { mut v =>
+            kit.icon(mut v, "i", ic, 20.0, t.soft)
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                kit.text(mut v, t, "a", text, kit.Txt { w: .Fill })
+                kit.text(mut v, t, "b", label, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+            if !said.is_empty() { v.row("c", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }) }) { mut v => kit.icon(mut v, "i", .Copy, 16.0, t.soft) } }
+        }
+        if !said.is_empty() { v.on_click(.Say(text.clone(), said.clone())); v.describe(0, "$label: $text. ${l.t("Copy", "Copiar")}"); kit.hand(mut v) }
+    }
+}
+
+/// A row that opens or does something.
+fn action(mut v: ui.View<Msg>, t: kit.Theme, key: str, ic: kit.Icon, text: str, value: str, red: bool, move msg: Msg) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(44.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(kit.row_style(t, false)) }) { mut v => action_body(mut v, t, ic, text, value, red) }
+        v.on_click(move msg)
+    }
+}
+fn action_at(mut v: ui.View<Msg>, t: kit.Theme, key: str, ic: kit.Icon, text: str, value: str, open: |ui.Rect| -> Msg) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(44.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(kit.row_style(t, false)) }) { mut v => action_body(mut v, t, ic, text, value, false); kit.icon(mut v, "d", .CaretDown, 13.0, t.soft) }
+        v.on_input() { move e => match e.kind {
+            .Down { button: .Left, clicks: _ } | .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(open(e.rect))
+            .Wheel { dx: _, dy, precise } => .Send(.Roll(.Wheel(dy, precise)))
+            _ => .Pass
+        } }
+    }
+}
+fn action_body(mut v: ui.View<Msg>, t: kit.Theme, ic: kit.Icon, text: str, value: str, red: bool) {
+    kit.icon(mut v, "i", ic, 20.0, if red { t.red_ink } else { t.soft })
+    kit.text(mut v, t, "s", text, kit.Txt { w: .Fill, color: .Some(if red { t.red_ink } else { t.ink }) })
+    if !value.is_empty() { kit.text(mut v, t, "v", value, kit.Txt { size: .Small, color: .Some(t.soft) }) }
+}
+
+/// Asks in the place of the row, so the eyes stay where the click was.
+fn State.ask(s: State, c: bloody.base.Ctx, key: str, text: str, yes: str, move d: Do, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let hard = d == .Destroy
+    v.col(key, ui.Box { pad: ui.Insets.xy(12.0, 4.0) }) { mut v =>
+        v.col("c", ui.Box { gap: 12.0, pad: ui.Insets.all(14.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.side, t.red, 0.1)), radius: t.rad(kit.R_CARD), pad: ui.Insets.all(14.0), fade_enter: true }) }) { mut v =>
+            kit.para(mut v, t, "s", text, kit.Txt { w: .Fixed(w - 52.0) })
+            if hard { kit.checkbox(mut v, t, "ok", kit.Choice { label: c.l.t("Yes, permanently delete the channel", "Sim, excluir o canal para sempre"), on: s.agreed }, .Agree) }
+            v.row("b", ui.Box { gap: 8.0 }) { mut v =>
+                kit.button(mut v, t, "yes", yes, kit.Btn { kind: .Danger, small: true, disabled: hard && !s.agreed }, .Run(move d))
+                kit.button(mut v, t, "no", c.l.t("Cancel", "Cancelar"), kit.Btn { kind: .Ghost, small: true }, .Not)
+            }
+        }
+    }
+}
+
+// Who it is
+
+fn State.face(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let size = face_size(w + 1.0, st, x)
+    let who = big(st, c, x, size)
+    let slot = st.find_person(model.PersonKey.new(x.account, x.person))
+    let gone = false
+    v.col("face", ui.Box { align: .Center, pad: ui.Insets { left: SIDE, right: SIDE, top: FACE_TOP } }) { mut v =>
+        if s.fly.is_some() {
+            v.rect("hole", ui.Box { w: .Fixed(size), h: .Fixed(size) })
+            if !who.path.is_empty() { kit.wish(mut v, who.path, size, size, who.gone) } else if !who.remote.is_empty() { kit.wish_remote(mut v, who.account, who.remote) }
+        } else { kit.portrait_button(mut v, t, "p", who, kit.Portrait { size, ground: .Some(t.side) }, l.t("Open the photo", "Abrir a foto"), .Photo) }
+        v.spacer("g", .Fill, .Fixed(16.0))
+        kit.centered(mut v, t, "n", name_of(st, x), w - SIDE * 2.0, kit.Txt { size: .Head, weight: .Semi })
+        if slot is .Some(i) {
+            let p = st.people[i].person
+            gone = p.deleted
+            let app = p.kind == .App
+            let under: Vec<str> = []
+            if !p.real_name.is_empty() && p.real_name != p.shown() { under.push(p.real_name.clone()) }
+            if !p.push_name.is_empty() && p.push_name != p.name { under.push("~${p.push_name}") }
+            if !p.phone.is_empty() && !st.caps(x.account).people_directory && tel(p.phone) != name_of(st, x) { under.push(tel(p.phone)) }
+            if !under.is_empty() { kit.centered(mut v, t, "u", std.text.join(under, "  ·  "), w - SIDE * 2.0, kit.Txt { color: .Some(t.soft) }) }
+            if !p.title.is_empty() { kit.centered(mut v, t, "job", p.title, w - SIDE * 2.0, kit.Txt { color: .Some(t.soft) }) }
+            let admin = false
+            let manager = false
+            if !x.chat.is_empty() { if st.profile(x.account, "", x.chat) is .Some(q) { for m in q.members { if m.person == x.person { admin = m.admin; manager = m.manager } } } }
+            let tags: Vec<str> = []
+            if app { tags.push("APP") }
+            if gone { tags.push(l.t("Deactivated account", "Conta desativada")) }
+            if manager { tags.push(l.t("Channel Manager", "Gerencia o canal")) } else if admin && !st.caps(x.account).people_directory { tags.push(l.t("Group admin", "Admin do grupo")) } else if p.admin { tags.push(l.t("Workspace admin", "Admin do workspace")) }
+            if p.guest { tags.push(l.t("Guest", "Pessoa convidada")) }
+            if !tags.is_empty() { v.row("tags", ui.Box { w: .Hug, gap: 6.0, pad: ui.Insets { top: 8.0 } }) { mut v => for i in 0..tags.len() { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.label(mut v, t, "l", tags[i]) } } } }
+            if !gone && !app { s.here(x, i, st, c, w, mut v) }
+        } else if x.crowd() && x.room != store.NONE {
+            let y = st.chats[x.room].chat
+            let n = y.members.to_u64()
+            if facts(st, x) is .Some(p) { if p.members_known { n = count_here(st, x, p) } }
+            let what = match y.kind { .Channel => l.t("Channel", "Canal"), .PrivateChannel => l.t("Private channel", "Canal privado"), .Group => l.t("Group", "Grupo"), _ => l.t("Group message", "Mensagem em grupo") }
+            kit.centered(mut v, t, "u", if n > 0 { "$what · ${l.n(n, "member", "members", "membro", "membros")}" } else { what }, w - SIDE * 2.0, kit.Txt { color: .Some(t.soft) })
+            if y.shelf == .Retired { v.row("tags", ui.Box { w: .Hug, pad: ui.Insets { top: 8.0 } }) { mut v => kit.label(mut v, t, "l", l.t("Archived", "Arquivado"), .Warn) } }
+        } else if x.crowd() { kit.centered(mut v, t, "u", l.t("This conversation was not found. It may be gone, or you cannot see it.", "Esta conversa não foi encontrada. Ela pode não existir mais, ou você não tem acesso."), w - SIDE * 2.0, kit.Txt { color: .Some(t.soft) }) }
+        if s.homes_differ(st) { v.row("home", ui.Box { w: .Hug, gap: 6.0, align: .Center, pad: ui.Insets { top: 6.0 } }) { mut v => kit.icon(mut v, "i", match bloody.base.net(st, x.account) { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, 14.0, t.soft, .Fill); kit.text(mut v, t, "s", st.account(x.account).info.name, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+        s.buttons(x, slot, gone, st, c, mut v)
+    }
+}
+fn State.homes_differ(_s: State, st: store.Store) -> bool { let n: u64 = 0; for a in st.accounts { if !a.gone { n += 1 } }; n > 1 }
+
+/// Here or away, the status, the pause and the clock where the person is.
+fn State.here(_s: State, x: Subject, i: u64, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let p = st.people[i]
+    let inner = w - SIDE * 2.0
+    let caps = st.caps(x.account)
+    let pres = if x.me { bloody.base.my_presence(st, x.account) } else { bloody.base.presence_of(st, x.account, x.person) }
+    let seen = if p.last_seen > 0 && pres != .Online { l.t("last seen ${c.now.at(p.last_seen / 1000000, true)}", "visto por último ${c.now.at(p.last_seen / 1000000, true)}") } else { "" }
+    let words = match pres { .Online => if caps.last_seen { "online" } else { l.t("Active", "Disponível") }, .Away => if caps.people_directory { l.t("Away", "Ausente") } else { seen }, _ => seen }
+    if !words.is_empty() {
+        v.row("pres", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 7.0, align: .Center, pad: ui.Insets { top: 6.0 } }) { mut v =>
+            if pres is .Online | .Away { kit.presence(mut v, t, "d", pres, 11.0, t.side) }
+            kit.text(mut v, t, "s", words, kit.Txt { size: .Small, color: .Some(t.soft) })
+        }
+    }
+    let pause = if x.me { st.account(x.account).pause } else { p.pause }
+    if pause.until < 0 || pause.until > st.now {
+        v.row("pause", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
+            kit.icon(mut v, "i", .MoonStars, 14.0, t.soft)
+            kit.text(mut v, t, "s", if x.me && pause.until > 0 { l.t("Notifications paused ${c.now.until(pause.until / 1000000)}", "Notificações pausadas ${c.now.until(pause.until / 1000000)}") } else { l.t("Notifications paused", "Notificações pausadas") }, kit.Txt { size: .Small, color: .Some(t.soft) })
+        }
+    }
+    let q = p.person
+    if q.status.is_set(st.now) {
+        let words = ""
+        words.push(q.status.text)
+        if q.status.until > 0 { words.push(" · ${c.now.status_until(q.status.until / 1000000)}") }
+        if q.status.emoji is .Some(e) {
+            let side = bloody.base.smile_side(.Body)
+            if v.measure_text(words, kit.font(.Body)) + side + 6.0 <= inner {
+                v.row("st", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 6.0, align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                    bloody.base.emoji(mut v, st, c, "e", x.account, e)
+                    kit.text(mut v, t, "s", words, kit.Txt {})
+                }
+            } else { v.col("st", ui.Box { align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                bloody.base.emoji(mut v, st, c, "e", x.account, e)
+                kit.centered(mut v, t, "s", words, inner, kit.Txt {})
+            } }
+        } else { v.col("st", ui.Box { align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v => kit.centered(mut v, t, "s", words, inner, kit.Txt {}) } }
+    }
+    if !q.tz_name.is_empty() {
+        let gap = q.tz_offset.to_i64() - c.now.zone
+        let n = if gap < 0 { -gap } else { gap }
+        let hours = if n % 3600 == 0 { "${n / 3600}" } else { "${n / 3600}${if n % 3600 == 1800 { ",5" } else { "" }}" }
+        let far = if x.me || n < 360 { "" } else if gap > 0 { l.t(" · ${hours.replace(",", ".")} ${if n == 3600 { "hour" } else { "hours" }} ahead", " · $hours ${if n == 3600 { "hora" } else { "horas" }} à frente") } else { l.t(" · ${hours.replace(",", ".")} ${if n == 3600 { "hour" } else { "hours" }} behind", " · $hours ${if n == 3600 { "hora" } else { "horas" }} atrás") }
+        let there = bloody.base.Now { zone: q.tz_offset.to_i64(), ..c.now }
+        v.row("tz", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
+            kit.icon(mut v, "i", .Clock, 14.0, t.soft)
+            kit.text(mut v, t, "s", l.t("${there.clock(c.now.s)} local time$far", "${there.clock(c.now.s)} no local$far"), kit.Txt { size: .Small, color: .Some(t.soft) })
+        }
+        kit.tip(mut v, q.tz_name)
+    }
+}
+
+fn State.buttons(_s: State, x: Subject, slot: Option<u64>, gone: bool, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let caps = st.caps(x.account)
+    let app = if slot is .Some(i) { st.people[i].person.kind == .App } else { false }
+    v.row("acts", ui.Box { w: .Hug, gap: 8.0, pad: ui.Insets { top: 16.0, bottom: 10.0 } }) { mut v =>
+        if x.me {
+            if caps.edit_name { kit.button(mut v, t, "edit", l.t("Edit profile", "Editar perfil"), kit.Btn { icon: .Some(.PencilSimple) }, .Run(.Edit)) }
+            if caps.status { kit.button(mut v, t, "status", l.t("Set a status", "Definir status"), kit.Btn { icon: .Some(.Smiley) }, .Run(.Status)) }
+            return
+        }
+        if can_write(st, x) && !gone { kit.button(mut v, t, "msg", if app { l.t("Open app", "Abrir app") } else { l.t("Message", "Mensagem") }, kit.Btn { kind: .Primary, icon: .Some(.ChatCircle) }, .Run(.Message)) }
+        else if x.room != store.NONE { kit.button(mut v, t, "find", l.t("Search", "Buscar"), kit.Btn { icon: .Some(.MagnifyingGlass) }, .Run(.Search)) }
+        if !x.crowd() {
+            if caps.vip && !gone && !x.person.starts_with("bot:") { if slot is .Some(i) {
+                let on = st.people[i].vip
+kit.icon_button(mut v, t, "vip", .Star, kit.IconBtn { size: 34.0, ink: if on { .Fill } else { .Line }, color: if on { .Some(t.yellow_ink) } else { .None }, tip: if on { l.t("Remove from VIPs", "Remover dos VIPs") } else { l.t("Make VIP: notifies you even while paused", "Tornar VIP: avisa você mesmo com pausa") } }, .Run(.Vip))
+            } }
+        } else if x.room != store.NONE {
+            let can = st.chat_actions(x.room)
+            let y = st.chats[x.room].chat
+            if can.favorite { kit.icon_button(mut v, t, "fav", .Star, kit.IconBtn { size: 34.0, ink: if y.favorite > 0 { .Fill } else { .Line }, color: if y.favorite > 0 { .Some(t.yellow_ink) } else { .None }, tip: if y.favorite > 0 { l.t("Remove star", "Remover estrela") } else { l.t("Star", "Favoritar") } }, .Run(.Favorite)) }
+        }
+    }
+}
+
+// Business
+
+fn State.business(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let inner = w - SIDE * 2.0
+    let b: Option<model.Business> = .None
+    if facts(st, x) is .Some(p) { b = p.business.clone() }
+    let .Some(y) = b else { section(mut v, t, l.t("Business account", "Conta comercial")) { mut v => kit.para(mut v, t, "p", l.t("This is a business account.", "Esta é uma conta comercial."), kit.Txt { color: .Some(t.soft), w: .Fixed(inner) }) }; return }
+    title(mut v, t, if y.category.is_empty() { l.t("Business account", "Conta comercial") } else { l.t("Business account · ${y.category}", "Conta comercial · ${y.category}") })
+    if !y.description.is_empty() { v.col("d", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: 6.0 } }) { mut v => prose(mut v, st, c, x.account, linked(y.description), inner) } }
+    if !y.hours.is_empty() {
+        let o = opening(y.hours, y.tz_offset, c.now.s, c.now.zone, l)
+        v.col("hours", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.row("r", ui.Box { h: .Fixed(44.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(kit.row_style(t, false)) }) { mut v =>
+                v.describe(if s.week { ui.EXPANDED } else { 0 }, l.t("Opening hours", "Horário de funcionamento"))
+                kit.icon(mut v, "i", .Clock, 20.0, t.soft)
+                kit.text(mut v, t, "o", if o.open { l.t("Open", "Aberto") } else { l.t("Closed", "Fechado") }, kit.Txt { weight: .Semi, color: .Some(if o.open { t.green_ink } else { t.red_ink }) })
+                kit.text(mut v, t, "n", if o.always { l.t("24 hours", "24 horas") } else { o.next }, kit.Txt { color: .Some(t.soft), w: .Fill })
+                kit.icon(mut v, "c", if s.week { .CaretUp } else { .CaretDown }, 13.0, t.soft)
+            }
+            v.on_click(.Week)
+        }
+        if s.week { v.col("week", ui.Box { pad: ui.Insets { left: SIDE + 34.0, right: SIDE, bottom: 8.0 }, style: v.style(ui.Style { fade_enter: true }) }) { mut v =>
+            for d in 0..7u32 { let on = d == o.day; v.row_ix(d.to_u64(), ui.Box { h: .Fixed(26.0), align: .Center, gap: 10.0 }) { mut v => kit.text(mut v, t, "d", day_name(d, l), kit.Txt { size: .Small, weight: if on { .Semi } else { .Regular }, color: .Some(if on { t.ink } else { t.soft }), w: .Fixed(112.0) }); kit.text(mut v, t, "h", day_hours(y.hours, d, l), kit.Txt { size: .Small, weight: if on { .Semi } else { .Regular }, color: .Some(if on { t.ink } else { t.soft }), w: .Fill }) } }
+        } }
+    }
+    if !y.address.is_empty() { web(mut v, t, "map", .MapPin, y.address.replace("\n", ", "), l.t("Open in Google Maps", "Abrir no Google Maps"), if y.map_url.is_empty() { "https://www.google.com/maps/search/?api=1&query=${y.address.replace("\n", " ").replace("&", " ").replace("#", " ").replace(" ", "+")}" } else { y.map_url.clone() }) }
+    if y.email.contains("@") && !y.email.contains(" ") && !y.email.contains("?") { web(mut v, t, "mail", .EnvelopeSimple, y.email, l.t("Write an email", "Escrever um e-mail"), "mailto:${y.email}") }
+    for i in 0..y.websites.len() { let u = y.websites[i]; web(mut v, t, "w$i", .Globe, u.replace("https://", "").replace("http://", ""), l.t("Open the website", "Abrir o site"), if u.starts_with("http") { u.clone() } else { "https://$u" }) }
+}
+fn web(mut v: ui.View<Msg>, t: kit.Theme, key: str, ic: kit.Icon, s: str, under: str, move url: str) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.row("r", ui.Box { h: .Fixed(50.0), gap: 14.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(kit.row_style(t, false)) }) { mut v =>
+            kit.icon(mut v, "i", ic, 20.0, t.soft)
+            v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v => kit.text(mut v, t, "a", s, kit.Txt { w: .Fill, color: .Some(t.accent_ink) }); kit.text(mut v, t, "b", under, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+        }
+        v.on_click(.Web(url))
+        kit.hand(mut v)
+        kit.tip(mut v, s, .Above)
+    }
+}
+
+// Topic, description, name
+
+fn State.topics(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let l = c.l
+    let y = st.chats[x.room].chat
+    let can = st.chat_actions(x.room).edit
+    let edits = st.caps(x.account).edit_channel
+    if y.kind.is_channel() && can { s.edited(x, st, c, .Name, l.t("Channel name", "Nome do canal"), model.Rich.plain(bloody.base.title(st, x.room)), can, w, mut v) }
+    if edits && (y.kind.is_channel() || !y.topic.is_blank()) { s.edited(x, st, c, .Topic, l.t("Topic", "Tópico"), y.topic, can, w, mut v) }
+    if y.kind.is_channel() || y.kind == .Group || !y.purpose.is_blank() {
+        let about = if y.purpose.is_blank() { if facts(st, x) is .Some(p) { linked(p.about) } else { model.Rich {} } } else { y.purpose.clone() }
+        s.edited(x, st, c, .Purpose, l.t("Description", "Descrição"), about, can && edits, w, mut v)
+    }
+    let owner = y.creator.clone()
+    let made = y.created
+    if facts(st, x) is .Some(p) { if owner.is_empty() { owner = p.owner.clone() }; if made == 0 { made = p.created } }
+    if !owner.is_empty() || made > 0 {
+        let who = if owner.is_empty() { "" } else { st.person_name(x.account, owner, "") }
+        let on = c.now.when(made / 1000000)
+        v.col("by", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, top: 12.0, bottom: 8.0 } }) { mut v =>
+            kit.para(mut v, c.t, "s", if who.is_empty() { l.t("Created $on", "Criado $on") } else if made == 0 { l.t("Created by $who", "Criado por $who") } else { l.t("Created by $who $on", "Criado por $who $on") }, kit.Txt { size: .Small, color: .Some(c.t.soft), w: .Fixed(w - SIDE * 2.0) })
+        }
+    }
+}
+
+fn State.edited(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, f: Field, label: str, r: model.Rich, can: bool, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let key = match f { .Name => "name", .Topic => "topic", .Purpose => "purpose" }
+    if s.edit == .Some(f) {
+        v.col("e-$key", ui.Box { gap: 10.0, pad: ui.Insets { left: SIDE, right: SIDE, top: 14.0, bottom: 8.0 } }) { mut v =>
+            v.col("f", ui.Box {}) { mut v =>
+                if f == .Name { kit.field(mut v, t, "in", s.words, kit.Field { label: label.clone(), placeholder: l.t("channel-name", "nome-do-canal"), tag: "profile:edit" }, .None, { move x => .Words(move x) }, .Some(.SaveWords)) }
+                else if !s.area.is_empty() { composer.area(mut v, t, "in", s.area[0], composer.AreaSpec { tag: "profile:edit", label: label.clone(), placeholder: if f == .Topic { l.t("Add a topic", "Adicione um tópico") } else { l.t("Add a description", "Adicione uma descrição") } }) { move m => .Lines(move m) } }
+            }
+            v.on_key(.Escape, ui.Mods {}, .DropWords)
+            v.row("b", ui.Box { gap: 8.0 }) { mut v =>
+                kit.button(mut v, t, "yes", l.t("Save", "Salvar"), kit.Btn { kind: .Primary, small: true, loading: s.busy is .Some(.Edit), disabled: f == .Name && s.words.value.trim().is_empty() }, .SaveWords)
+                kit.button(mut v, t, "no", l.t("Cancel", "Cancelar"), kit.Btn { kind: .Ghost, small: true }, .DropWords)
+            }
+        }
+        return
+    }
+    v.col("s-$key", ui.Box { pad: ui.Insets { bottom: 6.0 } }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(38.0), align: .End, pad: ui.Insets { left: SIDE, right: 14.0, bottom: 2.0 } }) { mut v =>
+            v.row("l", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v => kit.text(mut v, t, "s", label, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft), w: .Fill }) }
+            if can { kit.icon_button(mut v, t, "e", .PencilSimple, kit.IconBtn { size: 28.0, icon: 16.0, tip: l.t("Edit", "Editar") }, .Edit(f)) }
+        }
+        v.col("t", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE } }) { mut v =>
+            if !r.is_blank() { prose(mut v, st, c, x.account, r, w - SIDE * 2.0) }
+            else if can { kit.button(mut v, t, "add", match f { .Topic => l.t("Add a topic", "Adicionar um tópico"), _ => l.t("Add a description", "Adicionar uma descrição") }, kit.Btn { small: true, icon: .Some(.Plus) }, .Edit(f)) }
+            else { kit.text(mut v, t, "none", if f == .Purpose { l.t("No description", "Sem descrição") } else { l.t("None", "Nenhum") }, kit.Txt { color: .Some(t.soft) }) }
+        }
+    }
+}
+
+// What the chat keeps, and how it sounds
+
+fn shelf(x: Subject, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let t = c.t
+    let caps = st.caps(x.account)
+    let key = st.chats[x.room].chat.key
+    let n = if facts(st, x) is .Some(p) { p.counts } else { model.MediaCounts {} }
+    v.col("shelf", ui.Box { pad: ui.Insets { top: 6.0 } }) { mut v =>
+        if caps.media_list { let m = n.media + n.docs + n.links; action(mut v, t, "media", .ImagesSquare, l.t("Media, links and docs", "Mídia, links e docs"), if m > 0 { "$m" } else { "" }, false, .Go(.Media(key.clone()))) }
+        if caps.star_message { action(mut v, t, "star", .Star, l.t("Starred messages", "Mensagens favoritas"), if n.starred > 0 { "${n.starred}" } else { "" }, false, .Go(.Starred(key.clone()))) }
+        if caps.pin_message { action(mut v, t, "pin", .PushPin, l.t("Pinned messages", "Mensagens fixadas"), "", false, .Go(.Pinned(key.clone()))) }
+        action(mut v, t, "find", .MagnifyingGlass, l.t("Search messages", "Buscar mensagens"), "", false, .Run(.Search))
+        if caps.layout == .Bubbles { action(mut v, t, "lock", .LockSimple, l.t("Encryption", "Criptografia"), l.t("End-to-end", "De ponta a ponta"), false, .Safe) }
+    }
+}
+
+fn sound(x: Subject, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let t = c.t
+    let y = st.chats[x.room].chat
+    let mute = y.is_muted(st.now)
+    let can = st.chat_actions(x.room)
+    v.col("sound", ui.Box { pad: ui.Insets { top: 6.0 } }) { mut v =>
+        if can.levels {
+            let level = if mute { l.t("Muted", "Silenciado") } else { match y.notify { .All => l.t("All messages", "Todas as mensagens"), .Nothing => l.t("Nothing", "Nada"), .Inherit => l.t("Default", "Padrão"), _ => l.t("Mentions", "Menções") } }
+            action_at(mut v, t, "level", if mute { .BellSlash } else { .Bell }, l.t("Notifications", "Notificações"), level) { r => .LevelMenu(r) }
+        } else if mute { action(mut v, t, "loud", .Bell, l.t("Unmute notifications", "Reativar notificações"), if y.mute < 0 { l.t("Always", "Sempre") } else { c.now.until(y.mute / 1000000) }, false, .Run(.Mute(0))) }
+        else if st.caps(x.account).mute_timed { action_at(mut v, t, "quiet", .BellSlash, l.t("Mute notifications", "Silenciar notificações"), "") { r => .MuteMenu(r) } }
+        else { action(mut v, t, "quiet", .BellSlash, l.t("Mute notifications", "Silenciar notificações"), "", false, .Run(.Mute(-1))) }
+    }
+}
+
+// Ways out
+
+fn State.leave_rows(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let t = c.t
+    let can = st.chat_actions(x.room)
+    let name = name_of(st, x)
+    let w = s.roll_w(c)
+    v.col("out", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v =>
+        if can.leave {
+            let private = st.chats[x.room].chat.kind == .PrivateChannel
+            if s.sure == .Some(.Leave) { s.ask(c, "leave-q", l.t("Leave $name? It is private: you can only come back if someone adds you.", "Sair de $name? Ele é privado: você só volta se alguém adicionar você."), l.t("Leave channel", "Sair do canal"), .Leave, w, mut v) }
+            else { action(mut v, t, "leave", .SignOut, l.t("Leave channel", "Sair do canal"), "", true, if private { .Sure(.Leave) } else { .Run(.Leave) }) }
+        }
+        if can.clear {
+            if s.sure == .Some(.Clear) { s.ask(c, "clear-q", l.t("Clear the conversation with $name? The messages go away from this device and your phone.", "Limpar a conversa com $name? As mensagens saem deste aparelho e do seu celular."), l.t("Clear", "Limpar"), .Clear, w, mut v) }
+            else { action(mut v, t, "clear", .Eraser, l.t("Clear conversation", "Limpar conversa"), "", true, .Sure(.Clear)) }
+        }
+        if can.delete {
+            if s.sure == .Some(.Delete) { s.ask(c, "del-q", l.t("Delete the conversation with $name? This cannot be undone.", "Apagar a conversa com $name? Isso não pode ser desfeito."), l.t("Delete", "Apagar"), .Delete, w, mut v) }
+            else { action(mut v, t, "del", .Trash, l.t("Delete conversation", "Apagar conversa"), "", true, .Sure(.Delete)) }
+        }
+    }
+}
+fn State.roll_w(_s: State, c: bloody.base.Ctx) -> f32 { let w = if c.set.pane_w > 0 { std.num.clamp(c.set.pane_w.to_f32(), bloody.base.PANE_MIN, std.num.max(c.w * 0.45, bloody.base.PANE_MIN)) } else { std.num.clamp(c.w * 0.36, 340.0, 560.0) }; w - 1.0 }
+
+fn State.settings(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let t = c.t
+    let can = st.chat_actions(x.room)
+    let name = name_of(st, x)
+    let w = s.roll_w(c)
+    v.col("set", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v =>
+        if st.chats[x.room].chat.general { v.col("g", ui.Box { pad: ui.Insets.xy(SIDE, 4.0) }) { mut v => kit.para(mut v, t, "p", l.t("Everyone is in $name. It cannot be archived, deleted or made private.", "Todo mundo está em $name. Ele não pode ser arquivado, excluído nem virar privado."), kit.Txt { color: .Some(t.soft), w: .Fixed(w - SIDE * 2.0) }) }; return }
+        if can.make_private {
+            if s.sure == .Some(.Private) { s.ask(c, "priv-q", l.t("Make $name private? Only members will see it, and this cannot be undone.", "Tornar $name privado? Só os membros verão o canal, e isso não pode ser desfeito."), l.t("Make private", "Tornar privado"), .Private, w, mut v) }
+            else { action(mut v, t, "priv", .Lock, l.t("Change to a private channel", "Mudar para canal privado"), "", false, .Sure(.Private)) }
+        }
+        if can.restore { action(mut v, t, "back", .ArrowCounterClockwise, l.t("Unarchive channel", "Desarquivar canal"), "", false, .Run(.Restore)) }
+        if can.retire {
+            if s.sure == .Some(.Retire) { s.ask(c, "ret-q", l.t("Archive $name for everyone? It becomes read-only, and you can restore it later.", "Arquivar $name para todos? Ele vira somente leitura, e você pode restaurar depois."), l.t("Archive channel", "Arquivar canal"), .Retire, w, mut v) }
+            else { action(mut v, t, "ret", .Archive, l.t("Archive channel for everyone", "Arquivar canal para todos"), "", true, .Sure(.Retire)) }
+        }
+        if s.sure == .Some(.Destroy) { s.ask(c, "die-q", l.t("Delete $name? All its messages go away for everyone, for good.", "Excluir $name? Todas as mensagens somem para todos, para sempre."), l.t("Delete channel", "Excluir canal"), .Destroy, w, mut v) }
+        else { action(mut v, t, "die", .Trash, l.t("Delete this channel", "Excluir este canal"), "", true, .Sure(.Destroy)) }
+    }
+}
+
+fn ident(x: Subject, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if !st.caps(x.account).people_directory { return }
+    v.row("id", ui.Box { h: .Fixed(40.0), gap: 4.0, align: .Center, pad: ui.Insets { left: SIDE, right: 14.0 } }) { mut v =>
+        kit.text(mut v, c.t, "s", c.l.t("Channel ID: ${x.chat}", "ID do canal: ${x.chat}"), kit.Txt { size: .Small, color: .Some(c.t.soft) })
+        kit.icon_button(mut v, c.t, "c", .Copy, kit.IconBtn { size: 28.0, icon: 15.0, tip: c.l.t("Copy ID", "Copiar ID") }, .Run(.CopyId))
+    }
+}

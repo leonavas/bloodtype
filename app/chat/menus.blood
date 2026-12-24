@@ -161,9 +161,10 @@ fn State.act(mut s: State, move a: Act, slot: u64, st: store.Store, c: bloody.ba
         .Follow => { let on = !followed(st, m); out.push(.Do { account: id, command: .Follow { place: k.chat.thread(if m.root.is_empty() { k.id.clone() } else { m.root.clone() }), on } }); out.push(say(if on { l.t("You'll be notified about replies", "Você será notificado sobre respostas") } else { l.t("Reply notifications off", "Notificações de respostas desativadas") })) }
         .Pin => out.push(.Do { account: id, command: .Pin { msg: k, on: !m.pinned } })
         .Link => out.push(.Want { from: s.me, tag: TO_COPY, account: id, command: .LinkTo(k) })
-        .Download => if file_of(m) is .Some(f) {
-            out.push(.Do { account: id, command: .SaveFile { id: f.id.clone(), to: "${downloads(c.demo)}/" } })
-            out.push(say(l.t("Saving to Downloads", "Salvando em Downloads")))
+        .Download => {
+            let files: Vec<bloody.files.Item> = []
+            for i in s.row_of(st, slot) { let x = st.message(i); for b in x.body { if b is .File(f) { files.push(bloody.content.item(f, x.at, l)) } } }
+            if !files.is_empty() { out.push(.Save { account: id, files: move files }) }
         }
         .Sticker => { out.push(.Do { account: id, command: .FavoriteSticker { msg: k, on: true } }); out.push(say(l.t("Added to favorites", "Adicionada às favoritas"))) }
         .Retry => out.push(.Do { account: id, command: .Retry { msg: k } })
@@ -233,12 +234,3 @@ fn copy_line(st: store.Store, c: bloody.base.Ctx, slot: u64, words: str) -> str 
 }
 
 fn file_of(m: model.Message) -> Option<model.File> { for b in m.body { if b is .File(f) { return .Some(f.clone()) } }; .None }
-
-fn downloads(demo: bool) -> str needs { std.sys.Env, std.sys.Fs } {
-    if demo { return "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/bloody-chat-demo/downloads" }
-    let home = std.sys.Env.var("HOME") ?? "/tmp"
-    let at = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"}/user-dirs.dirs"
-    let text = try { std.sys.Fs.read_text(at)? } catch { _ => "" }
-    for x in text.split("\n") { if x.starts_with("XDG_DOWNLOAD_DIR=") { let d = x[17..x.len()].clone().replace("\"", "").replace("\u{24}HOME", home); if d.starts_with("/") { return d } } }
-    "$home/Downloads"
-}

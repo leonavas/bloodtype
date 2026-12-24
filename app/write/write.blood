@@ -1,5 +1,5 @@
 /// The composer in the app: `pkg/composer` between the store and the asks. There are two at the same time:
-/// `View.Write` under the chat, `View.Reply` under a thread. `turn` changes the place, `tend` runs after each frame.
+/// `View.Write` under the chat, `View.Reply` under a thread. The page of threads has a third. `turn` changes the place, `tend` runs after each frame.
 namespace bloody.write
 
 /// What the rest of the app may put in the composer.
@@ -49,15 +49,12 @@ pub struct State {
 const SLASH_NS: u64 = 20000000000
 const NAMES_NS: u64 = 150000000
 
-pub fn State.new(me: bloody.base.View) -> State needs { std.sys.Env, ui.WindowHost } {
-    State { me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else { 0 }), match std.sys.Env.var("BLOODY_MIC") { .Some(x) => x.split(" "), .None => [] }) }
+pub fn State.new(me: bloody.base.View, tags: u64 = 0) -> State needs { std.sys.Env, ui.WindowHost } {
+    State { n: tags, me, s: composer.State.new(), b: composer.Book.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns() + (if me == .Reply { 1 } else if me == .Pages { 2 } else { 0 }), match std.sys.Env.var("BLOODY_MIC") { .Some(x) => x.split(" "), .None => [] }) }
 }
 
 /// The name for `Ask.Focus`.
 pub fn tag(place: model.Place) -> str { composer.tag(place) }
-
-/// The message being changed; empty when none is.
-pub fn editing(s: State) -> str { s.s.edit.clone() }
 
 /// How much more than a small box it takes from the bottom of the window: toasts go up by this.
 pub fn height(s: State, h: f32) -> f32 { if s.s.place.is_none() || s.s.box_top() == 0.0 || busy(s) { 0.0 } else { std.num.clamp(h - s.s.box_top() - 72.0, 0.0, h * 0.6) } }
@@ -71,6 +68,9 @@ pub fn emoji_use(mut s: State, mut p: composer.Picker, move m: composer.PickMsg,
     got
 }
 pub fn emoji_draw(s: State, p: composer.Picker, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<composer.PickMsg>) { if s.ctx(st, c, s.w) is .Some(k) { composer.draw_picker(p, k, s.b, s.art, mut v) } }
+
+/// The message being changed; empty when none is.
+pub fn editing(s: State) -> str { s.s.edit.clone() }
 
 /// Something of the composer is open over the window and takes the keyboard.
 pub fn busy(s: State) -> bool { s.s.busy_with() }
@@ -124,6 +124,13 @@ pub fn on(mut s: State, move m: composer.Msg, st: store.Store, c: bloody.base.Ct
     let .Some(k) = s.ctx(st, c, s.w) else { return }
     composer.on(mut s.s, move m, k, s.b, s.art, mut s.out)
     s.answer(st, c, mut out)
+}
+
+/// Escape while it records throws the recording away. True when it did.
+pub fn escape(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> bool needs { ui.WindowHost } {
+    if !s.s.recording() { return false }
+    on(mut s, .RecDrop, st, c, mut out)
+    true
 }
 
 fn State.want(mut s: State, a: model.AccountId, move w: Wait, move command: model.Command, mut out: Vec<bloody.base.Ask>) {
@@ -326,7 +333,15 @@ pub fn State.tend<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
     s.ns = ui.WindowHost.now_ns()
     s.w = w
     s.h = h
-    let .Some(k) = s.ctx(st, c, w) else { s.heard = []; s.answer(st, c, mut out); return }
+    let .Some(k) = s.ctx(st, c, w) else {
+        for x in move std.mem.replace(mut s.heard, []) {
+            if x is .Voice { path, .. } { s.jobs.push(.Forget(path.clone())) }
+            if x is .Files { paths, temp, .. } { if temp { for p in paths { s.jobs.push(.Forget(p.clone())) } } }
+        }
+        s.answer(st, c, mut out)
+        for j in move std.mem.replace(mut s.jobs, []) { s.desk.run(j) }
+        return
+    }
     let at = composer.due(s.s)
     let woke = at > 0 && at <= s.ns
     if woke { composer.tick(mut s.s, k, mut s.art, mut s.out) }

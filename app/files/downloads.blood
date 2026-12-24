@@ -9,8 +9,9 @@ struct Down { tag: u64, account: model.AccountId, item: Item, path: str, got: u6
 /// A file to open when it comes.
 struct Opening { account: model.AccountId, item: Item }
 
-pub struct State { downs: Vec<Down> = [], opening: Vec<Opening> = [], tag: u64 = 0, now: u64 = 0, held: bool = false }
-@derive(Copy, Eq) pub enum Msg { Reveal(u64), Close(u64), Cancel(u64), Again(u64), Hold(bool) }
+pub struct State { downs: Vec<Down> = [], opening: Vec<Opening> = [], tag: u64 = 0, now: u64 = 0, held: bool = false, page: Page }
+pub fn State.new() -> State { State { page: Page.new() } }
+pub enum Msg { Reveal(u64), Close(u64), Cancel(u64), Again(u64), Hold(bool), Page(PageMsg) }
 
 const SEC: u64 = 1000000000
 
@@ -36,8 +37,9 @@ pub fn open_doc(mut s: State, account: model.AccountId, item: Item, st: store.St
 }
 
 /// After each turn: opens what came, and closes old cards.
-pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) {
+pub fn follow(mut s: State, at: Option<model.AccountId>, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) {
     s.now = now
+    s.page.follow(at, st, c, now, mut out)
     let i: u64 = 0
     while i < s.opening.len() {
         let o = s.opening[i]
@@ -56,13 +58,15 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64, mut o
 }
 pub fn due(s: State) -> u64 {
     let at: u64 = 0
-    if s.held { return 0 }
+    if s.page.look_at > 0 { at = s.page.look_at }
+    if s.held { return at }
     for d in s.downs { if d.step != .Going && d.until > 0 && (at == 0 || d.until < at) { at = d.until } }
     at
 }
 
-pub fn on(mut s: State, m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    match m {
+pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move m {
+        .Page(x) => page_on(mut s.page, move x, now, st, c, mut out)
         .Hold(x) => s.held = x
         .Reveal(tag) => for d in s.downs { if d.tag == tag { out.push(.Reveal(d.path.clone())) } }
         .Close(tag) => { s.held = false; for d in mut s.downs { if d.tag == tag { d.hidden = true } } }
@@ -76,6 +80,7 @@ pub fn on(mut s: State, m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut out: 
 
 pub fn heard(mut s: State, move h: bloody.base.Heard, _st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Answer { tag, outcome } = move h else { return }
+    if tag >= FOUND { s.page.heard(tag, outcome, c, mut out); return }
     for d in mut s.downs {
         if d.tag != tag { continue }
         match outcome {
@@ -96,6 +101,7 @@ const W: f32 = 340.0
 pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     let l = c.l
+    kit.menu(mut v, t, s.page.menu) { m => .Page(.Menu(m)) }
     if !s.downs.any({ d => !d.hidden }) { return }
     v.col("downs", ui.Box { w: .Fixed(c.w), h: .Fixed(c.h), align: .End, justify: .End, pad: ui.Insets { right: 16.0, bottom: 16.0 } }) { mut v =>
         v.col("stack", ui.Box { w: .Fixed(std.num.min(W, c.w - 32.0)), gap: 8.0 }) { mut v =>
@@ -125,7 +131,7 @@ fn card(mut v: ui.View<Msg>, t: kit.Theme, l: bloody.base.Lang, d: Down) {
                     .Bad => kit.text(mut v, t, "s", d.why, kit.Txt { size: .Small, color: .Some(t.red_ink), w: .Fill })
                     .Done => v.row("done", ui.Box { gap: 5.0, align: .Center, h: .Fixed(18.0) }) { mut v =>
                         kit.text(mut v, t, "s", l.t("Downloaded ·", "Baixado ·"), kit.Txt { size: .Small, color: .Some(t.soft) })
-                        v.row("show", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { caret_ink: .Some(t.accent), radius: 4.0 }) }) { mut v => kit.text(mut v, t, "s", l.t("Show in folder", "Mostrar na pasta"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink), lit: .Some(t.ink) }) }
+                        v.row("show", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, style: v.style(ui.Style { caret_ink: .Some(t.accent), radius: t.rad(4.0) }) }) { mut v => kit.text(mut v, t, "s", l.t("Show in folder", "Mostrar na pasta"), kit.Txt { size: .Small, weight: .Semi, color: .Some(t.accent_ink), lit: .Some(t.ink) }) }
                         v.on_click(.Reveal(d.tag))
                         kit.hand(mut v)
                     }
