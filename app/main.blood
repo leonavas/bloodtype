@@ -804,10 +804,12 @@ pub fn main() -> u8 {
             if !script.headless { let _ = try { std.sys.Fs.remove(mark)? } catch { _ => {} } }
             s.net.close()
             s.desk.close()
-            if keep && times.len() > 0 {
+            if keep && times.len() > 1 {
+                // Makes the GPU device, its pipelines and the fonts, before the window is on the screen.
+                let first = times.remove(0)
                 times.sort()
                 let n = times.len()
-                std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us")
+                std.sys.Stdio.eprintln("turns $n median ${times[n / 2] / 1000} us p95 ${times[n * 95 / 100] / 1000} us p99 ${times[n * 99 / 100] / 1000} us max ${times[n - 1] / 1000} us, start ${first / 1000} us")
             }
             s.x.write.close(mut s.st)
             s.x.reply.close(mut s.st)
