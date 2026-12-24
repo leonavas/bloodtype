@@ -123,6 +123,7 @@ fn Link.hear(mut l: Link, line: str, now: i64) {
     }
     else if t == "unread" {
         let msgs = l.read_msgs(n, "msgs", 200)
+        l.hear_mentions(chat, msgs)
         l.settle({ w => if w is .Peek(c) { c == chat } else { false } }, .Reply(.Messages(msgs)))
     }
     else if t == "error" { l.hear_error(n, now) }
@@ -225,6 +226,9 @@ fn Link.hear_state(mut l: Link, n: std.json.DocNode, now: i64) {
         l.me = ""
         l.me_rev += 1
         l.rows.clear()
+        l.named.clear()
+        l.to_count = []
+        l.counting = []
         l.made = []
         l.files.clear()
         l.floors.clear()
@@ -288,11 +292,11 @@ fn Link.hear_status(mut l: Link, n: std.json.DocNode, chat: str, now: i64) {
 
 fn Link.hear_chats(mut l: Link, n: std.json.DocNode) {
     let full = yes(n, "full")
-    if full { l.rows.clear() }
+    if full { l.rows.clear(); l.counting = [] }
     let chats: Vec<model.Chat> = []
     if n.get("chats") is .Some(list) {
         let it = list.elems()
-        while it.next(list) is .Some(c) { if chats.len() < 50000 { if l.read_chat(c) is .Some(x) { chats.push(move x) } } }
+        while it.next(list) is .Some(c) { if chats.len() < 50000 { if l.read_chat(c) is .Some(x) { l.recall_mentions(mut x); chats.push(move x) } } }
     }
     let ids = [c.key.id.clone() for c in chats]
     let made = std.mem.replace(mut l.made, [])
@@ -302,11 +306,57 @@ fn Link.hear_chats(mut l: Link, n: std.json.DocNode) {
         l.made.push(c.clone())
     }
     let gone = strings(n, "gone", 50000)
-    for g in gone { let _ = l.rows.remove(g) }
+    for g in gone { let _ = l.rows.remove(g); let _ = l.named.remove(g) }
     if full || !chats.is_empty() { l.up(.Chats { chats, full }) }
     if !gone.is_empty() { l.up(.ChatsGone(gone)) }
     if full { l.settle({ w => w is .Chats }, .Done) }
     l.settle({ w => if w is .Row { chat, .. } { ids.contains(chat) } else { false } }, .Done)
+    l.count_more()
+}
+
+/// Puts what is known on the chat, and asks again when its unread messages changed.
+fn Link.recall_mentions(mut l: Link, mut c: model.Chat) {
+    let id = c.key.id.clone()
+    if c.kind != .Group || c.unread.count == 0 || (c.unread.marked && c.unread.count == 1) { let _ = l.named.remove(id); return }
+    let x = l.named.lookup(id) ?? Named { unread: model.Unread {}, last: "" }
+    if x.known { c.unread.mentions = .Some(x.n) }
+    if x.unread.count != c.unread.count || x.last != c.last.id || (!x.known && !l.counting.contains(id)) {
+        x.last = c.last.id.clone()
+        if !l.to_count.contains(id) { l.to_count.push(id.clone()) }
+    }
+    x.unread = c.unread
+    l.named.insert(id, move x)
+}
+
+fn Link.count_more(mut l: Link) {
+    while l.counting.len() < 8 && !l.to_count.is_empty() {
+        let .Some(id) = l.to_count.try_remove(0) else { return }
+        let .Some(x) = l.named.lookup(id) else { continue }
+        let c = cmd("unread")
+        c.s("chat", id)
+        c.i("limit", std.num.min(x.unread.count, 200).to_i64())
+        l.put(c.end())
+        l.counting.push(id)
+    }
+}
+
+/// The answer to a `Peek` of the same chat can come first, with fewer messages: it is not the count.
+fn Link.hear_mentions(mut l: Link, chat: str, msgs: Vec<model.Message>) {
+    let at = l.counting.find_index { x => x == chat } ?? NONE
+    if at == NONE { return }
+    if l.named.lookup(chat) is .Some(x) {
+        if msgs.len() < std.num.min(x.unread.count, 200).to_u64() && l.first({ w => if w is .Peek(c) { c == chat } else { false } }) != NONE { return }
+        x.n = 0
+        for m in msgs { if m.mention != .None { x.n += 1 } }
+        let news = x.unread.mentions != .Some(x.n)
+        x.known = true
+        x.unread.mentions = .Some(x.n)
+        let unread = x.unread
+        l.named.insert(chat.clone(), move x)
+        if news { l.up(.Chat { id: chat.clone(), field: .Unread(unread) }) }
+    }
+    let _ = l.counting.try_remove(at)
+    l.count_more()
 }
 
 fn Link.hear_player(mut l: Link, n: std.json.DocNode, chat: str, id: str) {

@@ -21,7 +21,11 @@ fn sound_of(f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx
     Sound { at: if loaded { x.at } else { 0 }, total: if loaded && x.total > 0 { x.total } else { f.millis }, playing: loaded && x.playing, loading: loaded && x.loading, loaded, speed: x.speed }
 }
 
-fn file_measure(f: model.File, e: Env) -> Extent {
+/// Nothing here can play it, so it is a file to open or to save.
+fn as_card(f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) -> bool { !c.films.able && (f.kind is .Video | .VideoNote || is_sound(f) && !bridge_plays(st, e.account)) }
+
+fn file_measure(f: model.File, e: Env, st: store.Store, c: bloody.base.Ctx) -> Extent {
+    if as_card(f, e, st, c) { return Extent { w: std.num.min(e.w, 330.0) } }
     if is_picture(f) { let z = media_size(f, e); return Extent { w: z.w, h: z.h, over: true } }
     if is_sound(f) && !e.lines { return Extent { w: std.num.min(e.w, VOICE_W), h: 54.0, end: .Some(150.0) } }
     Extent { w: std.num.min(e.w, if is_sound(f) { VOICE_W } else { 330.0 }) }
@@ -30,7 +34,8 @@ fn file_measure(f: model.File, e: Env) -> Extent {
 fn file_draw(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {
     let m = st.message(e.msg)
     if m.delivery is .Pending && !m.local.is_empty() { let ups = st.upload(m.local); if !ups.is_empty() { uploading(mut v, f, e, m, ups, c); return } }
-    if is_picture(f) {
+    let plain = as_card(f, e, st, c)
+    if is_picture(f) && !plain {
         if !e.lines || f.kind == .Sticker { media(mut v, f, e, s, st, c); return }
         v.col("pic", ui.Box { w: .Hug, gap: 4.0, pad: ui.Insets { top: 2.0, bottom: 4.0 } }) { mut v =>
             let name = if f.title.is_empty() { f.name.clone() } else { f.title.clone() }
@@ -38,7 +43,7 @@ fn file_draw(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Sto
             media(mut v, f, e, s, st, c)
         }
     }
-    else { v.col("card", ui.Box { w: .Hug, pad: if e.lines { ui.Insets { top: 4.0, bottom: 4.0 } } else { ui.Insets { top: 2.0, bottom: 2.0 } } }) { mut v => if is_sound(f) { sound(mut v, f, e, s, st, c) } else { document(mut v, f, e, st, c) } } }
+    else { v.col("card", ui.Box { w: .Hug, pad: if e.lines { ui.Insets { top: 4.0, bottom: 4.0 } } else { ui.Insets { top: 2.0, bottom: 2.0 } } }) { mut v => if is_sound(f) && !plain { sound(mut v, f, e, s, st, c) } else { document(mut v, f, e, st, c) } } }
 }
 
 fn sound(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) {

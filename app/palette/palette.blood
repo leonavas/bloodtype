@@ -27,7 +27,7 @@ struct Lane { account: model.AccountId, files: bool, phase: Phase = .Rest, tag: 
 struct Kept { key: str, page: model.SearchPage }
 
 @derive(Copy, Eq) enum Row {
-    Letter(u32), Unread, Recent, People, Groups, Orders, Messages, Files, You, Pick, Gap
+    Letter(u32), Before, Unread, Recent, People, Groups, Orders, Messages, Files, You, Pick, Gap
     Chat(u64), Person(u64), Act(u64), Msg(u64, u64), File(u64, u64), Number(model.AccountId)
     More(Tab), AllUnread, Value(u64), Wait, Fault(u64), Nothing, Narrow
 }
@@ -65,7 +65,6 @@ pub struct State {
     counts: [u64; 6] = [0; 6]
     /// Names that more than one row has: these rows say the account.
     same: Vec<str> = []
-    back: u64 = store.NONE
     all_unread: bool = false
     acts: Vec<Act> = []
     /// Everybody by letter, for a new chat.
@@ -129,7 +128,7 @@ fn State.words(s: State) -> str { if s.edit.is_some() { s.saved.trim().clone() }
 
 /// Takes the scope and the modifiers out of the field.
 fn State.read(mut s: State, st: store.Store, c: bloody.base.Ctx) {
-    if s.edit.is_some() { return }
+    if s.edit is .Some(k) { s.close_value(k, st, c); return }
     let v = s.f.value.clone()
     let i: u64 = 0
     while i < v.len() && v.byte(i) == 32 { i += 1 }
@@ -140,7 +139,7 @@ fn State.read(mut s: State, st: store.Store, c: bloody.base.Ctx) {
     if s.tab is .Actions { return }
     let q = store.parse_query(v)
     if !q.mods.is_empty() {
-        for m in q.mods { let list = values(st, c, m.kind, m.value); if !list.is_empty() { s.add(list[0].clone()) } }
+        for m in q.mods { let list = values(st, c, m.kind, m.value); if !list.is_empty() { s.add(list[best(list, m.value)].clone()) } }
         v = q.text.clone()
         s.f.set(v)
     }
@@ -150,7 +149,35 @@ fn State.read(mut s: State, st: store.Store, c: bloody.base.Ctx) {
         s.saved = v[0..at].clone()
         s.edit = .Some(kind)
         s.f.set(v[at + word.len()..v.len()])
+        s.close_value(kind, st, c)
         return
+    }
+}
+
+/// A space ends the value when a name is whole. When no name has the words, the longest start that has one is
+/// the value and the rest goes back to the query: `in:casa lume prazo`.
+fn State.close_value(mut s: State, k: store.ModKind, st: store.Store, c: bloody.base.Ctx) {
+    let v = s.f.value.clone()
+    if v.trim().is_empty() { return }
+    let end = v.len()
+    let first = true
+    while true {
+        end = v[0..end].rfind(" ") ?? return
+        let name = v[0..end].trim().clone()
+        if name.is_empty() { return }
+        let list = values(st, c, k, name)
+        if !list.is_empty() {
+            let i = best(list, name)
+            let whole = is_name(list[i], name)
+            if !whole && (first && end + 1 == v.len() || !values(st, c, k, v).is_empty()) { return }
+            let rest = v[end + 1..v.len()].clone()
+            let p = list[i].clone()
+            s.leave_edit()
+            s.f.set("${s.f.value}$rest")
+            s.add(move p)
+            return
+        }
+        first = false
     }
 }
 const WORDS: [(str, store.ModKind); 5] = [("in:", .In), ("from:", .From), ("has:", .Has), ("before:", .Before), ("after:", .After)]
@@ -425,7 +452,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     s.pre.below = 0
     if !was.is_empty() && s.pre.seek.is_empty() { s.pre.flash_until = std.u64.MAX }
 }
-pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, mut out) } }
+pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, true, mut out) } }
 
 pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     let was = s.mark.clone()

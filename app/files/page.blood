@@ -114,17 +114,20 @@ fn Page.look(mut p: Page, mut out: Vec<bloody.base.Ask>) {
 
 fn Page.file(p: Page, st: store.Store, id: str) -> Option<model.File> { for f in p.rows(st) { if f.id == id { return .Some(f.clone()) } }; .None }
 
+/// A picture or a video in the viewer, a page of the network in the browser, the rest in its program.
+pub fn open(a: model.AccountId, f: model.File, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if f.external || f.kind is .Canvas | .List { out.push(.Link(f.link.clone())) }
+    else if kind_of(f) == .Image || f.kind == .Video { out.push(.Look(.File { account: a, file: f.clone() })) }
+    else { out.push(.OpenDoc { account: a, file: bloody.content.item(f, f.created, c.now) }) }
+}
+
 fn Page.act(mut p: Page, move m: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let a = p.account ?? return
     let l = c.l
     match move m {
         .Kind(k) => { p.kinds = k; p.scroll.to = 0.0; p.mark = .None; p.pages = 1 }
         .Order(x) => { p.sort = x; let set = c.set.clone(); set.files_sort = sort_key(x); out.push(.Settle(move set)); p.load(mut out) }
-        .Open(id) => if p.file(st, id) is .Some(f) {
-            if f.external || f.kind is .Canvas | .List { out.push(.Link(f.link.clone())) }
-            else if kind_of(f) == .Image || f.kind == .Video { out.push(.Look(.File { account: a, file: f })) }
-            else { out.push(.OpenDoc { account: a, file: bloody.content.item(f, f.created, c.now) }) }
-        }
+        .Open(id) => if p.file(st, id) is .Some(f) { open(a, f, c, mut out) }
         .Browser(id) => if p.file(st, id) is .Some(f) { out.push(.Link(f.link.clone())) }
         .Link(id) => if p.file(st, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
         .Save(id) => if p.file(st, id) is .Some(f) { out.push(.Save { account: a, files: [bloody.content.item(f, f.created, c.now)] }) }

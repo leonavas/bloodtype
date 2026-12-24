@@ -12,7 +12,7 @@ pub enum Show {
 }
 
 @derive(Copy, Eq) enum Step { Choose, Phone, Slack, Linked, Manage, Drop }
-@derive(Copy, Eq) pub enum Act { Rename, Up, Down, Again, SignIn, SignOut, Drop, Settings }
+@derive(Copy, Eq) pub enum Act { Rename, Up, Down, Again, SignIn, Quit, SignOut, Settings }
 
 pub enum Msg {
     Shut, Back, Add, WhatsApp, Slack, Bring(str), Manage
@@ -109,8 +109,8 @@ pub fn menu(mut s: State, id: model.AccountId, at: ui.Rect, st: store.Store, c: 
     }
     items.push(kit.item<Act>(l.t("Account settings", "Configurações da conta"), .Settings).with_icon(.GearSix))
     items.push(kit.item_line<Act>())
-    if a.info.network == .WhatsApp && a.conn.is_live() { items.push(kit.item<Act>(l.t("Unlink from the phone", "Desconectar do celular"), .SignOut).with_icon(.SignOut)) }
-    items.push(kit.item<Act>(if a.info.network == .Slack { l.t("Sign out", "Sair") } else { l.t("Remove", "Remover") }, .Drop).with_icon(.Trash).red())
+    if !a.conn.needs_user() { items.push(kit.item<Act>(l.t("Stop, but stay signed in", "Parar, mas continuar conectada"), .Quit).with_icon(.Power)) }
+    items.push(kit.item<Act>(if a.info.network == .Slack { l.t("Sign out", "Sair") } else { l.t("Remove", "Remover") }, .SignOut).with_icon(.Trash).red())
     s.id = id
     s.menu.show(at, move items, .Right)
 }
@@ -228,12 +228,11 @@ fn State.act(mut s: State, x: Act, st: store.Store, c: bloody.base.Ctx, mut out:
         .Again => { out.push(.Do { account: id, command: .Connect }); out.push(bloody.base.toast(c.l.t("Reconnecting ${a.info.name}", "Reconectando ${a.info.name}"))) }
         .SignIn => out.push(.SignIn(id))
         .Settings => { s.shown = false; out.push(.Settings(a.info.key.clone())) }
-        .SignOut => out.push(.Dialog(.Confirm {
-            title: c.l.t("Unlink ${a.info.name}?", "Desconectar ${a.info.name}?")
-            text: c.l.t("The phone takes this computer off its linked devices, and the chats leave this app. They stay on the phone.", "O celular tira este computador dos dispositivos conectados, e as conversas saem do app. No celular elas continuam.")
-            yes: c.l.t("Unlink", "Desconectar"), danger: true, msg: .None, asks: [.Do { account: id, command: .SignOut }]
-        }))
-        .Drop => { s.shown = true; s.turn(.Drop); s.id = id; s.has = true }
+        .Quit => {
+            out.push(.Forget { account: id, wipe: false })
+            out.push(.Toast { text: c.l.t("${a.info.name} stopped. It stays signed in.", "${a.info.name} parou. Ela continua conectada."), tone: .Quiet, undo: .Some((c.l.t("Start again", "Iniciar de novo"), [.BringBack(bloody.config.account_key(a.info.network, a.info.key))])) })
+        }
+        .SignOut => out.push(.SignOut(id))
     }
 }
 

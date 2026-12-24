@@ -128,7 +128,7 @@ fn State.pick(s: State, control: model.Control, at: ui.Rect, st: store.Store, c:
                             v.col_ix(i, ui.Box {}) { mut v => kit.person_row(mut v, t, "r", kit.Person { who: s.row_who(r, st, c, 36.0), name: "${row_name(r, st, s.chans)}${if mine { l.t(" (you)", " (você)") } else { "" }}", line: s.row_line(r, st, c), presence: s.row_presence(r, st), picked: if many { .Some(on) } else { .None }, mark: i == s.hot, badge: if on && !many { l.t("Chosen", "Escolhido") } else { "" } }, .Take(i)) }
                         }
                     }
-                    kit.end_list(mut v, t, move g, { m => .Roll(m) })
+                    kit.end_list(mut v, t, move g, { m => .Roll(m) }, true, .Some(t.raise))
                 }
             }
             if day {
@@ -164,7 +164,7 @@ fn State.approval(s: State, approve: bool, st: store.Store, c: bloody.base.Ctx, 
                     scopes(mut v, c, "user", l.t("User scopes (${x.user.len()})", "Permissões do usuário (${x.user.len()})"), x.user)
                 }
             }
-            if !approve && !done { kit.para(mut v, t, "note", l.t("People cannot install this app in the workspace while it is restricted. Its present configurations stay as they are.", "Ninguém consegue instalar este app no workspace enquanto houver a restrição. As configurações que já existem continuam."), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            if !approve && !done { kit.para(mut v, t, "note", l.t("People cannot install this app in the workspace while it is restricted. Its current configurations stay as they are.", "Ninguém consegue instalar este app no workspace enquanto houver a restrição. As configurações que já existem continuam."), kit.Txt { size: .Small, color: .Some(t.soft) }) }
         } else if s.err.is_empty() {
             v.col("wait", ui.Box { gap: 14.0 }) { mut v =>
                 kit.text(mut v, t, "s", l.t("Loading scopes…", "Carregando permissões…"), kit.Txt { size: .Small, color: .Some(t.soft) })

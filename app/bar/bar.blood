@@ -229,7 +229,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, look: bloody.os
     s.warm(st, mut out)
 }
 fn bits(l: bloody.os.Look) -> u64 { (if l.mapped { 1u64 } else { 0 }) + (if l.parked { 2u64 } else { 0 }) + (if l.on_screen { 4u64 } else { 0 }) + (if l.focused { 8u64 } else { 0 }) }
-fn phase_n(u: bloody.base.Update) -> u64 { match u { .Idle => 0, .Checking => 1, .Latest => 2, .Ready(_) => 3, .Running => 4, .Restart(_) => 5, .Manual(_) => 6, .Failed => 7 } }
+fn phase_n(u: bloody.base.Update) -> u64 { match u { .Idle => 0, .Checking => 1, .Latest => 2, .Ready(_) => 3, .Running(_) => 4, .Restart(_) => 5, .Manual(_) => 6, .Failed => 7 } }
 
 /// The lists of threads and reactions, once for each account that has them.
 fn State.warm(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {

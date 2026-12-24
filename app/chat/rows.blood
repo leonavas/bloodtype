@@ -37,8 +37,9 @@ const FRESH: f32 = 34.0
 /// Space of the checkboxes in selection mode.
 const CHECKS: f32 = 44.0
 
+fn under(r: store.Row) -> f32 { if r.head { 0.0 } else { 6.0 } }
 /// Points above the message itself.
-fn above(r: store.Row, first: bool, start: bool, thread: bool, lines: bool) -> f32 { (if start && lines { INTRO } else { 0.0 }) + (if first { LEAD } else { 0.0 }) + (if r.day && !thread { DAY } else { 0.0 }) + (if r.fresh && !thread { FRESH } else { 0.0 }) + (if lines { 0.0 } else if r.head { 10.0 } else { 2.0 }) }
+fn above(r: store.Row, first: bool, start: bool, thread: bool, lines: bool) -> f32 { (if start && lines { INTRO } else { 0.0 }) + (if first { LEAD } else { 0.0 }) + (if r.day && !thread { DAY } else { 0.0 }) + (if r.fresh && !thread { FRESH + (if lines { 0.0 } else { 8.0 + under(r) }) } else { 0.0 }) + (if lines { 0.0 } else if r.head { 10.0 } else { 2.0 }) }
 
 fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
     let c = x.c
@@ -48,7 +49,7 @@ fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
     if x.k.start { if x.st.find_chat(m.key.chat) is .Some(i) { if lines { intro(x.st, c, i, x.w, mut v) } else { sealed(c, x.w, mut v) } } }
     if x.k.first { v.spacer("lead", .Fill, .Fixed(LEAD)) }
     if x.r.day && !x.thread { day(c, c.now.day(m.at / 1000000), lines, mut v) }
-    if x.r.fresh && !x.thread { fresh_line(c, lines, news, mut v) }
+    if x.r.fresh && !x.thread { if lines { fresh_line(c, lines, news, mut v) } else { v.col("news", ui.Box { pad: ui.Insets { top: 8.0, bottom: under(x.r) } }) { mut v => fresh_line(c, lines, news, mut v) } } }
     let enter = v.style(ui.Style { fade_enter: x.k.fresh, enter_dy: if !x.k.fresh || t.reduced { 0.0 } else if m.mine { 6.0 } else { 14.0 }, transition: .Curve(if m.mine { kit.ROUTINE.enter } else { kit.REFLOW.enter }) })
     v.stack("in", ui.Box { style: enter }) { mut v =>
         if x.k.lit { v.row("lit", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, if lines { t.yellow } else { t.accent }, if t.dark { 0.08 } else { 0.09 })), radius: t.rad(8.0), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) } }

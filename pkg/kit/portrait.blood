@@ -99,7 +99,7 @@ pub fn portrait<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portr
             if p.badge > 0 {
                 let w = badge_width(mut v, p.badge)
                 place(mut v, "badge", z - w * 0.5 - 5.0, 0.0) { mut v => badge(mut v, t, "b", p.badge, if p.quiet_badge { .Quiet } else { .Accent }, .Some(ground)) }
-            } else if p.dot { place(mut v, "badge", z - 7.0, 0.0) { mut v => v.rect("b", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: v.style(ui.Style { bg: .Some(t.accent), border: .Some(ground), border_w: 2.0, corners: .Circle }) }) } }
+            } else if p.dot { place(mut v, "badge", z - 7.0, 0.0) { mut v => v.rect("b", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: v.style(ui.Style { bg: .Some(if p.quiet_badge { t.soft } else { t.accent }), border: .Some(ground), border_w: 2.0, corners: .Circle }) }) } }
         }
     }
     if !p.loading { if !who.path.is_empty() { wish(mut v, who.path, z, z, who.gone) } else if !who.remote.is_empty() { wish_remote(mut v, who.account, who.remote) } }
