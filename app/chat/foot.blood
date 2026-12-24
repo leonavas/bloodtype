@@ -1,0 +1,107 @@
+/// Under the messages: who is typing, why you cannot write, and the bar of the selection.
+namespace bloody.chat
+
+fn dots<M>(ink: ui.Color, still: bool, mut v: ui.View<M>) {
+    v.canvas("dots", ui.Size { w: 20.0, h: 8.0 }) { mut g, tm =>
+        let at = tm.cycle_ns(880000000) * 4.0
+        for i in 0..3u64 {
+            let d = std.f32.abs(at - i.to_f32() - 0.5)
+            let k = if still { 0.6 } else { std.num.clamp(1.0 - std.num.min(d, 4.0 - d), 0.0, 1.0) }
+            let mid = ui.canvas.Pt.new(3.5 + i.to_f32() * 6.0, 4.0)
+            g.line(mid, ui.canvas.Pt.new(mid.x + 0.1, mid.y), ui.canvas.StrokeStyle { width: 4.0, ink: ink.with_alpha(0.35 + 0.65 * k) })
+        }
+    }
+}
+
+fn foot<M>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, mut v: ui.View<M>) {
+    let t = c.t
+    let l = c.l
+    let x = st.chats[i].chat
+    let a = x.key.account
+    let lines = st.caps(a).layout == .Lines
+    if !st.chat_actions(i).write || !lines { v.spacer("foot", .Fill, .Fixed(8.0)); return }
+    let names: Vec<str> = if s.place is .Some(p) { [st.person_name(a, x.person, x.name) for x in st.typing_in(i, p.root)] } else { [] }
+    let words = match names.len() {
+        0 => ""
+        1 => l.t("${names[0]} is typing", "${names[0]} está digitando")
+        2 => l.t("${names[0]} and ${names[1]} are typing", "${names[0]} e ${names[1]} estão digitando")
+        _ => l.t("Several people are typing", "Várias pessoas estão digitando")
+    }
+    let paused = s.me == .Chat && x.kind == .Direct && bloody.base.presence_of(st, a, x.person) == .Busy
+    v.row("foot", ui.Box { h: .Fixed(22.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(22.0, 0.0) }) { mut v =>
+        if !words.is_empty() { v.row("typing", ui.Box { w: .Fill, gap: 7.0, align: .Center, style: v.style(ui.Style { fade_enter: true, fade_exit: true }) }) { mut v => dots(t.soft, t.reduced, mut v); kit.text(mut v, t, "s", words, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) } }
+        else if paused { kit.icon(mut v, "z", .BellSlash, 13.0, t.soft); kit.text(mut v, t, "p", l.t("${st.chat_name(i)} has paused their notifications.", "${st.chat_name(i)} pausou as notificações."), kit.Txt { size: .Small, weight: .Italic, color: .Some(t.soft), w: .Fill }) }
+    }
+}
+
+fn closed<M: std.Clone>(st: store.Store, c: bloody.base.Ctx, i: u64, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let l = c.l
+    let x = st.chats[i].chat
+    let name = bloody.base.title(st, i)
+    let a = st.chat_actions(i)
+    let why: model.ReadOnly = if x.access is .Read(r) { r } else if x.membership != .Member { .Preview } else { .Refused }
+    let words = match why {
+        .Official => l.t("Only WhatsApp can send messages here", "Somente o WhatsApp pode enviar mensagens")
+        .AdminsOnly => l.t("Only admins can send messages", "Somente admins podem enviar mensagens")
+        .Left => l.t("You can't send messages to this group because you're no longer a member", "Você não pode enviar mensagens para este grupo porque não é mais participante")
+        .Refused => l.t("You can't send messages to this chat", "Não é possível enviar mensagens para esta conversa")
+        .Retired => l.t("You're viewing an archived channel", "Você está vendo um canal arquivado")
+        .Preview => l.t("You're viewing $name", "Você está vendo $name")
+        .Deactivated => l.t("You are viewing the archives of a deactivated account", "Você está vendo o histórico de uma conta desativada")
+    }
+    let long = why is .Left | .Deactivated | .Refused
+    v.col("closed", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 6.0, bottom: 14.0 } }) { mut v =>
+        v.row("b", ui.Box { gap: 14.0, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.06)), radius: 12.0, pad: ui.Insets.xy(16.0, 11.0) }) }) { mut v =>
+            kit.icon(mut v, "i", match why { .Retired => .Archive, .Preview => .Eye, .Deactivated => .UserMinus, _ => .LockSimple }, 16.0, t.soft)
+            if long { kit.para(mut v, t, "s", words, kit.Txt { color: .Some(t.soft) }) } else { kit.text(mut v, t, "s", words, kit.Txt { color: .Some(t.soft) }) }
+            if why == .Retired && a.restore { kit.button(mut v, t, "go", l.t("Unarchive channel", "Desarquivar canal"), kit.Btn { small: true }, wrap(.Do(store.NONE, .Restore))) }
+            if why == .Preview && a.join { kit.button(mut v, t, "go", l.t("Join channel", "Entrar no canal"), kit.Btn { kind: .Primary, small: true }, wrap(.Do(store.NONE, .Join))) }
+            if why == .Deactivated { kit.button(mut v, t, "go", l.t("Close", "Fechar"), kit.Btn { small: true }, wrap(.Do(store.NONE, .CloseChat))) }
+        }
+    }
+}
+
+fn choose_bar<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+    let t = c.t
+    let l = c.l
+    let n = s.picked.len()
+    let off = n == 0
+    let all = !off && s.picked.all { i => st.message(i).starred }
+    v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true }, wrap(.ChooseDo(.Copy)))
+    v.row("choose", ui.Box { h: .Fixed(62.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { bg: .Some(t.raise), fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 10.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+        kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: l.t("Cancel", "Cancelar"), keys: "Esc", side: .Above }, wrap(.ChooseEnd))
+        kit.text(mut v, t, "n", l.t("$n selected", if n == 1 { "1 item selecionado" } else { "$n itens selecionados" }), kit.Txt { size: .Lead, weight: .Medium, w: .Fill })
+        kit.icon_button(mut v, t, "c", .Copy, kit.IconBtn { disabled: off, tip: l.t("Copy", "Copiar"), keys: "Ctrl+C", side: .Above }, wrap(.ChooseDo(.Copy)))
+        kit.icon_button(mut v, t, "s", if all { .StarHalf } else { .Star }, kit.IconBtn { disabled: off, tip: if all { l.t("Unstar", "Desfavoritar") } else { l.t("Star", "Favoritar") }, side: .Above }, wrap(.ChooseDo(.Star)))
+        kit.icon_button(mut v, t, "f", .ArrowBendUpRight, kit.IconBtn { disabled: off, tip: l.t("Forward", "Encaminhar"), side: .Above }, wrap(.ChooseDo(.Forward)))
+        kit.icon_button(mut v, t, "d", .Trash, kit.IconBtn { disabled: off, danger: true, tip: l.t("Delete", "Apagar"), side: .Above }, wrap(.ChooseDo(.Delete)))
+    }
+}
+
+fn State.choose(mut s: State, slot: u64, st: store.Store) { s.choosing = true; s.walk = .None; s.grab = .None; s.picked = s.row_of(st, slot) }
+
+fn State.choose_do(mut s: State, a: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(p) = s.place else { return }
+    if s.picked.is_empty() { return }
+    let l = c.l
+    let all = s.picked.clone()
+    all.sort_by { x, y => st.message(x).at.cmp(st.message(y).at) }
+    let ids: Vec<str> = [st.message(i).key.id.clone() for i in all]
+    match a {
+        .Copy => {
+            let words = ""
+            let n: u64 = 0
+            for i in all { let x = message_words(st, c, i); if x.is_empty() { continue }; if n > 0 { words.push("\n") }; words.push(if all.len() == 1 { x } else { copy_line(st, c, i, x) }); n += 1 }
+            if n == 0 { out.push(say(l.t("No text to copy", "Nenhum texto para copiar"))); return }
+            out.push(.Copy(words))
+            out.push(say(if n == 1 { l.t("Message copied", "Mensagem copiada") } else { l.t("$n messages copied", "$n mensagens copiadas") }))
+        }
+        .Star => { let on = !s.picked.all { i => st.message(i).starred }; out.push(.Do { account: p.chat.account, command: .Star { chat: p.chat.clone(), ids, on } }) }
+        .Forward => { out.push(.Dialog(.Forward { chat: p.chat.clone(), ids })); return }
+        .Delete => { out.push(.Dialog(.Delete { chat: p.chat.clone(), ids })); return }
+        _ => {}
+    }
+    s.choosing = false
+    s.picked = []
+}

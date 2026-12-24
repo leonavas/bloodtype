@@ -1,0 +1,166 @@
+/// Words chosen with the mouse, in one message or across many.
+namespace bloody.chat
+
+@derive(Copy, Eq) struct Spot { slot: u64, block: u32, para: u32, at: u32 }
+struct Grab { a: Spot, b: Spot, held: bool, moved: bool }
+/// Where a paragraph is in the window, read from the last frame.
+@derive(Copy) struct Seat { slot: u64, block: u32, para: u32, rect: ui.Rect }
+
+/// Row and place in it, to know which end comes first.
+fn State.rank(s: State, st: store.Store, x: Spot) -> (u64, u64, u64, u64) {
+    let k = if s.line is .Some(l) { st.row_with(l, st.message(x.slot).key.id) ?? 0 } else { 0 }
+    (k, x.block.to_u64(), x.para.to_u64(), x.at.to_u64())
+}
+
+/// The ends in order, with their rows; none when nothing is chosen.
+fn State.ends(s: State, st: store.Store) -> Option<(Spot, Spot, u64, u64)> {
+    let .Some(g) = s.grab else { return .None }
+    let x = s.rank(st, g.a)
+    let y = s.rank(st, g.b)
+    if x == y { return .None }
+    if x < y { .Some((g.a, g.b, x.0, y.0)) } else { .Some((g.b, g.a, y.0, x.0)) }
+}
+
+fn reach_of(z: Option<(Spot, Spot, u64, u64)>, row: u64, slot: u64) -> (bloody.content.Reach, u32) {
+    let max = std.u32.MAX
+    let .Some((a, b, r0, r1)) = z else { return (bloody.content.Reach {}, 0) }
+    if row < r0 || row > r1 { return (bloody.content.Reach {}, 0) }
+    if a.slot == b.slot { return if slot == a.slot { (bloody.content.Reach { on: true, p: a.para, a: a.at, q: if a.block == b.block { b.para } else { max }, b: if a.block == b.block { b.at } else { max } }, a.block) } else { (bloody.content.Reach {}, 0) } }
+    if slot == a.slot { return (bloody.content.Reach { on: true, p: a.para, a: a.at, q: max, b: max }, a.block) }
+    if slot == b.slot { return (bloody.content.Reach { on: true, q: b.para, b: b.at }, b.block) }
+    (bloody.content.Reach { on: true, q: max, b: max }, max)
+}
+
+fn text_env(st: store.Store, c: bloody.base.Ctx, slot: u64, block: u32, open: Vec<u64>) -> bloody.content.Env {
+    let m = st.message(slot)
+    let lines = st.caps(m.key.chat.account).layout == .Lines
+    bloody.content.Env { msg: slot, account: m.key.chat.account, mine: m.mine, lines, w: 1000.0, ground: c.t.bg, block, whole: lines || open.contains(slot), edited: lines && m.edited > 0 && block.to_u64() + 1 == m.body.len() }
+}
+
+fn State.hand(mut s: State, slot: u64, move h: bloody.content.Hand, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
+    match move h {
+        .Over => s.hover(slot)
+        .Menu(r) => s.menu_at_message(slot, r, st, c)
+        .Wheel(dy, precise) => s.scrolled(dy, precise, now)
+        .Take(x) => { out.push(.Copy(x.clone())); out.push(say(if x.len() > 40 || x.contains("\n") { c.l.t("Code copied", "Código copiado") } else { c.l.t("Copied $x", "$x copiado") })) }
+        .Down { block, para, x, y, w, clicks, more } => {
+            s.walk = .None
+            let .Text(r) = st.message(slot).body[block.to_u64()] else { return }
+            let (from, to) = bloody.content.text_hit(r, text_env(st, c, slot, block, s.opened), st, c, s.host, para, x, y, w, clicks)
+            let b = Spot { slot, block, para, at: to }
+            if more { if s.grab is .Some(g) { s.grab = .Some(Grab { a: g.a, b, held: true, moved: true }); return } }
+            s.grab = .Some(Grab { a: Spot { at: from, ..b }, b, held: true, moved: clicks > 1 })
+        }
+        .Drag(x, y) => {
+            let .Some(g) = s.grab else { return }
+            if s.seats.is_empty() { return }
+            let best = 0u64
+            let far: f32 = 1000000.0
+            for i in 0..s.seats.len() {
+                let q = s.seats[i].rect
+                let d = if y < q.y { q.y - y } else if y > q.bottom() { y - q.bottom() } else { 0.0 }
+                if d < far { far = d; best = i }
+            }
+            let q = s.seats[best]
+            if q.block.to_u64() >= st.message(q.slot).body.len() { return }
+            let .Text(r) = st.message(q.slot).body[q.block.to_u64()] else { return }
+            let (_, at) = bloody.content.text_hit(r, text_env(st, c, q.slot, q.block, s.opened), st, c, s.host, q.para, x - q.rect.x, y - q.rect.y, q.rect.w, 1)
+            s.grab = .Some(Grab { a: g.a, b: Spot { slot: q.slot, block: q.block, para: q.para, at }, held: true, moved: true })
+            let edge = s.feed.view
+            let into = y - s.frame.y
+            if s.frame.h > 0.0 { if into < 24.0 { s.feed.wheel(-14.0, true) } else if into > edge - 24.0 { s.feed.wheel(14.0, true) } }
+        }
+        .Up => if s.grab is .Some(g) {
+            if s.ends(st) is .None { s.grab = .None; if s.place is .Some(p) { if st.find_chat(p.chat) is .Some(i) { if st.chat_actions(i).write { out.push(.Focus(bloody.write.tag(p))) } } } }
+            else { s.grab = .Some(Grab { a: g.a, b: g.b, held: false, moved: true }) }
+        }
+        .Key(k, mods) => s.grab_key(k, mods, st, c, mut out)
+        .Type(x) => s.type_on(x, mut out)
+    }
+}
+
+/// A key that was for the composer goes there.
+fn State.type_on(mut s: State, x: str, mut out: Vec<bloody.base.Ask>) {
+    s.grab = .None
+    s.walk = .None
+    let .Some(p) = s.place else { return }
+    if x.is_empty() { out.push(.Focus(bloody.write.tag(p))) } else { out.push(.Write { place: p.clone(), show: .Insert(x.clone()) }) }
+}
+
+fn State.grab_key(mut s: State, k: ui.KeyIn, mods: ui.Mods, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(g) = s.grab else { if k is .Escape | .Enter | .Backspace { s.type_on("", mut out) }; return }
+    match k {
+        .Escape | .Enter | .Backspace => s.type_on("", mut out)
+        .Space => s.type_on(" ", mut out)
+        .Char { ch } => if mods.cmd && ch == 'c' { let x = s.grabbed(st, c); if !x.is_empty() { out.push(.Copy(x)); out.push(say(c.l.t("Copied", "Copiado"))) } }
+            else if mods.cmd && ch == 'a' { s.grab = .Some(Grab { a: Spot { para: 0, at: 0, ..g.a }, b: Spot { slot: g.a.slot, block: g.a.block, para: std.u32.MAX, at: std.u32.MAX }, held: false, moved: true }) }
+        .Left | .Right | .Up | .Down | .Home | .End => if mods.shift {
+            let .Text(r) = st.message(g.b.slot).body[g.b.block.to_u64()] else { return }
+            let ps = bloody.content.text_ends(r, text_env(st, c, g.b.slot, g.b.block, s.opened), st, c)
+            let p = std.num.min(g.b.para.to_u64(), ps.len() - 1)
+            let at = std.num.min(g.b.at.to_u64(), ps[p].len())
+            let (np, na) = match k {
+                .Left => if at > 0 { (p, std.text.prev_grapheme(ps[p], at)) } else if p > 0 { (p - 1, ps[p - 1].len()) } else { (p, at) }
+                .Right => if at < ps[p].len() { (p, std.text.next_grapheme(ps[p], at)) } else if p + 1 < ps.len() { (p + 1, 0u64) } else { (p, at) }
+                .Up => if p > 0 { (p - 1, std.num.min(at, ps[p - 1].len())) } else { (0u64, 0u64) }
+                .Down => if p + 1 < ps.len() { (p + 1, std.num.min(at, ps[p + 1].len())) } else { (p, ps[p].len()) }
+                .Home => (p, 0u64)
+                _ => (p, ps[p].len())
+            }
+            s.grab = .Some(Grab { a: g.a, b: Spot { slot: g.b.slot, block: g.b.block, para: np.to_u32(), at: na.to_u32() }, held: false, moved: true })
+        }
+        _ => {}
+    }
+}
+
+/// The chosen words. From more than one message, each has its time and author.
+fn State.grabbed(s: State, st: store.Store, c: bloody.base.Ctx) -> str {
+    let z = s.ends(st)
+    let .Some((_, _, r0, r1)) = z else { return "" }
+    let .Some(l) = s.line else { return "" }
+    let rows = st.rows(l)
+    let parts: Vec<(u64, str)> = []
+    for k in r0..std.num.min(r1 + 1, rows.len()) { for slot in st.row_messages(l, rows[k]) {
+        let (r, only) = reach_of(z, k, slot)
+        if !r.on { continue }
+        let m = st.message(slot)
+        let one = ""
+        for b in 0..m.body.len() {
+            if only != std.u32.MAX && only.to_u64() != b { continue }
+            if m.body[b] is .Text(t) { if !one.is_empty() { one.push("\n") }; one.push(bloody.content.text_slice(t, text_env(st, c, slot, b.to_u32(), s.opened), st, c, r)) }
+        }
+        if !one.is_empty() { parts.push((slot, move one)) }
+    } }
+    if parts.len() == 1 { return parts[0].1.clone() }
+    let out = ""
+    for x in parts { if !out.is_empty() { out.push("\n") }; out.push(copy_line(st, c, x.0, x.1)) }
+    out
+}
+
+/// Call after each `Runner.next`: the window for measures, and where the words are while they are chosen.
+pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W) {
+    s.host = r.window_handle(win)
+    let held = s.grab is .Some(g) && g.held
+    if !held { if !s.seats.is_empty() { s.seats = [] }; if s.walk.is_none() { return } }
+    if s.place is .Some(p) { if kit.find(mut r, win, list_tag(p)) is .Some(f) { s.frame = f.rect } }
+    if !held { return }
+    s.seats = []
+    if r.find_slot(win) is .Some(ix) { if r.take_slot(ix) is .Some(lw) {
+        {
+            let sc = lw.session.scene
+            let d: view ui.engine.Decl = sc.slab.v.decl
+            for m in d.marks {
+                if m.value_len < 6 { continue }
+                let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
+                if b[0] != 1 || b[1] != 'T' { continue }
+                let part = std.text.from_utf8_lossy(b[2..b.len()]).split(".")
+                let n = m.node.to_u64()
+                if part.len() != 3 || n >= sc.slab.shown.presented.len() { continue }
+                let q = sc.slab.shown.presented[n]
+                if q.x < s.frame.x || q.x > s.frame.right() { continue }
+                s.seats.push(Seat { slot: std.num.parse_u64(part[0]) ?? 0, block: (std.num.parse_u64(part[1]) ?? 0).to_u32(), para: (std.num.parse_u64(part[2]) ?? 0).to_u32(), rect: q })
+            }
+        }
+        r.restore_slot(ix, move lw)
+    } }
+}
