@@ -776,7 +776,7 @@ pub fn main() -> u8 {
         let waker = native.Waker.new()
         let jobs: std.sync.Channel<bloody.pics.Job> = std.sync.Channel.new(0)
         let done: std.sync.Channel<bloody.pics.Done> = std.sync.Channel.new(0)
-        let shown = script.headless || (!set.open_in_special && !call.hidden && (set.launch_foreground || !call.auto))
+        let shown = script.headless || std.sys.Env.var("BLOODY_OPEN") == .Some("1") || (!set.open_in_special && !call.hidden && (set.launch_foreground || !call.auto))
         ui.WaylandHost.set_app_id("bloody-chat")
         scope {
             let w1 = fork { bloody.pics.worker(jobs, done, waker) }
@@ -788,7 +788,7 @@ pub fn main() -> u8 {
             let x = Views.new(mut st)
             let s = State {
                 mem: bloody.config.recall(if keep_it { dirs.data } else { "" }), mem_dir: if keep_it { dirs.data.clone() } else { "" }, cache: dirs.cache.clone(), mended: Set.new()
-                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
+                c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), films: bloody.film.Films.new(script.headless, bloody.film.able()), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
                 st: move st, net: move net, x: move x, cfg, helpers, binds: bloody.prefs.binds(), picker: bloody.os.Picker.new(), waker, headless: script.headless
                 theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir("${dir_of("XDG_CONFIG_HOME", ".config")}/fontconfig"), reel_fd: film.Reel.news(), downloads: if is_demo { "${dirs.runtime}/Downloads" } else { bloody.os.downloads() }
                 desk: bloody.os.Desk.new(door, shown, bloody.os.again(is_demo), dirs.runtime)
