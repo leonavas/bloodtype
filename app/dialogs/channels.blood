@@ -2,7 +2,7 @@
 namespace bloody.dialogs
 
 const CARDS: u64 = 4
-const CARD_H: f32 = 194.0
+const CARD_H: f32 = 158.0
 const CHANNEL_H: f32 = 64.0
 
 fn State.fill_browse(mut s: State, a: model.AccountId, st: store.Store) {
@@ -265,17 +265,20 @@ fn State.person_card(s: State, i: u64, p: u64, a: model.AccountId, st: store.Sto
     let t = c.t
     let x = st.people[p]
     let on = i == s.hot
-    v.col_ix(i, ui.Box { h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { radius: t.rad(kit.R_CARD), border_w: 1.0, border: .Some(if on { t.accent } else { t.line }), bg: .Some(if on { t.hover } else { t.raise }), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets { left: 12.0, right: 12.0, top: 16.0, bottom: 12.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
+    v.col_ix(i, ui.Box { h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { radius: t.rad(kit.R_CARD), border_w: 1.0, border: .Some(if on { t.accent } else { t.line }), bg: .Some(if on { t.hover } else { t.raise }), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), pad: ui.Insets { left: 12.0, right: 12.0, top: 16.0, bottom: 8.0 }, caret_ink: .Some(t.accent) }) }) { mut v =>
         let name = st.person_name(a, x.person.id, "")
         v.describe(ui.SELECTABLE, name)
-        let near = on || v.hover_within(v.scope_id())
+        let near = v.hover_within(v.scope_id()) && x.person.id != st.account(a).info.me
         kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, x.person.id, "", 64.0), kit.Portrait { size: 64.0, presence: bloody.base.presence_of(st, a, x.person.id), ground: .Some(t.raise) })
         v.col("w", ui.Box { gap: 1.0 }) { mut v =>
             v.row("n", ui.Box { justify: .Center, align: .Center, gap: 5.0 }) { mut v =>
                 kit.text(mut v, t, "n", cut(name, 20), kit.Txt { weight: .Semi })
                 if x.person.status.is_set(st.now) { if x.person.status.emoji is .Some(e) { face(mut v, "e", e, a, 16.0, st, c); let u = x.person.status; kit.tip(mut v, if u.until > 0 { "${u.text} · ${c.now.until(u.until / US)}" } else { u.text.clone() }) } }
             }
-            kit.text(mut v, t, "t", if x.person.title.is_empty() { x.person.handle } else { x.person.title }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center })
+            v.row("line", ui.Box { h: .Fixed(28.0), justify: .Center, align: .Center }) { mut v =>
+                if near { kit.button(mut v, t, "m", c.l.t("Message", "Conversar"), kit.Btn { small: true, icon: .Some(.ChatCircle) }, .Drop(i)) }
+                else { kit.text(mut v, t, "t", if x.person.title.is_empty() { x.person.handle } else { x.person.title }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill, align: .Center }) }
+            }
         }
         v.spacer("push", .Fill, .Fill)
         if near && x.person.id != st.account(a).info.me { kit.button(mut v, t, "m", c.l.t("Message", "Conversar"), kit.Btn { small: true, wide: true, icon: .Some(.ChatCircle) }, .Drop(i)) }
