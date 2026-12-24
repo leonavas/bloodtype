@@ -147,7 +147,7 @@ fn contacts(mut v: ui.View<Msg>, xs: Vec<model.ContactCard>, e: Env, st: store.S
 
 fn mark<M>(mut v: ui.View<M>, t: kit.Theme, on: bool, square: bool) {
     if square { kit.check_mark(mut v, t, "m", on, 20.0); return }
-    v.row("m", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, border: .Some(if on { t.accent } else { t.soft }), border_w: 1.5, bg: if on { .Some(t.accent) } else { .None } }) }) { mut v => if on { kit.icon(mut v, "i", .Check, 13.0, t.on_accent, .Fill) } }
+    v.row("m", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, border: .Some(if on { t.accent } else { t.soft }), border_w: 1.5, bg: if on { .Some(t.accent) } else { .None } }) }) { mut v => if on { kit.icon(mut v, "i", .Check, 13.0, t.on_accent, .Bold) } }
 }
 
 fn may_vote(st: store.Store, slot: u64) -> bool { let m = st.message(slot); if st.find_chat(m.key.chat) is .Some(i) { st.chat_actions(i).write && !(m.delivery is .Failed(_) | .Pending) } else { false } }
