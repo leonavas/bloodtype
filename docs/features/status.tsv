@@ -33,16 +33,16 @@ W-031	F00-base	done
 W-032	F00-base	done	
 W-033	F00-base	done	
 W-034	F00-base	done	
-W-035	F00-base	todo	
-W-036	F00-base	todo	
+W-035	F00-base	done	36% entre 340 e 560, com arraste
+W-036	F00-base	done	titulo: (N) conversa - conta - Bloody Chat
 W-037	F00-base	done	
 W-038	F00-base	done	
 W-039	F00-base	done	
-W-040	F00-base	todo	
-W-041	F00-base	todo	
-W-042	F00-base	todo	
-W-043	F00-base	todo	
-W-044	F00-base	todo	
+W-040	F00-base	done	
+W-041	F00-base	done	compila; seletor nao aberto em teste sem janela
+W-042	F00-base	done	compila; seletor nao aberto em teste sem janela
+W-043	F00-base	done	compila; seletor nao aberto em teste sem janela
+W-044	F00-base	done	
 W-045	F02-inbox	todo	
 W-046	F02-inbox	todo	
 W-047	F02-inbox	todo	
@@ -568,12 +568,12 @@ W-566	F00-base	done
 W-567	F00-base	done	
 W-568	F00-base	done	
 W-569	F00-base	done	
-W-570	F00-base	todo	
-W-571	F00-base	todo	
-W-572	F00-base	todo	
+W-570	F00-base	done	
+W-571	F00-base	done	
+W-572	F00-base	done	
 W-573	F00-base	todo	
-W-574	F00-base	todo	
-W-575	F00-base	todo	
+W-574	F00-base	done	
+W-575	F00-base	done	
 W-576	F12-sistema	todo	
 W-577	F12-sistema	todo	
 W-578	F12-sistema	todo	
@@ -676,19 +676,19 @@ W-674	F14-updater	todo
 W-675	F14-updater	todo	
 W-676	F14-updater	todo	
 W-677	F00-base	done	
-W-678	F00-base	todo	
+W-678	F00-base	done	
 W-679	F00-base	done	
 W-680	F00-base	done	
 W-681	F00-base	done	
-W-682	F00-base	todo	
+W-682	F00-base	done	
 W-683	F00-base	done	
 W-684	F00-base	done	
 W-685	F00-base	done	
-W-686	F00-base	todo	
+W-686	F00-base	done	
 W-687	F00-base	done	
 W-688	F00-base	done	
-W-689	F00-base	todo	
-W-690	F00-base	todo	
+W-689	F00-base	done	um pedido por endereco, todos os de um quadro juntos; sem espera de 60 ms
+W-690	F00-base	done	tempos proprios: 90 a 300 ms por molas de kit.Theme
 S-001	F01-contas	todo	
 S-002	F01-contas	todo	
 S-003	F01-contas	todo	
@@ -754,25 +754,25 @@ S-062	F12-sistema	todo
 S-063	F12-sistema	todo	
 S-064	F00-base	done	
 S-065	F00-base	done	
-S-066	F00-base	todo	
-S-067	F00-base	todo	
-S-068	F00-base	todo	
-S-069	F00-base	todo	
-S-070	F00-base	todo	
-S-071	F00-base	todo	
-S-072	F00-base	todo	
-S-073	F00-base	todo	
+S-066	F00-base	done	layout proprio: sem barra de topo, rail 64, colunas planas
+S-067	F00-base	done	
+S-068	F00-base	done	
+S-069	F00-base	done	
+S-070	F00-base	done	
+S-071	F00-base	done	
+S-072	F00-base	done	
+S-073	F00-base	done	
 S-074	F00-base	done	
-S-075	F00-base	todo	
-S-076	F00-base	todo	
-S-077	F00-base	todo	
+S-075	F00-base	done	
+S-076	F00-base	done	
+S-077	F00-base	done	
 S-078	F00-base	todo	
-S-079	F00-base	todo	
+S-079	F00-base	done	
 S-080	F00-base	done	
-S-081	F00-base	todo	
-S-082	F00-base	todo	
+S-081	F00-base	done	
+S-082	F00-base	done	
 S-083	F00-base	todo	
-S-084	F00-base	todo	
+S-084	F00-base	done	
 S-085	F02-inbox	todo	
 S-086	F02-inbox	todo	
 S-087	F02-inbox	todo	
@@ -1739,14 +1739,14 @@ S-1047	F14-updater	todo
 S-1048	F14-updater	todo	
 S-1049	F14-updater	todo	
 S-1050	F14-updater	todo	
-S-1051	F00-base	todo	
+S-1051	F00-base	done	
 S-1052	F00-base	done	
 S-1053	F00-base	done	
 S-1054	F00-base	done	
 S-1055	F00-base	done	
-S-1056	F00-base	todo	
+S-1056	F00-base	done	
 S-1057	F00-base	done	
-S-1058	F00-base	todo	
+S-1058	F00-base	done	
 S-1059	F00-base	done	
 S-1060	F00-base	done	
 S-1061	F00-base	done	
@@ -1754,10 +1754,10 @@ S-1062	F00-base	done
 S-1063	F00-base	done	
 S-1064	F00-base	done	
 S-1065	F00-base	done	
-S-1066	F00-base	todo	
+S-1066	F00-base	done	compila; seletor nao aberto em teste sem janela
 S-1067	F00-base	done	
 S-1068	F00-base	todo	
-S-1069	F00-base	todo	
+S-1069	F00-base	done	mistura propria com contraste garantido
 S-1070	F00-base	done	
 S-1071	F00-base	done	
 S-1072	F00-base	todo	
@@ -1769,12 +1769,12 @@ S-1077	F00-base	done
 S-1078	F00-base	done	
 S-1079	F00-base	done	
 S-1080	F00-base	done	
-S-1081	F00-base	todo	
+S-1081	F00-base	done	
 S-1082	F00-base	done	
-S-1083	F00-base	todo	
-S-1084	F00-base	todo	
-S-1085	F00-base	todo	
-S-1086	F00-base	todo	
+S-1083	F00-base	done	
+S-1084	F00-base	done	iniciais na hora e foto em fade 120 ms; sem espera de 200 ms
+S-1085	F00-base	done	tooltip sem seta; foto cinza em conta desativada
+S-1086	F00-base	done	
 S-1087	F00-base	done	
 S-1088	F00-base	done	
 S-1089	F00-base	done	
@@ -1782,10 +1782,10 @@ S-1090	F00-base	todo
 S-1091	F00-base	done	
 S-1092	F00-base	done	
 S-1093	F00-base	done	
-S-1094	F00-base	todo	
-S-1095	F00-base	todo	
-S-1096	F00-base	todo	
-S-1097	F00-base	todo	
+S-1094	F00-base	done	
+S-1095	F00-base	done	tooltip sem seta; foto cinza em conta desativada
+S-1096	F00-base	done	
+S-1097	F00-base	done	
 S-1098	F01-contas	todo	
 S-1099	F01-contas	todo	
 S-1100	F01-contas	todo	
