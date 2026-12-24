@@ -1,13 +1,11 @@
-/// The local index of Ctrl+K: chats, people and actions, in one flat array.
+/// The local index of Ctrl+K: chats and people, in one flat array.
 namespace store
 
-@derive(Copy, Eq, Show) pub enum HitKind { Chat, Person, Action }
+@derive(Copy, Eq, Show) pub enum HitKind { Chat, Person }
 @derive(Copy, Eq, Show) pub enum MatchKind { Typo, Inside, Initials, Word, Start, Whole, None }
 
-/// `slot` is of `Store.chats`, `Store.people` or the list given to `set_actions`, by `kind`.
+/// `slot` is of `Store.chats` or `Store.people`, by `kind`.
 @derive(Copy, Eq, Show) pub struct Hit { pub kind: HitKind, pub slot: u64, pub by: MatchKind, pub score: i64 }
-
-pub struct Action { pub id: str, pub title: str, pub words: str = "" }
 
 @derive(Copy) struct Entry {
     kind: HitKind
@@ -28,7 +26,6 @@ pub struct Finder {
     text: Vec<u8> = []
     waste: u64 = 0
     free: Vec<u64> = []
-    pub actions: Vec<Action> = []
 }
 
 /// Letters and digits as bits. Everything else shares bit 36.
@@ -107,7 +104,7 @@ fn Store.index_chat(mut s: Store, c: u64) {
     if !st.chat.person.is_empty() {
         if s.person_slot(st.account, st.chat.person) is .Some(p) { more = "$more ${other_words(s.people[p].person)}" }
     }
-    let group = !st.chat.kind.is_direct()
+    let group = !st.chat.kind.is_direct() || st.chat.kind == .GroupDirect
     s.chats[c].entry = s.finder.write(st.entry, .Chat, c, st.account.to_u32(), group, name, more)
 }
 
@@ -119,13 +116,6 @@ fn Store.index_person(mut s: Store, p: u64) {
     let name = st.person.shown()
     let more = other_words(st.person)
     s.people[p].entry = s.finder.write(st.entry, .Person, p, st.account.to_u32(), false, name, more)
-}
-
-/// Commands of the app, in the language of the screen. Call again when the language changes.
-pub fn Store.set_actions(mut s: Store, move actions: Vec<Action>) {
-    for i in 0..s.finder.entries.len() { if s.finder.entries[i].kind == .Action { s.finder.kill(i) } }
-    for i in 0..actions.len() { let _ = s.finder.write(NONE, .Action, i, 0, false, actions[i].title, actions[i].words) }
-    s.finder.actions = move actions
 }
 
 const HALF_LIFE: f64 = 604800000000.0
@@ -240,51 +230,92 @@ fn points(k: MatchKind) -> i64 {
 
 fn stronger(a: Hit, b: Hit) -> bool { if a.score != b.score { a.score > b.score } else if a.kind != b.kind { a.kind == .Chat } else { a.slot < b.slot } }
 
-/// Chats, people and actions for a query, best first. The match weighs most; use, unread and recent
-/// activity decide among near equals. Typing errors are tried only when little else is found.
-pub fn Store.find(s: Store, q: Query, limit: u64) -> Vec<Hit> {
-    let out: Vec<Hit> = Vec.with_capacity(limit + 1)
-    let text = fold(q.text)
-    if text.is_empty() { return s.quick(q.scope, limit).hits }
+/// People and direct chats in one list, groups and channels in the other, best first. `_n` count all that match.
+pub struct Found { pub people: Vec<Hit>, pub groups: Vec<Hit>, pub people_n: u64 = 0, pub groups_n: u64 = 0 }
+
+fn Found.add(mut f: Found, h: Hit, group: bool, limit: u64) {
+    if group { f.groups_n += 1; f.groups.insert_top_k(h, limit) { a, b => stronger(a, b) } }
+    else { f.people_n += 1; f.people.insert_top_k(h, limit) { a, b => stronger(a, b) } }
+}
+
+/// A query made ready to compare with many names.
+struct Needle { whole: Vec<u8>, parts: Vec<Vec<u8>>, mask: u64, init: u64 = 0, init_mask: u64 = 0 }
+
+fn Needle.of(text: str) -> Needle {
     let whole: Vec<u8> = std.bytes.of_str(text)
-    let parts: Vec<Vec<u8>> = [std.bytes.of_str(w) for w in text.split(" ")]
-    let mask = mask_of(whole)
-    let init: u64 = 0
-    let init_mask: u64 = 0
-    if parts.len() == 1 && whole.len() >= 2 && whole.len() <= 8 {
-        for i in 0..whole.len() { init = init | (whole[i].to_u64() << (i * 8)); init_mask = init_mask | (255u64 << (i * 8)) }
+    let n = Needle { parts: [std.bytes.of_str(w) for w in text.split(" ")], mask: mask_of(whole), whole }
+    if n.parts.len() == 1 && n.whole.len() >= 2 && n.whole.len() <= 8 {
+        for i in 0..n.whole.len() { n.init = n.init | (n.whole[i].to_u64() << (i * 8)); n.init_mask = n.init_mask | (255u64 << (i * 8)) }
     }
-    let found: u64 = 0
+    n
+}
+
+fn Needle.in_text(n: Needle, t: [u8], initials: u64) -> MatchKind {
+    let by = match_word(t, n.whole)
+    if n.parts.len() > 1 && by is .None | .Inside {
+        let worst: MatchKind = .Word
+        for p in n.parts {
+            match match_word(t, p) { .None => { worst = .None; break }, .Inside => worst = .Inside, _ => {} }
+        }
+        if worst != .None { by = worst }
+    }
+    if n.init_mask != 0 && initials & n.init_mask == n.init && by is .None | .Inside { by = .Initials }
+    by
+}
+
+/// The match weighs most; use, unread and recent activity decide among near equals. Typing errors are
+/// tried only when little else is found.
+pub fn Store.find_split(s: Store, q: Query, limit: u64) -> Found {
+    let out = Found { people: Vec.with_capacity(limit + 1), groups: Vec.with_capacity(limit + 1) }
+    let text = fold(q.text)
+    if text.is_empty() { return out }
+    let n = Needle.of(text)
     for k in 0..s.finder.entries.len() {
         let e = s.finder.entries[k]
-        if !e.live || e.mask & mask != mask || !in_scope(e, q.scope) { continue }
+        if !e.live || e.mask & n.mask != n.mask || !in_scope(e, q.scope) { continue }
         let at = e.off.to_u64()
         let t = s.finder.text[at..at + e.len.to_u64()]
-        let by = match_word(t, whole)
-        if parts.len() > 1 && by is .None | .Inside {
-            let worst: MatchKind = .Word
-            for p in parts {
-                match match_word(t, p) { .None => { worst = .None; break }, .Inside => worst = .Inside, _ => {} }
-            }
-            if worst != .None { by = worst }
-        }
-        if init_mask != 0 && e.initials & init_mask == init && by is .None | .Inside { by = .Initials }
+        let by = n.in_text(t, e.initials)
         if by == .None { continue }
-        found += 1
-        out.insert_top_k(Hit { kind: e.kind, slot: e.slot, by, score: s.score(e, by, t, whole) }, limit) { a, b => stronger(a, b) }
+        out.add(Hit { kind: e.kind, slot: e.slot, by, score: s.score(e, by, t, n.whole) }, e.group, limit)
     }
-    if found < 40 && whole.len() >= 4 && parts.len() == 1 {
+    if out.people_n + out.groups_n < 40 && n.whole.len() >= 4 && n.parts.len() == 1 {
         for k in 0..s.finder.entries.len() {
             let e = s.finder.entries[k]
-            if !e.live || (mask & (e.mask ^ std.u64.MAX)).popcount() > 1 || !in_scope(e, q.scope) { continue }
+            if !e.live || (n.mask & (e.mask ^ std.u64.MAX)).popcount() > 1 || !in_scope(e, q.scope) { continue }
             let at = e.off.to_u64()
             let t = s.finder.text[at..at + e.len.to_u64()]
-            if !near_word(t, whole) || match_word(t, whole) != .None { continue }
-            if e.initials & init_mask == init && init_mask != 0 { continue }
-            out.insert_top_k(Hit { kind: e.kind, slot: e.slot, by: .Typo, score: s.score(e, .Typo, t, whole) }, limit) { a, b => stronger(a, b) }
+            if !near_word(t, n.whole) || n.in_text(t, e.initials) != .None { continue }
+            out.add(Hit { kind: e.kind, slot: e.slot, by: .Typo, score: s.score(e, .Typo, t, n.whole) }, e.group, limit)
         }
     }
     out
+}
+
+/// The same in one list.
+pub fn Store.find(s: Store, q: Query, limit: u64) -> Vec<Hit> {
+    if fold(q.text).is_empty() { return s.quick(q.scope, limit).hits }
+    let f = s.find_split(q, limit)
+    let out = std.mem.take(mut f.people)
+    for h in f.groups { out.insert_top_k(h, limit) { a, b => stronger(a, b) } }
+    out
+}
+
+/// How a short list of words, such as the commands of the app, matches a query: 0 is not at all.
+pub fn rank(title: str, words: str, query: str) -> i64 {
+    let q = fold(query)
+    if q.is_empty() { return 0 }
+    let n = Needle.of(q)
+    let name = fold(title)
+    let nb: Vec<u8> = std.bytes.of_str(name)
+    let by = n.in_text(nb, initials_of(nb))
+    if by != .None && by != .Inside { return points(by) - 30 }
+    let more: Vec<u8> = std.bytes.of_str(fold(words))
+    let also = n.in_text(more, 0)
+    if also is .Whole | .Start | .Word { return points(.Word) - 100 }
+    if by == .Inside { return points(by) - 30 }
+    if n.whole.len() >= 4 && n.parts.len() == 1 && near_word(nb, n.whole) { return points(.Typo) - 30 }
+    0
 }
 
 fn in_scope(e: Entry, scope: Scope) -> bool {
@@ -292,7 +323,7 @@ fn in_scope(e: Entry, scope: Scope) -> bool {
         .All => true
         .People => e.kind == .Person || (e.kind == .Chat && !e.group)
         .Channels => e.kind == .Chat && e.group
-        .Actions => e.kind == .Action
+        .Actions => false
     }
 }
 
@@ -300,7 +331,6 @@ fn Store.score(s: Store, e: Entry, by: MatchKind, t: [u8], q: [u8]) -> i64 {
     let n = points(by) - std.num.min(e.name, 40).to_i64() / 2
     if by is .Whole | .Start | .Word && match_word(t[0..e.name.to_u64()], q) == .None { n -= 40 }
     match e.kind {
-        .Action => n - 30
         .Person => {
             let p = s.people[e.slot]
             if p.person.deleted { n -= 400 }
@@ -327,30 +357,29 @@ fn Store.score(s: Store, e: Entry, by: MatchKind, t: [u8], q: [u8]) -> i64 {
 
 /// The empty Ctrl+K: unread first, then recent. `pick` is the row to select: the chat before this one,
 /// so Ctrl+K and Enter goes back and forth.
-pub struct Quick { pub hits: Vec<Hit>, pub pick: u64 = 0 }
+/// The first `unread` ones wait for you.
+pub struct Quick { pub hits: Vec<Hit>, pub pick: u64 = 0, pub unread: u64 = 0 }
 
 pub fn Store.quick(s: Store, scope: Scope, limit: u64) -> Quick {
     let back = NONE
     for c in s.recents { if c != s.front { back = c; break } }
-    if scope == .Actions {
-        return Quick { hits: [Hit { kind: .Action, slot: i, by: .None, score: 0 } for i in 0..s.finder.actions.len() if i < limit] }
-    }
     let top: Vec<Hit> = Vec.with_capacity(limit + 1)
     for c in 0..s.chats.len() {
         let st = s.chats[c]
         if c == s.front || st.gone || st.chat.hidden || st.chat.membership != .Member || st.chat.shelf == .Retired { continue }
-        let direct = st.chat.kind.is_direct()
+        let direct = st.chat.kind.is_direct() && st.chat.kind != .GroupDirect
         if (scope == .People && !direct) || (scope == .Channels && direct) { continue }
         let recent = s.recents.find_index { x => x == c } ?? NONE
         let group: i64 = if st.tally.chats > 0 { 3 } else if st.tally.dots > 0 { 2 } else if recent != NONE { 1 } else { 0 }
         let inner = if group == 1 { 100 - recent.to_i64() } else { st.chat.at / 1000 }
         top.insert_top_k(Hit { kind: .Chat, slot: c, by: .None, score: group * 1000000000000000 + inner }, limit) { a, b => stronger(a, b) }
     }
+    let unread = top.find_index({ h => h.score < 2000000000000000 }) ?? top.len()
     let pick = top.find_index { h => h.slot == back }
     if pick.is_none() && back != NONE && !top.is_empty() && (scope == .All || s.chats[back].chat.kind.is_direct() == (scope == .People)) {
         if top.len() >= limit { let _ = top.try_pop() }
         top.push(Hit { kind: .Chat, slot: back, by: .None, score: 0 })
-        return Quick { pick: top.len() - 1, hits: move top }
+        return Quick { pick: top.len() - 1, unread: std.num.min(unread, top.len() - 1), hits: move top }
     }
-    Quick { hits: move top, pick: pick ?? 0 }
+    Quick { hits: move top, pick: pick ?? 0, unread }
 }
