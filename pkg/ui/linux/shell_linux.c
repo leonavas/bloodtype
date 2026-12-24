@@ -373,7 +373,14 @@ UI_LINUX_INTERNAL void set_focus(LinuxShell *s, bool on) {
     compose_reset(s);
     if (s->focused == on) return;
     s->focused = on;
-    push(s, (HostEvent){ .kind = on ? EV_FOCUS : EV_BLUR, .t_ns = mono_ns() });
+    push(s, (HostEvent){ .kind = on ? EV_FOCUS : EV_BLUR, .a = s->hidden ? 1 : 0, .t_ns = mono_ns() });
+}
+
+// The compositor says when no part of the window is on a screen. It goes with the focus event, in `a`.
+UI_LINUX_INTERNAL void set_hidden(LinuxShell *s, bool on) {
+    if (s->hidden == on) return;
+    s->hidden = on;
+    push(s, (HostEvent){ .kind = s->focused ? EV_FOCUS : EV_BLUR, .a = on ? 1 : 0, .t_ns = mono_ns() });
 }
 
 UI_LINUX_INTERNAL int32_t clamp_fp16(double v) {
@@ -2021,7 +2028,7 @@ uint64_t blood_ui_adopt(uint64_t host) {
     (void)push_locked(s, (HostEvent){
         .kind = focused ? EV_FOCUS : EV_BLUR,
         .mods = 0u,
-        .a = 0,
+        .a = s->hidden ? 1 : 0,
         .b = 0,
         .t_ns = ts,
     });

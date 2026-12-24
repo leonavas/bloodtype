@@ -432,6 +432,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         }
         .Window(i) => if i.w > 0.0 {
             s.st.set_focused(i.focused || s.headless)
+            s.c.shown = !i.hidden || s.headless
             s.net.focus(s.st.focused, 0)
             if s.c.w != i.w || s.c.h != i.h {
                 s.c.w = i.w
