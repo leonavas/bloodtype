@@ -1,0 +1,376 @@
+/// Emoji and stickers over the box. One grid for both networks: with stickers it stays open after a pick.
+namespace composer
+
+pub enum PickMsg { Find(ui.FieldChange), Clear, Tab(u64), Jump(u64), Roll(kit.ScrollMsg), Hot(u64), Take(u64), TakeHot, Move(i64), Tones, Tone(u32), Sticker(u64), Add, Shut }
+
+@derive(Copy) struct Sec { group: u64, row: u64 }
+@derive(Copy) enum PRow { Title(u64), Cells { from: u64, n: u64 } }
+
+const COLS: u64 = 9
+const CELL: f32 = 38.0
+const HEAD: f32 = 30.0
+const CUSTOM: u32 = 0x80000000
+const FREQUENT: u64 = 0
+const OWN: u64 = 10
+const STICKER: f32 = 80.0
+
+pub struct Picker {
+    pub open: bool = false
+    at: ui.Rect = ui.Rect.zero()
+    f: ui.TextField = ui.TextField {}
+    tab: u64 = 0
+    /// Place in the table, or CUSTOM and the place in `Book.custom`.
+    cells: Vec<u32> = []
+    rows: Vec<PRow> = []
+    secs: Vec<Sec> = []
+    hot: Option<u64> = .None
+    tones: bool = false
+    roll: kit.Scroll = kit.Scroll {}
+    n: u64 = 0
+    keys: bool = false
+}
+
+fn Picker.show(mut p: Picker, at: ui.Rect, c: Ctx, b: Book) {
+    p.open = true
+    p.n += 1
+    p.at = at
+    p.tab = 0
+    p.f.set("")
+    p.tones = false
+    p.fill(c, b)
+}
+
+fn group_of(i: u64) -> slacktext.EmojiGroup { slacktext.EMOJI_GROUP_LIST[i - 1] }
+
+const USUAL: [str; 16] = ["+1", "heart", "joy", "tada", "eyes", "white_check_mark", "raised_hands", "pray", "fire", "100", "rocket", "slightly_smiling_face", "clap", "sob", "thinking_face", "wave"]
+
+fn Picker.section(mut p: Picker, g: u64, cells: Vec<u32>) {
+    if cells.is_empty() { return }
+    p.secs.push(Sec { group: g, row: p.rows.len() })
+    p.rows.push(.Title(g))
+    p.lay(cells)
+}
+fn Picker.lay(mut p: Picker, cells: Vec<u32>) {
+    let i: u64 = 0
+    while i < cells.len() {
+        p.rows.push(.Cells { from: p.cells.len() + i, n: std.num.min(COLS, cells.len() - i) })
+        i += COLS
+    }
+    for x in cells { p.cells.push(x) }
+}
+
+fn cell_named(name: str, c: Ctx, b: Book) -> Option<u32> {
+    if slacktext.emoji_named(slacktext.split_tone(name).0) is .Some(g) { return if c.rich() && !g.in_slack() { .None } else { .Some(g.place().to_u32()) } }
+    if c.caps.custom_emoji { for i in 0..b.custom.len() { if b.custom[i].name == name { return .Some(CUSTOM | i.to_u32()) } } }
+    .None
+}
+
+fn Picker.fill(mut p: Picker, c: Ctx, b: Book) {
+    p.cells = []
+    p.rows = []
+    p.secs = []
+    p.roll = kit.Scroll { view: p.roll.view }
+    p.hot = .None
+    let q = p.f.value.trim().clone()
+    if q.is_empty() {
+        let first: Vec<u32> = []
+        let most: u64 = if c.rich() { COLS * 2 } else { 32 }
+        for x in b.used { if first.len() < most { if cell_named(x, c, b) is .Some(k) { if !first.contains(k) { first.push(k) } } } }
+        for x in USUAL { if first.len() < std.num.max(COLS * 2, 16) { if cell_named(x, c, b) is .Some(k) { if !first.contains(k) { first.push(k) } } } }
+        p.section(FREQUENT, first)
+        for g in 1..10u64 {
+            let (from, to) = group_of(g).range()
+            let some: Vec<u32> = []
+            for i in from..to { if slacktext.emoji_nth(i) is .Some(x) { if !c.rich() || x.in_slack() { some.push(i.to_u32()) } } }
+            p.section(g, some)
+        }
+        if c.caps.custom_emoji { p.section(OWN, [CUSTOM | i.to_u32() for i in 0..b.custom.len()]) }
+        return
+    }
+    let some: Vec<u32> = []
+    for h in slacktext.emoji_search(q, if c.caps.custom_emoji { b.custom.clone() } else { [] }, b.used, c.pt, 60) {
+        if h.glyph is .Some(g) { if !c.rich() || g.in_slack() { some.push(g.place().to_u32()) } } else { for i in 0..b.custom.len() { if b.custom[i].name == h.name { some.push(CUSTOM | i.to_u32()); break } } }
+    }
+    p.lay(some)
+    if p.cells.len() > 0 { p.hot = .Some(0) }
+}
+
+fn Picker.heights(p: Picker) -> kit.Rows { kit.Rows.of([match r { .Title(_) => HEAD, _ => CELL } for r in p.rows]) }
+
+fn Picker.row_of(p: Picker, cell: u64) -> u64 {
+    for i in 0..p.rows.len() { if p.rows[i] is .Cells { from, n } { if cell >= from && cell < from + n { return i } } }
+    0
+}
+
+/// Arrows: one step, or a row that keeps the column across sections.
+fn Picker.move_by(mut p: Picker, by: i64) {
+    let n = p.cells.len()
+    if n == 0 { return }
+    p.keys = true
+    let .Some(at) = p.hot else { p.hot = .Some(0); p.reveal(); return }
+    if by == 1 || by == -1 { p.hot = .Some(((at + n).to_i64() + by).to_u64() % n) } else {
+        let r = p.row_of(at)
+        let col = if p.rows[r] is .Cells { from, n: _ } { at - from } else { 0 }
+        let left = (if by < 0 { 0 - by } else { by }) / COLS.to_i64()
+        let k = r.to_i64()
+        while left > 0 {
+            k += if by < 0 { -1 } else { 1 }
+            if k < 0 || k >= p.rows.len().to_i64() { break }
+            if p.rows[k.to_u64()] is .Cells { from, n: m } { p.hot = .Some(from + std.num.min(col, m - 1)); left -= 1 }
+        }
+    }
+    p.reveal()
+}
+fn Picker.reveal(mut p: Picker) { if p.hot is .Some(h) { let r = p.row_of(h); p.roll.reveal(p.heights(), r, if r > 0 && !p.secs.is_empty() { HEAD } else { 4.0 }) } }
+
+/// The section under the top edge.
+fn Picker.now_in(p: Picker, h: kit.Rows, off: f32) -> u64 {
+    let k: u64 = 0
+    for i in 0..p.secs.len() { if h.tops[p.secs[i].row] <= off + 1.0 { k = i } }
+    k
+}
+
+fn emoji_of(x: u32, tone: u32, b: Book) -> Option<model.Emoji> {
+    if x & CUSTOM != 0 {
+        let e: view model.CustomEmoji = b.custom[(x ^ CUSTOM).to_u64()]
+        if !e.alias.is_empty() {
+            if slacktext.emoji_named(e.alias) is .Some(g) { return .Some(model.Emoji { name: e.name.clone(), glyph: g.text() }) }
+            for o in b.custom { if o.name == e.alias { return .Some(model.Emoji { name: e.name.clone(), pic: o.pic.clone(), animated: o.animated }) } }
+        }
+        return .Some(model.Emoji { name: e.name.clone(), pic: e.pic.clone(), animated: e.animated })
+    }
+    let .Some(g) = slacktext.emoji_nth(x.to_u64()) else { return .None }
+    .Some(g.emoji(if tone > 1 && g.has_tones() { tone } else { 0 }))
+}
+
+enum Picked { None, Emoji(model.Emoji), Sticker(model.StickerRef), Add, Shut }
+
+fn Picker.take(p: Picker, i: u64, c: Ctx, b: Book, mut out: Vec<Ask>) -> Picked {
+    if i >= p.cells.len() { return .None }
+    let .Some(e) = emoji_of(p.cells[i], c.tone, b) else { return .None }
+    out.push(.UsedEmoji(slacktext.split_tone(e.name).0))
+    .Emoji(e)
+}
+
+fn Picker.on(mut p: Picker, move m: PickMsg, c: Ctx, b: Book, mut out: Vec<Ask>) -> Picked {
+    match move m {
+        .Find(x) => { let was = p.f.value.clone(); let _ = p.f.apply_change(x); if was != p.f.value { p.fill(c, b) } }
+        .Clear => { p.f.set(""); p.fill(c, b) }
+        .Tab(i) => { p.tab = i; p.roll = kit.Scroll { view: p.roll.view }; if i == 1 && b.stickers is .None { out.push(.LoadStickers) } }
+        .Jump(i) => if i < p.secs.len() { let h = p.heights(); p.roll.on(.Wheel(h.tops[p.secs[i].row] - p.roll.to, true, p.roll.view), h.total); p.roll = kit.Scroll { to: p.roll.to, view: p.roll.view } }
+        .Roll(x) => { p.keys = false; p.roll.on(x, if p.tab == 1 { sticker_rows(b) } else { p.heights().total + 6.0 }) }
+        .Hot(i) => { p.keys = false; p.hot = .Some(i) }
+        .Move(by) => p.move_by(by)
+        .TakeHot => if p.hot is .Some(h) { return p.take(h, c, b, mut out) }
+        .Take(i) => return p.take(i, c, b, mut out)
+        .Tones => p.tones = !p.tones
+        .Tone(t) => { p.tones = false; out.push(.Set(.SkinTone(t))) }
+        .Sticker(i) => if b.stickers is .Some(all) { if i < all.len() {
+            let k: view model.Sticker = all[i]
+            return .Sticker(if k.hash.is_empty() { .Recent { chat: k.chat.clone(), msg: k.msg.clone() } } else { .Favorite { hash: k.hash.clone() } })
+        } }
+        .Add => { p.open = false; return .Add }
+        .Shut => if p.tones { p.tones = false } else { p.open = false; return .Shut }
+    }
+    .None
+}
+
+/// The picker for another view, as a reaction: `open`, `use_picker` in its `on`, `draw_picker` in its layer. No stickers.
+pub fn Picker.new() -> Picker { Picker {} }
+/// Beside `at`, in the window. Then focus the tag "composer-find".
+pub fn Picker.open_at(mut p: Picker, at: ui.Rect, c: Ctx, b: Book) { p.show(at, c, b) }
+/// The emoji that was picked; the picker is closed then. `out` gets `UsedEmoji`, `Set(SkinTone)`.
+pub fn use_picker(mut p: Picker, move m: PickMsg, c: Ctx, b: Book, mut out: Vec<Ask>) -> Option<model.Emoji> {
+    let got = p.on(move m, c, b, mut out)
+    if got is .Emoji(e) { p.open = false; return .Some(e.clone()) }
+    .None
+}
+pub fn draw_picker(p: Picker, c: Ctx, b: Book, art: Art, mut v: ui.View<PickMsg>) { if p.open { picker_draw(p, c, b, art, false, mut v) } }
+
+fn State.pick_on(mut s: State, move m: PickMsg, c: Ctx, b: Book, mut out: Vec<Ask>) {
+    let got = s.pick.on(move m, c, b, mut out)
+    match got {
+        .None => return
+        .Emoji(e) => { s.pad.ed.insert_emoji(e); s.changed(c, mut out); if c.caps.stickers { return }; s.pick.open = false }
+        .Sticker(k) => { out.push(.Sticker { sticker: k.clone(), reply: s.reply.clone() }); s.reply = ""; s.pick.open = false }
+        .Add => { add_emoji(mut s, "", mut out); return }
+        .Shut => {}
+    }
+    s.focus(mut out)
+}
+
+fn group_name(g: u64, c: Ctx) -> str {
+    match g {
+        0 => c.say("Frequently used", "Usados com frequência"), 1 => c.say("Smileys & emotion", "Carinhas e emoções"), 2 => c.say("People", "Pessoas"), 3 => c.say("Animals & nature", "Animais e natureza")
+        4 => c.say("Food & drink", "Comida e bebida"), 5 => c.say("Travel & places", "Viagem e lugares"), 6 => c.say("Activities", "Atividades"), 7 => c.say("Objects", "Objetos")
+        8 => c.say("Symbols", "Símbolos"), 9 => c.say("Flags", "Bandeiras"), _ => c.say("Custom", "Do workspace")
+    }
+}
+fn group_icon(g: u64) -> kit.Icon { match g { 0 => .ClockCounterClockwise, 1 => .Smiley, 2 => .User, 3 => .PawPrint, 4 => .Hamburger, 5 => .Airplane, 6 => .SoccerBall, 7 => .Lightbulb, 8 => .Heart, 9 => .Flag, _ => .SlackLogo } }
+
+fn sticker_rows(b: Book) -> f32 { if b.stickers is .Some(all) { ((all.len() + 3) / 4).to_f32() * (STICKER + 6.0) } else { 0.0 } }
+
+const TONE_SAMPLE: [str; 6] = ["Default", "Light", "Medium light", "Medium", "Medium dark", "Dark"]
+const TONE_PT: [str; 6] = ["Padrão", "Clara", "Clara média", "Média", "Escura média", "Escura"]
+
+fn picker_draw(p: Picker, c: Ctx, b: Book, art: Art, sticky: bool, mut v: ui.View<PickMsg>) {
+    let t: view kit.Theme = c.t
+    let w: f32 = 362.0
+    let h = std.num.min(424.0, std.num.max(v.height() - 40.0, 240.0))
+    {
+        kit.popover(mut v, t, "emoji", p.at, .Above, w, h, .Shut) { mut v =>
+            v.key(.Left, ui.Mods {}, .Move(-1))
+            v.key(.Right, ui.Mods {}, .Move(1))
+            v.key(.Tab, ui.Mods {}, .Move(1))
+            v.key(.Tab, ui.Mods { shift: true }, .Move(-1))
+            v.key(.Up, ui.Mods {}, .Move(0 - COLS.to_i64()))
+            v.key(.Down, ui.Mods {}, .Move(COLS.to_i64()))
+            v.key(.PageUp, ui.Mods {}, .Move(-45))
+            v.key(.PageDown, ui.Mods {}, .Move(45))
+            v.key(.Enter, ui.Mods {}, .TakeHot)
+            v.key(ui.KeyIn.Char { ch: 'u' }, ui.Mods { cmd: true }, .Clear)
+            if sticky { v.col("tabs", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0, top: 4.0 } }) { mut v => kit.tabs(mut v, t, "t", ["Emoji", c.say("Stickers", "Figurinhas")], p.tab) { i => .Tab(i) } } }
+            let top: f32 = if sticky { 42.0 } else { 0.0 }
+            if p.tab == 1 { stickers(p, c, b, art, h - top - 2.0, mut v) } else { emojis(p, c, b, art, h - top - 2.0, mut v) }
+        }
+    }
+}
+
+fn emojis(p: Picker, c: Ctx, b: Book, art: Art, h: f32, mut v: ui.View<PickMsg>) {
+    let t: view kit.Theme = c.t
+    let browse = !p.secs.is_empty()
+    let foot: f32 = 52.0
+    let bar: f32 = if browse { 38.0 } else { 0.0 }
+    let lh = h - bar - 48.0 - foot
+    let hs = p.heights()
+    if browse {
+        v.row("groups", ui.Box { h: .Fixed(bar), align: .Center, justify: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+            let at = p.now_in(hs, p.roll.to)
+            for i in 0..p.secs.len() {
+                v.stack_ix(i, ui.Box { w: .Fixed(31.0), h: .Fixed(34.0) }) { mut v =>
+                    kit.icon_button(mut v, t, "g", group_icon(p.secs[i].group), kit.IconBtn { size: 30.0, icon: 18.0, active: i == at, ink: if i == at { .Fill } else { .Line }, tip: group_name(p.secs[i].group, c) }, .Jump(i))
+                }
+            }
+        }
+    }
+    v.row("find", ui.Box { h: .Fixed(48.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 } }) { mut v =>
+        v.row("f", ui.Box { w: .Fill }) { mut v => kit.field(mut v, t, "q", p.f, kit.Field { placeholder: c.say("Search emoji", "Buscar emoji"), icon: .Some(.MagnifyingGlass), h: 34.0, tag: "composer-find" }, .Some(.Clear), { move x => .Find(move x) }) }
+    }
+    v.stack("grid", ui.Box { h: .Fixed(lh) }) { mut v =>
+        if p.cells.is_empty() {
+            kit.empty(mut v, t, "none", .Smiley, c.say("No emoji found for “${p.f.value}”", "Nenhum emoji para “${p.f.value}”"), c.say("Try another word, in Portuguese or English.", "Tente outra palavra, em português ou inglês.")) { _v => {} }
+        } else {
+            let most = std.num.max(hs.total + 6.0 - lh, 0.0)
+            let off = std.num.clamp(v.spring("off", std.num.min(p.roll.to, most), kit.SCROLL), 0.0, most)
+            let first: u64 = 0
+            while first + 1 < p.rows.len() && hs.tops[first + 1] <= off { first += 1 }
+            let end = first
+            while end < p.rows.len() && hs.tops[end] < off + lh { end += 1 }
+            v.list("rows", ui.Box { h: .Fixed(lh), style: v.style(ui.Style { clip_children: true }) }, ui.ListAt { first, end, anchor: first, top: hs.tops[first] - off, sticky: .None, count: p.rows.len() }) { mut v =>
+                for i in first..end {
+                    match p.rows[i] {
+                        .Title(g) => title_row(mut v, c, i, group_name(g, c))
+                        .Cells { from, n } => cell_row(mut v, p, c, b, art, i, from, n)
+                    }
+                }
+            }
+            v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(.Roll(.Wheel(dy, precise, lh))), _ => .Pass } }
+            if browse {
+                let k = p.now_in(hs, off)
+                let push = if k + 1 < p.secs.len() { std.num.min(hs.tops[p.secs[k + 1].row] - off - HEAD, 0.0) } else { 0.0 }
+                v.stack("stick", ui.Box { h: .Fixed(std.num.max(HEAD + push, 0.0)), style: v.style(ui.Style { bg: .Some(t.raise), clip_children: true }) }) { mut v =>
+                    v.col("a", ui.Box { h: .Fixed(std.num.max(HEAD + push, 0.0)), justify: .End }) { mut v => title_row(mut v, c, 0, group_name(p.secs[k].group, c)) }
+                }
+            }
+        }
+    }
+    kit.rule(mut v, t, "line")
+    v.stack("foot", ui.Box { h: .Fixed(foot - 1.0) }) { mut v => foot_row(p, c, b, art, mut v) }
+}
+
+fn title_row(mut v: ui.View<PickMsg>, c: Ctx, i: u64, s: str) {
+    v.row_ix(i, ui.Box { h: .Fixed(HEAD), align: .Center, pad: ui.Insets { left: 14.0, right: 14.0 } }) { mut v => kit.text(mut v, c.t, "s", s, kit.Txt { size: .Small, weight: .Semi, color: .Some(c.t.soft), w: .Fill }) }
+}
+
+fn cell_row(mut v: ui.View<PickMsg>, p: Picker, c: Ctx, b: Book, art: Art, i: u64, from: u64, n: u64) {
+    let t: view kit.Theme = c.t
+    v.row_ix(i, ui.Box { h: .Fixed(CELL), pad: ui.Insets { left: 10.0 } }) { mut v =>
+        for k in from..from + n {
+            let hot = p.hot == .Some(k)
+            v.row_ix(k - from, ui.Box { w: .Fixed(CELL), h: .Fixed(CELL), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 9.0, bg: if hot { .Some(t.ink.with_alpha(0.13)) } else { .None }, pressed_bg: .Some(t.accent.with_alpha(0.3)) }) }) { mut v =>
+                if emoji_of(p.cells[k], c.tone, b) is .Some(e) { v.describe(0, e.name); emoji_pic(mut v, t, "e", e, if e.glyph.is_empty() { 24.0 } else { 25.0 }, art) }
+            }
+            v.on_input() { move e => match e.kind { .Move => if hot { .Pass } else { .Send(.Hot(k)) }, .Down { button: .Left, clicks: _ } => .Send(.Take(k)), _ => .Pass } }
+        }
+    }
+}
+
+fn foot_row(p: Picker, c: Ctx, b: Book, art: Art, mut v: ui.View<PickMsg>) {
+    let t: view kit.Theme = c.t
+    v.row("r", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: 12.0, right: 10.0 } }) { mut v =>
+        if p.tones {
+            for k in 0..6u64 {
+                let tone = if k == 0 { 0u32 } else { k.to_u32() + 1 }
+                let hand = if slacktext.emoji_named("hand") is .Some(g) { g.toned(tone) } else { "✋" }
+                v.row_ix(k, ui.Box { w: .Fixed(40.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 9.0, hover_bg: .Some(t.press), bg: if (c.tone < 2 && k == 0) || c.tone == tone { .Some(t.accent.with_alpha(0.22)) } else { .None }, fade_enter: true }) }) { mut v => v.text_box("h", hand, .Fixed(32.0), .Fixed(28.0), v.style(ui.Style { font: ui.Font.aligned(23.0, kit.FACE_TEXT, .Center) })) }
+                v.on_click(.Tone(tone))
+                kit.tip(mut v, c.say(TONE_SAMPLE[k], TONE_PT[k]), .Above)
+            }
+            kit.fill(mut v, "f")
+            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 14.0, tip: c.say("Close", "Fechar"), side: .Above }, .Tones)
+            return
+        }
+        let shown: Option<model.Emoji> = if p.hot is .Some(h) { if h < p.cells.len() { emoji_of(p.cells[h], c.tone, b) } else { .None } } else { .None }
+        if shown is .Some(e) {
+            emoji_pic(mut v, t, "big", e, 32.0, art)
+            v.col("w", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                kit.text(mut v, t, "n", ":${e.name}:", kit.Txt { weight: .Semi, w: .Fill })
+                kit.text(mut v, t, "d", about(p.cells[p.hot ?? 0], c, b), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+        } else {
+            kit.text(mut v, t, "hint", c.say("Type to search", "Digite para buscar"), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+        }
+        if b.may_add_emoji && c.caps.add_emoji { kit.button(mut v, t, "add", c.say("Add", "Adicionar"), kit.Btn { small: true, icon: .Some(.Plus), tip: c.say("Add an emoji to the workspace", "Adicionar um emoji ao workspace") }, .Add) }
+        let hand = if slacktext.emoji_named("hand") is .Some(g) { g.toned(c.tone) } else { "✋" }
+        v.row("tone", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: kit.R, hover_bg: .Some(t.press) }) }) { mut v => v.text_box("h", hand, .Fixed(28.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(19.0, kit.FACE_TEXT, .Center) })) }
+        v.on_click(.Tones)
+        kit.tip(mut v, c.say("Skin tone", "Tom de pele"), .Above)
+    }
+}
+
+fn about(x: u32, c: Ctx, b: Book) -> str {
+    if x & CUSTOM != 0 { let e: view model.CustomEmoji = b.custom[(x ^ CUSTOM).to_u64()]; return if e.alias.is_empty() { c.say("Custom emoji", "Emoji do workspace") } else { c.say("Alias of :${e.alias}:", "Apelido de :${e.alias}:") } }
+    let .Some(g) = slacktext.emoji_nth(x.to_u64()) else { return "" }
+    let names = g.names()
+    let more: Vec<str> = [":${names[i]}:" for i in 1..std.num.max(names.len(), 1)]
+    if more.is_empty() { g.about(c.pt) } else { "${g.about(c.pt)} · ${std.text.join(more, " ")}" }
+}
+
+fn stickers(p: Picker, c: Ctx, b: Book, art: Art, h: f32, mut v: ui.View<PickMsg>) {
+    let t: view kit.Theme = c.t
+    let .Some(all) = b.stickers else {
+        v.col("wait", ui.Box { h: .Fixed(h), align: .Center, justify: .Center }) { mut v => kit.spinner(mut v, "s", 24.0, t.accent) }
+        return
+    }
+    if all.is_empty() { v.col("no", ui.Box { h: .Fixed(h) }) { mut v => kit.empty(mut v, t, "e", .Sticker, c.say("No stickers yet", "Nenhuma figurinha ainda"), c.say("Stickers you receive and favorite show up here.", "As figurinhas que você recebe e favorita aparecem aqui.")) { _v => {} } }; return }
+    let rows = kit.Rows.same((all.len() + 3) / 4, STICKER + 6.0)
+    v.col("pad", ui.Box { h: .Fixed(h), pad: ui.Insets { left: 10.0, right: 4.0, top: 8.0 } }) { mut v =>
+        let g = kit.open_list(mut v, "list", rows, p.roll, h - 8.0)
+        for r in g.first..g.end {
+            v.row_ix(r, ui.Box { h: .Fixed(STICKER + 6.0), gap: 5.0 }) { mut v =>
+                for i in r * 4..std.num.min(r * 4 + 4, all.len()) {
+                    let k: view model.Sticker = all[i]
+                    let path = pic_path(k.pic)
+                    v.stack_ix(i, ui.Box { w: .Fixed(STICKER), h: .Fixed(STICKER), style: v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press) }) }) { mut v =>
+                        let id = art.get(path, 72.0, 72.0)
+                        kit.place(mut v, "at", 4.0, 4.0) { mut v => if id.is_none() { kit.skeleton(mut v, t, "w", 72.0, 72.0, 10.0) } else { v.image("i", ui.Size { w: 72.0, h: 72.0 }, id) } }
+                        if k.favorite { kit.place(mut v, "h", STICKER - 20.0, STICKER - 20.0) { mut v => kit.icon(mut v, "i", .Heart, 15.0, t.red_ink, .Fill) } }
+                    }
+                    v.on_click(.Sticker(i))
+                    if !path.is_empty() { kit.wish(mut v, path, 72.0, 72.0) }
+                }
+            }
+        }
+        kit.end_list(mut v, t, move g) { m => .Roll(m) }
+    }
+}

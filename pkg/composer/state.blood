@@ -1,0 +1,650 @@
+namespace composer
+
+@derive(Copy, Eq) pub enum Fmt { Bold, Italic, Underline, Strike, Link, Ordered, Bullet, Quote, Code, Block }
+
+@derive(Copy, Eq) pub enum Act {
+    Fmt(Fmt), Attach(Choice), Paste, Snippet, Emoji, Mention, Slash, At(i64), Lang(u64), Toolbar
+}
+
+pub enum Msg {
+    Pad(PadMsg), Note(PadMsg), Fmt(Fmt), Toolbar, Send, Attach(ui.Rect), More(ui.Rect), MoreFormat { at: ui.Rect, from: u64 }, Later(ui.Rect), Menu(kit.MenuMsg)
+    Mention, Slash, Emoji(ui.Rect), Also
+    SugHot(u64), SugPick(u64), SugRoll(kit.ScrollMsg)
+    NoReply, NoEdit, LoadCard, NoCard
+    NoFile(u64), ShowFile(u64), Cancel(str)
+    Mic, RecDrop, RecSend, Join
+    Pick(PickMsg)
+    Shut, Address(ui.FieldChange), Words(ui.FieldChange), Name(ui.FieldChange), Lang(ui.Rect), Ok, ChooseEmoji
+}
+
+pub struct Attached { pub path: str, pub name: str, kind: model.SendAs, temp: bool = false, n: u64 = 0, w: u32 = 0, h: u32 = 0 }
+
+enum Card { None, Offer(str), Loading(str), Ready(model.LinkCard), Refused(str) }
+
+enum Dlg { None, Link, Snippet, Emoji }
+
+struct Rec { from: u64, levels: Vec<u8> = [], ending: bool = false }
+
+/// The words that leave the box: one step ahead of the message that the conversation will show.
+struct Ghost { page: Page, at: ui.Rect, n: u64, fly: bool, until: u64 }
+
+pub struct State {
+    pub place: Option<model.Place> = .None
+    pub pad: Pad
+    pub reply: str = ""
+    pub edit: str = ""
+    was: model.Rich = model.Rich {}
+    stash: Option<model.Rich> = .None
+    pub also: bool = false
+    pub files: Vec<Attached> = []
+    file_at: u64 = 0
+    file_n: u64 = 0
+    over: bool = false
+    card: Card = .None
+    card_at: u64 = 0
+    sug: Suggest = Suggest {}
+    pick: Picker = Picker {}
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    dlg: Dlg = .None
+    link: ui.TextField = ui.TextField {}
+    words: ui.TextField = ui.TextField {}
+    name: ui.TextField = ui.TextField {}
+    lang: u64 = 0
+    note: Pad
+    emoji_path: str = ""
+    named: bool = false
+    busy: bool = false
+    refused: str = ""
+    rec: Option<Rec> = .None
+    ghost: Option<Ghost> = .None
+    ghosts: u64 = 0
+    host: u64 = 0
+    /// Of the words, in the window. And of the whole box.
+    at: ui.Rect = ui.Rect.zero()
+    frame: ui.Rect = ui.Rect.zero()
+    draft_at: u64 = 0
+    told_at: u64 = 0
+    quiet_at: u64 = 0
+    rec_told: u64 = 0
+    films: bool = false
+    film_at: u64 = 0
+    focusing: bool = false
+}
+
+pub fn State.new() -> State { State { pad: Pad.new(.Slack), note: Pad.new(.Slack) } }
+
+pub const LANGS: [(str, str); 16] = [("Plain text", "text"), ("Bash", "shell"), ("C", "c"), ("C++", "cpp"), ("CSS", "css"), ("Go", "go"), ("HTML", "html"), ("Java", "java"), ("JavaScript", "javascript"), ("JSON", "json"), ("Markdown", "markdown"), ("Python", "python"), ("Rust", "rust"), ("SQL", "sql"), ("TypeScript", "typescript"), ("YAML", "yaml")]
+
+fn lang_name(i: u64, c: Ctx) -> str { if i == 0 { c.say("Plain text", "Texto simples") } else { LANGS[i].0.clone() } }
+
+const DRAFT_NS: u64 = 500000000
+const TELL_NS: u64 = 3000000000
+const QUIET_NS: u64 = 4000000000
+
+fn State.key_of(s: State) -> str { if s.place is .Some(p) { tag(p) } else { "" } }
+
+/// Is something open that takes Esc before the app does?
+pub fn State.busy_with(s: State) -> bool { s.pick.open || s.menu.open || !(s.dlg is .None) }
+
+/// Another chat or thread. The draft of the old one is saved, its recording and reply end.
+pub fn open(mut s: State, c: Ctx, draft: Option<(model.Rich, str)>, mut out: Vec<Ask>) {
+    if s.place == .Some(c.place.clone()) { return }
+    s.leave(mut out)
+    s.place = .Some(c.place.clone())
+    let focused = s.pad.focused
+    s.pad = Pad.new(c.dialect())
+    s.pad.focused = focused
+    s.note = Pad.new(.Slack)
+    if draft is .Some(d) { s.pad.ed.load(d.0); s.reply = d.1.clone() }
+    s.wake(c)
+}
+
+fn State.leave(mut s: State, mut out: Vec<Ask>) {
+    if s.draft_at > 0 { s.save(mut out) }
+    if s.quiet_at > 0 { out.push(.Typing(.Stopped)) }
+    if s.rec.is_some() { out.push(.Do(.StopRecord { send: false })) }
+    for f in s.files { if f.temp { out.push(.Do(.Forget(f.path.clone()))) } }
+    s.rec = .None
+    s.files = []
+    s.reply = ""
+    s.edit = ""
+    s.stash = .None
+    s.also = false
+    s.card = .None
+    s.card_at = 0
+    s.quiet_at = 0
+    s.told_at = 0
+    s.draft_at = 0
+    s.dlg = .None
+    s.sug.shut()
+    s.pick.open = false
+    s.menu.close()
+}
+
+fn State.save(mut s: State, mut out: Vec<Ask>) {
+    s.draft_at = 0
+    let .Some(p) = s.place else { return }
+    let text = if s.stash is .Some(x) { x.clone() } else { s.pad.ed.doc.clone() }
+    out.push(.Draft { place: p.clone(), text, reply: s.reply.clone() })
+}
+
+fn State.wake(mut s: State, c: Ctx) { s.pad.wake(c.ns) }
+
+/// Quotes a message. Its words come from `Book.quote`.
+pub fn reply(mut s: State, id: str, c: Ctx, mut out: Vec<Ask>) { s.reply = id.clone(); s.draft_at = c.ns + DRAFT_NS; s.focus(mut out) }
+
+pub fn edit(mut s: State, msg: str, text: model.Rich, c: Ctx, mut out: Vec<Ask>) {
+    if s.edit.is_empty() { s.stash = .Some(s.pad.ed.doc.clone()) }
+    s.edit = msg.clone()
+    s.pad.ed.load(text)
+    s.was = s.pad.ed.doc.clone()
+    s.sug.shut()
+    s.wake(c)
+    s.focus(mut out)
+}
+
+/// Words from elsewhere in the app, at the caret.
+pub fn insert(mut s: State, text: str, c: Ctx, mut out: Vec<Ask>) { s.pad.ed.insert_text(text, 0); s.changed(c, mut out); s.focus(mut out) }
+
+fn State.focus(mut s: State, mut out: Vec<Ask>) { if s.place is .Some(p) { s.focusing = true; out.push(.Focus(tag(p))) } }
+
+fn State.end_edit(mut s: State, c: Ctx) {
+    s.edit = ""
+    if std.mem.replace(mut s.stash, .None) is .Some(x) { s.pad.ed.load(x) } else { s.pad.ed.clear() }
+    s.sug.shut()
+    s.wake(c)
+}
+
+/// After each change of the text.
+fn State.changed(mut s: State, c: Ctx, mut out: Vec<Ask>) {
+    if c.note { return }
+    let blank = s.pad.ed.is_blank()
+    if s.edit.is_empty() {
+        s.draft_at = c.ns + DRAFT_NS
+        if c.caps.typing {
+            if blank { s.stop_telling(mut out) } else {
+                s.quiet_at = c.ns + QUIET_NS
+                if s.told_at == 0 || c.ns - s.told_at >= TELL_NS { s.told_at = c.ns; out.push(.Typing(.Writing)) }
+            }
+        }
+    }
+    if c.caps.preview_before_send && s.edit.is_empty() {
+        let url = s.first_link()
+        let now = s.card_url()
+        if url != now { if !now.is_empty() { s.card = .None }; s.card_at = if url.is_empty() { 0 } else { c.ns + DRAFT_NS } }
+    }
+}
+
+fn State.stop_telling(mut s: State, mut out: Vec<Ask>) { if s.quiet_at > 0 { out.push(.Typing(.Stopped)) }; s.quiet_at = 0; s.told_at = 0 }
+
+fn State.first_link(s: State) -> str {
+    if !s.pad.ed.doc.to_plain().contains(".") { return "" }
+    let r = slacktext.from_whatsapp(slacktext.to_whatsapp(s.pad.ed.doc).text, [])
+    let all = r.links()
+    if all.is_empty() { "" } else { all[0].clone() }
+}
+fn State.card_url(s: State) -> str { match s.card { .None => "", .Offer(u) | .Loading(u) | .Refused(u) => u.clone(), .Ready(k) => k.url.clone() } }
+
+fn host_name(url: str) -> str {
+    let x = url[(url.find("://") ?? 0)..url.len()].clone()
+    if x.starts_with("://") { x = x[3..x.len()].clone() }
+    let e = std.num.min(x.find("/") ?? x.len(), x.find("?") ?? x.len())
+    let h = x[0..e].clone()
+    if h.starts_with("www.") { h[4..h.len()].clone() } else { h }
+}
+
+fn shortcut(k: ui.KeyIn, m: ui.Mods) -> Option<Fmt> {
+    let .Char { ch } = k else { return .None }
+    if m.opt && !m.cmd && !m.shift { return match ch { 'b' => .Some(.Bold), 'x' => .Some(.Strike), 'c' => .Some(.Code), _ => .None } }
+    if m.cmd && m.opt && m.shift { return match ch { 'c' | 'C' => .Some(.Block), _ => .None } }
+    if m.cmd && m.shift && !m.opt { return match ch { 'x' | 'X' => .Some(.Strike), 'c' | 'C' => .Some(.Code), 'u' | 'U' => .Some(.Link), '7' | '&' => .Some(.Ordered), '8' | '*' => .Some(.Bullet), '9' | '(' => .Some(.Quote), _ => .None } }
+    .None
+}
+
+fn State.format(mut s: State, f: Fmt, c: Ctx, mut out: Vec<Ask>) {
+    match f {
+        .Bold => s.pad.ed.toggle_mark(model.BOLD), .Italic => s.pad.ed.toggle_mark(model.ITALIC), .Strike => s.pad.ed.toggle_mark(model.STRIKE), .Code => s.pad.ed.toggle_mark(model.CODE)
+        .Underline => if c.rich() { s.pad.ed.toggle_mark(model.UNDERLINE) }
+        .Ordered => s.pad.ed.toggle_kind(.Numbered), .Bullet => s.pad.ed.toggle_kind(.Bullet), .Quote => s.pad.ed.toggle_kind(.Quote), .Block => s.pad.ed.toggle_kind(.Code)
+        .Link => {}
+    }
+    if f == .Link { if c.rich() && !s.pad.ed.in_code() { s.link.set(s.pad.ed.look().link); s.words.set(s.pad.ed.selected_text()); s.dlg = .Link; out.push(.Focus("composer-address")) }; return }
+    s.changed(c, mut out)
+    s.focus(mut out)
+}
+
+pub fn on(mut s: State, move m: Msg, c: Ctx, b: Book, art: Art, mut out: Vec<Ask>) needs { ui.WindowHost } {
+    match move m {
+        .Pad(p) => { s.pad_on(move p, c, b, mut out) }
+        .Note(p) => {
+            let key: Option<(ui.KeyIn, ui.Mods)> = if p is .Key { key, mods } { .Some((key, mods)) } else { .None }
+            s.note.on(move p, c.now(), c.ns, s.host)
+            if key is .Some(k) { s.note.key(k.0, k.1, c.now(), s.host, b.names) }
+        }
+        .Fmt(f) => s.format(f, c, mut out)
+        .Toolbar => { out.push(.Set(.Toolbar(!c.toolbar))); s.focus(mut out) }
+        .Send => s.send(c, b, .None, mut out)
+        .Later(at) => s.later_menu(at, c)
+        .Attach(at) => s.attach_menu(at, c)
+        .More(at) => {
+            s.menu.show(at, [kit.item<Act>(c.say("Mention someone", "Mencionar alguém"), .Mention).with_icon(.At), kit.item<Act>(c.say("Run a shortcut", "Usar um atalho"), .Slash).with_icon(.Lightning), kit.item<Act>(c.say("Formatting", "Formatação"), .Toolbar).with_icon(.TextAa).check(c.toolbar)], .Above)
+        }
+        .MoreFormat { at, from } => s.menu.show(at, [kit.item<Act>(fmt_name(FORMATS[i], c), .Fmt(FORMATS[i])).with_icon(fmt_icon(FORMATS[i])).with_keys(fmt_keys(FORMATS[i])) for i in from..FORMATS.len()], .Above)
+        .Menu(x) => if s.menu.on(x) is .Some(a) { s.act(a, c, b, mut out) } else if !s.menu.open && (s.dlg is .None) { s.focus(mut out) }
+        .Mention => s.act(.Mention, c, b, mut out)
+        .Slash => s.act(.Slash, c, b, mut out)
+        .Emoji(at) => if s.pick.open { s.pick.open = false; s.focus(mut out) } else { s.pick.show(if s.frame.w > 0.0 { ui.Rect { x: at.x, y: s.frame.y, w: at.w, h: s.frame.h } } else { at }, c, b); out.push(.Focus("composer-find")) }
+        .Also => { s.also = !s.also; s.focus(mut out) }
+        .SugHot(i) => s.sug.hot = i
+        .SugPick(i) => { s.sug.hot = i; s.take(c, b, mut out); s.focus(mut out) }
+        .SugRoll(x) => s.sug.roll.on(x, s.sug.rows.len().to_f32() * s.sug.row_h())
+        .NoReply => { s.reply = ""; s.draft_at = c.ns + DRAFT_NS; s.focus(mut out) }
+        .NoEdit => { s.end_edit(c); s.focus(mut out) }
+        .LoadCard => if s.card is .Offer(u) { let url = u.clone(); out.push(.LinkPreview(url.clone())); s.card = .Loading(url); s.focus(mut out) }
+        .NoCard => { s.card = .Refused(s.card_url()); s.focus(mut out) }
+        .NoFile(i) => { s.drop_file(i, mut out); s.focus(mut out) }
+        .ShowFile(i) => s.file_at = i
+        .Cancel(id) => out.push(.Cancel(id))
+        .Mic => if s.rec.is_none() { s.rec = .Some(Rec { from: c.ns }); s.rec_told = c.ns; out.push(.Do(.Record { for_place: s.key_of() })); out.push(.Typing(.Recording)); s.pick.open = false }
+        .RecDrop => s.end_rec(false, mut out)
+        .RecSend => s.end_rec(true, mut out)
+        .Join => out.push(.Join)
+        .Pick(x) => s.pick_on(move x, c, b, mut out)
+        .Shut => { s.dlg = .None; s.busy = false; s.refused = ""; s.focus(mut out) }
+        .Address(x) => { let _ = s.link.apply_change(x) }
+        .Words(x) => { let _ = s.words.apply_change(x) }
+        .Name(x) => { let _ = s.name.apply_change(x); s.named = true; s.refused = ""; let v = emoji_word(s.name.value); if v != s.name.value && s.dlg is .Emoji { s.name.set(v) } }
+        .Lang(at) => s.menu.show(at, [kit.item<Act>(lang_name(i, c), .Lang(i)).check(s.lang == i) for i in 0..LANGS.len()])
+        .ChooseEmoji => out.push(.Do(.Choose { title: c.say("Choose an image", "Escolha uma imagem"), many: false, exts: "png jpg jpeg gif", what: .Emoji, for_place: s.key_of() }))
+        .Ok => s.ok(c, b, mut out)
+    }
+    s.lay(c, art)
+}
+
+fn State.end_rec(mut s: State, send: bool, mut out: Vec<Ask>) {
+    if s.rec is .Some(r) { if r.ending { return }; s.rec = .Some(Rec { from: r.from, levels: r.levels.clone(), ending: true }) } else { return }
+    out.push(.Do(.StopRecord { send }))
+    out.push(.Typing(.Stopped))
+    if !send { s.rec = .None }
+    s.focus(mut out)
+}
+
+fn State.pad_on(mut s: State, move p: PadMsg, c: Ctx, b: Book, mut out: Vec<Ask>) needs { ui.WindowHost } {
+    let key: Option<(ui.KeyIn, ui.Mods)> = if p is .Key { key, mods } { .Some((key, mods)) } else { .None }
+    let rev = s.pad.ed.rev
+    if p is .Focus(_) { s.focusing = false }
+    if p is .Focus(false) { s.sug.shut() }
+    s.pad.on(move p, c.now(), c.ns, s.host)
+    if key is .Some(k) { if s.key(k.0, k.1, c, b, mut out) { return } }
+    if s.pad.ed.rev != rev { s.changed(c, mut out) }
+    if s.pad.focused && s.pad.preedit.is_empty() { s.sug.update(s.pad.ed, c, b) }
+}
+
+/// True when the key did something other than editing.
+fn State.key(mut s: State, k: ui.KeyIn, m: ui.Mods, c: Ctx, b: Book, mut out: Vec<Ask>) -> bool needs { ui.WindowHost } {
+    if s.sug.open() && !m.cmd && !m.opt {
+        let (back, next): (ui.KeyIn, ui.KeyIn) = if s.sug.strip { (.Left, .Right) } else { (.Up, .Down) }
+        if k == back { s.sug.step(false); return true }
+        if k == next { s.sug.step(true); return true }
+        if (k == .Enter && !m.shift) || k == .Tab { s.take(c, b, mut out); return true }
+        if k == .Escape { if s.sug.token is .Some(t) { s.sug.closed = token_key(t) }; s.sug.shut(); return true }
+    }
+    if shortcut(k, m) is .Some(f) { s.format(f, c, mut out); return false }
+    let empty = s.pad.ed.is_empty()
+    match k {
+        .Escape => {
+            if s.pick.open { s.pick.open = false } else if !s.edit.is_empty() { s.end_edit(c) } else if !s.files.is_empty() { while !s.files.is_empty() { s.drop_file(0, mut out) } } else if !s.reply.is_empty() { s.reply = ""; s.draft_at = c.ns + DRAFT_NS }
+            return true
+        }
+        .Enter => {
+            if m.cmd && m.shift && c.caps.snippets && s.edit.is_empty() && !c.note { s.act(.Snippet, c, b, mut out); return true }
+            let code = c.rich() && s.pad.ed.in_code()
+            if m.cmd || (!m.shift && !code && (c.enter_sends || c.note || c.rich())) { s.send(c, b, .None, mut out); return true }
+        }
+        .Up => if (m.cmd || !m.shift) && empty && s.edit.is_empty() && s.files.is_empty() && !c.note {
+            // Slack keeps plain Up for walking the messages.
+            if c.rich() && !m.cmd { out.push(.Focus("list:${c.place.chat.account.n}:${c.place.chat.id}:${c.place.root}")) } else { out.push(.EditLast) }
+            return true
+        }
+        .Char { ch } => if (ch == 'u' || ch == 'U') && m.cmd && !m.shift && c.caps.attach && !c.note && s.edit.is_empty() { s.act(.Attach(if c.rich() { .Any } else { .Document }), c, b, mut out); return true }
+        _ => {}
+    }
+    s.pad.key(k, m, c.now(), s.host, b.names)
+    false
+}
+
+/// Puts the chosen suggestion in the text.
+fn State.take(mut s: State, c: Ctx, b: Book, mut out: Vec<Ask>) {
+    let .Some(t0) = s.sug.token else { return }
+    let t = t0.clone()
+    let i = s.sug.hot
+    if i >= s.sug.rows.len() { return }
+    match s.sug.rows[i] {
+        .Person(k) => s.pad.ed.choose_atom(t, .Person(b.people[k].id.clone()), "@${b.people[k].name}")
+        .Cast(x) => s.pad.ed.choose_atom(t, .Broadcast(x), if c.rich() { "@${cast_name(x)}" } else { c.say("@everyone", "@todos") })
+        .Chat(k) => s.pad.ed.choose_atom(t, .Chat(b.channels[k].id.clone()), "#${b.channels[k].name}")
+        .Command(k) => s.pad.ed.choose_text(t, "/${b.commands[k].name}")
+        .Emoji(h) => {
+            s.pad.ed.choose_atom(t, .Emoji(toned(h, c.tone)), "")
+            out.push(.UsedEmoji(h.name.clone()))
+        }
+    }
+    s.sug.shut()
+    s.changed(c, mut out)
+}
+
+fn toned(h: slacktext.EmojiHit, tone: u32) -> model.Emoji { if h.glyph is .Some(g) { if tone > 1 && g.has_tones() { return g.emoji(tone) } }; h.emoji.clone() }
+
+fn State.act(mut s: State, a: Act, c: Ctx, b: Book, mut out: Vec<Ask>) {
+    match a {
+        .Fmt(f) => { s.format(f, c, mut out); return }
+        .Toolbar => out.push(.Set(.Toolbar(!c.toolbar)))
+        .Mention => { s.pad.ed.start_mention(); s.changed(c, mut out); s.sug.closed = ""; s.sug.update(s.pad.ed, c, b) }
+        .Slash => if s.pad.ed.is_empty() { s.pad.ed.insert_text("/", 0); s.changed(c, mut out); s.sug.closed = ""; s.sug.update(s.pad.ed, c, b) }
+        .Emoji => {}
+        .Paste => s.pad.paste = true
+        .Attach(k) => {
+            let (title, exts) = match k {
+                .Media => (c.say("Send photos and videos", "Enviar fotos e vídeos"), "jpg jpeg png webp gif mp4 mov m4v 3gp webm mkv")
+                .Audio => (c.say("Send audio", "Enviar áudio"), "mp3 m4a ogg opus aac wav flac amr")
+                .Document => (c.say("Send documents", "Enviar documentos"), "")
+                _ => (c.say("Upload files", "Enviar arquivos"), "")
+            }
+            out.push(.Do(.Choose { title, many: true, exts: exts.clone(), what: k, for_place: s.key_of() }))
+        }
+        .Snippet => {
+            s.note = Pad.new(.Slack)
+            s.note.ed.toggle_kind(.Code)
+            s.note.ed.insert_text(s.pad.ed.doc.to_plain(), 0)
+            s.name.set("")
+            s.dlg = .Snippet
+            out.push(.Focus("composer-name"))
+            return
+        }
+        .At(when) => { s.send(c, b, .Some(when), mut out); return }
+        .Lang(i) => { s.lang = i; return }
+    }
+    s.focus(mut out)
+}
+
+fn State.attach_menu(mut s: State, at: ui.Rect, c: Ctx) {
+    let items: Vec<kit.Item<Act>> = []
+    if c.caps.snippets { items.push(kit.item<Act>(c.say("Text snippet", "Trecho de texto"), .Snippet).with_icon(.FileText).with_keys("Ctrl+Shift+Enter")) }
+    if c.rich() { items.push(kit.item<Act>(c.say("Upload from your computer", "Enviar do computador"), .Attach(.Any)).with_icon(.UploadSimple).with_keys("Ctrl+U")) } else {
+        items.push(kit.item<Act>(c.say("Document", "Documento"), .Attach(.Document)).with_icon(.File).with_keys("Ctrl+U"))
+        items.push(kit.item<Act>(c.say("Photos & videos", "Fotos e vídeos"), .Attach(.Media)).with_icon(.Images))
+        items.push(kit.item<Act>(c.say("Audio", "Áudio"), .Attach(.Audio)).with_icon(.MusicNotes))
+    }
+    items.push(kit.item<Act>(c.say("Paste from clipboard", "Colar da área de transferência"), .Paste).with_icon(.ClipboardText).with_keys("Ctrl+V"))
+    s.menu.show(at, move items, .Above)
+}
+
+/// Seconds since 1970 of `hour` o'clock, `days` after today.
+fn day_at(c: Ctx, days: i64, hour: i64) -> i64 { ((c.wall + c.zone) / 86400 + days) * 86400 + hour * 3600 - c.zone }
+
+const DAY_EN: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const DAY_PT: [str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
+
+fn when_text(c: Ctx, when: i64) -> str {
+    let x = when + c.zone
+    let day = x / 86400 - (c.wall + c.zone) / 86400
+    let h = x % 86400 / 3600
+    let mm = "${x % 3600 / 60}"
+    if mm.len() < 2 { mm = "0$mm" }
+    let clock = if c.clock24 { "$h:$mm" } else { "${if h % 12 == 0 { 12i64 } else { h % 12 }}:$mm ${half(h)}" }
+    let k = ((x / 86400 + 4) % 7).to_u64()
+    let d = if day == 0 { c.say("today", "hoje") } else if day == 1 { c.say("tomorrow", "amanhã") } else { c.say(DAY_EN[k], DAY_PT[k]) }
+    "$d ${c.say("at", "às")} $clock"
+}
+fn half(h: i64) -> str { if h < 12 { "AM" } else { "PM" } }
+
+fn State.later_menu(mut s: State, at: ui.Rect, c: Ctx) {
+    let today = (c.wall + c.zone) / 86400
+    let wd = (today + 4) % 7
+    let monday = if wd == 0 { 1i64 } else { 8 - wd }
+    let nine = if c.clock24 { "9:00" } else { "9:00 AM" }
+    s.menu.show(at, [
+        kit.item_title<Act>(c.say("Schedule message", "Agendar mensagem"))
+        kit.item<Act>(c.say("Tomorrow at $nine", "Amanhã às $nine"), .At(day_at(c, 1, 9))).with_icon(.CalendarBlank)
+        kit.item<Act>(c.say("Next Monday at $nine", "Próxima segunda às $nine"), .At(day_at(c, monday, 9))).with_icon(.CalendarBlank)
+        kit.item<Act>(c.say("In 1 hour", "Em 1 hora"), .At(c.wall + 3600)).with_icon(.Clock)
+        kit.item<Act>(c.say("In 3 hours", "Em 3 horas"), .At(c.wall + 10800)).with_icon(.Clock)
+    ], .Above)
+}
+
+fn ext_of(name: str) -> str { let p = name.split("."); if p.len() < 2 { "" } else { std.text.ascii_lower_str(p[p.len() - 1]) } }
+fn one_of(x: str, all: Vec<str>) -> bool { all.contains(x) }
+fn is_photo(name: str) -> bool { one_of(ext_of(name), ["png", "jpg", "jpeg", "webp", "gif", "bmp"]) }
+fn is_movie(name: str) -> bool { one_of(ext_of(name), ["mp4", "mov", "m4v", "3gp", "webm", "mkv"]) }
+fn is_sound(name: str) -> bool { one_of(ext_of(name), ["mp3", "m4a", "ogg", "opus", "aac", "wav", "flac", "amr"]) }
+fn base_name(path: str) -> str { let p = path.split("/"); p[p.len() - 1].clone() }
+
+fn kind_of(name: str, what: Choice) -> model.SendAs {
+    if what == .Document { return .Document }
+    if what == .Audio { return .Audio }
+    if ext_of(name) == "gif" || is_movie(name) { .Video } else if is_photo(name) { .Image } else if is_sound(name) { .Audio } else { .Document }
+}
+
+/// More files for the message. The same path twice counts once.
+pub fn attach(mut s: State, paths: Vec<str>, what: Choice, temp: bool, c: Ctx, mut out: Vec<Ask>) {
+    if !c.caps.attach || c.note || !s.edit.is_empty() || !(c.write is .Write) { if temp { for p in paths { out.push(.Do(.Forget(p.clone()))) } }; return }
+    let over = false
+    let had = s.files.len()
+    for p in paths {
+        if s.files.any({ f => f.path == p }) { continue }
+        if s.files.len() >= std.num.max(c.caps.max_files, 1).to_u64() { over = true; if temp { out.push(.Do(.Forget(p.clone()))) }; continue }
+        s.file_n += 1
+        s.files.push(Attached { path: p.clone(), name: base_name(p), kind: if c.rich() { .Auto } else { kind_of(p, what) }, temp, n: s.file_n })
+        if is_photo(p) { out.push(.Do(.Measure(p.clone()))) }
+    }
+    if s.files.len() > had { s.file_at = had }
+    if over { out.push(.Toast { text: c.say("Up to ${c.caps.max_files} files in one message", "Até ${c.caps.max_files} arquivos em uma mensagem"), tone: .Warn }) }
+    s.focus(mut out)
+}
+
+fn State.drop_file(mut s: State, i: u64, mut out: Vec<Ask>) {
+    if i >= s.files.len() { return }
+    if s.files[i].temp { out.push(.Do(.Forget(s.files[i].path.clone()))) }
+    let _ = try { s.files.remove(i)? ; true } catch { std.NotFound { .. } => false }
+    if s.file_at >= s.files.len() && s.file_at > 0 { s.file_at = s.files.len() - 1 }
+}
+
+/// The caption goes with the last file, but sound has none.
+fn State.captions(s: State, c: Ctx) -> bool { c.caps.caption_per_file && !s.files.is_empty() && s.files[s.files.len() - 1].kind != .Audio }
+
+fn State.ready(s: State, c: Ctx) -> bool { !s.pad.ed.is_blank() || !s.files.is_empty() || (c.note) }
+
+fn State.send(mut s: State, c: Ctx, b: Book, when: Option<i64>, mut out: Vec<Ask>) {
+    let .Some(place) = s.place else { return }
+    let text = s.pad.ed.doc.clone()
+    if c.rich() {
+        text = slacktext.link_refs(text, { sign, name =>
+            if sign == "@" { if c.kind != .Direct { match name { "here" => .Some(model.Atom.Broadcast(.Here)), "channel" => .Some(model.Atom.Broadcast(.Channel)), "everyone" => .Some(model.Atom.Broadcast(.Everyone)), _ => .None } } else { .None } }
+            else { channel_named(b, name) }
+        })
+    }
+    if !s.edit.is_empty() {
+        let msg = s.edit.clone()
+        if s.pad.ed.is_blank() { out.push(.Delete { msg }) } else if text != s.was { out.push(.Edit { msg, text }) }
+        s.end_edit(c)
+        s.focus(mut out)
+        return
+    }
+    if !s.ready(c) { return }
+    if c.rich() && c.caps.slash_commands && s.files.is_empty() && !c.note && when.is_none() {
+        let line = text.to_plain()
+        if line.starts_with("/") && line.len() > 1 && line.byte(1) != 47 && line.byte(1) != 32 {
+            let cut = std.num.min(line.find(" ") ?? line.len(), line.find("\n") ?? line.len())
+            let name = line[1..cut].clone()
+            if !name.contains("/") {
+                if !b.commands.any({ x => x.name == name }) { out.push(.Toast { text: c.say("/$name is not a valid command. To send it as a message, put a space before the /.", "/$name não é um comando válido. Para enviar como mensagem, coloque um espaço antes da /."), tone: .Warn }); return }
+                let all = slacktext.to_markup(text)
+                out.push(.Slash { name: name.clone(), text: if name.len() + 1 < all.len() { all[name.len() + 1..all.len()].trim().clone() } else { "" } })
+                s.sent(c, false, mut out)
+                return
+            }
+        }
+    }
+    let one = model.Outgoing { place: place.clone(), text: move text, reply: s.reply.clone(), broadcast: s.also && c.caps.thread_broadcast && c.thread() }
+    if s.card is .Ready(k) { one.preview = .Some(k.clone()) }
+    let keep = false
+    if !s.files.is_empty() {
+        let last = s.files.len() - 1
+        for i in 0..s.files.len() {
+            let f: view Attached = s.files[i]
+            one.files.push(model.Upload { path: f.path.clone(), name: f.name.clone(), kind: f.kind.clone(), temp: f.temp, w: f.w, h: f.h, caption: if i == last && s.captions(c) { slacktext.to_whatsapp(one.text).text } else { "" } })
+        }
+        if c.caps.caption_per_file { keep = !s.captions(c); one.text = model.Rich {}; one.preview = .None }
+    }
+    s.files = []
+    if when is .Some(w) {
+        out.push(.Schedule { out: move one, when: w })
+        out.push(.Toast { text: c.say("Scheduled for ${when_text(c, w)}", "Agendada para ${when_text(c, w)}"), tone: .Good })
+    } else { out.push(.Send(move one)) }
+    s.sent(c, keep, mut out)
+}
+
+fn channel_named(b: Book, name: str) -> Option<model.Atom> {
+    for x in b.channels { if x.name == name { return .Some(model.Atom.Chat(x.id.clone())) } }
+    .None
+}
+
+/// Empties the box, and lets the words go toward the conversation.
+fn State.sent(mut s: State, c: Ctx, keep: bool, mut out: Vec<Ask>) {
+    if !keep {
+        if !s.pad.ed.is_blank() && !c.note && !c.t.reduced && s.at.w > 0.0 {
+            s.ghosts += 1
+            s.ghost = .Some(Ghost { page: s.pad.page.clone(), at: s.at, n: s.ghosts, fly: false, until: c.ns + 320000000 })
+        }
+        s.pad.ed.clear()
+        s.pad.roll.to = 0.0
+    }
+    s.reply = ""
+    s.also = false
+    s.card = .None
+    s.card_at = 0
+    s.sug.shut()
+    s.wake(c)
+    s.save(mut out)
+    s.stop_telling(mut out)
+    if s.pick.open { s.pick.open = false }
+    s.focus(mut out)
+}
+
+fn emoji_word(x: str) -> str {
+    let out = ""
+    for ch in std.text.lower(x).chars() { if ch == 32 { out.push("_") } else if ch != 58 { std.text.push_scalar(mut out, ch) } }
+    if out.len() > 100 { out = out[0..out.floor_char_boundary(100)].clone() }
+    out
+}
+
+/// What is wrong with the name of a new emoji, or nothing.
+fn emoji_trouble(name: str, c: Ctx, b: Book) -> str {
+    for i in 0..name.len() {
+        let x = name.byte(i)
+        if !((x >= 97 && x <= 122) || (x >= 48 && x <= 57) || x == 45 || x == 95) { return c.say("Names can only have lowercase letters, numbers, - and _.", "Nomes só podem ter letras minúsculas sem acento, números, - e _.") }
+    }
+    if slacktext.emoji_named(name) is .Some(_) || b.custom.any({ e => e.name == name }) { return c.say("There's already an emoji with that name.", "Já existe um emoji com esse nome.") }
+    ""
+}
+
+/// The main button of the open window.
+fn State.ok(mut s: State, c: Ctx, b: Book, mut out: Vec<Ask>) {
+    match s.dlg {
+        .None => {}
+        .Link => {
+            if slacktext.typed_link(s.link.value).is_empty() { s.refused = c.say("Type an address such as example.com", "Digite um endereço, como exemplo.com"); return }
+            let _ = s.pad.ed.set_link(s.link.value, s.words.value)
+            s.refused = ""
+            s.dlg = .None
+            s.changed(c, mut out)
+            s.focus(mut out)
+        }
+        .Snippet => {
+            if s.note.ed.is_blank() { return }
+            out.push(.Snippet { title: s.name.value.trim().clone(), lang: LANGS[s.lang].1.clone(), text: s.note.ed.doc.to_plain(), note: model.Rich {} })
+            s.dlg = .None
+            s.sent(c, false, mut out)
+        }
+        .Emoji => {
+            if s.busy || s.emoji_path.is_empty() || s.name.value.is_empty() || !emoji_trouble(s.name.value, c, b).is_empty() { return }
+            s.busy = true
+            s.refused = ""
+            out.push(.AddEmoji { name: s.name.value.clone(), path: s.emoji_path.clone() })
+        }
+    }
+}
+
+/// The window that adds an emoji to the workspace, from the picker or from the settings.
+pub fn add_emoji(mut s: State, path: str, mut out: Vec<Ask>) {
+    s.dlg = .Emoji
+    s.busy = false
+    s.refused = ""
+    s.named = false
+    s.name.set("")
+    s.emoji_path = ""
+    if !path.is_empty() { s.emoji_file(path) }
+    out.push(.Focus("composer-name"))
+}
+fn State.emoji_file(mut s: State, path: str) {
+    if !one_of(ext_of(path), ["png", "jpg", "jpeg", "gif"]) { return }
+    s.emoji_path = path.clone()
+    if !s.named { let n = base_name(path); s.name.set(emoji_word(n[0..n.len() - ext_of(n).len() - 1])) }
+}
+
+pub fn heard(mut s: State, move w: What, c: Ctx, b: Book, mut out: Vec<Ask>) {
+    let here = s.key_of()
+    match move w {
+        .Files { paths, what, temp, for_place } => {
+            if what == .Emoji || (s.dlg is .Emoji) { if paths.len() > 0 { s.emoji_file(paths[0]) }; return }
+            if !for_place.is_empty() && for_place != here { if temp { for p in paths { out.push(.Do(.Forget(p.clone()))) } }; return }
+            attach(mut s, paths, what, temp, c, mut out)
+        }
+        .Text { text, for_place } => if for_place == here { s.pad.put_text(text, b.names); s.changed(c, mut out) }
+        .Size { path, w, h } => for i in 0..s.files.len() { if s.files[i].path == path { s.files[i].w = w; s.files[i].h = h } }
+        .Trouble(x) => { s.rec = .None; out.push(.Toast { text: x, tone: .Alert }) }
+        .Level(x) => if s.rec is .Some(r) { let l = r.levels.clone(); l.push(x); s.rec = .Some(Rec { from: r.from, levels: move l, ending: r.ending }) }
+        .Voice { path, millis, wave, send, for_place } => {
+            s.rec = .None
+            if !send || for_place != here || millis < 700 { out.push(.Do(.Forget(path))); return }
+            let .Some(place) = s.place else { return }
+            out.push(.Send(model.Outgoing { place: place.clone(), reply: s.reply.clone(), files: [model.Upload { path, kind: .Voice, temp: true, millis, wave }] }))
+            s.reply = ""
+        }
+        .Preview { url, card } => if s.card is .Loading(u) { if u == url { s.card = if card is .Some(k) { .Ready(k.clone()) } else { out.push(.Toast { text: c.say("No preview for this link", "Este link não tem prévia"), tone: .Quiet }); .Refused(url) } } }
+        .Over(on) => s.over = on
+        .Failed { text, why } => {
+            if s.pad.ed.is_blank() && s.edit.is_empty() { s.pad.ed.load(text); s.draft_at = c.ns + DRAFT_NS; s.wake(c) }
+            out.push(.Toast { text: c.say("Not sent: $why", "Não enviada: $why"), tone: .Alert })
+        }
+        .EmojiAdded(name) => { s.busy = false; s.dlg = .None; out.push(.Toast { text: c.say("Added :$name:", "Adicionado :$name:"), tone: .Good }); s.focus(mut out) }
+        .EmojiRefused(why) => { s.busy = false; s.refused = why }
+    }
+}
+
+fn sooner(mut at: u64, x: u64) { if x > 0 && (at == 0 || x < at) { at = x } }
+
+/// The next moment that `tick` is needed, 0 for never.
+pub fn due(s: State) -> u64 {
+    let at: u64 = 0
+    sooner(mut at, s.pad.due())
+    if s.dlg is .Snippet { sooner(mut at, s.note.due()) }
+    sooner(mut at, s.draft_at)
+    sooner(mut at, s.quiet_at)
+    sooner(mut at, s.card_at)
+    if s.rec.is_some() { sooner(mut at, s.rec_told + 250000000) }
+    if s.ghost is .Some(g) { sooner(mut at, g.until) }
+    if s.films { sooner(mut at, s.film_at) }
+    at
+}
+
+pub fn tick(mut s: State, c: Ctx, mut art: Art, mut out: Vec<Ask>) {
+    s.pad.tick(c.ns)
+    s.note.tick(c.ns)
+    if s.draft_at > 0 && c.ns >= s.draft_at { s.save(mut out) }
+    if s.quiet_at > 0 && c.ns >= s.quiet_at { s.stop_telling(mut out) }
+    if s.card_at > 0 && c.ns >= s.card_at { s.card_at = 0; let u = s.first_link(); if !u.is_empty() { s.card = .Offer(u) } }
+    if s.rec is .Some(r) { if c.ns >= s.rec_told + 250000000 { let sec = (c.ns - r.from) / 5000000000; if sec != (s.rec_told - std.num.min(r.from, s.rec_told)) / 5000000000 && !r.ending { out.push(.Typing(.Recording)) }; s.rec_told = c.ns } }
+    if s.ghost is .Some(g) { if c.ns >= g.until { s.ghost = .None } }
+    if s.films && c.ns >= s.film_at { art.clock = c.ns; s.film_at = c.ns + FILM_MS * 1000000 }
+}

@@ -1,0 +1,220 @@
+/// The list that opens while a word with "@", "#", ":" or "/" is typed.
+namespace composer
+
+enum Row { Person(u64), Cast(model.Broadcast), Chat(u64), Command(u64), Emoji(slacktext.EmojiHit) }
+
+pub struct Suggest { rows: Vec<Row> = [], token: Option<slacktext.Token> = .None, hot: u64 = 0, closed: str = "", roll: kit.Scroll = kit.Scroll {}, strip: bool = false }
+
+fn Suggest.open(s: Suggest) -> bool { !s.rows.is_empty() }
+fn Suggest.shut(mut s: Suggest) { s.rows = []; s.token = .None; s.hot = 0 }
+
+/// The start of the name 0, the start of a word 1, inside 2, 9 when it is not there.
+fn match_of(fold: str, q: str) -> u32 {
+    if q.is_empty() || fold.starts_with(q) { return 0 }
+    let best: u32 = 9
+    let at: u64 = 0
+    while std.text.find_sub_in(fold, at, fold.len(), q) is .Some(i) {
+        let b = fold.byte(i - 1)
+        if b == 32 || b == 45 || b == 95 || b == 46 || b == 40 { return 1 }
+        best = 2
+        at = i + 1
+    }
+    best
+}
+
+@derive(Copy) struct Score { tier: u32, app: bool, rank: u32, at: u64 }
+
+fn best_of(move all: Vec<Score>, max: u64) -> Vec<u64> {
+    all.sort_by { (a: Score, b: Score) -> std.Ordering => if a.app != b.app { if b.app { .Less } else { .Greater } } else if a.tier != b.tier { a.tier.cmp(b.tier) } else if a.rank != b.rank { b.rank.cmp(a.rank) } else { a.at.cmp(b.at) } }
+    all.truncate(max)
+    [x.at for x in all]
+}
+
+fn token_key(t: slacktext.Token) -> str { "${t.from}" }
+
+fn Suggest.update(mut s: Suggest, ed: slacktext.Editor, c: Ctx, b: Book) {
+    let t = ed.token()
+    if t is .None { s.shut(); s.closed = ""; return }
+    let .Some(k) = t else { return }
+    if s.closed == token_key(k) { s.shut(); return }
+    if s.token == t { return }
+    s.closed = ""
+    let q = slacktext.fold(k.query)
+    let rows: Vec<Row> = []
+    match k.kind {
+        .Person => if c.caps.group_mentions && (c.rich() || c.kind == .Group) {
+            let all: Vec<Score> = []
+            for i in 0..b.people.len() {
+                let p: view Person = b.people[i]
+                let m = std.num.min(match_of(p.fold, q), if q.is_empty() { 9 } else { match_of(p.fold2, q) + 1 })
+                if m < 9 { all.push(Score { tier: m, app: p.app, rank: p.rank, at: i }) }
+            }
+            let casts: Vec<Row> = []
+            if c.rich() {
+                if c.kind != .Direct { for x in [(model.Broadcast.Here, "here"), (.Channel, "channel"), (.Everyone, "everyone")] { if x.1.starts_with(q) { casts.push(.Cast(x.0)) } } }
+            } else if "everyone".starts_with(q) || "todos".starts_with(q) || "all".starts_with(q) { casts.push(.Cast(.Everyone)) }
+            if !c.rich() { for x in move std.mem.take(mut casts) { rows.push(move x) } }
+            for i in best_of(move all, if c.rich() { 8 } else { 200 }) { rows.push(.Person(i)) }
+            for x in move casts { rows.push(move x) }
+        }
+        .Chat => if c.rich() {
+            let all: Vec<Score> = []
+            for i in 0..b.channels.len() { let m = match_of(b.channels[i].fold, q); if m < 9 { all.push(Score { tier: m, app: false, rank: b.channels[i].rank, at: i }) } }
+            for i in best_of(move all, 8) { rows.push(.Chat(i)) }
+        }
+        .Command => if c.caps.slash_commands && !c.note {
+            for i in 0..b.commands.len() {
+                if rows.len() == 10 { break }
+                if b.commands[i].name.starts_with(k.query) && (b.commands[i].threads || !c.thread()) { rows.push(.Command(i)) }
+            }
+        }
+        .Emoji => if c.rich() { for h in slacktext.emoji_by_name(k.query, b.custom, b.used, 20) { rows.push(.Emoji(h.clone())) } }
+            else { for h in slacktext.emoji_search(k.query, [], b.used, c.pt, 40) { rows.push(.Emoji(h.clone())) } }
+    }
+    s.strip = k.kind == .Emoji && !c.rich()
+    s.rows = move rows
+    s.token = t
+    s.hot = 0
+    s.roll.to = 0.0
+}
+
+fn Suggest.row_h(s: Suggest) -> f32 { if s.strip { 40.0 } else if s.rows.len() > 0 && s.rows[0] is .Emoji(_) { 34.0 } else { 44.0 } }
+
+fn Suggest.step(mut s: Suggest, down: bool) {
+    let n = s.rows.len()
+    s.hot = if down { (s.hot + 1) % n } else { (s.hot + n - 1) % n }
+    s.roll.reveal(kit.Rows.same(n, s.row_h()), s.hot, 0.0)
+}
+
+fn cast_name(x: model.Broadcast) -> str { match x { .Here => "here", .Channel => "channel", .Everyone => "everyone" } }
+
+const TITLE: f32 = 30.0
+
+fn suggest_size(s: Suggest, c: Ctx) -> (f32, f32) {
+    let n = s.rows.len().to_f32()
+    if s.strip { return (c.w - 32.0, 48.0) }
+    (std.num.min(c.w - 32.0, 480.0), std.num.min(n * s.row_h(), 286.0) + TITLE + 8.0)
+}
+
+fn suggest_draw(s: Suggest, c: Ctx, b: Book, art: Art, at: ui.Rect, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let (w, h) = suggest_size(s, c)
+    v.stack("sug", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        kit.place(mut v, "at", at.x, at.y - h - 6.0) { mut v =>
+            v.col(if s.strip { "strip" } else { "card" }, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: kit.R_CARD, clip_children: true, pad: ui.Insets.all(4.0), shadow_blur: 26.0, shadow_dy: 8.0, shadow_alpha: if t.dark { 0.4 } else { 0.18 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { 6.0 }, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+                if s.strip { strip(s, c, w - 8.0, mut v) } else {
+                    v.row("title", ui.Box { h: .Fixed(TITLE - 2.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+                        kit.text(mut v, t, "s", match s.rows[0] { .Emoji(_) => c.say("Emoji", "Emoji"), .Chat(_) => c.say("Channels", "Canais"), .Command(_) => c.say("Commands", "Comandos"), _ => c.say("People", "Pessoas") }, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft), w: .Fill })
+                        kit.text(mut v, t, "k", c.say("↑ ↓ to move, Tab to pick", "↑ ↓ para mover, Tab para escolher"), kit.Txt { size: .Tiny, color: .Some(t.soft) })
+                    }
+                    let rows = kit.Rows.same(s.rows.len(), s.row_h())
+                    let g = kit.open_list(mut v, "list", rows, s.roll, h - TITLE - 8.0)
+                    for i in g.first..g.end { row(s, c, b, art, i, mut v) }
+                    kit.end_list(mut v, t, move g) { m => .SugRoll(m) }
+                }
+            }
+        }
+    }
+}
+
+fn strip(s: Suggest, c: Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let n = s.rows.len()
+    let fit = std.num.max((w / 40.0).to_u64(), 1)
+    let first = if s.hot >= fit { s.hot + 1 - fit } else { 0 }
+    v.stack("strip", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let off = v.spring("off", first.to_f32() * 40.0, kit.SCROLL)
+        let from = (off / 40.0).to_u64()
+        for i in from..std.num.min(n, from + fit + 2) {
+            let x = i.to_f32() * 40.0 - off
+            if x < -0.5 && !t.reduced { continue }
+            v.col_ix(i, ui.Box { w: .Hug, pad: ui.Insets { left: std.num.max(x, 0.0) } }) { mut v =>
+                v.row("c", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 9.0, bg: if i == s.hot { .Some(t.accent.with_alpha(0.22)) } else { .None } }) }) { mut v =>
+                    if s.rows[i] is .Emoji(e) { v.describe(0, e.name); v.text("e", e.emoji.glyph, v.style(ui.Style { font: ui.Font.sized(23.0, kit.FACE_TEXT) })) }
+                }
+                v.on_input() { move e => match e.kind { .Move => if s.hot == i { .Pass } else { .Send(.SugHot(i)) }, .Down { button: _, clicks: _ } => .Send(.SugPick(i)), _ => .Pass } }
+            }
+        }
+        if n > fit {
+            let part = w * fit.to_f32() / n.to_f32()
+            kit.place(mut v, "more", (w - part) * first.to_f32() / (n - fit).to_f32(), 38.0) { mut v => v.rect("r", ui.Box { w: .Fixed(part), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.28)), corners: .Capsule }) }) }
+        }
+    }
+}
+
+fn row(s: Suggest, c: Ctx, b: Book, art: Art, i: u64, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let hot = s.hot == i
+    let soft = if hot { t.ink } else { t.soft }
+    v.row_ix(i, ui.Box { h: .Fixed(s.row_h()), gap: 10.0, align: .Center, style: v.style(ui.Style { radius: kit.R, bg: if hot { .Some(ui.Color.mix_srgb(t.raise, t.accent, 0.22)) } else { .None }, pad: ui.Insets { left: 9.0, right: 9.0 } }) }) { mut v =>
+        match s.rows[i] {
+            .Person(k) => {
+                let p: view Person = b.people[k]
+                kit.portrait(mut v, t, "p", p.who, kit.Portrait { size: 28.0, presence: p.presence, ground: .Some(t.raise) })
+                v.row("w", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    kit.text(mut v, t, "n", p.name, kit.Txt { weight: .Medium })
+                    if p.app { kit.label(mut v, t, "app", "APP") }
+                    kit.text(mut v, t, "l", p.line, kit.Txt { size: .Small, color: .Some(soft), w: .Fill })
+                }
+            }
+            .Cast(x) => {
+                v.row("i", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.yellow.with_alpha(0.2)), radius: if c.round() { 14.0 } else { 7.0 } }) }) { mut v => kit.icon(mut v, "g", .Megaphone, 16.0, t.yellow_ink) }
+                v.row("w", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    kit.text(mut v, t, "n", if c.rich() { "@${cast_name(x)}" } else { c.say("everyone", "todos") }, kit.Txt { weight: .Medium })
+                    kit.text(mut v, t, "l", if !c.rich() { c.say("Mention the whole group", "Mencionar o grupo todo") } else { match x {
+                        .Here => c.say("Notify everyone online in this channel", "Avisar quem está ativo neste canal")
+                        .Channel => c.say("Notify everyone in this channel", "Avisar todos deste canal")
+                        .Everyone => c.say("Notify everyone in the workspace", "Avisar todos do workspace")
+                    } }, kit.Txt { size: .Small, color: .Some(soft), w: .Fill })
+                }
+            }
+            .Chat(k) => {
+                kit.icon(mut v, "i", if b.channels[k].private { .Lock } else { .Hash }, 17.0, soft)
+                kit.text(mut v, t, "n", b.channels[k].name, kit.Txt { weight: .Medium, w: .Fill })
+            }
+            .Command(k) => {
+                v.col("w", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                    v.row("a", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                        kit.text(mut v, t, "n", "/${b.commands[k].name}", kit.Txt { weight: .Semi })
+                        kit.text(mut v, t, "u", b.commands[k].usage, kit.Txt { size: .Small, color: .Some(soft), w: .Fill })
+                    }
+                    kit.text(mut v, t, "d", b.commands[k].about, kit.Txt { size: .Small, color: .Some(soft), w: .Fill })
+                }
+            }
+            .Emoji(h) => {
+                emoji_pic(mut v, t, "e", h.emoji, 20.0, art)
+                found(mut v, t, h.name, h.found)
+                kit.fill(mut v, "f")
+            }
+        }
+        if hot { kit.keys(mut v, t, "k", "Enter", t.ink) }
+    }
+    v.on_input() { move e => match e.kind { .Move => if s.hot == i { .Pass } else { .Send(.SugHot(i)) }, .Down { button: _, clicks: _ } => .Send(.SugPick(i)), _ => .Pass } }
+}
+
+/// `:name:` with the letters that matched in the accent.
+fn found(mut v: ui.View<Msg>, t: kit.Theme, name: str, parts: Vec<(u64, u64)>) {
+    v.row("name", ui.Box { w: .Hug }) { mut v =>
+        let at: u64 = 0
+        let k: u64 = 0
+        for p in parts {
+            if p.0 > at { v.row_ix(k, ui.Box { w: .Hug }) { mut v => kit.text(mut v, t, "s", name[at..p.0], kit.Txt {}) } }
+            v.row_ix(k + 1, ui.Box { w: .Hug }) { mut v => kit.text(mut v, t, "s", name[p.0..p.1], kit.Txt { weight: .Bold, color: .Some(t.accent_ink) }) }
+            at = p.1
+            k += 2
+        }
+        if at < name.len() { v.row_ix(k, ui.Box { w: .Hug }) { mut v => kit.text(mut v, t, "s", name[at..name.len()], kit.Txt {}) } }
+    }
+}
+
+/// An emoji of any kind in a square. A custom one asks for its picture, and shows its name until it is here.
+fn emoji_pic<Msg>(mut v: ui.View<Msg>, t: kit.Theme, key: str, e: model.Emoji, side: f32, art: Art) {
+    v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }) { mut v =>
+        if !e.glyph.is_empty() { v.text_box("g", e.glyph, .Fixed(side * 1.3), .Fixed(side * 1.15), v.style(ui.Style { font: ui.Font.aligned(side * 0.9, kit.FACE_TEXT, .Center) })) } else {
+            let id = art.emoji(e, side)
+            if id.is_none() { v.rect("wait", ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.08)), radius: 5.0 }) }) } else { v.image("i", ui.Size { w: side, h: side }, id) }
+        }
+    }
+    let path = pic_path(e.pic)
+    if !path.is_empty() { kit.wish(mut v, path, side, side) }
+}

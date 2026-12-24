@@ -1,0 +1,256 @@
+/// The composer of both networks in every state: `blood build composer.gallery.main -o /tmp/composer`.
+/// Script lines of the app, and `do NAME` for a state: see `go`.
+namespace composer.gallery
+
+@derive(Copy, Eq) pub enum Win { Main }
+pub enum Msg { C(composer.Msg), Focus(ui.Id), Go(str), Fd, Due, Probe, ToastOff, Nothing }
+
+struct State {
+    c: composer.Ctx
+    b: composer.Book
+    s: composer.State
+    art: composer.Art
+    desk: composer.Desk
+    out: Vec<composer.Ask> = []
+    said: Vec<model.Rich> = []
+    toast: kit.Toast<u8> = kit.Toast.new<u8>()
+    probe: kit.Probe = kit.Probe {}
+    want: str = ""
+    log: bool = false
+    load_ns: u64 = 0
+    dir: str = ""
+    assets: str
+}
+
+const NAMES: [(str, str); 9] = [("Marina Duarte", "Design"), ("Rafael Nogueira", "Engenharia"), ("João Pedro Lima", "Produto"), ("Ana Beatriz", "+55 11 91234-5678"), ("Érica Souza", "Suporte"), ("Lucas Prado", "Dados"), ("Mariana Alves", "Pessoas"), ("Otávio Reis", "Plataforma"), ("Deploy Bot", "")]
+
+fn book(net: kit.Net, assets: str) -> composer.Book {
+    let b = composer.Book.new()
+    for i in 0..NAMES.len() {
+        let p = composer.Person.new("p$i", NAMES[i].0, NAMES[i].1, kit.Who { id: "p$i", name: NAMES[i].0.clone(), net }, 100 - i.to_u32())
+        p.app = i == 8
+        if p.app && net == .WhatsApp { continue }
+        if net == .Slack { p.presence = if i % 3 == 0 { .Online } else { .Away } }
+        b.people.push(move p)
+    }
+    for x in [("engenharia", false), ("design", false), ("geral", false), ("diretoria", true), ("suporte-n2", false)] { b.channels.push(composer.Channel.new("c${x.0}", x.0, x.1, 10)) }
+    for x in [("remind", "@alguém ou #canal o quê quando", "Criar um lembrete", true), ("status", ":emoji: texto", "Mudar o seu status", true), ("invite", "@pessoa", "Convidar para o canal", false), ("shrug", "texto", "Põe ¯\\_(ツ)_/¯ na mensagem", true), ("mute", "", "Silenciar este canal", false)] {
+        b.commands.push(model.SlashCommand { name: x.0.clone(), usage: x.1.clone(), about: x.2.clone(), threads: x.3 })
+    }
+    if net == .Slack {
+        b.custom.push(model.CustomEmoji { name: "party", pic: .Path("$assets/party.gif"), animated: true })
+        b.custom.push(model.CustomEmoji { name: "ship_it", pic: .Path("$assets/ship.png") })
+        b.custom.push(model.CustomEmoji { name: "partiu", alias: "party" })
+    }
+    b.used = ["tada", "heart", "+1", "joy", "party"]
+    b.may_add_emoji = true
+    b
+}
+
+fn caps_of(net: kit.Net) -> model.Caps { if net == .Slack { model.Caps.slack() } else { model.Caps.whatsapp() } }
+
+fn ctx(t: kit.Theme, net: kit.Net, pt: bool, w: f32) -> composer.Ctx {
+    composer.Ctx {
+        t: t.clone(), pt, net, caps: caps_of(net), w, h: 420.0, kind: if net == .Slack { .Channel } else { .Group }, title: if net == .Slack { "engenharia" } else { "Família" }
+        place: model.Place { chat: model.ChatKey { account: model.AccountId { n: 1 }, id: if net == .Slack { "C1" } else { "g1" } } }
+        wall: 1766577600, zone: -10800
+    }
+}
+
+/// Another state. `slack`, `wa` and `thread` start from an empty box; the others add to what is there.
+fn go(mut s: State, name: str) {
+    let p = name.split(" ")
+    let arg = if p.len() > 1 { name[p[0].len() + 1..name.len()].clone() } else { "" }
+    match p[0] {
+        "slack" | "wa" | "thread" | "dm" => {
+            let net: kit.Net = if p[0] == "wa" { .WhatsApp } else { .Slack }
+            let ns = s.c.ns
+            let caps = s.c.h
+            s.c = ctx(s.c.t, net, s.c.pt, s.c.w)
+            s.c.ns = ns
+            s.c.h = caps
+            if p[0] == "thread" { s.c.place.root = "1.1" }
+            if p[0] == "dm" { s.c.kind = .Direct; s.c.title = "Marina Duarte"; s.c.place.chat.id = "D1" }
+            s.b = book(net, s.assets)
+            s.said = []
+            let had = s.s.pad.focused
+            s.s = composer.State.new()
+            s.s.pad.focused = had
+            composer.open(mut s.s, s.c, .None, mut s.out)
+            s.want = composer.tag(s.c.place)
+        }
+        "en" => s.c.pt = false
+        "pt" => s.c.pt = true
+        "w" => s.c.w = (std.num.parse_u64(arg) ?? 600).to_f32()
+        "reply" => { s.b.quote = .Some(composer.Quote { id: "m1", name: "Marina Duarte", text: "A release sai hoje às 18h. Quem revisa o changelog antes?", thumb: if arg == "photo" { "${s.assets}/a.jpg" } else { "" } }); composer.reply(mut s.s, "m1", s.c, mut s.out) }
+        "edit" => composer.edit(mut s.s, "m9", rich_of("A *release* sai hoje às 18h"), s.c, mut s.out)
+        "load" => { let d = rich_of(arg.replace("\\n", "\n")); s.s.pad.ed.load(d) }
+        "lines" => {
+            let n = std.num.parse_u64(arg) ?? 1000
+            let d = model.Rich {}
+            for i in 0..n { d.paras.push(model.Para { spans: [model.Span { text: "Linha $i com palavras para medir, e mais um pouco de texto." }] }) }
+            s.s.pad.ed.load(d)
+        }
+        "files" => {
+            let all: Vec<str> = ["${s.assets}/a.jpg", "${s.assets}/b.jpg", "${s.assets}/relatorio-trimestral.pdf", "${s.assets}/ata.docx"]
+            all.truncate(std.num.parse_u64(arg) ?? 4)
+            composer.attach(mut s.s, all, .Any, false, s.c, mut s.out)
+        }
+        "file" => composer.attach(mut s.s, ["${s.assets}/$arg"], .Document, false, s.c, mut s.out)
+        "audio" => composer.attach(mut s.s, ["${s.assets}/entrevista.mp3"], .Audio, false, s.c, mut s.out)
+        "going" => s.b.going = [composer.Going { local: "u1", name: "proposta.pdf", part: 0.62 }, composer.Going { local: "u2", name: "video-da-obra.mp4", part: 0.18 }, composer.Going { local: "u3", name: "backup.zip", problem: if s.c.pt { "O arquivo é grande demais" } else { "The file is too big" } }]
+        "nogoing" => s.b.going = []
+        "readonly" => s.c.write = .Read(.AdminsOnly)
+        "preview" => s.c.write = .Read(.Preview)
+        "over" => composer.heard(mut s.s, .Over(true), s.c, s.b, mut s.out)
+        "failed" => composer.heard(mut s.s, .Failed { text: rich_of("Isto *não* foi"), why: "sem conexão" }, s.c, s.b, mut s.out)
+        "stickers" => s.b.stickers = .Some([model.Sticker { hash: "h$i", pic: .Path("${s.assets}/s${i % 4}.png"), favorite: i < 3 } for i in 0..11u64])
+        "nostickers" => s.b.stickers = .Some([])
+        "enter_off" => s.c.enter_sends = false
+        "toolbar_off" => s.c.toolbar = false
+        "note" => s.c.note = true
+        "addemoji" => composer.add_emoji(mut s.s, if arg.is_empty() { "" } else { "${s.assets}/$arg" }, mut s.out)
+        "refused" => composer.heard(mut s.s, .EmojiRefused("error_name_taken"), s.c, s.b, mut s.out)
+        x => s.toast.say(s.c.ns, "unknown state $x", .Alert)
+    }
+    s.toast.hide()
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Main, "Composer", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 760.0, h: 640.0 } }, theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full } })
+    for fd in s.desk.fds() { sh.fd(fd, .Fd) }
+    let at = composer.due(s.s)
+    if at > 0 { sh.at("due", at, .Due) }
+    if s.probe.due() is .Some(x) { sh.at("probe", x, .Probe) }
+    if s.toast.until > 0 { sh.at("toast", s.toast.until, .ToastOff) }
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = s.c.t
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        v.col("page", ui.Box { w: .Fixed(s.c.w), h: .Fill }) { mut v =>
+            v.col("talk", ui.Box { h: .Fill, justify: .End, gap: 6.0, pad: ui.Insets { left: 20.0, right: 20.0, bottom: 12.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                for i in 0..s.said.len() {
+                    let mine = s.c.caps.layout == .Bubbles
+                    v.row_ix(i, ui.Box { h: .Hug, justify: if mine { .End } else { .Start }, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 14.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+                        v.row("b", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { bg: if mine { .Some(t.accent.with_alpha(0.2)) } else { .None }, radius: 14.0, pad: if mine { ui.Insets.xy(12.0, 8.0) } else { ui.Insets.all(0.0) } }) }) { mut v => kit.text(mut v, t, "s", s.said[i].to_plain(), kit.Txt {}) }
+                    }
+                }
+            }
+            v.scope("write", { move m => .C(move m) }) { mut v => composer.draw(s.s, s.c, s.b, s.art, mut v) }
+            if s.c.write is .Read(why) { v.scope("closed", { move m => .C(move m) }) { mut v => composer.closed(s.c, why, mut v) } }
+        }
+        v.scope("layer", { move m => .C(move m) }) { mut v => composer.layer(s.s, s.c, s.b, s.art, mut v) }
+        kit.toast(mut v, t, s.toast) { _a => .Nothing }
+        s.probe.draw(t, mut v)
+    }
+}
+
+fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    s.c.ns = ui.WindowHost.now_ns()
+    match move m {
+        .C(x) => composer.on(mut s.s, move x, s.c, s.b, s.art, mut s.out)
+        .Focus(id) => c.focus(id)
+        .Go(x) => go(mut s, x)
+        .Due => composer.tick(mut s.s, s.c, mut s.art, mut s.out)
+        .ToastOff => s.toast.hide()
+        _ => {}
+    }
+}
+
+fn say(s: State, x: str) needs { std.sys.Stdio } { if s.log { std.sys.Stdio.eprintln(x) } }
+
+/// What the app does with an `Ask`, without a network.
+fn answer(mut s: State, move a: composer.Ask) needs { native.Sys, std.sys.Stdio } {
+    match move a {
+        .Focus(tag) => s.want = tag
+        .Do(j) => s.desk.run(j)
+        .Send(out) => {
+            say(s, "send text=${slacktext.to_markup(out.text)} reply=${out.reply} files=${out.files.len()} broadcast=${out.broadcast} preview=${out.preview.is_some()}")
+            for f in out.files { say(s, "  file ${f.name} kind=${f.kind} caption=${f.caption} millis=${f.millis} wave=${f.wave.len()} temp=${f.temp}") }
+            if !out.text.to_plain().is_empty() { s.said.push(out.text.clone()) }
+            for f in out.files { s.said.push(rich_of("[${if f.kind == .Voice { "voice ${f.millis / 1000}s" } else { f.name.clone() }}] ${f.caption}")) }
+        }
+        .Schedule { out, when } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
+        .Edit { msg, text } => say(s, "edit $msg ${slacktext.to_markup(text)}")
+        .Delete { msg } => say(s, "delete $msg")
+        .EditLast => { say(s, "edit_last"); go(mut s, "edit") }
+        .Draft { place: _, text, reply } => say(s, "draft ${slacktext.to_markup(text)} reply=$reply")
+        .Typing(x) => say(s, "typing $x")
+        .Slash { name, text } => say(s, "slash $name [$text]")
+        .Snippet { title, lang, text, note: _ } => { say(s, "snippet $title $lang ${text.len()}"); s.said.push(rich_of("[${if title.is_empty() { "snippet".clone() } else { title }}]")) }
+        .Sticker { sticker: _, reply } => { say(s, "sticker reply=$reply"); s.said.push(rich_of("[sticker]")) }
+        .LoadStickers => say(s, "load_stickers")
+        .LinkPreview(url) => { say(s, "preview $url"); s.load_ns = s.c.ns + 900000000 }
+        .AddEmoji { name, path } => say(s, "add_emoji $name $path")
+        .UsedEmoji(x) => say(s, "used $x")
+        .Cancel(x) => { say(s, "cancel $x"); let some: Vec<composer.Going> = [g.clone() for g in s.b.going if g.local != x]; s.b.going = move some }
+        .Set(x) => match x { .Toolbar(on) => s.c.toolbar = on, .SkinTone(n) => s.c.tone = n }
+        .Join => { say(s, "join"); s.c.write = .Write }
+        .Toast { text, tone } => { say(s, "toast $text"); s.toast.say(s.c.ns, text, tone) }
+    }
+}
+
+fn pictures(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, ui.WindowHost } {
+    for k in s.probe.wishes { if !s.dir.contains("\n$k\n") {
+        s.dir.push("\n$k\n")
+        let p = k.split("\u{1}")
+        let (w, h) = ((std.num.parse_u64(p[0]) ?? 1).to_u32() * 2, (std.num.parse_u64(p[1]) ?? 1).to_u32() * 2)
+        try {
+            let raw = std.sys.Fs.read(p[3])?
+            let img = image.decode(raw.view_of(), image.Caps.default())?
+            let z = std.num.max(w.to_f64() / img.w.to_f64(), h.to_f64() / img.h.to_f64())
+            let iw = std.num.max((img.w.to_f64() * z + 0.5).to_u32(), w)
+            let ih = std.num.max((img.h.to_f64() * z + 0.5).to_u32(), h)
+            let m = image.resample(img, iw, ih, .Box)?
+            let px: Vec<u8> = Vec.with_capacity((w * h * 4).to_u64())
+            for y in 0..h.to_u64() { let a = ((y + ((ih - h) / 2).to_u64()) * iw.to_u64() + ((iw - w) / 2).to_u64()) * 4; for i in a..a + w.to_u64() * 4 { px.push(m.pixels[i]) } }
+            let _ = r.with_window(.Main) { mut win => s.art.put(k, win.upload_image(px.view_of(), w.to_u64(), h.to_u64())) }
+            r.invalidate(.Main)
+        } catch { _ => {} }
+    } }
+}
+
+fn rich_of(s: str) -> model.Rich { slacktext.from_markup(s, slacktext.Names.new()) }
+
+fn arg(name: str, or: str) -> str needs { std.sys.Env } {
+    let a = std.os.args()
+    for i in 0..a.len() { if a[i] == name && i + 1 < a.len() { return a[i + 1].clone() } }
+    or.clone()
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, kit.Embed, std.sys.Host } {
+        let script = Script.from_args()
+        let p = omarchy.load(omarchy.current_dir()) ?? omarchy.parse("", "")
+        let t = kit.Theme.from_palette(p, 1, std.os.args().contains("--reduced"))
+        let assets = arg("--assets", "/tmp/composer-assets")
+        let mic: Vec<str> = if std.os.args().contains("--tone") { ["-re", "-f", "lavfi", "-i", "sine=frequency=300,tremolo=f=2:d=0.9,volume=0.8"] } else { [] }
+        let s = State { c: ctx(t, .Slack, std.os.args().contains("--pt"), 760.0), b: book(.Slack, assets), s: composer.State.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns(), mic), log: std.os.args().contains("--log"), assets }
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        kit.fonts(mut r, omarchy.mono_font(), true)
+        go(mut s, arg("--net", "slack"))
+        let first = true
+        while r.next(mut s, shell, draw, on) {
+            s.c.ns = ui.WindowHost.now_ns()
+            if first { first = false; if !script.headless { s.desk.watch_drop() } }
+            for w in move s.desk.poll(s.c.pt) { composer.heard(mut s.s, move w, s.c, s.b, mut s.out); r.invalidate(.Main) }
+            if s.load_ns > 0 && s.c.ns > s.load_ns {
+                s.load_ns = 0
+                composer.heard(mut s.s, .Preview { url: "https://blood-lang.org/docs", card: .Some(model.LinkCard { url: "https://blood-lang.org/docs", title: "Blood: a linguagem", text: "Tipos fortes, sem coletor de lixo e com interface nativa.", site: "blood-lang.org", pic: .Path("${s.assets}/a.jpg") }) }, s.c, s.b, mut s.out)
+                r.invalidate(.Main)
+            }
+            composer.settle(mut s.s, mut r, .Main, s.c, s.b, s.art, mut s.out)
+            for a in move std.mem.replace(mut s.out, []) { answer(mut s, move a) }
+            if !s.want.is_empty() { if kit.find(mut r, .Main, s.want) is .Some(f) { s.want = ""; r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) } }
+            if s.probe.sync(mut r, .Main, s.c.ns) { r.invalidate(.Main) }
+            pictures(mut s, mut r)
+            s.desk.films(s.s, s.b, mut s.art, mut r, .Main)
+            if !script.step(mut r, .Main) { break }
+            if !script.cmd.is_empty() { let x = std.mem.replace(mut script.cmd, ""); r.send(mut s, .Main, .Go(x), on); r.invalidate(.Main) }
+        }
+        s.desk.close()
+        0
+    }
+}

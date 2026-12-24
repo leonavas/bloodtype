@@ -1,0 +1,136 @@
+/// The composer of both networks: the box, suggestions, emoji and stickers, files, voice and sending.
+///
+///   State, Msg, draw, on, layer   as every view of the app
+///   open(place, draft)            another chat or thread; what belongs to the old one ends
+///   heard(What)                   answers: files, clipboard, voice, link preview, a send that failed
+///   settle(runner)                once for each turn of the loop: layout, clipboard, the place on the screen
+///   due, tick                     time: save the draft, stop "typing", blink
+///   Desk                          programs behind it: chooser, clipboard, recorder, pictures
+///
+/// `on` and `heard` push `Ask`s, which the app turns into commands of `model`.
+namespace composer
+
+pub struct Person { pub id: str, pub name: str, pub line: str = "", pub who: kit.Who, pub presence: kit.Presence = .None, pub app: bool = false, pub rank: u32 = 0, fold: str = "", fold2: str = "" }
+pub fn Person.new(id: str, name: str, line: str, move who: kit.Who, rank: u32) -> Person { Person { id: id.clone(), name: name.clone(), line: line.clone(), who: move who, rank, fold: slacktext.fold(name), fold2: slacktext.fold(line) } }
+
+pub struct Channel { pub id: str, pub name: str, pub private: bool = false, pub rank: u32 = 0, fold: str = "" }
+pub fn Channel.new(id: str, name: str, private: bool, rank: u32) -> Channel { Channel { id: id.clone(), name: name.clone(), private, rank, fold: slacktext.fold(name) } }
+
+/// A file on its way, shown over the box. `part` is 0 to 1.
+pub struct Going { pub local: str, pub name: str, pub part: f32 = 0.0, pub problem: str = "" }
+
+pub struct Quote { pub id: str, pub name: str, pub text: str, pub key: str = "", pub thumb: str = "" }
+
+/// What the account and the chat offer. The app keeps it up to date; nothing here changes it.
+pub struct Book {
+    /// Who can be mentioned here, the most likely first in `rank` (higher is better).
+    pub people: Vec<Person> = []
+    pub channels: Vec<Channel> = []
+    pub commands: Vec<model.SlashCommand> = []
+    pub custom: Vec<model.CustomEmoji> = []
+    /// Names of the emoji the person uses, most first.
+    pub used: Vec<str> = []
+    /// `.None` while they load.
+    pub stickers: Option<Vec<model.Sticker>> = .None
+    /// The message that `State.reply` is about.
+    pub quote: Option<Quote> = .None
+    pub going: Vec<Going> = []
+    pub names: slacktext.Names
+    pub may_add_emoji: bool = false
+}
+pub fn Book.new() -> Book { Book { names: slacktext.Names.new() } }
+
+@derive(Copy, Eq) pub enum Where { Direct, Group, Channel }
+
+/// What a frame needs from outside.
+pub struct Ctx {
+    pub t: kit.Theme
+    pub pt: bool = false
+    pub net: kit.Net = .Slack
+    pub caps: model.Caps
+    pub place: model.Place
+    /// Name of the chat, without "#".
+    pub title: str = ""
+    pub kind: Where = .Direct
+    pub write: model.Access = .Write
+    /// Monotonic, for motion; and seconds since 1970, with the seconds of the time zone.
+    pub ns: u64 = 0
+    pub wall: i64 = 0
+    pub zone: i64 = 0
+    pub clock24: bool = true
+    /// Width of the composer and height of the conversation, in points.
+    pub w: f32 = 600.0
+    pub h: f32 = 600.0
+    pub enter_sends: bool = true
+    pub toolbar: bool = true
+    pub tone: u32 = 0
+    /// Inside another window, as the note of a forwarded message: words only.
+    pub note: bool = false
+}
+fn Ctx.say(c: Ctx, en: str, pt: str) -> str { if c.pt { pt.clone() } else { en.clone() } }
+fn Ctx.rich(c: Ctx) -> bool { c.caps.rich_compose }
+fn Ctx.thread(c: Ctx) -> bool { !c.place.root.is_empty() }
+fn Ctx.round(c: Ctx) -> bool { c.net == .WhatsApp }
+fn Ctx.now(c: Ctx) -> i64 { (c.ns / 1000).to_i64() }
+fn Ctx.dialect(c: Ctx) -> slacktext.Dialect { if c.caps.rich_compose { .Slack } else { .WhatsApp } }
+
+@derive(Copy, Eq) pub enum Setting { Toolbar(bool), SkinTone(u32) }
+
+/// What the composer wants from the app.
+pub enum Ask {
+    Send(model.Outgoing)
+    Schedule { out: model.Outgoing, when: i64 }
+    Edit { msg: str, text: model.Rich }
+    /// The message was emptied: ask before it is deleted.
+    Delete { msg: str }
+    /// Look for the newest message of this person that can change, and call `edit` with it.
+    EditLast
+    Draft { place: model.Place, text: model.Rich, reply: str }
+    Typing(model.Typing)
+    Slash { name: str, text: str }
+    Snippet { title: str, lang: str, text: str, note: model.Rich }
+    Sticker { sticker: model.StickerRef, reply: str }
+    LoadStickers
+    LinkPreview(str)
+    AddEmoji { name: str, path: str }
+    UsedEmoji(str)
+    /// Stops the upload of `Going.local`, or removes one that failed.
+    Cancel(str)
+    Set(Setting)
+    Do(Job)
+    /// The keyboard to the node with this tag.
+    Focus(str)
+    Join
+    Toast { text: str, tone: kit.Tone }
+}
+
+/// Work for the `Desk`. `for_place` comes back with the answer: one for another chat is dropped.
+pub enum Job {
+    Choose { title: str, many: bool, exts: str, what: Choice, for_place: str }
+    ReadClipboard { for_place: str }
+    Record { for_place: str }
+    StopRecord { send: bool }
+    Forget(str)
+    /// The size of a picture, for its preview.
+    Measure(str)
+}
+@derive(Copy, Eq) pub enum Choice { Media, Document, Audio, Any, Emoji }
+
+pub enum What {
+    Files { paths: Vec<str>, what: Choice, temp: bool, for_place: str }
+    Text { text: str, for_place: str }
+    /// The chooser or the recorder could not start.
+    Trouble(str)
+    Level(u8)
+    Size { path: str, w: u32, h: u32 }
+    Voice { path: str, millis: u64, wave: Vec<u8>, send: bool, for_place: str }
+    Preview { url: str, card: Option<model.LinkCard> }
+    /// Files over the window: true while they are there.
+    Over(bool)
+    /// The words of a message that did not go.
+    Failed { text: model.Rich, why: str }
+    EmojiAdded(str)
+    EmojiRefused(str)
+}
+
+pub fn tag(p: model.Place) -> str { "write:${p.chat.account.n}:${p.chat.id}:${p.root}" }

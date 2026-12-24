@@ -1,0 +1,610 @@
+namespace composer
+
+const FORMATS: [Fmt; 10] = [.Bold, .Italic, .Underline, .Strike, .Link, .Ordered, .Bullet, .Quote, .Code, .Block]
+
+fn fmt_name(f: Fmt, c: Ctx) -> str {
+    match f {
+        .Bold => c.say("Bold", "Negrito"), .Italic => c.say("Italic", "Itálico"), .Underline => c.say("Underline", "Sublinhado"), .Strike => c.say("Strikethrough", "Tachado"), .Link => "Link"
+        .Ordered => c.say("Numbered list", "Lista numerada"), .Bullet => c.say("Bulleted list", "Lista com marcadores"), .Quote => c.say("Quote", "Citação"), .Code => c.say("Code", "Código"), .Block => c.say("Code block", "Bloco de código")
+    }
+}
+fn fmt_icon(f: Fmt) -> kit.Icon {
+    match f { .Bold => .TextB, .Italic => .TextItalic, .Underline => .TextUnderline, .Strike => .TextStrikethrough, .Link => .Link, .Ordered => .ListNumbers, .Bullet => .ListBullets, .Quote => .Quotes, .Code => .Code, .Block => .CodeBlock }
+}
+fn fmt_keys(f: Fmt) -> str {
+    match f { .Bold => "Ctrl+B", .Italic => "Ctrl+I", .Underline => "", .Strike => "Ctrl+Shift+X", .Link => "Ctrl+Shift+U", .Ordered => "Ctrl+Shift+7", .Bullet => "Ctrl+Shift+8", .Quote => "Ctrl+Shift+9", .Code => "Ctrl+Shift+C", .Block => "Ctrl+Alt+Shift+C" }
+}
+
+/// Heights of the parts of the box, top to bottom. `draw` and `settle` both use it.
+struct Parts { going: f32, files: f32, quote: f32, card: f32, bar: f32, text: f32, tray: f32, foot: f32 }
+fn Parts.box(p: Parts) -> f32 { p.files + p.quote + p.card + p.bar + p.text + p.tray + p.foot + 2.0 }
+
+const SIDE: f32 = 16.0
+const UNDER: f32 = 20.0
+
+fn State.editing(s: State) -> bool { !s.edit.is_empty() }
+
+fn text_w(c: Ctx) -> f32 {
+    if c.note { c.w - 26.0 } else if c.rich() { c.w - SIDE * 2.0 - 28.0 } else { c.w - SIDE * 2.0 - 10.0 - 72.0 - 46.0 }
+}
+fn text_max(c: Ctx) -> f32 { if c.note { 84.0 } else { std.num.clamp(c.h * 0.4, 63.0, if c.rich() { 240.0 } else { 168.0 }) } }
+
+fn State.look(s: State, c: Ctx) -> PadLook { PadLook { tag: tag(c.place), hint: s.hint(c), min: LINE, max: text_max(c) } }
+
+fn State.hint(s: State, c: Ctx) -> str {
+    if c.note { return c.say("Add a note, if you like", "Escreva um recado, se quiser") }
+    if s.editing() { return c.say("Edit message", "Editar mensagem") }
+    if s.captions(c) { return c.say("Add a caption", "Adicione uma legenda") }
+    if c.thread() { return c.say("Reply…", "Responder…") }
+    if !c.rich() || c.title.is_empty() { return c.say("Type a message", "Escreva uma mensagem") }
+    let name = if c.kind == .Channel { "#${c.title}" } else { c.title.clone() }
+    c.say("Message $name", if c.kind == .Channel { "Mensagem em $name" } else { "Mensagem para $name" })
+}
+
+fn State.parts(s: State, c: Ctx, b: Book) -> Parts {
+    let words = s.pad.height(s.look(c))
+    let rich = c.rich()
+    if c.note { return Parts { going: 0.0, files: 0.0, quote: 0.0, card: 0.0, bar: 0.0, text: words + 18.0, tray: 0.0, foot: 0.0 } }
+    let sheet = c.caps.caption_per_file && !s.files.is_empty()
+    Parts {
+        going: if b.going.is_empty() { 0.0 } else { std.num.min(b.going.len(), 3).to_f32() * 34.0 + 6.0 }
+        files: if sheet { sheet_h(s, c) } else { 0.0 }
+        quote: if s.editing() { if rich { 0.0 } else { 38.0 } } else if s.reply.is_empty() { 0.0 } else { 56.0 }
+        card: if sheet { 0.0 } else { match s.card { .None | .Refused(_) => 0.0, .Offer(_) | .Loading(_) => 42.0, .Ready(_) => 74.0 } }
+        bar: if rich && c.toolbar && !s.editing() { 38.0 } else { 0.0 }
+        text: words + (if rich { 18.0 } else { 23.0 })
+        tray: if rich && !s.files.is_empty() { 80.0 } else { 0.0 }
+        foot: if rich { 42.0 } else { 0.0 }
+    }
+}
+
+fn radius(c: Ctx) -> f32 { if c.round() { 22.0 } else { kit.R_CARD } }
+
+/// The composer at the foot of a conversation. Fill the width `Ctx.w`; the height is its own.
+pub fn draw(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    if !(c.write is .Write) { return }
+    let p = s.parts(c, b)
+    let use = s.wants_now(c)
+    v.col("composer", ui.Box { h: .Hug, pad: if c.note { ui.Insets.all(0.0) } else { ui.Insets { left: SIDE, right: SIDE } } }) { mut v =>
+        if p.going > 0.0 { going(b, c, p.going, mut v) }
+        let all = p.box()
+        let h = v.spring("grow", all, kit.QUICK)
+        let lit = v.spring("lit", if s.pad.focused || s.over { 1.0 } else { 0.0 }, kit.QUICK)
+        let edge = if s.over { t.accent } else { ui.Color.mix_srgb(t.line, t.line_strong, 0.4 + 0.6 * lit) }
+        v.stack("box", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(if c.round() { t.raise } else { t.bg }), radius: radius(c), border: .Some(edge), border_w: 1.0, clip_children: true }) }) { mut v =>
+            // One item that hangs from the foot: the words stay still and the new part comes from above.
+            v.list("hang", ui.Box { h: .Fixed(h) }, ui.ListAt { first: 0, end: 1, anchor: 0, top: h - all, sticky: .None, count: 1 }) { mut v =>
+                v.col_ix(0, ui.Box { h: .Fixed(all), pad: ui.Insets.all(1.0) }) { mut v =>
+                    if p.files > 0.0 { sheet(s, c, art, p.files, mut v) }
+                    if p.quote > 0.0 { quote(s, c, b, art, p.quote, mut v) }
+                    if p.card > 0.0 { card(s, c, art, p.card, mut v) }
+                    if s.rec.is_some() { recorder(s, c, p.bar + p.text + p.tray + p.foot, mut v) }
+                    else if c.rich() || c.note {
+                        if p.bar > 0.0 { bar(s, c, mut v) }
+                        v.col("words", ui.Box { h: .Fixed(p.text), pad: ui.Insets { left: 13.0, right: 13.0, top: 10.0 } }) { mut v => pad_box(mut v, t, "pad", s.pad, s.look(c), p.text - 18.0, use) { move m => .Pad(move m) } }
+                        if p.tray > 0.0 { tray(s, c, art, mut v) }
+                        if p.foot > 0.0 { foot(s, c, mut v) }
+                    } else { slim(s, c, p.text, use, mut v) }
+                }
+            }
+        }
+        kit.tag(mut v, "composer-box")
+        if !c.note { under(s, c, mut v) }
+    }
+}
+
+struct Wants { sug: bool, esc: bool, attach: bool }
+fn State.wants_now(s: State, c: Ctx) -> Wants {
+    Wants { sug: s.sug.open(), esc: s.sug.open() || s.pick.open || s.editing() || !s.reply.is_empty() || !s.files.is_empty(), attach: c.caps.attach && !c.note }
+}
+fn Wants.has(w: Wants, k: ui.KeyIn, m: ui.Mods) -> bool {
+    if shortcut(k, m) is .Some(_) { return true }
+    match k { .Escape => w.esc, .Tab => w.sug, .Char { ch } => (ch == 'u' || ch == 'U') && m.cmd && w.attach, _ => false }
+}
+
+/// WhatsApp's row: everything beside the words, at the foot while they grow.
+fn slim(s: State, c: Ctx, h: f32, use: Wants, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    v.row("slim", ui.Box { h: .Fixed(h), align: .End, pad: ui.Insets { left: 5.0, right: 5.0, bottom: 4.0 } }) { mut v =>
+        if c.caps.attach && !s.editing() { kit.icon_button_at(mut v, t, "plus", .Plus, kit.IconBtn { size: 36.0, icon: 20.0, round: true, active: s.menu.open, tip: c.say("Attach", "Anexar"), side: .Above }) { r => .Attach(r) } } else { kit.icon_button(mut v, t, "no", .X, kit.IconBtn { size: 36.0, icon: 17.0, round: true, tip: c.say("Cancel", "Cancelar"), keys: "Esc", side: .Above }, .NoEdit) }
+        kit.icon_button_at(mut v, t, "smile", if s.pick.open { .Keyboard } else { .Smiley }, kit.IconBtn { size: 36.0, icon: 20.0, round: true, active: s.pick.open, tip: if s.pick.open { c.say("Keyboard", "Teclado") } else { "Emoji" }, side: .Above }) { r => .Emoji(r) }
+        v.col("words", ui.Box { w: .Fill, h: .Fixed(h - 4.0), pad: ui.Insets { left: 6.0, right: 8.0, top: 11.0 } }) { mut v => pad_box(mut v, t, "pad", s.pad, s.look(c), h - 23.0, use) { move m => .Pad(move m) } }
+        act_button(s, c, 36.0, mut v)
+    }
+}
+
+/// One button that changes in place: microphone, send, save.
+fn act_button(s: State, c: Ctx, side: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let ready = s.ready(c)
+    let mic = !c.rich() && c.caps.voice_notes && !ready && !s.editing()
+    let on = v.spring("on", if mic || !(ready || s.editing()) { 0.0 } else { 1.0 }, kit.QUICK)
+    let m = v.spring("mic", if mic { 1.0 } else { 0.0 }, kit.QUICK)
+    let save = s.editing()
+    let ink = ui.Color.mix_srgb(if mic { t.soft } else { t.faint }, t.on_accent, on)
+    v.stack("act", ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: if c.round() { side * 0.5 } else { kit.R }, bg: .Some(t.accent.with_alpha(on)), hover_bg: .Some(if on > 0.5 { ui.Color.mix_srgb(t.accent, t.ink, 0.12) } else { t.hover }), pressed_bg: .Some(if on > 0.5 { ui.Color.mix_srgb(t.accent, t.bg, 0.18) } else { t.press }) }) }) { mut v =>
+        let i = (side - 19.0) * 0.5
+        if m > 0.02 { v.stack("m", ui.Box { style: v.style(ui.Style { opacity: m }) }) { mut v => kit.place(mut v, "at", i, i) { mut v => kit.icon(mut v, "i", .Microphone, 19.0, t.soft) } } }
+        if m < 0.98 { v.stack("s", ui.Box { style: v.style(ui.Style { opacity: 1.0 - m }) }) { mut v => kit.place(mut v, "at", i, i) { mut v => kit.icon(mut v, "i", if save { .Check } else { .PaperPlaneRight }, 19.0, ink, if save { .Bold } else { .Fill }) } } }
+        if !mic && !ready && !save { v.describe(ui.DISABLED, "") }
+    }
+    if mic { v.on_click(.Mic) } else if ready || save { v.on_click(.Send) }
+    kit.tip(mut v, if mic { c.say("Record a voice message", "Gravar mensagem de voz") } else if save { c.say("Save", "Salvar") } else { c.say("Send now", "Enviar agora") }, .Above, if mic { "" } else if c.enter_sends || c.rich() { "Enter" } else { "Ctrl+Enter" })
+}
+
+fn bar(s: State, c: Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let look = s.pad.ed.look()
+    let code = s.pad.ed.in_code()
+    let room = ((c.w - SIDE * 2.0 - 16.0 - 24.0) / 30.0).to_u64()
+    let n = if room >= FORMATS.len() { FORMATS.len() } else { std.num.max(room, 2) - 1 }
+    let q = v.spring("awake", if s.pad.focused { 1.0 } else { 0.62 }, kit.QUICK)
+    v.row("bar", ui.Box { h: .Fixed(38.0), gap: 2.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0, top: 3.0 }, style: v.style(ui.Style { opacity: q }) }) { mut v =>
+        for i in 0..n {
+            let f = FORMATS[i]
+            if f == .Link || f == .Ordered || f == .Quote || f == .Code { v.row_ix(100 + i, ui.Box { w: .Fixed(8.0), h: .Fixed(16.0), pad: ui.Insets { left: 3.0 } }) { mut v => kit.rule_v(mut v, t, "r") } }
+            let on = match f {
+                .Bold => look.marks.has(model.BOLD), .Italic => look.marks.has(model.ITALIC), .Underline => look.marks.has(model.UNDERLINE), .Strike => look.marks.has(model.STRIKE), .Code => look.marks.has(model.CODE) && !code
+                .Link => !look.link.is_empty(), .Ordered => look.kind == .Some(.Numbered), .Bullet => look.kind == .Some(.Bullet), .Quote => look.kind == .Some(.Quote), .Block => code
+            }
+            let off = code && (f == .Bold || f == .Italic || f == .Underline || f == .Strike || f == .Code || f == .Link)
+            v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.format_button(mut v, t, "f", fmt_icon(f), on, off, fmt_name(f, c), fmt_keys(f), .Fmt(f)) }
+        }
+        if n < FORMATS.len() { kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { size: 28.0, icon: 17.0, tip: c.say("More formatting", "Mais formatação"), side: .Above }) { r => .MoreFormat { at: r, from: n } } }
+    }
+}
+
+fn foot(s: State, c: Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    v.row("foot", ui.Box { h: .Fixed(42.0), gap: 2.0, align: .Center, pad: ui.Insets { left: 7.0, right: 7.0, bottom: 5.0 } }) { mut v =>
+        let b = kit.IconBtn { size: 30.0, icon: 18.0, side: .Above }
+        if s.editing() {
+            kit.fill(mut v, "f")
+            kit.button(mut v, t, "no", c.say("Cancel", "Cancelar"), kit.Btn { small: true, kind: .Ghost, keys: "Esc" }, .NoEdit)
+            kit.button(mut v, t, "ok", c.say("Save", "Salvar"), kit.Btn { small: true, kind: .Primary, keys: "Enter" }, .Send)
+            return
+        }
+        if c.caps.attach { b.tip = c.say("Attach", "Anexar"); b.round = true; kit.icon_button_at(mut v, t, "plus", .Plus, b) { r => .Attach(r) }; b.round = false }
+        let wide = c.w > 420.0
+        if wide { b.tip = if c.toolbar { c.say("Hide formatting", "Esconder formatação") } else { c.say("Show formatting", "Mostrar formatação") }; b.active = c.toolbar; kit.icon_button(mut v, t, "aa", .TextAa, b, .Toolbar); b.active = false }
+        b.tip = "Emoji"
+        b.active = s.pick.open
+        kit.icon_button_at(mut v, t, "smile", .Smiley, b) { r => .Emoji(r) }
+        b.active = false
+        if wide {
+            b.tip = c.say("Mention someone", "Mencionar alguém")
+            kit.icon_button(mut v, t, "at", .At, b, .Mention)
+            if c.caps.slash_commands { b.tip = c.say("Run a shortcut", "Usar um atalho"); b.disabled = !s.pad.ed.is_empty(); kit.icon_button(mut v, t, "slash", .Lightning, b, .Slash); b.disabled = false }
+        } else { b.tip = c.say("More", "Mais"); kit.icon_button_at(mut v, t, "dots", .DotsThree, b) { r => .More(r) } }
+        if c.caps.voice_notes { b.tip = c.say("Record audio clip", "Gravar áudio"); kit.icon_button(mut v, t, "mic", .Microphone, b, .Mic) }
+        kit.fill(mut v, "f")
+        act_button(s, c, 32.0, mut v)
+        if c.caps.schedule && s.files.is_empty() {
+            b.tip = c.say("Schedule for later", "Agendar para depois")
+            b.size = 24.0
+            b.icon = 13.0
+            b.disabled = !s.ready(c)
+            kit.icon_button_at(mut v, t, "later", .CaretDown, b) { r => .Later(r) }
+        }
+    }
+}
+
+/// The line under the box: "also send" in a thread, and what Enter does.
+fn under(s: State, c: Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let also = c.thread() && c.caps.thread_broadcast && !s.editing()
+    v.row("under", ui.Box { h: .Fixed(if also { 34.0 } else { UNDER }), align: .Center, pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
+        if also { v.row("also", ui.Box { w: .Hug }) { mut v => kit.checkbox(mut v, t, "c", kit.Choice { label: if c.kind == .Direct { c.say("Also send as direct message", "Enviar também na conversa") } else { c.say("Also send to #${c.title}", "Enviar também em #${c.title}") }, on: s.also }, .Also) } }
+        kit.fill(mut v, "f")
+        let code = c.rich() && s.pad.ed.in_code()
+        let some = !s.pad.ed.is_blank() && s.pad.focused
+        let q = v.spring("hint", if some { 1.0 } else { 0.0 }, kit.ROUTINE)
+        if q > 0.02 {
+            let sends = !code && (c.enter_sends || c.rich())
+            v.row("hint", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: q }) }) { mut v => kit.text(mut v, t, "s", if sends { c.say("Shift + Enter for a new line", "Shift + Enter para nova linha") } else { c.say("Ctrl + Enter to send", "Ctrl + Enter para enviar") }, kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+        }
+    }
+}
+
+fn quote(s: State, c: Ctx, b: Book, art: Art, h: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let edit = s.editing()
+    v.row("quote", ui.Box { h: .Fixed(h), gap: 10.0, align: .Center, pad: ui.Insets { left: if c.round() { 15.0 } else { 12.0 }, right: 8.0, top: 6.0 } }) { mut v =>
+        if edit {
+            kit.icon(mut v, "i", .PencilSimple, 16.0, t.accent_ink)
+            kit.text(mut v, t, "s", c.say("Edit message", "Editar mensagem"), kit.Txt { weight: .Semi, color: .Some(t.accent_ink), w: .Fill })
+            return
+        }
+        let q: Option<Quote> = if b.quote is .Some(x) { if x.id == s.reply { b.quote.clone() } else { .None } } else { .None }
+        let hue = if q is .Some(x) { t.hue(if x.key.is_empty() { x.name } else { x.key }) } else { t.faint }
+        kit.icon(mut v, "i", .ArrowBendUpLeft, 17.0, t.soft)
+        v.rect("line", ui.Box { w: .Fixed(3.0), h: .Fixed(36.0), style: v.style(ui.Style { bg: .Some(hue), corners: .Capsule }) })
+        v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            if q is .Some(x) {
+                kit.text(mut v, t, "n", x.name, kit.Txt { size: .Small, weight: .Semi, color: .Some(hue), w: .Fill })
+                kit.text(mut v, t, "t", x.text, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            } else { kit.skeleton(mut v, t, "a", 90.0, 10.0); v.spacer("g", .Fixed(1.0), .Fixed(8.0)); kit.skeleton(mut v, t, "b", 190.0, 10.0) }
+        }
+        if q is .Some(x) { if !x.thumb.is_empty() { thumb(mut v, t, "th", x.thumb, 36.0, 36.0, 6.0, art) } }
+        kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 14.0, round: c.round(), tip: c.say("Cancel reply", "Cancelar resposta"), keys: "Esc", side: .Above }, .NoReply)
+    }
+}
+
+fn thumb<Msg>(mut v: ui.View<Msg>, t: kit.Theme, key: str, path: str, w: f32, h: f32, r: f32, art: Art) {
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: r, clip_children: true, bg: .Some(t.ink.with_alpha(0.07)) }) }) { mut v =>
+        let id = art.get(path, w, h)
+        if !id.is_none() { v.image("i", ui.Size { w, h }, id) }
+    }
+    kit.wish(mut v, path, w, h)
+}
+
+fn card(s: State, c: Ctx, art: Art, h: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let site = host_name(s.card_url())
+    v.row("card", ui.Box { h: .Fixed(h), gap: 10.0, align: .Center, pad: ui.Insets { left: if c.round() { 14.0 } else { 11.0 }, right: 8.0, top: 6.0 } }) { mut v =>
+        match s.card {
+            .Offer(_) => {
+                kit.button(mut v, t, "load", c.say("Show link preview", "Mostrar prévia do link"), kit.Btn { small: true, icon: .Some(.Link) }, .LoadCard)
+                kit.text(mut v, t, "s", site, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+            .Loading(_) => {
+                kit.spinner(mut v, "w", 16.0, t.accent)
+                kit.text(mut v, t, "s", c.say("Loading link preview…", "Carregando a prévia do link…"), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+            .Ready(k) => {
+                let pic = pic_path(k.pic)
+                if !pic.is_empty() { thumb(mut v, t, "p", pic, 56.0, 56.0, 8.0, art) } else { v.row("p", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.06)), radius: 8.0 }) }) { mut v => kit.icon(mut v, "i", .Globe, 22.0, t.soft) } }
+                v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    kit.text(mut v, t, "t", if k.title.is_empty() { site } else { k.title }, kit.Txt { weight: .Semi, w: .Fill })
+                    if !k.text.is_empty() { kit.text(mut v, t, "d", k.text, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+                    kit.text(mut v, t, "s", site, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+                }
+            }
+            _ => {}
+        }
+        kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 28.0, icon: 14.0, round: c.round(), tip: c.say("Remove preview", "Remover prévia"), side: .Above }, .NoCard)
+    }
+}
+
+fn file_icon(name: str) -> kit.Icon {
+    if is_photo(name) { .Image } else if is_movie(name) { .FilmStrip } else if is_sound(name) { .MusicNotes } else { match ext_of(name) { "pdf" => .FilePdf, "zip" | "tar" | "gz" | "xz" | "7z" | "rar" => .Archive, "txt" | "md" | "doc" | "docx" | "odt" => .FileText, _ => .File } }
+}
+fn file_kind(f: Attached, c: Ctx) -> str {
+    let e = std.text.upper(ext_of(f.name))
+    if f.kind == .Document { return if e.is_empty() { c.say("Sent as a document", "Vai como documento") } else { "$e · ${c.say("sent as a document", "vai como documento")}" } }
+    if f.kind == .Audio { "$e · ${c.say("audio", "áudio")}" } else if f.kind == .Video { "$e · ${c.say("video", "vídeo")}" } else { e }
+}
+
+fn sheet_h(s: State, c: Ctx) -> f32 {
+    let big = std.num.clamp(c.h * 0.36, 96.0, 240.0)
+    44.0 + big + (if s.files.len() > 1 { 62.0 } else { 0.0 }) + 8.0
+}
+
+/// Files with the words as their caption.
+fn sheet(s: State, c: Ctx, art: Art, h: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let n = s.files.len()
+    let at = std.num.min(s.file_at, n - 1)
+    let f: view Attached = s.files[at]
+    let big = h - 52.0 - (if n > 1 { 62.0 } else { 0.0 })
+    let w = c.w - SIDE * 2.0 - 2.0
+    v.col("sheet", ui.Box { h: .Fixed(h) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(44.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
+            kit.text(mut v, t, "n", if n > 1 { c.say("$n files", "$n arquivos") } else { f.name }, kit.Txt { weight: .Semi, w: .Fill })
+            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 30.0, icon: 15.0, round: c.round(), tip: c.say("Remove", "Remover"), side: .Above }, .NoFile(at))
+        }
+        v.col("big", ui.Box { h: .Fixed(big), align: .Center, justify: .Center, pad: ui.Insets { left: 12.0, right: 12.0 } }) { mut v =>
+            if is_photo(f.name) && f.kind != .Document {
+                let z = if f.w == 0 || f.h == 0 { 0.0 } else { std.num.min((w - 24.0) / f.w.to_f32(), std.num.min(big / f.h.to_f32(), 1.0)) }
+                v.col_ix(f.n, ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { fade_enter: true }) }) { mut v => if z > 0.0 { thumb(mut v, t, "p", f.path, std.f32.floor(std.num.max(f.w.to_f32() * z, 24.0)), std.f32.floor(std.num.max(f.h.to_f32() * z, 24.0)), 12.0, art) } }
+            } else {
+                v.col_ix(f.n, ui.Box { w: .Fixed(w - 24.0), h: .Fixed(big), gap: 8.0, align: .Center, justify: .Center, style: v.style(ui.Style { fade_enter: true, bg: .Some(t.ink.with_alpha(0.05)), radius: 14.0, pad: ui.Insets.xy(20.0, 0.0) }) }) { mut v =>
+                    kit.icon(mut v, "i", file_icon(f.name), 44.0, t.accent_ink)
+                    kit.text(mut v, t, "n", f.name, kit.Txt { weight: .Medium })
+                    kit.text(mut v, t, "k", file_kind(f, c), kit.Txt { size: .Small, color: .Some(t.soft) })
+                }
+            }
+        }
+        if n > 1 {
+            v.row("strip", ui.Box { h: .Fixed(62.0), gap: 6.0, align: .Center, justify: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0 } }) { mut v =>
+                let fit = std.num.max(((w - 24.0) / 54.0).to_u64(), 1)
+                let from = if at + 1 > fit { at + 1 - fit } else { 0 }
+                for i in from..std.num.min(from + fit, n) {
+                    v.stack_ix(s.files[i].n, ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), pad: ui.Insets.all(2.0), style: v.style(ui.Style { radius: 11.0, border_w: 2.0, border: .Some(if i == at { t.accent } else { t.accent.with_alpha(0.0) }), hover_bg: .Some(t.hover), fade_enter: true }) }) { mut v => small_file(mut v, t, s.files[i], 44.0, 9.0, art) }
+                    v.on_click(.ShowFile(i))
+                    kit.tip(mut v, s.files[i].name, .Above)
+                }
+            }
+        }
+    }
+}
+
+fn small_file(mut v: ui.View<Msg>, t: kit.Theme, f: Attached, side: f32, r: f32, art: Art) {
+    if is_photo(f.name) { thumb(mut v, t, "p", f.path, side, side, r, art) } else {
+        v.row("i", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.accent.with_alpha(0.14)), radius: r }) }) { mut v => kit.icon(mut v, "i", file_icon(f.name), 21.0, t.accent_ink) }
+    }
+}
+
+/// Slack's row of files in the box.
+fn tray(s: State, c: Ctx, art: Art, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let w = c.w - SIDE * 2.0 - 26.0
+    let sizes: Vec<f32> = [if is_photo(f.name) { 72.0 } else { 196.0 } for f in s.files]
+    let from: u64 = 0
+    let sum: f32 = 0.0
+    for x in sizes { sum += x + 8.0 }
+    while sum > w && from + 1 < sizes.len() { sum -= sizes[from] + 8.0; from += 1 }
+    v.row("tray", ui.Box { h: .Fixed(80.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 } }) { mut v =>
+        if from > 0 { kit.label(mut v, t, "more", "+$from") }
+        for i in from..s.files.len() {
+            let f: view Attached = s.files[i]
+            v.stack_ix(f.n, ui.Box { w: .Fixed(sizes[i]), h: .Fixed(72.0), style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 6.0 }, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+                if is_photo(f.name) { kit.place(mut v, "at", 0.0, 4.0) { mut v => thumb(mut v, t, "p", f.path, 64.0, 64.0, 9.0, art) } } else {
+                    kit.place(mut v, "at", 0.0, 8.0) { mut v =>
+                        v.row("c", ui.Box { w: .Fixed(188.0), h: .Fixed(56.0), gap: 9.0, align: .Center, style: v.style(ui.Style { radius: 9.0, border_w: 1.0, border: .Some(t.line), pad: ui.Insets { left: 7.0, right: 22.0 } }) }) { mut v =>
+                            small_file(mut v, t, f, 40.0, 7.0, art)
+                            v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                kit.text(mut v, t, "n", f.name, kit.Txt { size: .Small, weight: .Medium, w: .Fill })
+                                kit.text(mut v, t, "k", std.text.upper(ext_of(f.name)), kit.Txt { size: .Tiny, color: .Some(t.soft), w: .Fill })
+                            }
+                        }
+                    }
+                }
+                kit.place(mut v, "x", sizes[i] - 20.0, 0.0) { mut v =>
+                    v.row("b", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.ink), hover_bg: .Some(t.red), corners: .Capsule }) }) { mut v => kit.icon(mut v, "i", .X, 11.0, t.bg, .Bold) }
+                    v.on_click(.NoFile(i))
+                    kit.tip(mut v, c.say("Remove file", "Remover arquivo"), .Above)
+                }
+            }
+        }
+    }
+}
+
+fn going(b: Book, c: Ctx, h: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    v.col("going", ui.Box { h: .Fixed(h) }) { mut v =>
+        let n = b.going.len()
+        for i in (if n > 3 { n - 3 } else { 0 })..n {
+            let g: view Going = b.going[i]
+            let bad = !g.problem.is_empty()
+            v.row(g.local, ui.Box { h: .Fixed(34.0), gap: 9.0, align: .Center, pad: ui.Insets { left: 6.0, right: 4.0 }, style: v.style(ui.Style { fade_enter: true, fade_exit: true }) }) { mut v =>
+                kit.icon(mut v, "i", if bad { .WarningCircle } else { .UploadSimple }, 16.0, if bad { t.red_ink } else { t.soft })
+                kit.text(mut v, t, "n", if bad { "${g.name}: ${g.problem}" } else { g.name }, kit.Txt { size: .Small, color: .Some(if bad { t.red_ink } else { t.ink }), w: .Fill })
+                if !bad {
+                    let q = v.spring("q", std.num.clamp(g.part, 0.0, 1.0), kit.ROUTINE)
+                    v.stack("bar", ui.Box { w: .Fixed(120.0), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(t.ink.with_alpha(0.12)), corners: .Capsule }) }) { mut v => v.rect("in", ui.Box { w: .Fixed(std.num.max(120.0 * q, 4.0)), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Capsule }) }) }
+                    v.row("p", ui.Box { w: .Fixed(34.0), justify: .End }) { mut v => kit.text(mut v, t, "p", "${(g.part * 100.0).to_u32()}%", kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
+                }
+                kit.icon_button(mut v, t, "x", .X, kit.IconBtn { size: 26.0, icon: 13.0, tip: if bad { c.say("Remove", "Remover") } else { c.say("Cancel upload", "Cancelar envio") }, side: .Above }, .Cancel(g.local.clone()))
+            }
+        }
+    }
+}
+
+fn clock(sec: u64) -> str { let m = "${sec % 60}"; if m.len() < 2 { "${sec / 60}:0$m" } else { "${sec / 60}:$m" } }
+
+fn recorder(s: State, c: Ctx, h: f32, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let .Some(r) = s.rec else { return }
+    v.row("rec", ui.Box { h: .Fixed(h), gap: 10.0, align: .Center, pad: ui.Insets { left: 5.0, right: 5.0 } }) { mut v =>
+        kit.icon_button(mut v, t, "bin", .Trash, kit.IconBtn { size: 36.0, icon: 19.0, round: c.round(), danger: true, tip: c.say("Discard", "Descartar"), side: .Above }, .RecDrop)
+        v.canvas("dot", ui.Size { w: 12.0, h: 12.0 }) { mut g, tm =>
+            let p: f32 = if t.reduced { 1.0 } else { std.f32.abs(tm.cycle_ns(1200000000) * 2.0 - 1.0) }
+            g.ring(ui.canvas.Pt.new(6.0, 6.0), 2.6, 0.0, ui.motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 5.2, ink: t.red.with_alpha(0.35 + 0.65 * p) })
+        }
+        kit.text(mut v, t, "t", clock((c.ns - std.num.min(r.from, c.ns)) / 1000000000), kit.Txt { weight: .Medium })
+        if r.levels.is_empty() { kit.text(mut v, t, "s", c.say("Recording…", "Gravando…"), kit.Txt { color: .Some(t.soft), w: .Fill }) } else {
+            let w = std.num.max(c.w - SIDE * 2.0 - 190.0, 60.0)
+            v.canvas("wave", ui.Size { w, h: 30.0 }) { mut g, _tm =>
+                let most = (w / 5.0).to_u64()
+                let n = r.levels.len()
+                let from = if n > most { n - most } else { 0 }
+                for i in from..n {
+                    let x = w - (n - i).to_f32() * 5.0
+                    let k = 3.0 + r.levels[i].to_f32() / 100.0 * 25.0
+                    g.line(ui.canvas.Pt.new(x + 1.5, 15.0 - k * 0.5), ui.canvas.Pt.new(x + 1.5, 15.0 + k * 0.5), ui.canvas.StrokeStyle { width: 3.0, ink: t.accent })
+                }
+            }
+            kit.fill(mut v, "f")
+        }
+        kit.icon_button(mut v, t, "go", .PaperPlaneRight, kit.IconBtn { size: 36.0, icon: 19.0, round: c.round(), primary: true, ink: .Fill, loading: r.ending, tip: c.say("Send", "Enviar"), side: .Above }, .RecSend)
+    }
+}
+
+/// In the place of the box where nobody can write. The conversation decides if it shows this.
+pub fn closed(c: Ctx, why: model.ReadOnly, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let words = match why {
+        .Official => c.say("Only WhatsApp can send messages here", "Só o WhatsApp envia mensagens aqui")
+        .AdminsOnly => c.say("Only admins can send messages", "Só administradores enviam mensagens")
+        .Left => c.say("You are no longer in this group", "Você não participa mais deste grupo")
+        .Retired => c.say("This channel is archived", "Este canal está arquivado")
+        .Deactivated => c.say("This account was deactivated", "Esta conta foi desativada")
+        .Preview => c.say("You are looking at #${c.title}", "Você está vendo #${c.title}")
+        .Refused => c.say("You can't send messages here", "Você não pode enviar mensagens aqui")
+    }
+    v.row("shut", ui.Box { h: .Fixed(64.0), gap: 9.0, align: .Center, justify: .Center, pad: ui.Insets { left: SIDE, right: SIDE } }) { mut v =>
+        if why != .Preview { kit.icon(mut v, "i", .Lock, 16.0, t.soft) }
+        kit.text(mut v, t, "s", words, kit.Txt { color: .Some(t.soft) })
+        if why == .Preview { kit.button(mut v, t, "join", c.say("Join channel", "Entrar no canal"), kit.Btn { kind: .Primary, small: true }, .Join) }
+    }
+}
+
+/// Above the rest of the window: suggestions, emoji, menus, windows, files over the chat, and words that leave.
+pub fn layer(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    if s.over && c.caps.attach && c.write is .Write && s.frame.w > 0.0 {
+        let h = c.h
+        let y = std.num.max(s.frame.y - h, 0.0)
+        kit.place(mut v, "over", s.frame.x, y + 8.0) { mut v =>
+            v.col("in", ui.Box { w: .Fixed(s.frame.w), h: .Fixed(s.frame.y - y - 16.0), gap: 10.0, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.10).with_alpha(0.94)), border: .Some(t.accent), border_w: 2.0, radius: radius(c), fade_enter: true, fade_exit: true }) }) { mut v =>
+                kit.icon(mut v, "i", .UploadSimple, 34.0, t.accent_ink)
+                kit.text(mut v, t, "s", c.say("Drop files here", "Solte os arquivos aqui"), kit.Txt { size: .Title, weight: .Semi })
+            }
+        }
+    }
+    if s.ghost is .Some(g) { ghost(g, c, mut v) }
+    if s.sug.open() && s.frame.w > 0.0 { suggest_draw(s.sug, c, b, art, s.frame, mut v) }
+    if s.pick.open { v.scope("picker", { move m => .Pick(move m) }) { mut v => picker_draw(s.pick, c, b, art, c.caps.stickers, mut v) } }
+    match s.dlg { .None => {}, .Link => link_dialog(s, c, mut v), .Snippet => snippet_dialog(s, c, mut v), .Emoji => emoji_dialog(s, c, b, art, mut v) }
+    kit.menu(mut v, t, s.menu) { m => .Menu(m) }
+}
+
+fn ghost(g: Ghost, c: Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let q = v.spring("ghost${g.n}", if g.fly { 1.0 } else { 0.0 }, kit.ROUTINE)
+    if q > 0.98 { return }
+    let wide: f32 = 0.0
+    for l in g.page.lines { wide = std.num.max(wide, l.x + (if l.lay.lines > 1 { g.page.w } else { l.lay.end_x })) }
+    let bubble = c.caps.layout == .Bubbles
+    let x = g.at.x + (if bubble { std.num.max(g.at.w + 40.0 - wide, 0.0) * q } else { (SIDE + 24.0) * q })
+    kit.place(mut v, "ghost", x, std.num.max(g.at.y - 58.0 * q, 0.0)) { mut v =>
+        v.stack("in", ui.Box { w: .Fixed(g.page.w), h: .Fixed(std.num.min(g.page.h, g.at.h)), style: v.style(ui.Style { overlay: true, blocks_input: false, clip_children: true, opacity: 1.0 - q * q }) }) { mut v =>
+            for i in 0..g.page.lines.len() {
+                let l: view Line = g.page.lines[i]
+                if l.y > g.at.h { break }
+                v.col_ix(i, ui.Box { pad: ui.Insets { left: l.x, top: l.y + l.air.0 } }) { mut v =>
+                    v.stack("w", ui.Box { w: .Fixed(std.num.max(g.page.w - l.x, 40.0)), h: .Fixed(l.lay.h) }) { mut v => rich.paint(mut v, l.spans, l.lay, (0, 0), t.sel); rich.pictures(mut v, l.spans, l.lay) }
+                }
+            }
+        }
+    }
+}
+
+fn link_dialog(s: State, c: Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let had = !s.pad.ed.look().link.is_empty()
+    kit.modal(mut v, t, "link", kit.Dialog { title: if had { c.say("Edit link", "Editar link") } else { c.say("Add link", "Adicionar link") }, w: 420.0, close: c.say("Close", "Fechar") }, .Shut) { mut v =>
+        v.col("in", ui.Box { gap: 14.0, h: .Hug }) { mut v =>
+            v.col("a", ui.Box { h: .Hug }) { mut v => kit.field(mut v, t, "u", s.link, kit.Field { label: "Link", placeholder: "example.com", icon: .Some(.Link), error: s.refused.clone(), tag: "composer-address" }, .None, { move x => .Address(move x) }, .Some(.Ok)) }
+            v.col("b", ui.Box { h: .Hug }) { mut v => kit.field(mut v, t, "w", s.words, kit.Field { label: c.say("Text", "Texto"), placeholder: c.say("Same as the link", "O mesmo do link") }, .None, { move x => .Words(move x) }, .Some(.Ok)) }
+        }
+        kit.actions(mut v, "do") { mut v =>
+            kit.button(mut v, t, "no", c.say("Cancel", "Cancelar"), kit.Btn { kind: .Ghost }, .Shut)
+            kit.button(mut v, t, "ok", c.say("Save", "Salvar"), kit.Btn { kind: .Primary, disabled: s.link.value.trim().is_empty() }, .Ok)
+        }
+    }
+}
+
+fn snippet_dialog(s: State, c: Ctx, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let nothing = Wants { sug: false, esc: false, attach: false }
+    kit.modal(mut v, t, "snippet", kit.Dialog { title: c.say("Create a text snippet", "Criar trecho de texto"), w: NOTE_W + 40.0, close: c.say("Close", "Fechar") }, .Shut) { mut v =>
+        v.key(.Enter, ui.Mods { cmd: true }, .Ok)
+        v.col("in", ui.Box { gap: 14.0, h: .Hug }) { mut v =>
+            v.row("top", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
+                v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.field(mut v, t, "n", s.name, kit.Field { label: c.say("Title (optional)", "Título (opcional)"), placeholder: c.say("Untitled", "Sem título"), tag: "composer-name" }, .None) { move x => .Name(move x) } }
+                v.col("b", ui.Box { w: .Fixed(170.0), h: .Hug }) { mut v => kit.select(mut v, t, "l", lang_name(s.lang, c), kit.Field { label: c.say("Type", "Tipo") }) { r => .Lang(r) } }
+            }
+            v.col("t", ui.Box { h: .Fixed(NOTE_H + 20.0), style: v.style(ui.Style { bg: .Some(t.well), radius: kit.R, border_w: 1.0, border: .Some(if s.note.focused { t.accent } else { t.line }), pad: ui.Insets.all(9.0) }) }) { mut v =>
+                pad_box(mut v, t, "pad", s.note, PadLook { tag: "composer-note", hint: c.say("Content", "Conteúdo"), min: NOTE_H, max: NOTE_H, sheet: true }, NOTE_H, nothing) { move m => .Note(move m) }
+            }
+        }
+        kit.actions(mut v, "do") { mut v =>
+            kit.button(mut v, t, "no", c.say("Cancel", "Cancelar"), kit.Btn { kind: .Ghost }, .Shut)
+            kit.button(mut v, t, "ok", c.say("Create snippet", "Criar trecho"), kit.Btn { kind: .Primary, disabled: s.note.ed.is_blank(), tip: c.say("Create", "Criar") }, .Ok)
+        }
+    }
+}
+const NOTE_W: f32 = 520.0
+const NOTE_H: f32 = 250.0
+
+fn emoji_dialog(s: State, c: Ctx, b: Book, art: Art, mut v: ui.View<Msg>) {
+    let t: view kit.Theme = c.t
+    let bad = if s.name.value.is_empty() { "" } else { emoji_trouble(s.name.value, c, b) }
+    kit.modal(mut v, t, "add", kit.Dialog { title: c.say("Add emoji", "Adicionar emoji"), w: 420.0, close: c.say("Close", "Fechar") }, .Shut) { mut v =>
+        v.col("in", ui.Box { gap: 16.0, h: .Hug }) { mut v =>
+            v.row("pics", ui.Box { h: .Fixed(84.0), gap: 12.0, align: .Center }) { mut v =>
+                for k in 0..2u64 {
+                    // How it looks for people with a light and a dark theme.
+                    v.row_ix(k, ui.Box { w: .Fixed(84.0), h: .Fixed(84.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(if (k == 0) == t.dark { t.ink } else { t.bg }), radius: kit.R_CARD, border: .Some(t.line), border_w: 1.0 }) }) { mut v =>
+                        if s.emoji_path.is_empty() { kit.icon(mut v, "i", .ImageSquare, 26.0, t.faint) } else { emoji_pic(mut v, t, "e", model.Emoji { name: "new", pic: .Path(s.emoji_path.clone()), animated: ext_of(s.emoji_path) == "gif" }, 48.0, art) }
+                    }
+                    v.on_click(.ChooseEmoji)
+                }
+                v.col("w", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    kit.button(mut v, t, "c", if s.emoji_path.is_empty() { c.say("Choose image", "Escolher imagem") } else { c.say("Change image", "Trocar imagem") }, kit.Btn { small: true, icon: .Some(.UploadSimple) }, .ChooseEmoji)
+                    kit.para(mut v, t, "d", c.say("PNG, JPG or GIF. Square ones look best.", "PNG, JPG ou GIF. Quadradas ficam melhor."), kit.Txt { size: .Small, color: .Some(t.soft) })
+                }
+            }
+            v.col("n", ui.Box { h: .Hug }) { mut v => kit.field(mut v, t, "f", s.name, kit.Field { label: c.say("Name", "Nome"), placeholder: c.say("party_parrot", "papagaio_festeiro"), icon: .Some(.Smiley), hint: if s.name.value.is_empty() { c.say("People type it between colons to use it.", "As pessoas digitam entre dois pontos para usar.") } else { ":${s.name.value}:" }, error: if s.refused.is_empty() { bad.clone() } else { s.refused.clone() }, tag: "composer-name" }, .None, { move x => .Name(move x) }, .Some(.Ok)) }
+        }
+        kit.actions(mut v, "do") { mut v =>
+            kit.button(mut v, t, "no", c.say("Cancel", "Cancelar"), kit.Btn { kind: .Ghost }, .Shut)
+            kit.button(mut v, t, "ok", if s.busy { c.say("Saving…", "Salvando…") } else { c.say("Save", "Salvar") }, kit.Btn { kind: .Primary, loading: s.busy, disabled: s.emoji_path.is_empty() || s.name.value.is_empty() || !bad.is_empty() }, .Ok)
+        }
+    }
+}
+
+/// Lays the words out for the width, and shows the caret when it moved.
+fn State.lay(mut s: State, c: Ctx, art: Art) needs { ui.WindowHost } {
+    if s.host == 0 { return }
+    s.pad.settle(text_w(c), text_max(c), s.host, c.t, art)
+    if s.dlg is .Snippet { s.note.settle(NOTE_W - 20.0, NOTE_H, s.host, c.t, art) }
+}
+
+fn Pad.settle(mut p: Pad, w: f32, max: f32, host: u64, t: kit.Theme, art: Art) needs { ui.WindowHost } {
+    p.fit(w, host, t, art)
+    let h = std.num.clamp(p.page.h, LINE, max)
+    let seen = p.ed.rev * 100003 + p.ed.caret * 7 + p.preedit.len()
+    if seen != p.seen || h != p.view { p.view = h; p.seen = seen; if !p.dragging { p.follow(host) } }
+    p.roll.to = std.num.clamp(p.roll.to, 0.0, p.most())
+}
+
+/// Call after each `Runner.next`: the layout, the clipboard, and where things are on the screen.
+pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, c: Ctx, b: Book, art: Art, mut out: Vec<Ask>) needs { ui.WindowHost } {
+    s.host = r.window_handle(win)
+    if c.caps.custom_emoji && s.pad.ed.custom.len() != b.custom.len() { s.pad.ed.custom = b.custom.clone() }
+    s.lay(c, art)
+    let moved = false
+    if kit.find(mut r, win, "composer-box") is .Some(f) { if f.rect != s.frame { s.frame = f.rect; moved = true } }
+    if kit.find(mut r, win, tag(c.place)) is .Some(f) { if f.rect != s.at { s.at = f.rect; moved = true } }
+    if s.ghost is .Some(g) { if !g.fly { let next = g.clone(); next.fly = true; s.ghost = .Some(move next); moved = true } }
+    if s.pad.copy is .Some(x) { let _ = r.with_window(win) { mut w => let _ = w.clipboard_write(x) } ; s.pad.copy = .None }
+    if s.note.copy is .Some(x) { let _ = r.with_window(win) { mut w => let _ = w.clipboard_write(x) } ; s.note.copy = .None }
+    if s.note.paste {
+        s.note.paste = false
+        let text = ""
+        let _ = r.with_window(win) { mut w => text = w.clipboard_read() ?? "" }
+        s.note.put_text(text, b.names)
+        moved = true
+    }
+    if s.pad.paste {
+        s.pad.paste = false
+        let text = ""
+        let _ = r.with_window(win) { mut w => text = w.clipboard_read() ?? "" }
+        // Words go in with the key. A picture has none, and files look like paths: those need `wl-paste`.
+        if text.is_empty() || text.starts_with("/") || text.starts_with("file://") { out.push(.Do(.ReadClipboard { for_place: s.key_of() })) } else {
+            s.pad.put_text(text, b.names)
+            s.changed(c, mut out)
+            s.lay(c, art)
+            moved = true
+        }
+    }
+    let p: view Pad = if s.dlg is .Snippet { s.note } else { s.pad }
+    if p.focused && !(s.dlg is .Snippet) {
+        let (x, y, h) = p.caret(s.host)
+        let at = s.at
+        let top = std.num.clamp(y - p.roll.to, 0.0, p.view)
+        let _ = r.with_window(win) { mut w => let _ = w.set_ime_cursor(ui.ImeCursor.at(ui.Rect { x: at.x + x, y: at.y + top, w: 2.0, h }, 0, 0)) }
+    }
+    s.films = art.any_film_in(s)
+    if moved { r.invalidate(win) }
+}
+
+fn Art.any_film_in(a: Art, s: State) -> bool {
+    if a.films.is_empty() { return false }
+    if s.pick.open || s.sug.open() || (s.dlg is .Emoji) { return true }
+    for p in s.pad.ed.doc.paras { for x in p.spans { if x.atom is .Emoji(e) { if e.animated { return true } } } }
+    false
+}
+
+/// Films that the box, the list or the picker shows, for `Desk`.
+fn State.films_seen(s: State, b: Book) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in s.pad.ed.doc.paras { for x in p.spans { if x.atom is .Emoji(e) { if e.animated { out.push(pic_path(e.pic)) } } } }
+    if s.pick.open || s.sug.open() { for e in b.custom { if e.animated && out.len() < 40 { out.push(pic_path(e.pic)) } } }
+    if (s.dlg is .Emoji) && ext_of(s.emoji_path) == "gif" { out.push(s.emoji_path.clone()) }
+    out
+}
