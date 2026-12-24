@@ -1,0 +1,151 @@
+/// Reactions: the pills under a message, and who is behind them.
+namespace bloody.chat
+
+fn emoji<M>(mut v: ui.View<M>, t: kit.Theme, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, key: str, e: model.Emoji, size: f32) {
+    if e.glyph.is_empty() {
+        if bloody.base.picture(st, a, e.pic) is .Some(path) {
+            let img = c.pics.get(path, size, size)
+            v.col(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v => if !img.is_none() { v.image("i", ui.Size { w: size, h: size }, img) } }
+            kit.wish(mut v, path, size, size)
+            return
+        }
+        v.row(key, ui.Box { w: .Hug, h: .Fixed(size) }) { mut v => kit.text(mut v, t, "n", ":${e.name}:", kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        if e.pic is .Remote(url) { if st.fetch(a, url) is .Idle { kit.wish_remote(mut v, a.n, url) } }
+        return
+    }
+    v.text_box(key, e.glyph, .Hug, .Fixed(size * 1.3), v.style(ui.Style { font: ui.Font.sized(size, kit.FACE_TEXT) }))
+}
+
+fn reactions(x: Row, m: model.Message, ground: ui.Color, mut v: ui.View<Msg>) {
+    if m.reactions.is_empty() { return }
+    let t = x.c.t
+    let a = m.key.chat.account
+    let slot = x.r.msg
+    let rise: f32 = if t.reduced { 0.0 } else { 7.0 }
+    if !x.st.caps(a).react_many {
+        let n: u32 = 0
+        let mine = false
+        for r in m.reactions { n += r.count; if r.mine { mine = true } }
+        v.row("react", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 3.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { bg: .Some(t.raise), hover_bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, 0.08)), border: .Some(if mine { ui.Color.mix_srgb(t.raise, t.accent, 0.55) } else { t.line }), border_w: 1.0, corners: .Capsule, caret_ink: .Some(t.accent), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.12 }) }) { mut v =>
+            for i in 0..std.num.min(m.reactions.len(), 3) {
+                let r: view model.Reaction = m.reactions[i]
+                v.row("e${r.emoji.name}${r.emoji.glyph}", ui.Box { w: .Hug, style: v.style(ui.Style { fade_enter: true, enter_dy: rise, transition: .Curve(kit.MORPH.enter) }) }) { mut v => emoji(mut v, t, x.st, x.c, a, "e", r.emoji, 14.0) }
+            }
+            if n > 1 { kit.text(mut v, t, "n", "$n", kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        }
+        v.describe(0, x.c.l.n(n.to_u64(), "reaction", "reactions", "reação", "reações"))
+        kit.anchor_input(mut v) { r => .People(slot, r) }
+        return
+    }
+    let most = std.num.max(x.w - 110.0, 120.0)
+    v.col("react", ui.Box { gap: 4.0, pad: ui.Insets { top: 4.0, bottom: 2.0 } }) { mut v =>
+        let i: u64 = 0
+        let line: u64 = 0
+        let end = m.reactions.len()
+        while i <= end {
+            let used: f32 = 0.0
+            let j = i
+            while j <= end { let z = if j == end { 34.0 } else { 46.0 + (if m.reactions[j].count > 9 { 8.0 } else { 0.0 }) }; if j > i && used + z > most { break }; used += z; j += 1 }
+            v.row_at("l", line, ui.Box { w: .Hug, gap: 4.0 }) { mut v => for k in i..j { if k < end { pill(x, m, k, a, ground, mut v) } else if x.st.message_actions(slot, x.thread).react { more_pill(x, ground, mut v) } } }
+            i = j
+            line += 1
+        }
+    }
+}
+
+fn pill(x: Row, m: model.Message, i: u64, a: model.AccountId, ground: ui.Color, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    let slot = x.r.msg
+    let r: view model.Reaction = m.reactions[i]
+    let tint = if r.mine { t.accent } else { t.ink }
+    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, tint, if r.mine { 0.2 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, tint, if r.mine { 0.28 } else { 0.12 })), border: .Some(if r.mine { t.accent } else { ui.Color.clear() }), border_w: 1.0, corners: .Capsule, caret_ink: .Some(t.accent), fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 7.0 }, transition: .Curve(kit.MORPH.enter) })
+    v.row("p${r.emoji.name}${r.emoji.glyph}", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
+        emoji(mut v, t, x.st, x.c, a, "e", r.emoji, 15.0)
+        kit.text(mut v, t, "n", "${r.count}", kit.Txt { size: .Small, weight: if r.mine { .Bold } else { .Medium }, color: .Some(if r.mine { kit.readable(t.accent_ink, [ui.Color.mix_srgb(ground, t.accent, 0.2)], 4.5) } else { t.soft }) })
+    }
+    v.describe(if r.mine { ui.CHECKED } else { 0 }, "${r.emoji.name} ${r.count}")
+    v.on_input() { move e => match e.kind {
+        .Down { button: .Left, clicks: _ } => .Send(.React(slot, i))
+        .Key { key: .Enter, repeat: _ } | .Key { key: .Space, repeat: _ } => .Send(.React(slot, i))
+        .Down { button: .Right, clicks: _ } => .Send(.Menu(slot, kit.pointer(e)))
+        .Move => .Send(.Peer(slot, i, e.rect))
+        .Leave => .Send(.PeerOff)
+        .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise))
+        _ => .Pass
+    } }
+}
+
+fn more_pill(x: Row, ground: ui.Color, mut v: ui.View<Msg>) {
+    let t = x.c.t
+    let slot = x.r.msg
+    v.row("more", ui.Box { w: .Fixed(34.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.07)), hover_bg: .Some(ui.Color.mix_srgb(ground, t.ink, 0.14)), corners: .Capsule, caret_ink: .Some(t.accent) }) }) { mut v => kit.icon(mut v, "i", .Smiley, 16.0, t.soft) }
+    kit.anchor_input(mut v) { r => .Emoji(slot, r) }
+    kit.tip(mut v, x.c.l.t("Add reaction", "Adicionar reação"), .Above)
+}
+
+/// "You, Ana and 3 others".
+fn who_reacted(st: store.Store, l: bloody.base.Lang, a: model.AccountId, r: model.Reaction) -> str {
+    let me = st.account(a).info.me
+    let names: Vec<str> = []
+    if r.mine { names.push(l.t("You", "Você")) }
+    for p in r.who { if p != me && names.len() < 6 { names.push(st.person_name(a, p, "")) } }
+    let left = if r.count.to_u64() > names.len() { r.count.to_u64() - names.len() } else { 0 }
+    let out = ""
+    for i in 0..names.len() {
+        if i > 0 { out.push(if i + 1 == names.len() && left == 0 { l.t(" and ", " e ") } else { ", " }) }
+        out.push(names[i])
+    }
+    if left > 0 { out.push(if out.is_empty() { l.n(left, "person", "people", "pessoa", "pessoas") } else { l.t(" and ${l.n(left, "other", "others", "", "")}", " e mais $left") }) }
+    out
+}
+
+fn peer_card(st: store.Store, c: bloody.base.Ctx, slot: u64, i: u64, at: ui.Rect, mut v: ui.View<Msg>) {
+    let m = st.message(slot)
+    if i >= m.reactions.len() { return }
+    let t = c.t
+    let a = m.key.chat.account
+    let r: view model.Reaction = m.reactions[i]
+    let verb = c.l.t("reacted with", if r.count > 1 { "reagiram com" } else { "reagiu com" })
+    let spans: Vec<rich.Span> = [rich.Span { text: who_reacted(st, c.l, a, r), font: kit.font(.Small, .Semi), color: t.ink }, rich.Span { text: " $verb :${r.emoji.name}:", font: kit.font(.Small), color: t.soft }]
+    let l = rich.layout(mut v, spans, 196.0, 17.0, 6)
+    kit.card(mut v, t, "peer", at, .Above, 220.0, 84.0 + l.h + 30.0) { mut v =>
+        v.col("c", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.row("big", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.raise, t.ink, 0.08)), radius: 14.0 }) }) { mut v => emoji(mut v, t, st, c, a, "e", r.emoji, 48.0) }
+            v.stack("w", ui.Box { w: .Fixed(196.0), h: .Fixed(l.h) }) { mut v => rich.paint(mut v, spans, l, (0u32, 0u32), t.sel) }
+        }
+    }
+}
+
+/// Everybody who reacted, one line each. Yours comes first, and a click takes it back.
+fn people_card(st: store.Store, c: bloody.base.Ctx, slot: u64, at: ui.Rect, mut v: ui.View<Msg>) {
+    let m = st.message(slot)
+    if m.reactions.is_empty() { return }
+    let t = c.t
+    let a = m.key.chat.account
+    let me = st.account(a).info.me
+    let lines: Vec<(str, u64)> = []
+    for i in 0..m.reactions.len() { if m.reactions[i].mine { lines.push(("", i)) } }
+    for i in 0..m.reactions.len() { for p in m.reactions[i].who { if p != me { lines.push((p.clone(), i)) } } }
+    let total: u32 = 0
+    for r in m.reactions { total += r.count }
+    let h = std.num.min(lines.len(), 6).to_f32() * 46.0
+    kit.popover(mut v, t, "people", at, .Below, 280.0, h + 48.0, .Shut) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => kit.text(mut v, t, "t", c.l.n(total.to_u64(), "reaction", "reactions", "reação", "reações"), kit.Txt { weight: .Semi }) }
+        v.scroll("l", ui.Box { h: .Fixed(h) }) { mut v =>
+            for k in 0..lines.len() {
+                let id = lines[k].0.clone()
+                let i = lines[k].1
+                let you = id.is_empty()
+                v.row_ix(k, ui.Box { h: .Fixed(46.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { hover_bg: .Some(t.hover), caret_ink: .Some(t.accent) }) }) { mut v =>
+                    kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, if you { me.clone() } else { id.clone() }, "", 32.0), kit.Portrait { size: 32.0 })
+                    v.col("w", ui.Box { w: .Fill }) { mut v =>
+                        kit.text(mut v, t, "n", if you { c.l.t("You", "Você") } else { st.person_name(a, id, "") }, kit.Txt { weight: .Medium, w: .Fill })
+                        if you { kit.text(mut v, t, "s", c.l.t("Click to remove", "Clique para remover"), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+                    }
+                    emoji(mut v, t, st, c, a, "e", m.reactions[i].emoji, 20.0)
+                }
+                if you { v.on_click(.React(slot, i)) } else { v.on_click(.Person(id.clone())) }
+            }
+        }
+    }
+}
