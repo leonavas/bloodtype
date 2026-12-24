@@ -1,0 +1,11 @@
+Package {
+    name: "native"
+    caps: []
+    deps: []
+    ffi: .Some { value: Ffi {
+        symbols: ["native_*"]
+        common: Link {}
+        linux: Link { c_sources: ["native.c"], include_dirs: ["."], c_flags: ["-std=gnu23"] }
+    } }
+    batches: [Batch { name: "source", include: ["pkg/native/*.blood"] }]
+}

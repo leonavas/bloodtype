@@ -1,0 +1,270 @@
+namespace spike.text
+
+@derive(Copy, Eq) pub enum Win { Main }
+pub enum Msg { Open(u32), Down(f32, f32, u32), Drag(f32, f32), Up, Copy, CKey(ui.KeyIn, ui.Mods), CText(str), Compose(str), CDown(f32, f32), CDrag(f32, f32), CFocus(bool), Paste }
+
+/// The composer's text. An atom is one U+FFFC in `text`; `atoms` keeps them in order.
+pub struct Editor { text: str = "", at: u32 = 0, from: u32 = 0, atoms: Vec<str> = [], focused: bool = false, preedit: str = "" }
+
+pub struct State {
+    host: u64 = 0
+    img: ui.ImageId = ui.ImageId.none()
+    sel_a: u32 = 0
+    sel_b: u32 = 0
+    dragging: bool = false
+    status: str = "ready"
+    copy: Option<str> = .None
+    paste: bool = false
+    ed: Editor = Editor {}
+}
+
+const W: f32 = 420.0
+const LH: f32 = 22.0
+
+fn doc(img: ui.ImageId) -> Vec<rich.Span> {
+    let ink = ui.Color.srgb(229, 234, 242, 1.0)
+    let blue = ui.Color.srgb(114, 173, 255, 1.0)
+    let r = ui.Font.sized(15.0, ui.FACE_REGULAR)
+    let b = ui.Font.sized(15.0, ui.FACE_BOLD)
+    let m = ui.Font.sized(13.5, ui.FACE_MONO)
+    [
+        rich.Span { text: "Mixed ", font: r, color: ink },
+        rich.Span { text: "bold text", font: b, color: ink },
+        rich.Span { text: " then ", font: r, color: ink },
+        rich.Span { text: "@Marina", font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: blue, bg: .Some(ui.Color.srgb(114, 173, 255, 0.16)), atom: true, link: 2 },
+        rich.Span { text: " a link ", font: r, color: ink },
+        rich.Span { text: "https://example.com/a/long/path", font: r, color: blue, underline: true, link: 1 },
+        rich.Span { text: " with custom ", font: r, color: ink },
+        rich.Span { text: ":pic:", font: r, color: ink, atom: true, image: img },
+        rich.Span { text: " emoji 😀👍🏽 and ", font: r, color: ink },
+        rich.Span { text: "inline code", font: m, color: ui.Color.srgb(242, 153, 140, 1.0), bg: .Some(ui.Color.srgb(255, 255, 255, 0.08)) },
+        rich.Span { text: " plus ", font: r, color: ink },
+        rich.Span { text: "struck words", font: r, color: ink, strike: true },
+        rich.Span { text: " and coração.\nSecond paragraph.", font: r, color: ink },
+    ]
+}
+
+fn plain(spans: Vec<rich.Span>) -> str {
+    let s = ""
+    for x in spans { s.push(x.text) }
+    s
+}
+
+fn ed_spans(e: Editor) -> Vec<rich.Span> {
+    let ink = ui.Color.srgb(229, 234, 242, 1.0)
+    let f = ui.Font.sized(15.0, ui.FACE_REGULAR)
+    let out: Vec<rich.Span> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    let k: u64 = 0
+    let n = e.text.len()
+    while i < n {
+        let q = std.text.next_grapheme(e.text, i)
+        if e.text[i..q] == "\u{fffc}" {
+            if i > start { out.push(rich.Span { text: e.text[start..i].clone(), font: f, color: ink }) }
+            out.push(rich.Span { text: e.atoms[k].clone(), font: f, color: ui.Color.srgb(114, 173, 255, 1.0), bg: .Some(ui.Color.srgb(114, 173, 255, 0.16)), atom: true })
+            k += 1
+            start = q
+        }
+        i = q
+    }
+    if n > start { out.push(rich.Span { text: e.text[start..n].clone(), font: f, color: ink }) }
+    out
+}
+
+/// Editor byte to layout byte and back: an atom is 3 bytes in the text and its label in the layout.
+fn to_layout(e: Editor, at: u32) -> u32 {
+    let o: u32 = 0
+    let i: u64 = 0
+    let k: u64 = 0
+    while i < at.to_u64() {
+        let q = std.text.next_grapheme(e.text, i)
+        if e.text[i..q] == "\u{fffc}" { o += e.atoms[k].len().to_u32(); k += 1 } else { o += (q - i).to_u32() }
+        i = q
+    }
+    o
+}
+fn from_layout(e: Editor, at: u32) -> u32 {
+    let i: u64 = 0
+    while i < e.text.len() {
+        let q = std.text.next_grapheme(e.text, i)
+        if to_layout(e, q.to_u32()) > at { break }
+        i = q
+    }
+    i.to_u32()
+}
+
+fn Editor.replace(mut e: Editor, text: str) {
+    let a = std.num.min(e.at, e.from).to_u64()
+    let b = std.num.max(e.at, e.from).to_u64()
+    let before = count_atoms(e.text[0..a])
+    let gone = count_atoms(e.text[a..b])
+    for _ in 0..gone { try { let _ = e.atoms.remove(before)? } catch { std.NotFound { .. } => {} } }
+    let out = e.text[0..a].clone()
+    out.push(text)
+    out.push(e.text[b..e.text.len()])
+    e.text = out
+    e.at = (a + text.len()).to_u32()
+    e.from = e.at
+}
+fn count_atoms(s: view str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { if c == 65532 { n += 1 } }
+    n
+}
+fn Editor.atom(mut e: Editor, label: str) {
+    e.replace("")
+    try { e.atoms.insert(count_atoms(e.text[0..e.at.to_u64()]), label.clone())? } catch { std.NotFound { .. } => {} }
+    e.replace("\u{fffc}")
+}
+
+fn shell(_s: State, mut sh: ui.app.Shell<Win, Msg>) { sh.window(.Main, "Bloody text", 480.0, 520.0) }
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let spans = doc(s.img)
+    let l = rich.layout(mut v, spans, W, LH)
+    let short = rich.layout(mut v, spans, W, LH, 2)
+    let sel = (std.num.min(s.sel_a, s.sel_b), std.num.max(s.sel_a, s.sel_b))
+    let mark = ui.Color.srgb(89, 140, 255, 0.4)
+    let bgs = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(20.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 14.0, style: bgs }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true }, .Copy)
+        v.stack("msg", ui.Box { w: .Fixed(W), h: .Fixed(l.h) }) { mut v =>
+            rich.paint(mut v, spans, l, sel, mark)
+            rich.pictures(mut v, spans, l)
+        }
+        v.on_input() { move e =>
+            match e.kind {
+                .Down { button, clicks } => if button == .Left {
+                    let k = rich.link_at(spans, l, e.x, e.y)
+                    if k > 0 { .Send(.Open(k)) } else { .Send(.Down(e.x, e.y, clicks)) }
+                } else { .Pass }
+                .Move => if s.dragging { .Send(.Drag(e.x, e.y)) } else { .Pass }
+                .Up { button: _ } => .Send(.Up)
+                _ => .Pass
+            }
+        }
+        v.stack("cut", ui.Box { w: .Fixed(W), h: .Fixed(short.h) }) { mut v => rich.paint(mut v, spans, short, (0, 0), mark); rich.pictures(mut v, spans, short) }
+        composer(s, mut v)
+        v.label(s.status)
+    }
+}
+
+fn composer(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let spans = ed_spans(s.ed)
+    let l = rich.layout(mut v, spans, W - 24.0, LH)
+    let a = to_layout(s.ed, std.num.min(s.ed.at, s.ed.from))
+    let b = to_layout(s.ed, std.num.max(s.ed.at, s.ed.from))
+    let (cx, cl) = rich.caret(mut v, spans, l, to_layout(s.ed, s.ed.at))
+    let st = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, border_w: 1.0, border: .Some(if s.ed.focused { ui.Color.srgb(114, 173, 255, 1.0) } else { t.border }), pad: ui.Insets.all(12.0) })
+    v.col("composer", ui.Box { w: .Fixed(W), style: st }) { mut v =>
+        v.stack("text", ui.Box { w: .Fill, h: .Fixed(l.h) }) { mut v =>
+            rich.paint(mut v, spans, l, (a, b), ui.Color.srgb(89, 140, 255, 0.4))
+            if s.ed.focused {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: cx, y: cl.to_f32() * LH + 2.0, w: 2.0, h: LH - 4.0 }, fill: ui.Color.srgb(114, 173, 255, 1.0) })
+            }
+        }
+    }
+    v.on_input() { move e =>
+        match move e.kind {
+            .Down { button: _, clicks: _ } => .Send(.CDown(e.x - 12.0, e.y - 12.0))
+            .Text { text } => .Send(.CText(move text))
+            .Composing { text, caret: _ } => .Send(.Compose(move text))
+            .Key { key, repeat: _ } => .Send(.CKey(key, e.mods))
+            .Focus => .Send(.CFocus(true))
+            .Blur => .Send(.CFocus(false))
+            _ => .Pass
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    match move msg {
+        .Open(k) => s.status = "link $k opened"
+        .Down(x, y, clicks) => {
+            let spans = doc(s.img)
+            let l = lay(s.host, spans, W)
+            let p = rich.hit(s.host, spans, l, x, y)
+            s.sel_a = p; s.sel_b = p
+            if clicks == 2 {
+                let whole = plain(spans)
+                let a = p.to_u64()
+                while a > 0 && whole.byte(a - 1) > 32 { a -= 1 }
+                let b = p.to_u64()
+                while b < whole.len() && whole.byte(b) > 32 { b += 1 }
+                s.sel_a = a.to_u32(); s.sel_b = b.to_u32()
+            }
+            s.dragging = true
+        }
+        .Drag(x, y) => {
+            let spans = doc(s.img)
+            let l = lay(s.host, spans, W)
+            s.sel_b = rich.hit(s.host, spans, l, x, y)
+        }
+        .Up => s.dragging = false
+        .Copy => {
+            let whole = plain(doc(s.img))
+            s.copy = .Some(whole[std.num.min(s.sel_a, s.sel_b).to_u64()..std.num.max(s.sel_a, s.sel_b).to_u64()].clone())
+        }
+        .Paste => s.paste = true
+        .CFocus(f) => s.ed.focused = f
+        .Compose(t) => s.ed.preedit = move t
+        .CText(t) => { s.ed.preedit = ""; s.ed.replace(t) }
+        .CDown(x, y) => {
+            let spans = ed_spans(s.ed)
+            let l = lay(s.host, spans, W - 24.0)
+            s.ed.at = from_layout(s.ed, rich.hit(s.host, spans, l, x, y))
+            s.ed.from = s.ed.at
+        }
+        .CDrag(_, _) => {}
+        .CKey(k, m) => ed_key(mut s, k, m)
+    }
+}
+
+fn ed_key(mut s: State, k: ui.KeyIn, m: ui.Mods) {
+    let n = s.ed.text.len()
+    let at = s.ed.at.to_u64()
+    match k {
+        .Enter => if m.shift { s.ed.replace("\n") } else { s.status = "sent: ${s.ed.text}"; s.ed = Editor { focused: true } }
+        .Backspace => { if s.ed.at == s.ed.from && at > 0 { s.ed.from = std.text.prev_grapheme(s.ed.text, at).to_u32() }; s.ed.replace("") }
+        .Delete => { if s.ed.at == s.ed.from && at < n { s.ed.from = std.text.next_grapheme(s.ed.text, at).to_u32() }; s.ed.replace("") }
+        .Left => { if at > 0 { s.ed.at = std.text.prev_grapheme(s.ed.text, at).to_u32() }; if !m.shift { s.ed.from = s.ed.at } }
+        .Right => { if at < n { s.ed.at = std.text.next_grapheme(s.ed.text, at).to_u32() }; if !m.shift { s.ed.from = s.ed.at } }
+        .Char { ch } => if m.cmd {
+            if ch == 'a' { s.ed.from = 0; s.ed.at = n.to_u32() }
+            if ch == 'm' { s.ed.atom("@Marina") }
+            if ch == 'v' { s.paste = true }
+            if ch == 'c' && s.ed.at != s.ed.from { s.copy = .Some(s.ed.text[std.num.min(s.ed.at, s.ed.from).to_u64()..std.num.max(s.ed.at, s.ed.from).to_u64()].clone()) }
+        }
+        _ => {}
+    }
+}
+
+/// `rich.layout` with the host's own widths, for `on`.
+fn lay(host: u64, spans: Vec<rich.Span>, width: f32) -> rich.Layout needs { ui.WindowHost } {
+    rich.layout_host(host, spans, width, LH)
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host } {
+        let script = spike.harness.Script.from_args()
+        let s = State {}
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        while r.next(mut s, shell, draw, on) {
+            s.host = r.window_handle(.Main)
+            if s.img.is_none() {
+                let px: Vec<u8> = []
+                for y in 0..32u64 { for x in 0..32u64 { px.push((x * 8).to_u8()); px.push((y * 8).to_u8()); px.push(200); px.push(if (x + y) % 9 < 7 { 255 } else { 0 }) } }
+                r.with_window(.Main) { mut w => s.img = w.upload_image(px.view_of(), 32, 32) }
+                r.invalidate(.Main)
+            }
+            if s.copy is .Some(t) { r.with_window(.Main) { mut w => let _ = w.clipboard_write(t) }; std.sys.Stdio.eprintln("copied: $t"); s.copy = .None }
+            if s.paste { s.paste = false; r.with_window(.Main) { mut w => if w.clipboard_read() is .Some(t) { s.ed.replace(t) } }; r.invalidate(.Main) }
+            if !script.step(mut r, .Main) { break }
+        }
+        0
+    }
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "omarchy"
+    caps: [.Env, .Fs, .Process]
+    deps: [Dep { name: "ui" }, Dep { name: "native", allow_ffi: true }]
+    batches: [Batch { name: "source", include: ["pkg/omarchy/*.blood"] }]
+}

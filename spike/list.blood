@@ -1,0 +1,93 @@
+namespace spike.list
+
+@derive(Copy, Eq) pub enum Win { Main }
+pub enum Msg { Wheel(f32, bool), Glide, Prepend, Push, Jump }
+pub struct Row { who: str, body: str, id: u64 }
+pub struct State { f: feed.Feed, rows: Vec<Row>, now: u64 = 0, next_id: u64 = 100000 }
+
+fn make(i: u64) -> Row {
+    let words = ["ação", "deploy", "reunião", "ok", "😀", "review", "merge", "amanhã", "cliente", "https://example.com/x", "hoje", "👍🏽"]
+    let n = 3 + i * 7919 % 60
+    let b = "#$i"
+    for k in 0..n { b.push(" "); b.push(words[(i * 31 + k * 17) % 12]) }
+    Row { who: "Person ${i % 9}", body: move b, id: i }
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window(.Main, "Bloody list", 720.0, 800.0)
+    if s.f.gliding { sh.every("glide", std.time.millis(4), .Glide) }
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let at = s.f.list.shown()
+    v.key(ui.KeyIn.Char { ch: 'p' }, ui.Mods { cmd: true }, .Prepend)
+    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, .Push)
+    v.key(ui.KeyIn.Char { ch: 'j' }, ui.Mods { cmd: true }, .Jump)
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.list("feed", ui.Box { w: .Fill, h: .Fixed(800.0), style: clip }, at) { mut v =>
+            for i in at.first..at.end { row(s.rows[i], mut v) }
+        }
+        v.on_input() { move e => match e.kind { .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise)), _ => .Pass } }
+    }
+}
+
+fn row(m: Row, mut v: ui.View<Msg>) {
+    let ink = ui.Color.srgb(225, 230, 240, 1.0)
+    let hov = v.style(ui.Style { hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.04)), pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 6.0 } })
+    v.row_rev("m${m.id}", 1, ui.Box { gap: 10.0, style: hov }) { mut v =>
+        v.rect("av", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb((m.id * 40 % 200 + 40).to_u8(), 120, 180, 1.0)), radius: 8.0 }) })
+        v.col("b", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("who", m.who, v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(ink) }))
+            let sp: Vec<rich.Span> = [rich.Span { text: m.body.clone(), font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: ink }]
+            let l = rich.layout(mut v, sp, 640.0, 20.0)
+            v.stack("t", ui.Box { h: .Fixed(l.h) }) { mut v => rich.paint(mut v, sp, l, (0, 0), ink) }
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) {
+    match msg {
+        .Wheel(dy, p) => s.f.wheel(dy, p)
+        .Glide => s.f.step(s.now)
+        .Prepend => {
+            let older: Vec<Row> = []
+            let hs: Vec<f32> = []
+            for i in 0..50u64 { older.push(make(s.next_id + i)); hs.push(60.0) }
+            s.next_id += 50
+            older.append_move(std.mem.replace(mut s.rows, []))
+            s.rows = move older
+            s.f.prepend(hs)
+        }
+        .Push => { s.rows.push(make(s.next_id)); s.next_id += 1; s.f.push(60.0) }
+        .Jump => s.f.show_row(5000)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host } {
+        let script = spike.harness.Script.from_args()
+        let n: u64 = 10000
+        let rows: Vec<Row> = [make(i) for i in 0..n]
+        let hs: Vec<f32> = [60.0 for _ in 0..n]
+        let s = State { f: feed.Feed.new(hs, 800.0), rows }
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        let worst: u64 = 0
+        let sum: u64 = 0
+        let turns: u64 = 0
+        let t0 = ui.WindowHost.now_ns()
+        let was = t0
+        while r.next(mut s, shell, draw, on) {
+            s.now = ui.WindowHost.now_ns()
+            let moving = s.f.gliding
+            if s.f.sync(mut r, .Main) { r.invalidate(.Main) }
+            if moving { let d = s.now - was; sum += d; turns += 1; if d > worst { worst = d } }
+            if !script.step(mut r, .Main) { break }
+            was = ui.WindowHost.now_ns()
+        }
+        std.sys.Stdio.eprintln("turns $turns mean ${sum / std.num.max(turns, 1) / 1000} us worst ${worst / 1000} us top ${s.f.top()} max ${s.f.max_top()}")
+        0
+    }
+}

@@ -1,0 +1,306 @@
+/// Mixed-style text in one node: wrap, inline images and pills, links, selection, ellipsis.
+/// `layout` measures through the view, `View.rich` paints, `hit` and `caret_rect` answer in `on`.
+namespace rich
+
+/// One style run. `atom` makes it indivisible (a mention pill, a custom emoji): it wraps whole and
+/// the caret never enters it. `image` draws a picture of `font` size plus 4 points instead of text.
+pub struct Span {
+    pub text: str
+    pub font: ui.Font
+    pub color: ui.Color
+    pub link: u32 = 0
+    pub bg: Option<ui.Color> = .None
+    pub underline: bool = false
+    pub strike: bool = false
+    pub atom: bool = false
+    pub image: ui.ImageId = ui.ImageId.none()
+}
+
+/// A piece of one span on one line. `from..to` are bytes of the span, `at` its byte in the whole text.
+@derive(Copy)
+pub struct Frag { pub span: u32, pub from: u32, pub to: u32, pub at: u32, pub line: u32, pub x: f32, pub w: f32 }
+
+pub struct Layout {
+    pub frags: Vec<Frag> = []
+    pub lines: u32 = 1
+    pub line_h: f32
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    pub len: u32 = 0
+    pub cut: bool = false
+    /// Where the caret goes after a final newline.
+    pub end_x: f32 = 0.0
+}
+
+const PILL_PAD: f32 = 4.0
+
+fn span_width<Msg>(mut v: ui.View<Msg>, s: Span, text: str) -> f32 {
+    if !s.image.is_none() { return s.font.effective_pt() + 4.0 }
+    let w = v.measure_text(text, s.font)
+    if s.atom { w + PILL_PAD * 2.0 } else { w }
+}
+
+fn word_end(text: str, at: u64) -> u64 {
+    let n = text.len()
+    let b = text.byte(at)
+    if b == 10 { return at + 1 }
+    let i = at
+    if b == 32 {
+        while i < n && text.byte(i) == 32 { i += 1 }
+        return i
+    }
+    while i < n && text.byte(i) != 32 && text.byte(i) != 10 { i += 1 }
+    i
+}
+
+/// Breaks `spans` at `width` points. `max_lines` 0 is no limit; past it the last line ends in an ellipsis.
+pub fn layout<Msg>(mut v: ui.View<Msg>, spans: Vec<Span>, width: f32, line_h: f32, max_lines: u32 = 0) -> Layout {
+    let l = Layout { line_h }
+    let x: f32 = 0.0
+    let line: u32 = 0
+    let base: u64 = 0
+    for si in 0..spans.len() {
+        let s: view Span = spans[si]
+        let n = s.text.len()
+        let at: u64 = 0
+        while at < n {
+            let end = if s.atom { n } else { word_end(s.text, at) }
+            if !s.atom && s.text.byte(at) == 10 {
+                l.frags.push(Frag { span: si.to_u32(), from: at.to_u32(), to: end.to_u32(), at: (base + at).to_u32(), line, x, w: 0.0 })
+                line += 1
+                x = 0.0
+                at = end
+                continue
+            }
+            let w = span_width(mut v, s, s.text[at..end])
+            let blank = !s.atom && s.text.byte(at) == 32
+            if x > 0.0 && x + w > width && !blank { line += 1; x = 0.0 }
+            if w > width && !s.atom && !blank {
+                let from = at
+                let cx: f32 = 0.0
+                let p = at
+                while p < end {
+                    let q = std.text.next_grapheme(s.text, p)
+                    let gw = v.measure_text(s.text[p..q], s.font)
+                    if cx + gw > width && p > from {
+                        l.frags.push(Frag { span: si.to_u32(), from: from.to_u32(), to: p.to_u32(), at: (base + from).to_u32(), line, x: 0.0, w: cx })
+                        line += 1
+                        from = p
+                        cx = 0.0
+                    }
+                    cx += gw
+                    p = q
+                }
+                l.frags.push(Frag { span: si.to_u32(), from: from.to_u32(), to: end.to_u32(), at: (base + from).to_u32(), line, x: 0.0, w: cx })
+                x = cx
+                at = end
+                continue
+            }
+            l.push_frag(Frag { span: si.to_u32(), from: at.to_u32(), to: end.to_u32(), at: (base + at).to_u32(), line, x, w })
+            x += w
+            if x > l.w && !blank { l.w = x }
+            at = end
+        }
+        base += n
+    }
+    l.end_x = x
+    l.len = base.to_u32()
+    l.lines = line + 1
+    if max_lines > 0 && l.lines > max_lines {
+        l.lines = max_lines
+        l.cut = true
+        l.frags.retain() { f => f.line < max_lines }
+    }
+    if l.w > width { l.w = width }
+    l.h = l.lines.to_f32() * line_h
+    l
+}
+
+/// `layout` for code in `on`: the same breaks, measured by the live host.
+pub fn layout_host(host: u64, spans: Vec<Span>, width: f32, line_h: f32, max_lines: u32 = 0) -> Layout needs { ui.WindowHost } {
+    let l = Layout { line_h }
+    let x: f32 = 0.0
+    let line: u32 = 0
+    let base: u64 = 0
+    for si in 0..spans.len() {
+        let s: view Span = spans[si]
+        let n = s.text.len()
+        let at: u64 = 0
+        while at < n {
+            let end = if s.atom { n } else { word_end(s.text, at) }
+            if !s.atom && s.text.byte(at) == 10 {
+                l.frags.push(Frag { span: si.to_u32(), from: at.to_u32(), to: end.to_u32(), at: (base + at).to_u32(), line, x, w: 0.0 })
+                line += 1
+                x = 0.0
+                at = end
+                continue
+            }
+            let w = if !s.image.is_none() { s.font.effective_pt() + 4.0 } else {
+                host_width(host, s.text[at..end], s.font) + (if s.atom { PILL_PAD * 2.0 } else { 0.0 })
+            }
+            let blank = !s.atom && s.text.byte(at) == 32
+            if x > 0.0 && x + w > width && !blank { line += 1; x = 0.0 }
+            if w > width && !s.atom && !blank {
+                let from = at
+                let cx: f32 = 0.0
+                let p = at
+                while p < end {
+                    let q = std.text.next_grapheme(s.text, p)
+                    let gw = host_width(host, s.text[p..q], s.font)
+                    if cx + gw > width && p > from {
+                        l.frags.push(Frag { span: si.to_u32(), from: from.to_u32(), to: p.to_u32(), at: (base + from).to_u32(), line, x: 0.0, w: cx })
+                        line += 1
+                        from = p
+                        cx = 0.0
+                    }
+                    cx += gw
+                    p = q
+                }
+                l.frags.push(Frag { span: si.to_u32(), from: from.to_u32(), to: end.to_u32(), at: (base + from).to_u32(), line, x: 0.0, w: cx })
+                x = cx
+                at = end
+                continue
+            }
+            l.push_frag(Frag { span: si.to_u32(), from: at.to_u32(), to: end.to_u32(), at: (base + at).to_u32(), line, x, w })
+            x += w
+            if x > l.w && !blank { l.w = x }
+            at = end
+        }
+        base += n
+    }
+    l.end_x = x
+    l.len = base.to_u32()
+    l.lines = line + 1
+    if max_lines > 0 && l.lines > max_lines {
+        l.lines = max_lines
+        l.cut = true
+        l.frags.retain() { f => f.line < max_lines }
+    }
+    if l.w > width { l.w = width }
+    l.h = l.lines.to_f32() * line_h
+    l
+}
+
+/// Joins neighbours of one span, so a line is a few runs and not one run for each word.
+fn Layout.push_frag(mut l: Layout, f: Frag) {
+    let n = l.frags.len()
+    if n > 0 {
+        let p = l.frags[n - 1]
+        if p.span == f.span && p.line == f.line && p.to == f.from && p.to > p.from {
+            l.frags[n - 1] = Frag { to: f.to, w: p.w + f.w, ..p }
+            return
+        }
+    }
+    l.frags.push(f)
+}
+
+/// Paints into the open node, before its children. `sel` is a byte range of the whole text.
+pub fn paint<Msg>(mut v: ui.View<Msg>, spans: Vec<Span>, l: Layout, sel: (u32, u32), sel_color: ui.Color) {
+    for f in l.frags {
+        let s: view Span = spans[f.span.to_u64()]
+        let y = f.line.to_f32() * l.line_h
+        if s.bg is .Some(bg) {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: y + 1.0, w: f.w, h: l.line_h - 2.0 }, fill: bg, radius: 4.0 })
+        }
+        let a = std.num.max(sel.0, f.at)
+        let b = std.num.min(sel.1, f.at + f.to - f.from)
+        if a < b {
+            let whole = s.atom || (a == f.at && b == f.at + f.to - f.from)
+            let x0 = if whole { 0.0 } else { v.measure_text(s.text[f.from.to_u64()..(f.from + a - f.at).to_u64()], s.font) }
+            let x1 = if whole { f.w } else { v.measure_text(s.text[f.from.to_u64()..(f.from + b - f.at).to_u64()], s.font) }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x + x0, y, w: std.num.max(x1 - x0, 3.0), h: l.line_h }, fill: sel_color })
+        }
+        if s.underline || s.strike {
+            let ly = if s.strike { y + l.line_h * 0.52 } else { y + l.line_h - 4.0 }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: f.x, y: ly, w: f.w, h: 1.0 }, fill: s.color })
+        }
+    }
+    let last = l.lines - 1
+    for i in 0..l.frags.len() {
+        let f = l.frags[i]
+        let s: view Span = spans[f.span.to_u64()]
+        if !s.image.is_none() || f.w <= 0.0 { continue }
+        let y = f.line.to_f32() * l.line_h
+        let pad: f32 = if s.atom { PILL_PAD } else { 0.0 }
+        let size = s.font.effective_pt()
+        let tail = l.cut && f.line == last && i + 1 == l.frags.len()
+        let text = s.text[f.from.to_u64()..f.to.to_u64()].clone()
+        if tail { text.push("…") }
+        let _ = v.paint_text(text, ui.PaintText {
+            at: ui.Rect { x: f.x + pad, y: y + (l.line_h - size * 1.32) * 0.5, w: f.w + 40.0, h: size * 1.6 }
+            color: s.color
+            font: s.font
+        })
+    }
+}
+
+/// Emits the pictures of the image spans as children; call after `paint`.
+pub fn pictures<Msg>(mut v: ui.View<Msg>, spans: Vec<Span>, l: Layout) {
+    for i in 0..l.frags.len() {
+        let f = l.frags[i]
+        let s: view Span = spans[f.span.to_u64()]
+        if s.image.is_none() { continue }
+        let side = s.font.effective_pt() + 4.0
+        let y = f.line.to_f32() * l.line_h + (l.line_h - side) * 0.5
+        v.col_at("pic", i, ui.Box { w: .Fixed(f.x + side), h: .Fixed(y + side), pad: ui.Insets { left: f.x, top: y } }) { mut v =>
+            v.image("i", ui.Size { w: side, h: side }, s.image)
+        }
+    }
+}
+
+/// The link at a point, 0 when there is none.
+pub fn link_at(spans: Vec<Span>, l: Layout, x: f32, y: f32) -> u32 {
+    for f in l.frags {
+        let top = f.line.to_f32() * l.line_h
+        if y >= top && y < top + l.line_h && x >= f.x && x < f.x + f.w { return spans[f.span.to_u64()].link }
+    }
+    0
+}
+
+/// Text width from the live host, for code in `on` (a view is not there).
+pub fn host_width(host: u64, text: view str, font: ui.Font) -> f32 from {} needs { ui.WindowHost } {
+    if text.len() == 0 { return 0.0 }
+    let none: [u8; 0] = []
+    ui.WindowHost.measure_text(host, text, font.effective_pt(), font.face.to_u64(), none)
+}
+
+/// The byte nearest to a point.
+pub fn hit(host: u64, spans: Vec<Span>, l: Layout, x: f32, y: f32) -> u32 needs { ui.WindowHost } {
+    let last = l.lines - 1
+    let line = if y <= 0.0 { 0u32 } else { std.num.min((y / l.line_h).to_u32(), last) }
+    let best = l.len
+    let seen = false
+    for f in l.frags {
+        if f.line != line { continue }
+        let s: view Span = spans[f.span.to_u64()]
+        if !seen { best = f.at; seen = true }
+        if x < f.x { break }
+        if f.w == 0.0 { break }
+        if s.atom { best = if x < f.x + f.w * 0.5 { f.at } else { f.at + f.to - f.from }; continue }
+        if x >= f.x + f.w { best = f.at + f.to - f.from; continue }
+        let p = f.from.to_u64()
+        let left: f32 = 0.0
+        while p < f.to.to_u64() {
+            let q = std.text.next_grapheme(s.text, p)
+            let right = host_width(host, s.text[f.from.to_u64()..q], s.font)
+            if x < f.x + (left + right) * 0.5 { break }
+            left = right
+            p = q
+        }
+        return f.at + p.to_u32() - f.from
+    }
+    best
+}
+
+/// Left edge and line of the caret before byte `at`.
+pub fn caret<Msg>(mut v: ui.View<Msg>, spans: Vec<Span>, l: Layout, at: u32) -> (f32, u32) {
+    for f in l.frags {
+        let n = f.to - f.from
+        if at >= f.at && at < f.at + n {
+            let s: view Span = spans[f.span.to_u64()]
+            if at == f.at || s.atom || f.w == 0.0 { return (f.x, f.line) }
+            return (f.x + v.measure_text(s.text[f.from.to_u64()..(f.from + at - f.at).to_u64()], s.font), f.line)
+        }
+    }
+    (l.end_x, l.lines - 1)
+}

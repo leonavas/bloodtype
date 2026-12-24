@@ -1,0 +1,6 @@
+Package {
+    name: "rich"
+    caps: []
+    deps: [Dep { name: "ui" }]
+    batches: [Batch { name: "source", include: ["pkg/rich/*.blood"] }]
+}

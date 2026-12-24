@@ -1,0 +1,87 @@
+namespace spike.sys
+
+@derive(Copy, Eq) pub enum Win { Main }
+pub enum Msg { Helper, ThemeDir, ThemeRead, Peer, Conn, Tick }
+pub struct State {
+    helper: native.Child
+    dir: str
+    watch: i32
+    pal: omarchy.Palette
+    theme_due: u64 = 0
+    listener: i32 = -1
+    peer: bool = false
+    log: Vec<str> = []
+    ticks: u64 = 0
+    raise: bool = false
+    now: u64 = 0
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window(.Main, "Bloody system", 560.0, 360.0)
+    if s.helper.open { sh.fd(s.helper.fd, .Helper) }
+    if s.watch >= 0 { sh.fd(s.watch, .ThemeDir) }
+    if s.listener >= 0 { sh.fd(s.listener, .Peer) }
+    if s.theme_due > 0 { sh.at("theme", s.theme_due, .ThemeRead) }
+    sh.every("tick", std.time.seconds(1), .Tick)
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let p: view omarchy.Palette = s.pal
+    v.col("root", ui.Box { h: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(p.bg), pad: ui.Insets.all(16.0), animate: true }) }) { mut v =>
+        v.text("name", "theme ${p.name} dark ${p.dark}", v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
+        v.row("sw", ui.Box { gap: 6.0 }) { mut v =>
+            for c in [p.accent, p.red, p.yellow, p.green, p.cyan, p.blue, p.magenta, p.muted, p.surface] { swatch(mut v, c) }
+        }
+        let st = v.style(ui.Style { color: .Some(p.ink), font: ui.Font.sized(13.0, ui.FACE_USER) })
+        let start: u64 = if s.log.len() > 12 { s.log.len() - 12 } else { 0 }
+        for i in start..s.log.len() { v.item_styled(i, s.log[i], st) }
+    }
+}
+
+fn swatch<Msg>(mut v: ui.View<Msg>, c: ui.Color) {
+    v.rect("s${v.node_count()}", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: v.style(ui.Style { bg: .Some(c), radius: 6.0 }) })
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
+    match msg {
+        .Helper => for l in s.helper.lines() { s.say("helper: $l") }
+        .ThemeDir => { let _ = native.drain(s.watch); s.theme_due = s.now + 60000000 }
+        .ThemeRead => {
+            s.theme_due = 0
+            if omarchy.load(s.dir) is .Some(p) { s.say("theme now ${p.name}"); s.pal = move p }
+        }
+        .Peer => {
+            let line = native.accept_line(s.listener)
+            s.say("second launch says: $line")
+            s.raise = true
+        }
+        .Conn => {}
+        .Tick => { s.ticks += 1; s.helper.send("{\"tick\":${s.ticks}}") }
+    }
+}
+
+fn State.say(mut s: State, t: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(t); s.log.push(t.clone()) }
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host } {
+        let script = spike.harness.Script.from_args()
+        let sock = "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/bloody-spike.sock"
+        let listener = match native.single_instance(sock, "show") { .First(fd) => fd, .Second => { std.sys.Stdio.eprintln("already running"); return 0 } }
+        let dir = omarchy.current_dir()
+        let pal = omarchy.load(dir) ?? omarchy.parse("", "fallback")
+        let s = State { helper: native.Child.spawn(["python3", "-u", "-c", "import sys\nfor l in sys.stdin: print('echo', l.strip(), 'x'*5, flush=True)"]), watch: native.watch_dir(dir), dir, pal, listener }
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        let mono = omarchy.mono_font()
+        r.font(ui.FACE_USER, mono)
+        s.say("mono font $mono")
+        while r.next(mut s, shell, draw, on) {
+            s.now = ui.WindowHost.now_ns()
+            if s.raise { s.raise = false; r.with_window(.Main) { mut w => let _ = w.set_visible(true) } }
+            if !script.step(mut r, .Main) { break }
+        }
+        native.Sys.kill(s.helper.pid, 15)
+        s.helper.close()
+        0
+    }
+}

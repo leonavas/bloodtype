@@ -1,0 +1,55 @@
+namespace spike.bench
+
+fn ms(a: u64) -> str needs { std.sys.Clock } { "${(std.sys.Clock.now() - a) / 1000} us" }
+
+fn raw(s: str) -> Vec<u8> { let v: Vec<u8> = []; for i in 0..s.len() { v.push(s.byte(i)) }; v }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let t0 = std.sys.Clock.now()
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"messages\":[")
+        for i in 0..50000u64 {
+            if i > 0 { b.push_byte(44) }
+            b.push_str("{\"id\":$i,\"who\":\"Person ${i % 50}\",\"text\":\"olá, mensagem número $i 😀 \\n linha\",\"reactions\":[{\"n\":\"+1\",\"c\":${i % 4}}],\"extra\":null}")
+        }
+        b.push_str("]}")
+        std.sys.Stdio.eprintln("json made ${b.len()} bytes in ${ms(t0)}")
+        try {
+            let t1 = std.sys.Clock.now()
+            let v = std.json.Value.parse_bytes(b.view_of())?
+            std.sys.Stdio.eprintln("Value.parse ${ms(t1)}")
+            let t2 = std.sys.Clock.now()
+            let n: u64 = 0
+            if v.get_view("messages") is .Some(list) {
+                for i in 0..list.len() {
+                    if list.at_view(i) is .Some(m) { if m.get_view("text") is .Some(t) { if t.as_str_view() is .Some(s) { n += s.len() } } }
+                }
+            }
+            std.sys.Stdio.eprintln("walk $n text bytes ${ms(t2)}")
+            let t3 = std.sys.Clock.now()
+            let d = std.json.Doc.parse_bytes(b.view_of())?
+            std.sys.Stdio.eprintln("Doc.parse ${ms(t3)} empty ${d.is_empty()}")
+        } catch { _ => std.sys.Stdio.eprintln("bad json") }
+        try {
+            let args = std.os.args()
+            let path = args[args.len() - 1].clone()
+            let db = bsqlite.Database.open_rw(path)?
+            defer bsqlite.Database.close(move db)
+            let t4 = std.sys.Clock.now()
+            let _ = db.exec("CREATE TABLE IF NOT EXISTS m(id INTEGER PRIMARY KEY, chat TEXT, ts INTEGER, body TEXT); CREATE INDEX IF NOT EXISTS ix ON m(chat, ts);")?
+            let _ = db.exec("BEGIN")?
+            for i in 0..10000 {
+                let p: Vec<bsqlite.OwnedVal> = [.Int(i.to_i64()), .Text(raw("c${i % 20}")), .Int(i.to_i64() * 10), .Text(raw("olá $i"))]
+                let _ = db.exec_params("INSERT OR REPLACE INTO m VALUES(?,?,?,?)", p.view_of())?
+            }
+            let _ = db.exec("COMMIT")?
+            std.sys.Stdio.eprintln("sqlite 10k inserts ${ms(t4)}")
+            let t5 = std.sys.Clock.now()
+            let q: Vec<bsqlite.OwnedVal> = [.Text(raw("c3"))]
+            let rows = db.query_params("SELECT id, body FROM m WHERE chat = ? ORDER BY ts DESC LIMIT 50", q.view_of())?
+            std.sys.Stdio.eprintln("sqlite page of ${rows.len()} rows ${ms(t5)}")
+        } catch { _ => std.sys.Stdio.eprintln("sqlite failed") }
+        0
+    }
+}

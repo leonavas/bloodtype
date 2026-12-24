@@ -1,0 +1,68 @@
+namespace spike.input
+
+@derive(Copy, Eq) pub enum Win { Main }
+pub enum Msg { Log(str), Drop, Clear }
+pub struct State { log: Vec<str> = [], drop: native.Child }
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window(.Main, "Bloody input", 640.0, 420.0)
+    sh.fd(s.drop.fd, .Drop)
+}
+
+fn show_mods(m: ui.Mods) -> str {
+    let s = ""
+    if m.cmd { s.push("ctrl+") }
+    if m.shift { s.push("shift+") }
+    if m.opt { s.push("alt+") }
+    if m.ctrl { s.push("super+") }
+    s
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    v.col("root", ui.Box { h: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(12.0) }) }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .Log("shortcut ctrl+k"))
+        v.col("pad", ui.Box { h: .Fixed(120.0), style: v.style(ui.Style { bg: .Some(t.surface), radius: 8.0, hover_bg: .Some(t.border) }) }) { mut v =>
+            v.label("input pad")
+        }
+        v.on_input() { move e =>
+            let at = "${e.x.to_i32()},${e.y.to_i32()}"
+            match e.kind {
+                .Down { button, clicks } => .Send(.Log("down $button x$clicks $at ${show_mods(e.mods)}"))
+                .Up { button } => .Send(.Log("up $button $at"))
+                .Wheel { dx, dy, precise } => .Send(.Log("wheel $dx $dy $precise"))
+                .Key { key, repeat } => .Send(.Log("key $key $repeat ${show_mods(e.mods)}"))
+                .Text { text } => .Send(.Log("text $text"))
+                .Composing { text, caret } => .Send(.Log("composing $text $caret"))
+                .Focus => .Send(.Log("focus"))
+                .Blur => .Send(.Log("blur"))
+                .Leave => .Send(.Log("leave"))
+                _ => .Pass
+            }
+        }
+        let start: u64 = if s.log.len() > 14 { s.log.len() - 14 } else { 0 }
+        for i in start..s.log.len() { v.item(i, s.log[i], ui.Font.body()) }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { std.sys.Stdio, native.Sys } {
+    match move msg {
+        .Log(t) => { std.sys.Stdio.eprintln(t); s.log.push(move t) }
+        .Drop => { for l in s.drop.lines() { std.sys.Stdio.eprintln("dnd $l"); s.log.push("dnd $l") } }
+        .Clear => s.log.clear()
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host } {
+        let script = spike.harness.Script.from_args()
+        ui.WaylandHost.set_app_id("bloody-chat")
+        let s = State { drop: native.Child.of_fd(ui.WaylandHost.drop_fd()) }
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        while r.next(mut s, shell, draw, on) {
+            if !script.step(mut r, .Main) { break }
+        }
+        0
+    }
+}

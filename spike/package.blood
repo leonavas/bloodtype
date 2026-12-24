@@ -1,0 +1,16 @@
+Package {
+    name: "spike"
+    entry: "spike.hello.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" },
+        Dep { name: "native", allow_ffi: true },
+        Dep { name: "rich" },
+        Dep { name: "omarchy", caps: [.Env, .Fs, .Process] },
+        Dep { name: "feed", allow_ffi: true },
+        Dep { name: "image", source: .Blood, caps: [] },
+        Dep { name: "svg", source: .Blood, caps: [] },
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+    ]
+}

@@ -1,0 +1,168 @@
+namespace spike.overlay
+
+@derive(Copy, Eq) pub enum Win { Main, Second }
+@derive(Copy, Eq) pub enum Msg { Menu(f32, f32), Close, Modal, Zoom(u32), Shuffle, Reduce, Second, Tip, Info(f32, f32, f32, bool), Hover(u32), Theme, Hide, Back }
+pub struct State {
+    menu: Option<ui.Rect> = .None
+    modal: bool = false
+    zoom: u32 = 0
+    order: Vec<u32> = [1, 2, 3, 4]
+    reduced: bool = false
+    second: bool = false
+    w: f32 = 720.0
+    h: f32 = 480.0
+    scale: f32 = 1.0
+    hover: u32 = 0
+    hover_ns: u64 = 0
+    tip: bool = false
+    now: u64 = 0
+    hidden_at: u64 = 0
+    applied: bool = false
+    pointer: bool = false
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let motion: ui.MotionPref = if s.reduced { .Reduced } else { .Full }
+    sh.window_with(.Main, "Bloody overlay", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 720.0, h: 480.0 } }, motion })
+    sh.on_change() { i => .Info(i.w, i.h, i.scale, i.focused) }
+    if s.second { sh.window(.Second, "Bloody second", 320.0, 200.0); sh.on_close(.Second) }
+    if s.hidden_at > 0 { sh.at("back", s.hidden_at + 700000000, .Back) }
+    if s.hover > 0 && !s.tip { sh.at("tip", s.hover_ns + 350000000, .Tip) }
+}
+
+fn hue(i: u32) -> ui.Color { match i { 1 => ui.Color.srgb(247, 118, 142, 1.0), 2 => ui.Color.srgb(158, 206, 106, 1.0), 3 => ui.Color.srgb(122, 162, 247, 1.0), _ => ui.Color.srgb(224, 175, 104, 1.0) } }
+
+fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    if w == .Second { v.label("second window"); return }
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg.with_alpha(0.85)) }) }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods { cmd: true }, .Modal)
+        v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Shuffle)
+        v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reduce)
+        v.key(ui.KeyIn.Char { ch: 'w' }, ui.Mods { cmd: true }, .Second)
+        v.key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { cmd: true }, .Hide)
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.col("cards", ui.Box { gap: 10.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            for i in s.order { card(s, i, mut v) }
+        }
+        if s.zoom > 0 { zoom(s, mut v) }
+        if s.menu is .Some(at) { menu(at, mut v) }
+        if s.modal { modal(mut v) }
+    }
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.Menu(e.x, e.y)), _ => .Pass } }
+}
+
+fn card(s: State, i: u32, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.srgb(36, 40, 59, 1.0)), hover_bg: .Some(ui.Color.srgb(52, 58, 82, 1.0)), radius: 12.0, animate: true, pad: ui.Insets.all(10.0) })
+    v.row("card$i", ui.Box { w: .Fixed(300.0), gap: 12.0, align: .Center, style: st }) { mut v =>
+        if s.zoom != i {
+            v.rect("thumb", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: v.style(ui.Style { bg: .Some(hue(i)), radius: 8.0, animate: true }) })
+            v.shared("thumb$i")
+        }
+        v.label("Card $i")
+        let own = v.scope_id()
+        let grow = v.spring("grow", if v.hover_within(own) { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        v.rect("bar", ui.Box { w: .Fixed(20.0 + 60.0 * grow), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(hue(i)), radius: 2.0 }) })
+        if s.tip && s.hover == i {
+            let ts = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(ui.Color.srgb(20, 22, 32, 1.0)), radius: 6.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 4.0, bottom: 4.0 }, fade_enter: true, fade_exit: true, enter_dy: 4.0, shadow_blur: 12.0, shadow_alpha: 0.4, shadow_dy: 4.0 })
+            v.row("tip", ui.Box { w: .Hug, style: ts }) { mut v => v.label("tooltip $i") }
+        }
+    }
+    v.on_input() { move e => match e.kind {
+        .Down { button: .Left, clicks: _ } => .Send(.Zoom(i))
+        .Move => if s.hover != i { .Send(.Hover(i)) } else { .Pass }
+        .Leave => .Send(.Hover(0))
+        _ => .Pass
+    } }
+}
+
+fn zoom(s: State, mut v: ui.View<Msg>) {
+    let scrim = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)), fade_enter: true, fade_exit: true })
+    v.stack("zoom", ui.Box { h: .Fill, style: scrim }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.rect("big", ui.Box { w: .Fixed(320.0), h: .Fixed(320.0), style: v.style(ui.Style { bg: .Some(hue(s.zoom)), radius: 20.0, animate: true }) })
+            v.shared("thumb${s.zoom}")
+        }
+    }
+    v.on_click(.Close)
+}
+
+fn menu(at: ui.Rect, mut v: ui.View<Msg>) {
+    v.stack("menu-layer", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.rect("away", ui.Box { h: .Fill })
+        v.on_click(.Close)
+        v.col("menu-at", ui.Box { w: .Hug, pad: ui.Insets { left: at.x, top: at.y } }) { mut v =>
+            let st = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(30, 33, 48, 1.0)), border_w: 1.0, border: .Some(ui.Color.srgb(255, 255, 255, 0.10)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, fade_enter: true, fade_exit: true, enter_dy: -6.0, animate: true })
+            v.col("menu", ui.Box { w: .Fixed(180.0), style: st }) { mut v =>
+                let it = v.style(ui.Style { hover_bg: .Some(ui.Color.srgb(122, 162, 247, 0.25)), radius: 6.0, pad: ui.Insets { left: 10.0, right: 10.0, top: 6.0, bottom: 6.0 } })
+                for l in ["Reply", "React", "Copy text", "Delete"] {
+                    v.row(l, ui.Box { style: it }) { mut v => v.label(l) }
+                    v.on_click(.Close)
+                }
+            }
+        }
+    }
+}
+
+fn modal(mut v: ui.View<Msg>) {
+    let scrim = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.5)), fade_enter: true, fade_exit: true })
+    v.stack("modal", ui.Box { h: .Fill, style: scrim }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.rect("away", ui.Box { h: .Fill })
+        v.on_click(.Close)
+        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let st = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(36, 40, 59, 1.0)), radius: 16.0, pad: ui.Insets.all(24.0), shadow_blur: 40.0, shadow_dy: 16.0, shadow_alpha: 0.5, fade_enter: true, enter_dy: 14.0 })
+            v.col("panel", ui.Box { w: .Fixed(320.0), gap: 12.0, style: st }) { mut v =>
+                v.label("Modal over everything")
+                v.button("ok", "Close", .Close)
+            }
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { std.sys.Stdio } {
+    match msg {
+        .Menu(x, y) => s.menu = .Some(ui.Rect { x, y, w: 0.0, h: 0.0 })
+        .Close => { s.menu = .None; s.modal = false; s.zoom = 0 }
+        .Modal => s.modal = true
+        .Zoom(i) => s.zoom = i
+        .Shuffle => s.order = if s.order[0] == 1 { [4, 2, 1, 3] } else { [1, 2, 3, 4] }
+        .Reduce => s.reduced = !s.reduced
+        .Second => s.second = !s.second
+        .Hover(i) => { s.hover = i; s.hover_ns = s.now; s.tip = false }
+        .Tip => s.tip = true
+        .Info(w, h, k, f) => { s.w = w; s.h = h; s.scale = k; std.sys.Stdio.eprintln("window $w x $h scale $k focused $f") }
+        .Theme => {}
+        .Hide => { s.hidden_at = s.now; s.applied = false }
+        .Back => { s.hidden_at = 0; s.applied = false }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host } {
+        let script = spike.harness.Script.from_args()
+        ui.WaylandHost.set_app_id("bloody-chat")
+        ui.WaylandHost.want_transparent(1)
+        let s = State {}
+        let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+        defer r.close()
+        while r.next(mut s, shell, draw, on) {
+            s.now = ui.WindowHost.now_ns()
+            if !s.applied {
+                s.applied = true
+                let on = s.hidden_at == 0
+                std.sys.Stdio.eprintln("visible $on")
+                r.with_window(.Main) { mut w => w.set_visible(on) }
+            }
+            if s.pointer != (s.hover > 0) {
+                s.pointer = s.hover > 0
+                let c: ui.PointerCursor = if s.pointer { .Pointer } else { .Default }
+                r.with_window(.Main) { mut w => let _ = w.set_cursor(c) }
+            }
+            if !script.step(mut r, .Main) { break }
+        }
+        0
+    }
+}

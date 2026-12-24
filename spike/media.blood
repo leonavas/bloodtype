@@ -1,0 +1,141 @@
+namespace spike.media
+
+@derive(Copy, Eq) pub enum Win { Main }
+pub enum Msg { Decoded, Video, GifTick }
+
+pub struct Job { path: str, w: u32, h: u32 }
+pub struct Done { name: str, w: u32, h: u32, px: Vec<u8>, ms: u64 }
+
+pub struct State {
+    waker: native.Waker
+    video: native.Child
+    frame: std.bytes.Bytes = std.bytes.Bytes.new()
+    frames: u64 = 0
+    t0: u64 = 0
+    names: Vec<str> = []
+    images: Vec<ui.ImageId> = []
+    ready: bool = false
+    video_dirty: bool = false
+    video_image: ui.ImageId = ui.ImageId.none()
+    upload_ns: u64 = 0
+}
+
+const VW: u64 = 640
+const VH: u64 = 360
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window(.Main, "Bloody media", 720.0, 560.0)
+    sh.fd(s.waker.read_fd, .Decoded)
+    if s.video.open { sh.fd(s.video.fd, .Video) }
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(16.0) }) }) { mut v =>
+        v.row("pics", ui.Box { gap: 10.0 }) { mut v =>
+            for i in 0..s.images.len() {
+                let shape: ui.CornerShape = match i % 3 { 0 => .Circle, 1 => .Rounded, _ => .Squircle }
+                let st = v.style(ui.Style { corners: shape, radius: 14.0, clip_children: true, fade_enter: true })
+                v.col_at("pic", i, ui.Box { w: .Fixed(96.0), gap: 4.0 }) { mut v =>
+                    v.stack("clip", ui.Box { w: .Fixed(96.0), h: .Fixed(96.0), style: st }) { mut v => v.image("i", ui.Size { w: 96.0, h: 96.0 }, s.images[i]) }
+                    v.label(s.names[i])
+                }
+            }
+        }
+        let vs = v.style(ui.Style { corners: .Rounded, radius: 16.0, clip_children: true })
+        v.stack("video", ui.Box { w: .Fixed(480.0), h: .Fixed(270.0), style: vs }) { mut v => v.image("i", ui.Size { w: 480.0, h: 270.0 }, s.video_image) }
+        v.label("video frames ${s.frames}")
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { native.Sys } {
+    match move msg {
+        .Decoded => { let _ = native.drain(s.waker.read_fd); s.ready = true }
+        .Video => {
+            let need = VW * VH * 4
+            let _ = s.video.bytes(mut s.frame, need * 2)
+            s.video_dirty = s.frame.len() >= need
+        }
+        .GifTick => {}
+    }
+}
+
+fn decode(j: Job) -> Done needs { std.sys.Fs, std.sys.Clock } {
+    let t = std.sys.Clock.now()
+    let slash = j.path.rfind("/") ?? 0
+    let name = j.path[slash + 1..j.path.len()].clone()
+    let bad = Done { name: "bad $name", w: 1, h: 1, px: [255, 0, 0, 255], ms: 0 }
+    try {
+        let raw = std.sys.Fs.read(j.path)?
+        if name.ends_with(".svg") {
+            let sf = svg.render(raw.view_of(), j.w.to_u64(), j.h.to_u64())?
+            return Done { name, w: j.w, h: j.h, px: move sf.pixels, ms: 0 }
+        }
+        let img = image.decode(raw.view_of(), image.Caps.default())?
+        let small = image.resample(img, j.w, j.h, .Box)?
+        Done { name, w: small.w, h: small.h, px: move small.pixels, ms: (std.sys.Clock.now() - t) / 1000000 }
+    } catch { _ => bad }
+}
+
+fn worker(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, waker: native.Waker) needs { std.sys.Fs, std.sys.Clock, native.Sys } {
+    loop {
+        try {
+            let d = decode(jobs.recv()?)
+            let _ = done.try_send(move d)
+            waker.notify()
+        } catch { std.sync.ChannelClosed { .. } => return }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host, std.tasks.PoolTasks } {
+        let script = spike.harness.Script.from_args()
+        let args = std.os.args()
+        let dir = args[args.len() - 1].clone()
+        let waker = native.Waker.new()
+        let jobs: std.sync.Channel<Job> = std.sync.Channel.new(0)
+        let done: std.sync.Channel<Done> = std.sync.Channel.new(0)
+        for f in ["a.jpg", "b.png", "c.webp", "d.gif", "e.webp", "f.svg"] { let _ = jobs.try_send(Job { path: "$dir/$f", w: 192, h: 192 }) }
+        scope {
+            let w1 = fork { worker(jobs, done, waker) }
+            let w2 = fork { worker(jobs, done, waker) }
+            let s = State { waker, video: native.Child.spawn(["ffmpeg", "-loglevel", "error", "-re", "-i", "$dir/v.mp4", "-vf", "scale=640:360", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]) }
+            let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+            while r.next(mut s, shell, draw, on) {
+                if s.ready {
+                    s.ready = false
+                    while done.try_recv() is .Ok(d) {
+                        std.sys.Stdio.eprintln("${d.name} ${d.w}x${d.h} ${d.ms} ms")
+                        r.with_window(.Main) { mut w => s.images.push(w.upload_image(d.px.view_of(), d.w.to_u64(), d.h.to_u64())) }
+                        s.names.push(d.name.clone())
+                    }
+                    r.invalidate(.Main)
+                }
+                if s.video_dirty {
+                    s.video_dirty = false
+                    let need = VW * VH * 4
+                    if s.frames == 0 { s.t0 = ui.WindowHost.now_ns() }
+                    let u0 = ui.WindowHost.now_ns()
+                    while s.frame.len() >= need {
+                        r.with_window(.Main) { mut w => s.video_image = w.replace_image(s.video_image, s.frame.view_range(0, need), VW, VH) }
+                        s.frame.consume(need)
+                        s.frames += 1
+                    }
+                    s.upload_ns += ui.WindowHost.now_ns() - u0
+                    if s.frames % 60 == 0 { std.sys.Stdio.eprintln("video ${s.frames} in ${(ui.WindowHost.now_ns() - s.t0) / 1000000} ms, upload ${s.upload_ns / s.frames / 1000} us") }
+                    r.invalidate(.Main)
+                }
+                if !script.step(mut r, .Main) { break }
+            }
+            r.close()
+            native.Sys.kill(s.video.pid, 15)
+            s.video.close()
+            std.sync.Channel.close(jobs)
+            std.tasks.Task.join_ok(move w1)
+            std.tasks.Task.join_ok(move w2)
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move done)
+        0
+    }
+}

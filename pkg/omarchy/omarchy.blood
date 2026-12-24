@@ -1,0 +1,91 @@
+/// The user's Omarchy palette and font, and a descriptor that is readable when the theme changes.
+/// `omarchy-theme-set` replaces `current/theme` as a directory, so the watch is on `current`.
+namespace omarchy
+
+pub struct Palette {
+    pub name: str = "fallback"
+    pub dark: bool = true
+    pub bg: ui.Color
+    pub surface: ui.Color
+    pub raised: ui.Color
+    pub ink: ui.Color
+    pub muted: ui.Color
+    pub accent: ui.Color
+    pub selection: ui.Color
+    pub red: ui.Color
+    pub yellow: ui.Color
+    pub green: ui.Color
+    pub cyan: ui.Color
+    pub blue: ui.Color
+    pub magenta: ui.Color
+}
+
+/// `BLOODY_THEME_DIR` points tests at a copy; otherwise the folder Omarchy keeps the theme in.
+pub fn current_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("BLOODY_THEME_DIR") is .Some(d) { return d }
+    if std.sys.Env.var("XDG_STATE_HOME") is .Some(d) { return "$d/omarchy/current" }
+    "${std.sys.Env.var("HOME") ?? "/"}/.local/state/omarchy/current"
+}
+
+fn hex(s: view str) -> Option<ui.Color> {
+    if s.len() < 7 || s.byte(0) != 35 { return .None }
+    let n: u32 = 0
+    for i in 1..7u64 {
+        let c = s.byte(i).to_u32()
+        let d: u32 = if c >= 48 && c <= 57 { c - 48 } else if c >= 97 && c <= 102 { c - 87 } else if c >= 65 && c <= 70 { c - 55 } else { return .None }
+        n = n * 16 + d
+    }
+    .Some(ui.Color.from_rgb(n, 1.0))
+}
+
+fn value(text: str, key: str) -> Option<str> {
+    for l in text.lines() {
+        let at = l.find("=") ?? continue
+        if l[0..at].trim() != key { continue }
+        return .Some(l[at + 1..l.len()].trim().trim_matches("\"").clone())
+    }
+    .None
+}
+
+fn pick(text: str, keys: Vec<str>, otherwise: u32) -> ui.Color {
+    for k in keys { if value(text, k) is .Some(v) { if hex(v) is .Some(c) { return c } } }
+    ui.Color.from_rgb(otherwise, 1.0)
+}
+
+pub fn parse(text: str, name: str) -> Palette {
+    Palette {
+        name: name.clone()
+        dark: (value(text, "mode") ?? "dark") != "light"
+        bg: pick(text, ["background"], 0x1a1b26)
+        surface: pick(text, ["lighter_background", "background"], 0x24283b)
+        raised: pick(text, ["selection", "lighter_background"], 0x2f344d)
+        ink: pick(text, ["foreground"], 0xc0caf5)
+        muted: pick(text, ["muted", "dark_foreground"], 0x565f89)
+        accent: pick(text, ["accent", "blue"], 0x7aa2f7)
+        selection: pick(text, ["selection", "accent"], 0x33467c)
+        red: pick(text, ["red"], 0xf7768e)
+        yellow: pick(text, ["yellow"], 0xe0af68)
+        green: pick(text, ["green"], 0x9ece6a)
+        cyan: pick(text, ["cyan"], 0x7dcfff)
+        blue: pick(text, ["blue"], 0x7aa2f7)
+        magenta: pick(text, ["magenta"], 0xbb9af7)
+    }
+}
+
+/// `.None` in the short moment between two themes: keep the old palette and wait for the next event.
+pub fn load(dir: str) -> Option<Palette> needs { std.sys.Fs } {
+    try {
+        let text = std.sys.Fs.read_text("$dir/theme/colors.toml")?
+        let name = try { std.sys.Fs.read_text("$dir/theme.name")?.trim().clone() } catch { _ => "" }
+        .Some(parse(text, name))
+    } catch { _ => .None }
+}
+
+/// The monospace family Omarchy set through fontconfig.
+pub fn mono_font() -> str needs { std.sys.Process } {
+    try {
+        let c = std.sys.command("fc-match")
+        for a in ["monospace", "-f", "%{family[0]}"] { std.sys.arg(mut c, a) }
+        std.sys.Process.run(c)?.stdout.trim().clone()
+    } catch { _ => "monospace" }
+}

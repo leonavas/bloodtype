@@ -1,0 +1,141 @@
+/// Long-lived helper processes, directory watches and non-blocking descriptors for a `ui` program.
+/// Declare every descriptor here with `Shell.fd(fd, msg)`: the window loop wakes when it is readable.
+namespace native
+
+pub shareable extern service Sys {
+    priv fn spawn(argv: [u8], mut pid: [u32]) -> i32 = "native_spawn"
+    priv fn read(fd: i32, mut buf: [u8]) -> i64 = "native_read"
+    priv fn write(fd: i32, buf: [u8]) -> i64 = "native_write"
+    fn finish_write(fd: i32) = "native_finish_write"
+    fn close(fd: i32) = "native_close"
+    fn reap(pid: u32) -> i32 = "native_reap"
+    fn kill(pid: u32, sig: i32) = "native_kill"
+    /// Readable end in the low half, writable in the high half of the answer.
+    priv fn make_pipe() -> u64 = "native_pipe"
+    priv fn single(path: [u8], msg: [u8]) -> i32 = "native_single_instance"
+    priv fn accept_read(fd: i32, mut buf: [u8]) -> i64 = "native_accept_read"
+    priv fn watch(path: [u8]) -> i32 = "native_watch_dir"
+}
+
+const EAGAIN: i64 = -11
+
+pub enum ReadState { Open, Closed }
+
+/// A child process that speaks lines on its standard input and output.
+pub struct Child {
+    pub fd: i32
+    pub pid: u32
+    inbuf: std.bytes.Bytes = std.bytes.Bytes.new()
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    pub open: bool = true
+}
+
+/// Starts `argv`. When no process was made `open` is false; a missing program shows as end of file.
+pub fn Child.spawn(argv: Vec<str>) -> Child needs { Sys } {
+    let joined = std.bytes.Bytes.new()
+    for a in argv { joined.push_str(a); joined.push_byte(0) }
+    let pid: [u32; 1] = [0]
+    let fd = Sys.spawn(joined.view_of(), mut pid)
+    Child { fd, pid: pid[0], open: fd >= 0 }
+}
+
+/// Wraps an open socket (`std.os.unix_connect`), so the same line reader serves both.
+pub fn Child.of_fd(fd: i32) -> Child { Child { fd, pid: 0 } }
+
+/// Queues `line` and a newline, and sends what the pipe takes now.
+pub fn Child.send(mut c: Child, line: view str) needs { Sys } {
+    c.out.push_str(line)
+    c.out.push_byte(10)
+    let _ = c.flush()
+}
+
+/// Sends queued bytes. True while some wait: call again from a short `Shell.every` timer.
+pub fn Child.flush(mut c: Child) -> bool needs { Sys } {
+    while c.out.len() > 0 && c.open {
+        let n = Sys.write(c.fd, c.out.view_of())
+        if n <= 0 {
+            if n != EAGAIN { c.open = false }
+            break
+        }
+        c.out.consume(n.to_u64())
+    }
+    c.out.len() > 0 && c.open
+}
+
+/// Every whole line that has arrived. Reads until the descriptor is dry, at most 4 MiB a call.
+pub fn Child.lines(mut c: Child) -> Vec<str> needs { Sys } {
+    let out: Vec<str> = []
+    let buf: [u8; 65536] = [0; 65536]
+    for _ in 0..64 {
+        let n = Sys.read(c.fd, mut buf)
+        if n == EAGAIN { break }
+        if n <= 0 { c.open = false; break }
+        c.inbuf.push_bytes(buf[0..n.to_u64()])
+    }
+    let start: u64 = 0
+    let v = c.inbuf.view_of()
+    for i in 0..v.len() {
+        if v[i] == 10 {
+            out.push(std.text.from_utf8_lossy(v[start..i]))
+            start = i + 1
+        }
+    }
+    c.inbuf.consume(start)
+    out
+}
+
+/// Raw bytes for a child that writes media (`ffmpeg -f rawvideo -`), appended to `into`.
+pub fn Child.bytes(mut c: Child, mut into: std.bytes.Bytes, max: u64) -> u64 needs { Sys } {
+    let buf: [u8; 65536] = [0; 65536]
+    let got: u64 = 0
+    while got < max {
+        let n = Sys.read(c.fd, mut buf)
+        if n == EAGAIN { break }
+        if n <= 0 { c.open = false; break }
+        into.push_bytes(buf[0..n.to_u64()])
+        got += n.to_u64()
+    }
+    got
+}
+
+pub fn Child.close(mut c: Child) needs { Sys } {
+    if c.fd >= 0 { Sys.close(c.fd) }
+    c.fd = -1
+    c.open = false
+}
+
+/// Descriptor that is readable after an entry of `dir` changed; negative on failure.
+pub fn watch_dir(dir: str) -> i32 needs { Sys } { Sys.watch(dir) }
+
+/// Reads and drops what waits on `fd`. True when there was something.
+pub fn drain(fd: i32) -> bool needs { Sys } {
+    let buf: [u8; 4096] = [0; 4096]
+    let any = false
+    while Sys.read(fd, mut buf) > 0 { any = true }
+    any
+}
+
+/// Wakes the window loop from a worker thread: `notify` there, `Shell.fd(w.read_fd, msg)` here.
+@derive(Copy)
+pub struct Waker { pub read_fd: i32, write_fd: i32 }
+pub fn Waker.new() -> Waker needs { Sys } {
+    let p = Sys.make_pipe()
+    Waker { read_fd: (p % 4294967296).to_i32(), write_fd: (p / 4294967296).to_i32() }
+}
+pub fn Waker.notify(w: Waker) needs { Sys } { let one: [u8; 1] = [1]; let _ = Sys.write(w.write_fd, one) }
+
+pub enum Instance { First(i32), Second }
+
+/// The first process gets a listening socket for `Shell.fd`; a later one hands `msg` over and must exit.
+pub fn single_instance(path: str, msg: str) -> Instance needs { Sys } {
+    let fd = Sys.single(path, msg)
+    if fd >= 0 { .First(fd) } else { .Second }
+}
+
+/// What a later launch sent, read whole from one waiting connection.
+pub fn accept_line(listener: i32) -> str needs { Sys } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = Sys.accept_read(listener, mut buf)
+    if n <= 0 { return "" }
+    std.text.from_utf8_lossy(buf[0..n.to_u64()])
+}

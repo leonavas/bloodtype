@@ -1,0 +1,147 @@
+/// A chat timeline over `ui.VList`: starts at the newest row, stays there while you are there,
+/// keeps the screen still when history arrives above, glides for wheel notches and jumps.
+namespace feed
+
+pub struct Feed {
+    pub list: ui.VList
+    heights: Vec<f32> = []
+    pub stick: bool = true
+    pub view: f32
+    goal: f32 = 0.0
+    pub gliding: bool = false
+    last_ns: u64 = 0
+}
+
+const OVER: f32 = 400.0
+
+/// A feed whose rows start at `heights` points (guesses are fine: `sync` corrects them).
+pub fn Feed.new(heights: Vec<f32>, view: f32) -> Feed {
+    let f = Feed { list: make(heights, view), heights: heights.clone(), view }
+    let _ = f.list.scroll_to(std.i64.MAX)
+    f
+}
+
+fn make(heights: Vec<f32>, view: f32) -> ui.VList {
+    let n = heights.len()
+    let units: Vec<i64> = [ui.engine.units(h) for h in heights]
+    let heads: Vec<bool> = [false for _ in heights]
+    ui.VList.from(n * 2 + 4096, n / 2 + 2048, units, heads, view, OVER)
+}
+
+pub fn Feed.top(f: Feed) -> f32 { ui.engine.points(f.list.offset()) }
+pub fn Feed.max_top(f: Feed) -> f32 {
+    let t: f32 = 0.0
+    for h in f.heights { t += h }
+    std.num.max(t - f.view, 0.0)
+}
+
+fn Feed.rebuild(mut f: Feed) {
+    let top = f.list.offset()
+    f.list = make(f.heights, f.view)
+    let _ = f.list.scroll_to(top)
+}
+
+/// Adds a row under the last one. Follows it when the reader was at the end.
+pub fn Feed.push(mut f: Feed, h: f32) {
+    f.heights.push(h)
+    if !f.list.push(h, false) { f.rebuild() }
+    if f.stick { f.glide_to(f.max_top()) }
+}
+
+/// Adds rows above the first one, nearest last. What is on screen does not move.
+pub fn Feed.prepend(mut f: Feed, hs: Vec<f32>) {
+    let all = hs.clone()
+    let grown: f32 = 0.0
+    let ok = true
+    for i in 0..hs.len() {
+        let h = hs[hs.len() - 1 - i]
+        grown += h
+        if ok { ok = f.list.prepend(h, false) }
+    }
+    let top = f.top()
+    all.append_cloned(f.heights)
+    f.heights = move all
+    if !ok {
+        let _ = top
+        f.rebuild()
+    }
+    if f.gliding { f.goal += grown }
+}
+
+pub fn Feed.resize_view(mut f: Feed, h: f32) {
+    if h == f.view { return }
+    f.view = h
+    f.rebuild()
+    if f.stick { let _ = f.list.scroll_to(std.i64.MAX) }
+}
+
+/// One wheel event. A notch glides; a touchpad follows the fingers.
+pub fn Feed.wheel(mut f: Feed, dy: f32, precise: bool) {
+    if precise {
+        f.gliding = false
+        let _ = f.list.scroll_by(dy)
+    } else {
+        f.glide_to((if f.gliding { f.goal } else { f.top() }) + dy * 2.0)
+    }
+    f.stick = (if f.gliding { f.goal } else { f.top() }) >= f.max_top() - 2.0
+}
+
+pub fn Feed.glide_to(mut f: Feed, y: f32) {
+    f.goal = std.num.clamp(y, 0.0, f.max_top())
+    f.gliding = true
+    f.last_ns = 0
+}
+
+/// Top of `row` a third of the way down the view.
+pub fn Feed.show_row(mut f: Feed, row: u64) {
+    let y: f32 = 0.0
+    for i in 0..row { y += f.heights[i] }
+    f.stick = false
+    let to = y - f.view / 3.0
+    let far = to - f.top()
+    if far > f.view * 2.0 { let _ = f.list.scroll_to(ui.engine.units(to - f.view)) }
+    if far < 0.0 - f.view * 2.0 { let _ = f.list.scroll_to(ui.engine.units(to + f.view)) }
+    f.glide_to(to)
+}
+
+/// One frame of the glide; declare `sh.every("glide", 4 ms, msg)` while `gliding`.
+pub fn Feed.step(mut f: Feed, now_ns: u64) {
+    if !f.gliding { return }
+    let dt = if f.last_ns == 0 { 0.008 } else { std.num.min((now_ns - f.last_ns).to_f32() / 1000000000.0, 0.05) }
+    f.last_ns = now_ns
+    if f.stick { f.goal = f.max_top() }
+    let at = f.top()
+    let left = f.goal - at
+    let next = f.goal - left * std.f32.exp((0.0 - dt) / 0.06)
+    if std.f32.abs(left) < 0.6 { let _ = f.list.scroll_to(ui.engine.units(f.goal)); f.gliding = false; return }
+    let _ = f.list.scroll_to(ui.engine.units(next))
+}
+
+/// Takes the real heights from the last layout. Call after `Runner.next`; true asks for one more frame.
+pub fn Feed.sync<W: std.Copy + std.Eq, Msg>(mut f: Feed, mut r: ui.app.Runner<W, Msg>, win: W) -> bool {
+    let changed = false
+    if r.find_slot(win) is .Some(ix) {
+        if r.take_slot(ix) is .Some(lw) {
+            let d: view ui.engine.Decl = lw.session.scene.slab.v.decl
+            for i in 0..d.kind.len() {
+                if d.kind[i] is .List { at } {
+                    let la = d.lists[at.to_u64()]
+                    if la.count == f.list.len() && f.list.measured(d, lw.session.scene.slab.laid, i.to_u32()) {
+                        changed = true
+                        let row = la.first
+                        let j = i + 1
+                        while j < d.end[i].to_u64() && row < f.heights.len() {
+                            f.heights[row] = lw.session.scene.slab.laid.target[j].h
+                            row += 1
+                            j = d.end[j].to_u64()
+                        }
+                    }
+                    break
+                }
+            }
+            r.restore_slot(ix, move lw)
+        }
+    }
+    if changed && f.stick && !f.gliding { let _ = f.list.scroll_to(std.i64.MAX) }
+    changed
+}
