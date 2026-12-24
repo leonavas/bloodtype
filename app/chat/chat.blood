@@ -39,6 +39,8 @@ pub struct State {
     read_to: i64 = 0
     /// Marked unread by hand: it stays so until the chat opens again.
     held: bool = false
+    /// It reads only after a short look.
+    look_at: u64 = 0
     /// Rows chosen for an action (selection mode), by message slot. Part of the row's `rev`.
     pub picked: Vec<u64> = []
     choosing: bool = false
@@ -144,6 +146,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     }
     if !s.landed && !rows.is_empty() {
         s.landed = true
+        s.look_at = now + 350000000
         if s.seek.is_empty() { for k in 0..rows.len() { if rows[k].fresh { s.feed.show_row(k, false); s.feed.aim_top(); break } } }
     }
     if s.feed.stick { s.below = 0 }
@@ -214,7 +217,7 @@ pub fn tend(mut s: State, st: store.Store, focused: bool, mut out: Vec<bloody.ba
         let id = st.message(x.ids[x.ids.len() - 1]).key.id
         if s.asked != id { s.asked = id.clone(); out.push(.Do { account: a, command: .Load { place: p.clone(), range: .After(id.clone()) } }) }
     }
-    if focused && !s.held && x.end && s.feed.below() < 8.0 && p.root.is_empty() {
+    if focused && s.look_at == 0 && !s.held && x.end && s.feed.below() < 8.0 && p.root.is_empty() {
         if st.find_chat(p.chat) is .Some(i) {
             let u = st.chats[i].chat.unread
             let last = st.message(x.ids[x.ids.len() - 1]).at
@@ -240,7 +243,15 @@ fn State.menu_at_message(mut s: State, slot: u64, at: ui.Rect, st: store.Store, 
     s.menu_at = at
     s.over = slot
     s.menu.show(at, move items)
-    if st.message_actions(slot, s.me == .Thread).react { s.menu.with_quick(quick_row(st, slot, 5)) }
+    if st.message_actions(slot, s.me == .Thread).react { s.quick_menu(st, slot, 5) }
+}
+
+fn State.quick_menu(mut s: State, st: store.Store, slot: u64, most: u64) {
+    let all = quick_row(st, slot, most)
+    let m = st.message(slot)
+    let on: Vec<bool> = [if x.1 is .React(e) { m.reactions.any({ r => r.mine && r.emoji.same(e) }) } else { false } for x in all]
+    s.menu.with_quick(move all)
+    s.menu.mark_quick(on)
 }
 
 fn quick_row(st: store.Store, slot: u64, most: u64) -> Vec<(str, Act)> {
@@ -292,7 +303,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
             s.peer = .None
             s.menu_at = at
             s.menu_for = slot
-            if st.caps(a).react_many { s.pick_open(slot, at, now, mut out) } else { s.menu.show(at, [], .Above); s.menu.with_quick(quick_row(st, slot, 6)) }
+            if st.caps(a).react_many { s.pick_open(slot, at, now, mut out) } else { s.menu.show(at, [], .Above); s.quick_menu(st, slot, 6) }
         }
         .PickFind(x) => if s.picker is .Some(q) { let f = q.f.clone(); let _ = f.apply_change(x); s.picker = .Some(Picker { slot: q.slot, at: q.at, f: move f }) }
         .PickMove(n) => if s.picker is .Some(q) { let most = found(st, c, q).len().to_i64(); if most > 0 { s.picker = .Some(Picker { slot: q.slot, at: q.at, f: q.f.clone(), hot: std.num.clamp(q.hot.to_i64() + n, 0, most - 1).to_u64() }) } }
@@ -400,8 +411,8 @@ pub fn heard(mut _s: State, move h: bloody.base.Heard, _st: store.Store, c: bloo
 
 /// The next moment that this view must be drawn again.
 pub fn due(s: State) -> u64 {
-    let at: u64 = 0
-    if s.flash != store.NONE { at = s.flash_until }
+    let at: u64 = s.look_at
+    if s.flash != store.NONE { at = if at == 0 { s.flash_until } else { std.num.min(at, s.flash_until) } }
     if s.day_until > 0 && (at == 0 || s.day_until < at) { at = s.day_until }
     if s.peer.is_some() && !s.peer_on && (at == 0 || s.peer_at < at) { at = s.peer_at }
     at
@@ -409,6 +420,7 @@ pub fn due(s: State) -> u64 {
 /// The time of `due` came.
 pub fn tick(mut s: State, now: u64) {
     if now >= s.flash_until { s.flash = store.NONE }
+    if now >= s.look_at { s.look_at = 0 }
     if now >= s.day_until { s.day_until = 0 }
     if s.peer.is_some() && now >= s.peer_at { s.peer_on = true }
 }
