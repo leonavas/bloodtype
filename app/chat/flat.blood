@@ -119,14 +119,19 @@ fn body(x: Row, m: model.Message, w: f32, ground: ui.Color, mut v: ui.View<Msg>)
 fn unsent(m: model.Message, l: bloody.base.Lang) -> str {
     match m.delivery { .Unsure => l.t("It may have been sent", "Pode ter sido enviada"), _ => l.t("Not sent", "Não enviada") }
 }
+/// Why it did not go, when the network said it.
+fn cause(m: model.Message, l: bloody.base.Lang) -> str { if m.delivery is .Failed(code) { if !code.is_empty() && code != "send" { let x = bloody.base.said(l, code); return if x == bloody.base.said(l, "") { "" } else { x } } }; "" }
 
 /// A message that did not go, with what can be done about it.
 fn state(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let t = x.c.t
+    let why = cause(m, x.c.l)
+    if !why.is_empty() { v.row("why", ui.Box { w: .Hug, max_w: std.num.max(x.w - 90.0, 120.0) }) { mut v => kit.text(mut v, t, "s", why, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
     v.row("bad", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 10.0, align: .Center }) { mut v =>
         kit.icon(mut v, "i", .WarningCircle, 14.0, t.red_ink)
         kit.text(mut v, t, "s", unsent(m, x.c.l), kit.Txt { size: .Small, color: .Some(t.red_ink) })
         word_button(t, "again", x.c.l.t("Try again", "Tentar de novo"), t.accent_ink, .Do(x.r.msg, .Retry), mut v)
+        if m.delivery is .Failed(_) && m.text_at().is_some() && !m.has_files() { word_button(t, "edit", x.c.l.t("Edit", "Editar"), t.accent_ink, .Do(x.r.msg, .Rewrite), mut v) }
         word_button(t, "drop", x.c.l.t("Discard", "Descartar"), t.soft, .Do(x.r.msg, .Discard), mut v)
     }
 }

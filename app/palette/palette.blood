@@ -425,7 +425,7 @@ pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, now: u64) {
     s.pre.below = 0
     if !was.is_empty() && s.pre.seek.is_empty() { s.pre.flash_until = std.u64.MAX }
 }
-pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, mut out) } }
+pub fn tend(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) { if s.on && s.peeked && !s.alone { bloody.chat.tend(mut s.pre, st, false, true, mut out) } }
 
 pub fn on(mut s: State, move m: Msg, now: u64, st: store.Store, c: bloody.base.Ctx, mut blocks: bloody.content.State, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     let was = s.mark.clone()

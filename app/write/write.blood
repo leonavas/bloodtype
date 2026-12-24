@@ -117,7 +117,7 @@ pub fn show(mut s: State, move x: Show, st: store.Store, c: bloody.base.Ctx, mut
     s.answer(st, c, mut out)
 }
 
-fn text_of(m: model.Message) -> model.Rich { if m.text_at() is .Some(i) { if m.body[i] is .Text(t) { return t.clone() } }; model.Rich {} }
+pub fn text_of(m: model.Message) -> model.Rich { if m.text_at() is .Some(i) { if m.body[i] is .Text(t) { return t.clone() } }; model.Rich {} }
 
 pub fn on(mut s: State, move m: composer.Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     s.ns = ui.WindowHost.now_ns()
@@ -248,6 +248,7 @@ fn State.settled(mut s: State, move w: Wait, o: model.Outcome, st: store.Store, 
             if p.kind != .Unknown && !one.text.is_blank() { if failed(st, one) is .Some(m) {
                 undo = .Some((l.t("Edit", "Editar"), [.Do { account: m.chat.account, command: .Discard { msg: m.clone() } }, .Write { place: one.place.clone(), show: .Text(one.text.clone()) }]))
             } }
+            if undo.is_some() && st.front < st.chats.len() && one.place.chat == st.chats[st.front].chat.key && one.place.root == st.front_root { return }
             out.push(.Toast { text: l.t("Not sent: ${reason(l, p)}", "Não enviada: ${reason(l, p)}"), tone: .Alert, undo: move undo })
         }
         .Hush => {}
