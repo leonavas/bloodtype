@@ -11,7 +11,7 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let w = x.w - 16.0 - 12.0 - 36.0 - 12.0 - 16.0
     let off = m.delivery is .Pending
     v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
-        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 2.0 }, bottom: 2.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(t.hover) }) }) { mut v =>
+        v.row("hit", ui.Box { gap: 12.0, pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 2.0 }, bottom: 2.0 }, style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(ui.Color.mix_srgb(t.bg, t.hover.with_alpha(1.0), t.hover.a * 0.4)) }) }) { mut v =>
             if head { kit.portrait_button(mut v, t, "p", bloody.base.author(st, c, m, 36.0), kit.Portrait { size: 36.0, ground: .Some(t.bg) }, c.l.t("Open profile", "Abrir perfil"), .Person(m.author.id.clone())) }
             else { v.row("side", ui.Box { w: .Fixed(36.0), h: .Fixed(20.0), align: .Center, justify: .End }) { mut v =>
                 let ts = v.style(ui.Style { font: kit.font(.Tiny), color: .Some(t.soft.with_alpha(0.0)), hover_color: .Some(t.soft), inherit_hover: true })
@@ -30,6 +30,7 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
                 if m.replies is .Some(rs) { if rs.count > 0 && !x.thread { replies(x, m, rs, mut v) } }
             }
         }
+        touch(x, mut v)
     }
 }
 

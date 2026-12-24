@@ -17,6 +17,13 @@ fn row(x: Row, mut v: ui.View<Msg>) {
     }
 }
 
+/// Right click, and what makes the row one place for the hover of its parts. The wheel is here too:
+/// from inside a scope an input that passes does not reach the list.
+fn touch(x: Row, mut v: ui.View<Msg>) {
+    let slot = x.r.msg
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.Menu(slot, kit.pointer(e))), .Wheel { dx: _, dy, precise } => .Send(.Wheel(dy, precise)), _ => .Pass } }
+}
+
 fn day(c: bloody.base.Ctx, at: i64, mut v: ui.View<Msg>) {
     v.row("day", ui.Box { h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
         v.row("p", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(c.t.raise), corners: .Capsule }) }) { mut v =>

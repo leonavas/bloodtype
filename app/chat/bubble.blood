@@ -36,6 +36,7 @@ fn bubble(x: Row, m: model.Message, mut v: ui.View<Msg>) {
             }
             if !beside { v.row("st", ui.Box { h: .Fixed(16.0), justify: .End, align: .Center }) { mut v => stamp(m, clock, c, mut v) } }
         }
+        touch(x, mut v)
         reactions(x, m, t.bg, mut v)
     }
 }

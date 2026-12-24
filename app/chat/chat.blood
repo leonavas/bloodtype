@@ -4,7 +4,9 @@ namespace bloody.chat
 
 pub enum Msg {
     Profile, Person(str), Search, Close, Wheel(f32, bool), Bar(f32), Glide, Newest
-    Thread(str), Quote(str), React(u64, u64), Block(u64, bloody.content.Msg)
+    Thread(str), Quote(str), React(u64, u64)
+    /// Right click on a message, by slot, and where.
+    Menu(u64, ui.Rect), Block(u64, bloody.content.Msg)
 }
 
 pub struct State {
@@ -155,6 +157,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
         }
         .Thread(root) => out.push(.Thread(p.chat.thread(root)))
         .Quote(id) => s.seek = id
+        .Menu(_, _) => {}
         .React(slot, k) => {
             let x = st.message(slot)
             if k < x.reactions.len() { let r = x.reactions[k]; out.push(.Do { account: p.chat.account, command: .React { msg: x.key.clone(), emoji: r.emoji.clone(), on: !r.mine } }) }
