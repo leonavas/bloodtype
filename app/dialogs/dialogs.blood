@@ -21,6 +21,10 @@ pub enum Show {
     Section { account: model.AccountId, id: str }
     AddEmoji(model.AccountId)
     Shortcuts
+    /// Every channel, and every person, of an account.
+    Browse(model.AccountId)
+    People(model.AccountId)
+    About
 }
 
 pub struct State { at: Option<Show> = .None }

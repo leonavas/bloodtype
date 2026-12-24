@@ -1,0 +1,98 @@
+/// The conversation area while no conversation is open: what waits, or the home of one account.
+namespace bloody.inbox
+
+pub fn start(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    match st.filter(s.list).account {
+        .None => zero(st, c, mut v)
+        .Some(a) => if st.caps(a).sections { team(st, c, a, mut v) } else { phone(st, c, a, w, mut v) }
+    }
+}
+
+/// Threads that wait do not have a row in the inbox, so the zero says where they are.
+fn quiet(st: store.Store, l: bloody.base.Lang) -> str {
+    for a in st.accounts { if !a.gone && a.threads_mentions > 0 { return l.t("Only threads wait for you, in ${a.info.name}.", "Só threads esperam por você, em ${a.info.name}.") } }
+    l.t("Nothing waits for you in any account.", "Nada espera por você em nenhuma conta.")
+}
+
+fn zero(st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let l = c.l
+    let n = st.badge_all().chats.to_u64()
+    let (icon, title, text) = if n == 0 { (kit.Icon.CheckCircle, l.t("All caught up", "Tudo em dia"), quiet(st, l)) }
+        else { (kit.Icon.Tray, l.n(n, "conversation waits for you", "conversations wait for you", "conversa espera por você", "conversas esperam por você"), l.t("Alt+Down goes to the next one in the list.", "Alt+Seta para baixo vai para a próxima da lista.")) }
+    kit.empty(mut v, c.t, "zero", icon, title, text) { mut v =>
+        if n > 0 { kit.button(mut v, c.t, "go", l.t("Open the newest", "Abrir a mais nova"), kit.Btn { kind: .Primary }, .Next) }
+        else { kit.button(mut v, c.t, "new", l.t("New conversation", "Nova conversa"), kit.Btn { icon: .Some(.NotePencil) }, .Do(.Compose)) }
+    }
+}
+
+fn way(c: bloody.base.Ctx, key: str, icon: kit.Icon, name: str, move m: Msg, mut v: ui.View<Msg>) {
+    let t = c.t
+    v.col(key, ui.Box { w: .Fixed(112.0), gap: 8.0, align: .Center }) { mut v =>
+        kit.icon_button(mut v, t, "b", icon, kit.IconBtn { size: 52.0, icon: 23.0, round: true, active: true }, move m)
+        kit.text(mut v, t, "n", name, kit.Txt { size: .Small, weight: .Medium, color: .Some(t.soft), w: .Fill, align: .Center })
+    }
+}
+
+fn phone(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.stack("phone", ui.Box { h: .Fill }) { mut v =>
+        v.col("mid", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 24.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            devices(t, mut v)
+            v.col("words", ui.Box { w: .Fill, max_w: 420.0, gap: 6.0 }) { mut v =>
+                kit.text(mut v, t, "t", st.account(a).info.name, kit.Txt { size: .Head, weight: .Semi, w: .Fill, align: .Center })
+                kit.centered(mut v, t, "d", l.t("Send and receive messages without keeping your phone online. Up to 4 linked devices and 1 phone use the same account.", "Envie e receba mensagens sem deixar o celular conectado. Até 4 aparelhos conectados e 1 celular usam a mesma conta."), std.num.min(w - 60.0, 400.0), kit.Txt { color: .Some(t.soft) })
+            }
+            v.row("ways", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                way(c, "new", .NotePencil, l.t("New chat", "Nova conversa"), .Do(.Compose), mut v)
+                way(c, "star", .Star, l.t("Starred", "Favoritas"), .Do(.Starred), mut v)
+                way(c, "set", .GearSix, l.t("Settings", "Configurações"), .Do(.Settings), mut v)
+            }
+        }
+        v.col("foot", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { bottom: 20.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v => v.row("p", ui.Box { gap: 6.0, align: .Center, justify: .Center }) { mut v => private_words(c, w, mut v) } }
+    }
+}
+
+fn bubble(t: kit.Theme, mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, mine: bool) {
+    kit.place(mut v, key, x, y) { mut v => v.rect("b", ui.Box { w: .Fixed(w), h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(if mine { t.accent.with_alpha(0.85) } else { t.ink.with_alpha(0.16) }), radius: t.rad(4.0) }) }) }
+}
+
+/// A laptop and a phone with the same conversation on both.
+fn devices(t: kit.Theme, mut v: ui.View<Msg>) {
+    let edge = ui.Color.mix_srgb(t.bg, t.ink, 0.30)
+    let glass = ui.Color.mix_srgb(t.bg, t.ink, 0.06)
+    v.stack("art", ui.Box { w: .Fixed(216.0), h: .Fixed(118.0) }) { mut v =>
+        v.decorative()
+        kit.place(mut v, "lap", 14.0, 0.0) { mut v => v.rect("s", ui.Box { w: .Fixed(164.0), h: .Fixed(104.0), style: v.style(ui.Style { bg: .Some(glass), border: .Some(edge), border_w: 2.0, radius: t.rad(9.0) }) }) }
+        kit.place(mut v, "base", 0.0, 104.0) { mut v => v.rect("s", ui.Box { w: .Fixed(192.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(edge), radii: .Some(ui.CornerRadii { tl: 1.0, tr: 1.0, br: 7.0, bl: 7.0 }) }) }) }
+        bubble(t, mut v, "a", 30.0, 20.0, 62.0, false)
+        bubble(t, mut v, "b", 30.0, 35.0, 44.0, false)
+        bubble(t, mut v, "c", 84.0, 54.0, 56.0, true)
+        bubble(t, mut v, "d", 30.0, 73.0, 72.0, false)
+        kit.place(mut v, "cell", 156.0, 26.0) { mut v => v.rect("s", ui.Box { w: .Fixed(50.0), h: .Fixed(90.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.ink, 0.10)), border: .Some(edge), border_w: 2.0, radius: t.rad(10.0) }) }) }
+        bubble(t, mut v, "e", 164.0, 44.0, 24.0, false)
+        bubble(t, mut v, "f", 174.0, 60.0, 24.0, true)
+        bubble(t, mut v, "g", 164.0, 76.0, 30.0, false)
+    }
+}
+
+fn team(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let x = st.account(a)
+    let n = st.badge(a)
+    v.col("team", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 20.0, pad: ui.Insets.all(24.0) }) { mut v =>
+        kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, a, x.info.pic, kit.Who { id: x.info.key.clone(), name: x.info.name.clone(), net: bloody.base.net(st, a) }, 72.0), kit.Portrait { size: 72.0, ground: .Some(t.bg) })
+        v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+            kit.text(mut v, t, "t", x.info.name, kit.Txt { size: .Head, weight: .Semi, w: .Fill, align: .Center })
+            let waits = if n.number > 0 { l.n(n.number.to_u64(), "mention or direct message waits for you", "mentions and direct messages wait for you", "menção ou mensagem direta espera por você", "menções e mensagens diretas esperam por você") }
+                else if n.dots > 0 { l.n(n.dots.to_u64(), "channel has news", "channels have news", "canal tem novidades", "canais têm novidades") } else { l.t("All caught up here", "Tudo em dia aqui") }
+            kit.text(mut v, t, "d", waits, kit.Txt { color: .Some(t.soft), w: .Fill, align: .Center })
+        }
+        v.row("ways", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            way(c, "new", .NotePencil, l.t("New message", "Nova mensagem"), .Do(.Compose), mut v)
+            if x.info.caps.browse_channels { way(c, "all", .Compass, l.t("Browse channels", "Ver os canais"), .Do(.Browse), mut v) }
+            if x.info.caps.threads { way(c, "th", .ChatTeardropText, l.t("Threads", "Threads"), .Go(.Threads), mut v) }
+        }
+    }
+}

@@ -1,0 +1,195 @@
+/// Ctrl+K alone on the demo accounts: `bloody.palette.gallery [--script FILE] [--bulk] [--reduced] [--stats]
+/// [--lang=pt] [--size=WxH] [--text=...]`. What it asks of the program is written on the back.
+namespace bloody.palette.gallery
+
+@derive(Copy, Eq) enum Win { Main }
+enum Msg { P(bloody.palette.Msg), Open, Fd(i32), Pics, Net, Due, Glide, Focus(ui.Id), Resize(ui.WindowInfo) }
+
+struct State {
+    c: bloody.base.Ctx
+    st: store.Store
+    net: bloody.net.Net
+    p: bloody.palette.State = bloody.palette.State.new()
+    blocks: bloody.content.State = bloody.content.State {}
+    waker: native.Waker
+    log: Vec<str> = []
+    ns: u64 = 0
+    focus: str = ""
+    pics: bool = false
+    probe: kit.Probe = kit.Probe {}
+    key_at: u64 = 0
+    search: Vec<u64> = []
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Main, "Ctrl+K", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: s.c.w, h: s.c.h }, min: .None }, theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full } })
+    sh.on_change() { i => .Resize(i) }
+    sh.fd(s.waker.read_fd, .Pics)
+    for f in s.net.fds() { sh.fd(f, .Fd(f)) }
+    let at = s.net.deadline(s.st, s.ns)
+    if at > 0 { sh.at("net", at, .Net) }
+    let due = bloody.palette.due(s.p)
+    if due > 0 { sh.at("due", due, .Due) }
+    if s.p.pre.feed.gliding { sh.every("glide", std.time.millis(4), .Glide) }
+}
+
+fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
+    let t = s.c.t
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .Open)
+        v.col("log", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.all(32.0) }) { mut v =>
+            kit.text(mut v, t, "h", s.c.l.t("Ctrl+K opens the search", "Ctrl+K abre a busca"), kit.Txt { size: .Title, weight: .Semi })
+            let from = if s.log.len() > 20 { s.log.len() - 20 } else { 0 }
+            for i in from..s.log.len() { v.row_ix(i, ui.Box {}) { mut v => kit.text(mut v, t, "x", s.log[i], kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) } }
+        }
+        bloody.palette.layer(s.p, s.st, s.c, s.blocks, s.ns, mut v, { move m => .P(move m) })
+        s.probe.draw(t, mut v)
+    }
+}
+
+/// Networks and settings are real here; the rest only gets a line on the back.
+fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, std.sys.Fs, std.sys.Env } {
+    for a in move asks {
+        match move a {
+            .Do { account, command } => s.net.issue(mut s.st, account, move command, .None, s.ns)
+            .Want { from, tag, account, command } => s.net.issue(mut s.st, account, move command, .Some((from, tag)), s.ns)
+            .Focus(x) => s.focus = move x
+            .Settle(x) => { s.c.set = move x; s.c.l = bloody.base.Lang.pick(s.c.set.lang, []) }
+            .Show { place, id } => if s.st.line(place) is .Some(l) { let _ = s.st.show_message(l, id) }
+            .Open(k) => { if s.st.find_chat(k) is .Some(i) { s.st.go(i); s.log.push("Open ${bloody.base.title(s.st, i)}") } }
+            .Jump(k) => s.log.push("Jump ${k.chat.id} ${k.id}")
+            .Thread(p) => s.log.push("Thread ${p.chat.id} ${p.root}")
+            .Pane(_) => s.log.push("Pane")
+            .Copy(x) => s.log.push("Copy $x")
+            .Link(x) => s.log.push("Link $x")
+            .Dialog(_) => s.log.push("Dialog")
+            .Go { .. } => s.log.push("Go")
+            _ => s.log.push("Ask")
+        }
+    }
+}
+
+fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let w = std.sys.Clock.wall().ns
+    s.c.now.s = w / 1000000000
+    for _ in 0..8u8 {
+        let answers: Vec<bloody.net.Answer> = []
+        let problems: Vec<model.Problem> = []
+        let _ = s.net.pump(mut s.st, w / 1000, s.ns, mut answers, mut problems)
+        let more: Vec<bloody.base.Ask> = []
+        for a in move answers { let bloody.net.Answer { from: _, tag, outcome } = move a; bloody.palette.heard(mut s.p, .Answer { tag, outcome: move outcome }, s.ns, s.st, s.c, mut more) }
+        if more.is_empty() { break }
+        s.run(move more)
+    }
+    bloody.palette.follow(mut s.p, s.st, s.c, s.ns)
+}
+
+fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, ui.WindowHost } {
+    let asks: Vec<bloody.base.Ask> = []
+    s.ns = ui.WindowHost.now_ns()
+    match move m {
+        .P(x) => {
+            let typed = x is .Type(_)
+            bloody.palette.on(mut s.p, move x, s.ns, s.st, s.c, mut s.blocks, mut asks)
+            if typed { s.key_at = s.ns; s.search.push(ui.WindowHost.now_ns() - s.ns) }
+        }
+        .Open => { bloody.palette.show(mut s.p, bloody.palette.Show { text: "" }, s.ns, s.st, s.c, mut asks); s.key_at = s.ns }
+        .Fd(fd) => s.net.ready(fd, std.sys.Clock.wall().ns / 1000, s.ns)
+        .Pics => { let _ = native.drain(s.waker.read_fd); s.pics = true; return }
+        .Net => {}
+        .Due => bloody.palette.heard(mut s.p, .Due, s.ns, s.st, s.c, mut asks)
+        .Glide => { s.p.pre.feed.step(s.ns); return }
+        .Focus(id) => { c.focus(id); return }
+        .Resize(i) => if i.w > 0.0 { s.c.w = i.w; s.c.h = i.h }
+    }
+    s.run(move asks)
+    s.pump()
+}
+
+const FIRST: [str; 16] = ["Ana", "Beatriz", "Caio", "Daniela", "Eduardo", "Fernanda", "Gustavo", "Helena", "Igor", "Júlia", "Karina", "Leonardo", "Mariana", "Olívia", "Rafael", "Vitória"]
+const LAST: [str; 16] = ["Almeida", "Barbosa", "Conceição", "Duarte", "Esteves", "Ferreira", "Gonçalves", "Henriques", "Junqueira", "Lacerda", "Magalhães", "Nogueira", "Oliveira", "Pacheco", "Ribeiro", "Teixeira"]
+
+fn bulk(mut st: store.Store) {
+    for a in st.accounts {
+        if a.info.network != .Slack { continue }
+        let id = a.info.id
+        let _ = st.apply(model.Envelope.of(id, .People([model.Person { id: "UB$i", name: "${FIRST[i % 16]} ${LAST[i / 16 % 16]} ${LAST[i / 256 % 16]}", handle: "bulk$i" } for i in 0..10000u64])))
+        return
+    }
+}
+
+fn line(name: str, mut x: Vec<u64>) needs { std.sys.Stdio } {
+    if x.is_empty() { return }
+    x.sort()
+    let n = x.len()
+    std.sys.Stdio.eprintln("$name $n median ${x[n / 2] / 1000} us p95 ${x[n * 95 / 100] / 1000} us max ${x[n - 1] / 1000} us")
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, native.Sys, kit.Embed, std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let script = bloody.harness.Script.from_args()
+        let set = bloody.config.load("")
+        let text = ""
+        let w: f32 = 1280.0
+        let h: f32 = 820.0
+        for a in args {
+            if a.starts_with("--lang=") { set.lang = a[7..a.len()].clone() }
+            if a.starts_with("--text=") { text = a[7..a.len()].clone() }
+            if a == "--reduced" { set.reduced = true }
+            if a.starts_with("--size=") { let z = a[7..a.len()].clone(); let p = z.split("x"); if p.len() == 2 { w = (std.num.parse_u64(p[0]) ?? 1280).to_f32(); h = (std.num.parse_u64(p[1]) ?? 820).to_f32() } }
+        }
+        let d = "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/bloody-chat-palette"
+        let l = bloody.base.Lang.pick(set.lang, [])
+        let dirs = bloody.net.Setup { demo: true, config: "$d/config", data: "$d/data", cache: "$d/cache", runtime: d, helpers: std.sys.Env.var("BLOODY_HELPERS") ?? "helpers", lang: if l == .Pt { "pt" } else { "en" } }
+        let theme = omarchy.load(omarchy.current_dir()) ?? omarchy.parse("", "")
+        let waker = native.Waker.new()
+        let jobs: std.sync.Channel<bloody.pics.Job> = std.sync.Channel.new(0)
+        let done: std.sync.Channel<bloody.pics.Done> = std.sync.Channel.new(0)
+        scope {
+            let worker = fork { bloody.pics.worker(jobs, done, waker) }
+            let st = store.Store.new(std.sys.Clock.wall().ns / 1000)
+            let net = bloody.net.Net.new(dirs, mut st)
+            let s = State { c: bloody.base.Ctx { t: kit.Theme.from_palette(theme, 1, set.reduced), l, pics: bloody.pics.Pics.new(), demo: true, set: set.clone(), w, h }, st: move st, net: move net, waker }
+            s.c.now.l = l
+            s.c.now.zone = try { std.sys.Clock.zone_offset(std.sys.Clock.wall())? } catch { _ => 0 }
+            s.st.set_zone(store.Zone { offset: s.c.now.zone })
+            s.p.pre.feed.reduced = set.reduced
+            s.ns = ui.WindowHost.now_ns()
+            s.pump()
+            let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
+            kit.fonts(mut r, omarchy.mono_font(), true)
+            let frames: Vec<u64> = []
+            let late = args.contains("--bulk")
+            let begun = ui.WindowHost.now_ns()
+            while r.next(mut s, shell, draw, on) {
+                s.ns = ui.WindowHost.now_ns()
+                if s.key_at > 0 { frames.push(s.ns - s.key_at); s.key_at = 0 }
+                if late && s.ns - begun > 1500000000 { late = false; bulk(mut s.st) }
+                if !text.is_empty() && s.ns - begun > 1500000000 { let out: Vec<bloody.base.Ask> = []; bloody.palette.show(mut s.p, bloody.palette.Show { text }, s.ns, s.st, s.c, mut out); s.run(move out); text = ""; r.invalidate(.Main) }
+                if bloody.palette.open(s.p) { if s.p.pre.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
+                if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
+                let wanted = s.c.pics.jobs(s.probe.wishes)
+                for j in move wanted { let _ = jobs.try_send(move j) }
+                if s.pics {
+                    s.pics = false
+                    while done.try_recv() is .Ok(x) { let _ = r.with_window(.Main) { mut w => s.c.pics.take(x, mut w) } }
+                    r.invalidate(.Main)
+                }
+                let asks: Vec<bloody.base.Ask> = []
+                bloody.palette.tend(mut s.p, s.st, mut asks)
+                if !asks.is_empty() { s.run(move asks); s.pump(); r.invalidate(.Main) }
+                if !s.focus.is_empty() { if kit.find(mut r, .Main, s.focus) is .Some(f) { s.focus = ""; let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) } }
+                if !script.step(mut r, .Main) { break }
+            }
+            r.close()
+            s.net.close()
+            if args.contains("--stats") { line("search", mut s.search); line("key to frame", mut frames) }
+            std.sync.Channel.close(jobs)
+            std.tasks.Task.join_ok(move worker)
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move done)
+        0
+    }
+}

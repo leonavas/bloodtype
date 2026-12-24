@@ -174,6 +174,8 @@ pub struct Scene<Msg> {
     scroll_moved: bool = false
     /// At most one deferred `Effect.Focus` request waiting for a newly mounted route in this update.
     pending_focus: Option<ui.authority.Target> = .None
+    /// The `View.autofocus` node that already had its focus.
+    autofocused: ui.Id = ui.Id.none()
     /// Fingerprint of `members` after the latest live `Membership.sync`.
     live_routes_hash: u64 = 0
     /// Tracked reserved capacities for lazily-allocated `Decl` and rotating `Shown` sidecars.
@@ -527,6 +529,19 @@ fn activate_confirmed_focus<Msg>(mut w: Scene<Msg>, target: ui.authority.Target)
     w.eph.focus_owner = .Some(target.owner)
     let field_moved = ui.engine.place_field_focus(mut w, id)
     moved || field_moved
+}
+
+@budget(max_heap_allocs: 0)
+priv fn take_autofocus<Msg>(mut w: Scene<Msg>) {
+    let id = w.slab.v.decl.autofocus
+    if id == w.autofocused { return }
+    if id.is_none() { w.autofocused = id; return }
+    let .Some(r) = w.authority.right(id.bits) else { return }
+    if !r.enabled { return }
+    w.autofocused = id
+    if w.eph.focus == id { return }
+    let _ = focus_button(mut w.eph, ui.Id.none())
+    w.pending_focus = .Some(r.target)
 }
 
 @budget(max_heap_allocs: 0)
@@ -1376,6 +1391,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
             if released_occluded {
                 ui.engine.sync_focus_shown(w.slab.v.decl, w.eph, mut w.slab.shown)
             }
+            take_autofocus(mut w)
             let staged_focus = resolve_pending_focus(mut w)
             let focus_changed = released_occluded || w.eph.focus != focus_before || w.slab.shown.focus_visible != vis_before
             if w.slab.shown.has_hover_effects && focus_changed {
