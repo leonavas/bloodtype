@@ -29,9 +29,10 @@ PNGs e roteiros em `/work/bloody-wt/.out/review2/`.
 | C2 | Texto digitado se perde depois de Esc no menu ou na barra de reações | o foco volta ao composer | conversa | feito, também ao sair da seleção |
 | C3 | Toast cobre a mensagem que falhou; centrado na janela | sem toast quando a linha já mostra a falha; senão, centrado na conversa e fora da última linha | conversa, base | feito na conversa: a linha mostra o motivo, Tentar de novo, Editar e Descartar; o toast fica na barra do topo |
 | C4 | Telefone "+55 20 9 000 0-0 102" (`app/base/lang.blood:188`) | `phone()` usa só os dígitos; não repetir o número | conversa | feito |
-| C5 | Prévia de PDF cortada (`app/content/files.blood:176`) | proporção da miniatura, alinhada ao topo | conteudo | aberto |
-| C6 | Vídeo redondo perde o círculo nas bordas | recortar pelo retângulo original e depois pela área visível | conteudo | aberto |
-| C7 | Figurinha que falha é uma caixa vazia (`app/content/media.blood:136`) | mesma marca de repetir do vídeo | conteudo | aberto |
+| C5 | Prévia de PDF cortada (`app/content/files.blood:176`) | proporção da miniatura, alinhada ao topo | conteudo | feito |
+| C6 | Vídeo redondo perde o círculo nas bordas | recortar pelo retângulo original e depois pela área visível | conteudo | feito (`patches/ui-round-clip.patch`; vale para toda imagem em moldura redonda) |
+| C7 | Figurinha que falha é uma caixa vazia (`app/content/media.blood:136`) | mesma marca de repetir do vídeo | conteudo | feito (baixar, e repetir depois da falha) |
 | C8 | Balões: faixa de não lidas encosta no balão; legenda mais larga que a foto; tiques azuis sobre foto no tema claro | 8 px; limitar à largura da foto; tiques claros e sombra recortada | conversa | feito; tiques claros sobre foto própria sem legenda não vistos na tela |
 
 Falta ver: larguras 2150, 1280 e 760, página Arquivos, lista fina, movimento reduzido, envio e cancelamento de anexos, voz, figurinhas, progresso de download, seleção, seletores de data dos apps, teclado nas mensagens.
+Visto por conteudo depois da revisão: página Arquivos em 2150 e 760, envio de anexo com progresso, cancelamento e falha, download com progresso, cancelamento e falha, falha no visualizador, seletores de data, hora e lista dos apps, estrela e encaminhar no visualizador, abertura do visualizador com `--reduced`.

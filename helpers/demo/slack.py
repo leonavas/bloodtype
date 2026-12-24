@@ -1638,10 +1638,10 @@ class Transport:
             return {"ok": True, "path": path, "mime": mime}
         if not msg.get("progress"):
             return finish()
-        steps = max(1, min(12, len(data) // 16000))
+        steps, pace = max(1, min(12, len(data) // 16000)), self.pace()
         for i in range(1, steps + 1):
-            self.loop.at(i * 0.12, lambda i=i: emit({"id": msg.get("id"), "progress": len(data) * i // steps, "total": len(data)}))
-        self.loop.at(steps * 0.12 + 0.01, lambda: self.answer(msg.get("id"), finish))
+            self.loop.at(i * pace, lambda i=i: emit({"id": msg.get("id"), "progress": len(data) * i // steps, "total": len(data)}))
+        self.loop.at(steps * pace + 0.01, lambda: self.answer(msg.get("id"), finish))
         return None
 
     def op_video_frame(self, msg):
@@ -1670,6 +1670,10 @@ class Transport:
         got = self.fetch(msg["url"]) or (b"", "application/octet-stream")
         return {"ok": True, "url": self.streams.add(msg["url"], *got)}
 
+    @staticmethod
+    def pace():
+        return float(env("PACE", "0.12"))
+
     def op_post_file(self, msg):
         rid = msg.get("id")
         data = str(msg["data"]).encode() if msg.get("data") is not None else Path(msg.get("path") or "").read_bytes()
@@ -1686,7 +1690,7 @@ class Transport:
             if msg.get("progress"):
                 emit({"id": rid, "progress": len(data) * i // steps, "total": len(data)})
             if i < steps:
-                self.loop.at(0.12, lambda: step(i + 1))
+                self.loop.at(self.pace(), lambda: step(i + 1))
             else:
                 up["data"] = data
                 emit({"ok": True, "status": 200, "text": "OK - %d" % len(data), "id": rid})
