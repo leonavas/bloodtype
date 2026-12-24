@@ -6,7 +6,7 @@ namespace bloody.inbox
     Open(u64), Read(u64), Unread(u64), Favorite(u64), Pin(u64), Archive(u64), Mute(u64, i64), Level(u64, model.NotifyLevel), MoveTo(u64, str)
     Details(u64), CopyName(u64), CopyLink(u64), Browser(u64), Close(u64), Leave(u64), Clear(u64), Delete(u64)
     Channel(str), Compose, Browse, Fold(str), SectionNew, SectionEdit(str), SectionMove(str, str), SectionShow(str, model.SectionShow), SectionDelete(str, str)
-    Invite, Status, Away(bool), Pause(i64), PauseMore, Me, Settings, Customize, ReadAll, Reload, SignOut, Starred
+    Invite, Status, Away(bool), Pause(i64), PauseMore, Me, Settings, Customize, ReadAll, Reload, SignOut, Starred, Update
 }
 
 fn ask_do(st: store.Store, i: u64, move command: model.Command) -> bloody.base.Ask { .Do { account: st.chats[i].chat.key.account, command: move command } }
@@ -26,7 +26,8 @@ fn State.act(mut s: State, move a: Act, st: store.Store, c: bloody.base.Ctx, mut
         .Show(t) => { s.fav = false; out.push(.Filter(store.Filter { tab: t, ..st.filter(s.list) })) }
         .Net(n) => { let f = st.filter(s.list); out.push(.Filter(store.Filter { network: if f.network == .Some(n) { .None } else { .Some(n) }, ..f })) }
         .Favorites => { s.fav = !s.fav; s.seen = 0; out.push(.Filter(store.Filter { tab: .All, ..st.filter(s.list) })) }
-        .Everything => for a in st.accounts { if !a.gone && st.badge(a.info.id) != (store.Tally {}) { out.push(.Do { account: a.info.id, command: .ReadAll }) } }
+        .Everything => out.push(.ReadAll(.None))
+        .Update => out.push(.DoUpdate)
         .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
         .Read(i) => { let x = st.chats[i].chat; out.push(ask_do(st, i, .Read { place: x.key.place(), to: std.num.max(x.last.at, x.at), how: .Tell })) }
         .Unread(i) => out.push(ask_do(st, i, .MarkUnread(st.chats[i].chat.key.clone())))

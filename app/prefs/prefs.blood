@@ -277,7 +277,7 @@ fn State.item(s: State, x: Item, set: bloody.config.Settings, st: store.Store, c
         }
         .Update => v.row("c", strip()) { mut v =>
             words(mut v, t, x)
-            let busy = c.update is .Checking | .Running
+            let busy = c.update is .Checking | .Running(_)
             kit.button(mut v, t, "b", match c.update { .Ready(_) => l.t("Update", "Atualizar"), .Restart(_) => l.t("Restart", "Reiniciar"), _ => l.t("Check now", "Procurar agora") }, kit.Btn { small: true, kind: if c.update is .Ready(_) | .Restart(_) { .Primary } else { .Plain }, loading: busy }, .Go(.Update))
         }
         .Plain => v.row("c", strip()) { mut v => words(mut v, t, x) }

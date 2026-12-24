@@ -820,6 +820,7 @@ pub fn main() -> u8 {
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
                 let wanted = s.c.pics.jobs(s.probe.wishes)
                 for j in move wanted { let _ = jobs.try_send(move j) }
+            if is_demo { for a in args { if a.starts_with("--update=") { s.c.update = match a[9..a.len()] { "running" => .Running("0.2.0"), "restart" => .Restart("0.2.0"), "manual" => .Manual("0.2.0"), _ => .Ready("0.2.0") } } } }
                 if s.pics_ready {
                     s.pics_ready = false
                     while done.try_recv() is .Ok(d) { let _ = r.with_window(.Main) { mut w => s.c.pics.take(d, mut w) } }

@@ -191,7 +191,7 @@ fn update_words(c: bloody.base.Ctx) -> str {
     let l = c.l
     match c.update {
         .Idle => "", .Checking => l.t("Checking…", "Procurando…"), .Latest => l.t("This is the newest one.", "É a mais nova."), .Ready(n) => l.t("Version $n is ready to install.", "A versão $n pode ser instalada.")
-        .Running => l.t("Installing…", "Instalando…"), .Restart(n) => l.t("Version $n is installed. Restart the app to use it.", "A versão $n foi instalada. Reinicie o app para usar."), .Manual(n) => l.t("Version $n is out. Update it with Omarchy.", "Saiu a versão $n. Atualize pelo Omarchy.")
+        .Running(_) => l.t("Installing…", "Instalando…"), .Restart(n) => l.t("Version $n is installed. Restart the app to use it.", "A versão $n foi instalada. Reinicie o app para usar."), .Manual(n) => l.t("Version $n is out. Update it with Omarchy.", "Saiu a versão $n. Atualize pelo Omarchy.")
         .Failed => l.t("The search did not answer. Try again later.", "A busca não respondeu. Tente mais tarde.")
     }
 }

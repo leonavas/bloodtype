@@ -88,8 +88,8 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
         .Face(i) => out.push(.Pane(.Chat(st.chats[i].chat.key.clone())))
         .Go(place) => out.push(.Go { account: st.filter(s.list).account, place })
-        .Step(by) => s.step(by, st, mut out)
-        .Scroll(x) => { let total = if s.side_of.is_some() { side_rows(s, 1.0).total } else { flat_rows(s, extras(s, st)).total }; s.scroll.on(x, total) }
+        .Step(by) => s.step(by, st, c, mut out)
+        .Scroll(x) => { let total = if s.side_of.is_some() { side_rows(s, 1.0).total } else { flat_rows(s, extras(s, st, c)).total }; s.scroll.on(x, total) }
         .Menu(x) => if s.menu.on(x) is .Some(a) { s.act(move a, st, c, mut out) }
         .RowMenu(i, at) => s.menu.show(at, chat_items(st, i, c.l))
         .FilterMenu(at) => s.menu.show(at, filter_items(s, st, c.l), .Below)
@@ -112,7 +112,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
 }
 
 /// The conversation above or below, in the order that is on the screen.
-fn State.step(mut s: State, by: i64, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+fn State.step(mut s: State, by: i64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let side = s.side_of.is_some()
     let list: Vec<u64> = []
     if side { for x in s.lines { if x is .Chat(_, i) { list.push(i) } } } else { list = s.order.clone() }
@@ -122,7 +122,7 @@ fn State.step(mut s: State, by: i64, st: store.Store, mut out: Vec<bloody.base.A
     if st.front != store.NONE { if list.find_index({ x => x == st.front }) is .Some(k) { at = k.to_i64() } }
     let to = std.num.clamp(at + by, 0, n - 1).to_u64()
     if side { if side_line(s, list[to]) is .Some(k) { s.scroll.reveal(side_rows(s, 1.0), k) } }
-    else { let ex = extras(s, st); s.scroll.reveal(flat_rows(s, ex), to + ex.len()) }
+    else { let ex = extras(s, st, c); s.scroll.reveal(flat_rows(s, ex), to + ex.len()) }
     out.push(.Open(st.chats[list[to]].chat.key.clone()))
 }
 
@@ -173,7 +173,7 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, place: bloody.base.Pl
                 let room = std.num.max(h - tall, 80.0)
                 if side { if s.side_of is .Some(a) { side_draw(s, st, c, a, place, full, q, room, mut v) } }
                 else if s.order.is_empty() && loading(s, st) { shapes(c, full, room, mut v) }
-                else if s.order.is_empty() && extras(s, st).is_empty() { if q > 0.4 { nothing(s, st, c, full, room, mut v) } }
+                else if s.order.is_empty() && extras(s, st, c).is_empty() { if q > 0.4 { nothing(s, st, c, full, room, mut v) } }
                 else { rows(s, st, c, w, full, q, room, mut v) }
             }
         }
@@ -286,14 +286,14 @@ fn nothing(s: State, st: store.Store, c: bloody.base.Ctx, full: f32, h: f32, mut
 }
 
 /// Lines of the native list that are not conversations. `Private` comes after them, the others before.
-@derive(Copy, Eq) enum Extra { Paused, Sync(u32), Archived(u32), About }
+@derive(Copy, Eq) enum Extra { New, Paused, Sync(u32), Archived(u32), About }
 
-fn extras(s: State, st: store.Store) -> Vec<Extra> {
+fn extras(s: State, st: store.Store, c: bloody.base.Ctx) -> Vec<Extra> {
     let f = st.filter(s.list)
-    let a = f.account ?? return []
-    if st.caps(a).sections { return [] }
     if f.archived { return if s.order.is_empty() { [] } else { [.About] } }
-    let out: Vec<Extra> = []
+    let out: Vec<Extra> = if c.update is .Ready(_) | .Running(_) | .Restart(_) | .Manual(_) { [.New] } else { [] }
+    let a = f.account ?? return out
+    if st.caps(a).sections { return out }
     if st.account(a).pause.is_on(st.now) { out.push(.Paused) }
     if st.account(a).conn is .Syncing { percent } { if percent < 100 { out.push(.Sync(percent)) } }
     if f.tab == .All && !s.fav && shelved(st, a) { out.push(.Archived(st.badge(a).archived)) }
@@ -307,7 +307,7 @@ fn flat_rows(s: State, ex: Vec<Extra>) -> kit.Rows {
     let n = ex.len() + s.order.len()
     let tops: Vec<f32> = []
     let y: f32 = 0.0
-    for k in 0..n { tops.push(y); y += if k < ex.len() { match ex[k] { .Paused => 52.0, .Sync(_) => 64.0, .Archived(_) => 48.0, .About => 76.0 } } else { ROW } }
+    for k in 0..n { tops.push(y); y += if k < ex.len() { match ex[k] { .New => 68.0, .Paused => 52.0, .Sync(_) => 64.0, .Archived(_) => 48.0, .About => 76.0 } } else { ROW } }
     kit.Rows { tops, total: y + TAIL }
 }
 /// Room after the last row; the words about privacy stand there.
@@ -354,11 +354,41 @@ fn extra(x: Extra, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, full
         }
     }
 }
+/// A new version, over the conversations. The whole card is the button.
+fn news(c: bloody.base.Ctx, full: f32, q: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let (icon, title, under, busy): (kit.Icon, str, str, bool) = match c.update {
+        .Ready(x) => (.ArrowUp, l.t("Update available", "Atualização disponível"), l.t("Version $x. Click to update", "Versão $x. Clique para atualizar"), false)
+        .Manual(x) => (.ArrowUp, l.t("Update available", "Atualização disponível"), l.t("Version $x. Click to see how", "Versão $x. Clique para ver como"), false)
+        .Running(x) => (.ArrowsClockwise, l.t("Updating to $x…", "Atualizando para $x…"), l.t("You can go on using the app", "Você pode continuar usando o app"), true)
+        .Restart(x) => (.ArrowClockwise, l.t("Version $x installed", "Versão $x instalada"), l.t("Restart the app to use it", "Reinicie o app para usar"), false)
+        _ => return
+    }
+    if q < 0.5 {
+        v.row("small", ui.Box { w: .Fixed(bloody.base.LIST_THIN), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if busy { kit.spinner(mut v, "s", 20.0, t.green_ink); kit.tip(mut v, title, .Right) }
+            else { kit.icon_button(mut v, t, "u", icon, kit.IconBtn { tip: "$title. $under", side: .Right, color: .Some(t.green_ink) }, .Do(.Update)) }
+        }
+        return
+    }
+    v.row("pad", ui.Box { w: .Fixed(full), h: .Fill, pad: ui.Insets.xy(12.0, 4.0), style: v.style(ui.Style { opacity: if busy { q * 0.7 } else { q } }) }) { mut v =>
+        let ink = t.green_ink
+        v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(ink.with_alpha(0.11)), hover_bg: if busy { .None } else { .Some(ink.with_alpha(0.18)) }, pressed_bg: if busy { .None } else { .Some(ink.with_alpha(0.24)) }, radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v =>
+            if busy { kit.spinner(mut v, "i", 20.0, ink) } else { kit.icon(mut v, "i", icon, 20.0, ink, .Bold) }
+            v.col("w", ui.Box { w: .Fill }) { mut v =>
+                kit.text(mut v, t, "a", title, kit.Txt { weight: .Semi, w: .Fill })
+                kit.text(mut v, t, "b", under, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            }
+        }
+        if !busy { v.describe(ui.SELECTABLE, "$title. $under"); v.on_click(.Do(.Update)) }
+    }
+}
 fn sync_words(x: Extra, l: bloody.base.Lang) -> str { let p = if x is .Sync(n) { n } else { 0 }; l.t("Syncing older messages, $p%", "Sincronizando mensagens antigas, $p%") }
 
 fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32, h: f32, mut v: ui.View<Msg>) {
     let t = c.t
-    let ex = extras(s, st)
+    let ex = extras(s, st, c)
     let r = flat_rows(s, ex)
     let thin = q < 0.05
     let account = st.filter(s.list).account
@@ -366,7 +396,7 @@ fn rows(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, full: f32, q: f32
     let travel = s.travel_until > 0 && !t.reduced
     for k in g.first..g.end {
         if k < ex.len() {
-            v.col(match ex[k] { .Paused => "paused", .Sync(_) => "sync", .Archived(_) => "archived", .About => "about" }, ui.Box { h: .Fixed(r.tops[k + 1] - r.tops[k]) }) { mut v => if account is .Some(a) { extra(ex[k], st, c, a, full, q, mut v) } }
+            v.col(match ex[k] { .New => "new", .Paused => "paused", .Sync(_) => "sync", .Archived(_) => "archived", .About => "about" }, ui.Box { h: .Fixed(r.tops[k + 1] - r.tops[k]) }) { mut v => if ex[k] == .New { news(c, full, q, mut v) } else if account is .Some(a) { extra(ex[k], st, c, a, full, q, mut v) } }
             continue
         }
         let i = s.order[k - ex.len()]
