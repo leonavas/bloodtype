@@ -202,7 +202,7 @@ fn State.rows(s: State, h: f32, ticks: bool, st: store.Store, c: bloody.base.Ctx
             }
         }
     }
-    kit.end_list(mut v, t, move g, { m => .Roll(m) })
+    kit.end_list(mut v, t, move g, { m => .Roll(m) }, true, .Some(t.raise))
 }
 
 /// Who was chosen, in lines of chips that wrap.

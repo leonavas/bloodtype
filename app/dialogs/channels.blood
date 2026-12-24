@@ -78,7 +78,7 @@ fn State.browse(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
         } else {
             let g = kit.open_list(mut v, "list", s.tops, s.roll, h)
             for i in g.first..g.end { if s.rows[i] is .Known(k) { s.channel(i, k, st, c, mut v) } }
-            kit.end_list(mut v, t, move g, { m => .Roll(m) })
+            kit.end_list(mut v, t, move g, { m => .Roll(m) }, true, .Some(t.raise))
         }
     }
 }
@@ -256,7 +256,7 @@ fn State.people(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ct
                     }
                 }
             }
-            kit.end_list(mut v, t, move g, { m => .Roll(m) })
+            kit.end_list(mut v, t, move g, { m => .Roll(m) }, true, .Some(t.raise))
         }
     }
 }
