@@ -14,7 +14,7 @@ Fonte: revisores que não escreveram o código. PNGs em `/work/bloody-wt/.out/re
 | N6 | O portrait não cresce até o perfil; primeira troca do rodapé pisca iniciais | nó compartilhado no perfil; decodificar o portrait de cada conta no início | paginas | aberto |
 | N7 | Botão primário desligado 1,43:1; "Adicionar canais" 1,89:1 | chapa neutra com `t.soft`; `t.soft` no texto | base, inbox | aberto |
 | N8 | Ctrl+K: `in:general latency` vazio; Enter abre não lida; ações cortadas em 760 | aceitar o modificador no espaço; Enter volta à conversa anterior, como no DESIGN; em 760 só o portrait da conta | palette | aberto |
-| N9 | Mesma conta com nomes diferentes; rodapé repete o nome | `bloody.base.label` em tudo; 2ª linha só telefone ou status | paginas, dialogos | aberto |
+| N9 | Mesma conta com nomes diferentes; rodapé repete o nome | `bloody.base.label` em tudo; 2ª linha só telefone ou status | paginas, dialogos | dialogos: feito; paginas: aberto |
 | N10 | Shift+Esc no inbox marca tudo como lido sem volta | toast com Desfazer, comando sai só depois | inbox | aberto |
 | N11 | Pequenos: cartão de hover, ponto de silenciada na lista fina | medir em 3 linhas e pôr a conta; mostrar o ponto | inbox | aberto |
-| N12 | Pequenos: cartões de Pessoas, seletor de hora, corte das listas, "Counts for the whole app", busca dupla no perfil | conforme a revisão | dialogos, paginas | aberto |
+| N12 | Pequenos: cartões de Pessoas, seletor de hora, corte das listas, "Counts for the whole app", busca dupla no perfil | conforme a revisão | dialogos, paginas | dialogos: feito; paginas: aberto |
