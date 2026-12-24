@@ -583,7 +583,8 @@ pub fn main() -> u8 {
                 theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig"))
                 desk: bloody.os.Desk.new(door, shown, bloody.os.again(is_demo), dirs.runtime)
             }
-            if !script.headless { s.desk.start(s.helpers, bloody.os.icon(s.helpers)) }
+            let mark = "${dirs.runtime}/app.open"
+            if !script.headless { s.desk.start(s.helpers, bloody.os.icon(s.helpers)); let _ = try { std.sys.Fs.write(mark, [])? } catch { _ => {} } }
             s.minute()
             s.restyle()
             s.begin(call, shown)
@@ -632,6 +633,7 @@ pub fn main() -> u8 {
                 was = ui.WindowHost.now_ns()
             }
             r.close()
+            if !script.headless { let _ = try { std.sys.Fs.remove(mark)? } catch { _ => {} } }
             s.net.close()
             s.desk.close()
             if keep && times.len() > 0 {

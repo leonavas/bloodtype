@@ -197,6 +197,7 @@ pub fn news(mut s: State, notes: Vec<store.Note>, st: store.Store, _c: bloody.ba
             s.reacted.push(Reacted { account: n.account, chat: n.chat.clone(), msg: n.msg.clone(), root: n.root.clone(), person: n.person.clone(), name: n.detail.clone(), emoji: e.clone(), text: n.text.clone(), at: n.at })
             if s.reacted.len() > 100 { let _ = try { s.reacted.remove(0)? } catch { _ => return } }
         }
+        if st.account(n.account).pause.is_on(st.now) { continue }
         let j = event("reaction")
         put_emoji(mut j, st, n.account, e)
         let line = j.end()
