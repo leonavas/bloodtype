@@ -291,7 +291,7 @@ pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W,
 }
 
 /// The portrait that was clicked leaves its place and grows into the pane. `pane`: its width when it is open.
-pub fn lift(mut s: State, from: Option<ui.Rect>, _win_w: f32, pane: f32, _was: f32, c: bloody.base.Ctx) {
+pub fn lift(mut s: State, from: Option<ui.Rect>, pane: f32, c: bloody.base.Ctx) {
     s.fly = if from is .Some(r) && !c.t.reduced && pane > 0.0 && s.now_info() { .Some(Fly { from: r, start: c.ns, w: pane }) } else { .None }
 }
 
@@ -315,7 +315,7 @@ fn big(st: store.Store, c: bloody.base.Ctx, x: Subject, size: f32) -> kit.Who {
 /// A smaller picture that is already here, while the one of this size is not.
 fn near(_st: store.Store, c: bloody.base.Ctx, move w: kit.Who) -> kit.Who {
     if !w.image.is_none() || w.path.is_empty() { return w }
-    for z in [48.0f32, 44.0, 40.0, 36.0, 34.0, 30.0, 28.0] { let i = c.pics.get(w.path, z, z, w.gone); if !i.is_none() { w.image = i; return w } }
+    w.image = c.pics.near(w.path, 1.0, 1.0)
     w
 }
 
@@ -324,7 +324,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
     if s.fly is .Some(f) { if s.at is .Some(x) {
         let size = face_size(f.w, st, subject(x, st))
         let to_x = c.w - f.w + (f.w - size) * 0.5
-        let to_y = kit.HEADER + 1.0 + FACE_TOP
+        let to_y = bloody.base.TOP + kit.HEADER + 1.0 + FACE_TOP
         let z = f.from.w + (size - f.from.w) * f.p
         let who = big(st, c, subject(x, st), size)
         who.path = ""

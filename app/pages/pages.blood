@@ -17,7 +17,7 @@ namespace bloody.pages
 @derive(Copy, Eq) enum Act { Open, Thread, Read, Unread, Link, Copy, Done, Again, Remind(i64), Drop, Unstar, Profile, Members, Favorite, Shut, Follow, Mute, Cancel }
 
 pub enum Msg {
-    Roll(RollMsg), Tab(u64), Unreads, Refresh, Compose, Find(ui.FieldChange), FindClear, First
+    Roll(RollMsg), Tab(u64), Unreads, Refresh, Compose, Unfold, Find(ui.FieldChange), FindClear, First
     Hit(u64), Mid(u64), RowMenu(u64, ui.Rect), Menu(kit.MenuMsg), Quick(u64, Act), Who { account: model.AccountId, id: str, chat: str }
     Step(i64), Enter, Room(u64)
     /// A thread card: all its replies, its composer, its place.
@@ -275,6 +275,7 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut bl
             out.push(.Settle(set))
         }
         .Refresh => { s.again_at = 0; s.threads = []; s.fresh = true; s.ask(st, c.set.activity_unread, false, false, mut out) }
+        .Unfold => {}
         .Compose => out.push(.Dialog(.NewChat))
         .Find(x) => { let _ = s.find.apply_change(x); s.fresh = true; s.mark = if s.find.value.is_empty() { store.NONE } else { 0 } }
         .FindClear => { s.find.set(""); s.fresh = true; s.mark = store.NONE }
@@ -333,16 +334,17 @@ fn block(k: model.MsgKey, move m: bloody.content.Msg, mut out: Vec<bloody.base.A
 
 /// The list never gets wider than what the eye follows.
 const LANE: f32 = 780.0
+/// Under this width a list shows only portraits.
+const THIN: f32 = 190.0
 
 /// `w` is the width of the area, which can be the thin list.
 pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, _account: Option<model.AccountId>, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
     let t = c.t
-    let thin = w < 190.0
-    if thin && p != .Dms { return }
-    let lane = std.num.min(w, LANE)
-    v.row("page-${p}", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+    let thin = w < THIN
+    let lane = if thin { bloody.base.LIST_THIN } else { std.num.min(w, LANE) }
+    v.row("page-${p}", ui.Box { h: .Fill, justify: if thin { .Start } else { .Center } }) { mut v =>
         v.col("lane", ui.Box { w: .Fixed(lane), h: .Fill }) { mut v =>
-            if !thin { head(s, st, c, p, lane, mut v) }
+            if thin { thin_head(s, st, c, p, mut v) } else { head(s, st, c, p, lane, mut v) }
             v.stack("body", ui.Box { h: .Fill }) { mut v => body(s, st, c, blocks, p, lane, mut v) }
         }
     }
@@ -351,6 +353,16 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.conten
         v.key(.Up, ui.Mods {}, .Step(-1))
         if s.mark != store.NONE { v.key(.Enter, ui.Mods {}, .Enter) }
     } }
+}
+
+fn thin_head(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.col("th", ui.Box { h: .Hug, align: .Center, gap: 6.0, pad: ui.Insets { top: 11.0, bottom: 6.0 } }) { mut v =>
+        kit.icon_button(mut v, t, "o", .SidebarSimple, kit.IconBtn { tip: l.t("Show the list", "Mostrar a lista"), keys: "Ctrl+Shift+D", side: .Right }, .Unfold)
+        if p == .Dms { kit.icon_button(mut v, t, "new", .NotePencil, kit.IconBtn { tip: l.t("New message", "Nova mensagem"), keys: "Ctrl+N", side: .Right }, .Compose) }
+        if p == .Later { kit.icon_button(mut v, t, "again", .ArrowClockwise, kit.IconBtn { tip: l.t("Refresh", "Atualizar"), loading: s.busy(st, c), side: .Right }, .Refresh) }
+    }
 }
 
 fn head(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
@@ -388,8 +400,8 @@ fn row(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.Sta
     let r = s.rows[k]
     if k == 0 { v.spacer("lead", .Fill, .Fixed(if p == .Threads { 14.0 } else { 6.0 })) }
     match r {
-        .Day(at) => day(c, at, mut v)
-        .More => v.row("more", ui.Box { h: .Fixed(48.0), align: .Center, justify: .Center, gap: 8.0 }) { mut v => kit.spinner(mut v, "s", 16.0, c.t.soft); kit.text(mut v, c.t, "l", c.l.t("Loading…", "Carregando…"), kit.Txt { size: .Small, color: .Some(c.t.soft) }) }
+        .Day(at) => if w >= THIN { day(c, at, mut v) }
+        .More => v.row("more", ui.Box { h: .Fixed(48.0), align: .Center, justify: .Center, gap: 8.0 }) { mut v => kit.spinner(mut v, "s", 16.0, c.t.soft); if w >= THIN { kit.text(mut v, c.t, "l", c.l.t("Loading…", "Carregando…"), kit.Txt { size: .Small, color: .Some(c.t.soft) }) } }
         .Caught => caught(c, mut v)
         .Room(i) => if p == .Dms { dm(s, st, c, k, i, w, mut v) } else { recent_row(s, st, c, k, i, w, mut v) }
         .Draft(x) => draft_row(s, st, c, k, x, w, mut v)
@@ -420,12 +432,12 @@ fn nothing(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, 
     for a in s.homes(st) { for k in s.kinds(c.set.activity_unread) {
         if st.feed(a, k) is .Some(f) { if f.problem is .Some(x) { problem = .Some(bloody.base.problem(l, x)) } else if !f.loaded { wait = true } } else { wait = true }
     } }
+    if w < THIN { if problem is .Some(x) { v.row("bad", ui.Box { h: .Fixed(DM), align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", .CloudSlash, 20.0, t.soft) }; kit.tip(mut v, x, .Right) }; return }
     if wait && problem.is_none() { waiting(t, w, p == .Threads, mut v); return }
     if problem is .Some(x) {
         kit.empty(mut v, t, "bad", .CloudSlash, l.t("It did not load", "Não carregou"), x) { mut v => kit.button(mut v, t, "again", l.t("Try again", "Tentar de novo"), kit.Btn { icon: .Some(.ArrowClockwise) }, .Refresh) }
         return
     }
-    if w < 190.0 { return }
     let (i, title, text) = empty_words(s, c, p)
     kit.empty(mut v, t, "none-${s.tab()}", i, title, text) { mut v =>
         if p == .Dms && !s.find.value.is_empty() { kit.button(mut v, t, "all", l.t("Clear the search", "Limpar a busca"), kit.Btn { small: true }, .FindClear) }

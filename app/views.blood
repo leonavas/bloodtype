@@ -37,6 +37,7 @@ fn Views.on(mut x: Views, move m: V, set: bloody.config.Settings, st: store.Stor
         .Inbox(m) => return bloody.inbox.on(mut x.inbox, move m, st, c, mut out)
         .Rail(m) => bloody.rail.on(mut x.rail, move m, st, c, now, mut out)
         .Footer(m) => if bloody.footer.whose(st, x.rail.account) is .Some(a) { bloody.footer.on(m, a, mut out) }
+        .Pages(.Unfold) => return true
         .Pages(m) => bloody.pages.on(mut x.pages, move m, st, c, mut x.blocks, mut out)
         .Chat(.Picking(m)) => bloody.chat.pick(mut x.chat, mut x.write, m.clone(), st, c, mut out)
         .Chat(m) => { bloody.chat.on(mut x.chat, move m, st, c, mut x.blocks, now, mut out); bloody.chat.pick_ready(mut x.chat, x.write, st, c, mut out) }

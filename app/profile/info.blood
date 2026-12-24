@@ -270,7 +270,7 @@ fn State.face(s: State, x: Subject, st: store.Store, c: bloody.base.Ctx, w: f32,
             kit.centered(mut v, t, "u", if n > 0 { "$what · ${l.n(n, "member", "members", "membro", "membros")}" } else { what }, w - SIDE * 2.0, kit.Txt { color: .Some(t.soft) })
             if y.shelf == .Retired { v.row("tags", ui.Box { w: .Hug, pad: ui.Insets { top: 8.0 } }) { mut v => kit.label(mut v, t, "l", l.t("Archived", "Arquivado"), .Warn) } }
         } else if x.crowd() { kit.centered(mut v, t, "u", l.t("This conversation was not found. It may be gone, or you cannot see it.", "Esta conversa não foi encontrada. Ela pode não existir mais, ou você não tem acesso."), w - SIDE * 2.0, kit.Txt { color: .Some(t.soft) }) }
-        if s.homes_differ(st) { v.row("home", ui.Box { w: .Hug, gap: 6.0, align: .Center, pad: ui.Insets { top: 6.0 } }) { mut v => kit.icon(mut v, "i", match bloody.base.net(st, x.account) { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, 14.0, t.soft, .Fill); kit.text(mut v, t, "s", st.account(x.account).info.name, kit.Txt { size: .Small, color: .Some(t.soft) }) } }
+        if s.homes_differ(st) { v.row("home", ui.Box { w: .Hug, gap: 6.0, align: .Center, pad: ui.Insets { top: 6.0 } }) { mut v => kit.icon(mut v, "i", match bloody.base.net(st, x.account) { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, 14.0, t.soft, .Fill); kit.text(mut v, t, "s", bloody.base.label(st, x.account), kit.Txt { size: .Small, color: .Some(t.soft) }) } }
         s.buttons(x, slot, gone, st, c, mut v)
     }
 }
@@ -343,7 +343,6 @@ fn State.buttons(_s: State, x: Subject, slot: Option<u64>, gone: bool, st: store
             return
         }
         if can_write(st, x) && !gone { kit.button(mut v, t, "msg", if app { l.t("Open app", "Abrir app") } else { l.t("Message", "Mensagem") }, kit.Btn { kind: .Primary, icon: .Some(.ChatCircle) }, .Run(.Message)) }
-        else if x.room != store.NONE { kit.button(mut v, t, "find", l.t("Search", "Buscar"), kit.Btn { icon: .Some(.MagnifyingGlass) }, .Run(.Search)) }
         if !x.crowd() {
             if caps.vip && !gone && !x.person.starts_with("bot:") { if slot is .Some(i) {
                 let on = st.people[i].vip

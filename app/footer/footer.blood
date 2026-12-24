@@ -3,6 +3,8 @@ namespace bloody.footer
 
 pub enum Msg { Open(ui.Rect), Mood }
 
+const FACE: f32 = 36.0
+
 fn nine(day: i64, c: bloody.base.Ctx) -> i64 { (day * 86400 - c.now.zone + 9 * 3600) * model.SECOND }
 
 /// How long a pause can be, with the moment when it ends. Days begin at nine.
@@ -35,7 +37,7 @@ pub fn on(m: Msg, id: model.AccountId, mut out: Vec<bloody.base.Ask>) {
     match m { .Open(at) => out.push(.Dialog(.Account { account: id, at })), .Mood => out.push(.Dialog(.Status(id))) }
 }
 
-/// The second line: a problem first, then the status, then the account.
+/// The second line: a problem first, then the status, then the phone or if you are active.
 fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
     let a = st.account(id)
     let l = c.l
@@ -49,9 +51,10 @@ fn state(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> str {
         .Failed { .. } => return l.t("Could not start", "Não foi possível iniciar")
         .Ready => {}
     }
-    if a.pause.is_on(st.now) { return "${a.info.name} · ${l.t("paused", "pausada")}" }
-    if st.find_person(model.PersonKey.new(id, a.info.me)) is .Some(p) { let x = st.people[p].person.status; if x.is_set(st.now) { let e = if x.emoji is .Some(m) { "${m.glyph} " } else { "" }; return "${a.info.name} · $e${x.text}" } }
-    if a.info.detail.is_empty() { a.info.name.clone() } else { "${a.info.name} · ${a.info.detail}" }
+    if a.pause.is_on(st.now) { return l.t("Notifications paused", "Notificações pausadas") }
+    if st.find_person(model.PersonKey.new(id, a.info.me)) is .Some(p) { let x = st.people[p].person.status; if x.is_set(st.now) { let e = if x.emoji is .Some(m) { "${m.glyph} " } else { "" }; return "$e${x.text}" } }
+    if !st.caps(id).people_directory && !a.info.detail.is_empty() { return a.info.detail.clone() }
+    if bloody.base.my_presence(st, id) == .Online { l.t("Active", "Ativo") } else { l.t("Away", "Ausente") }
 }
 
 /// The emoji and the words of your status, with its end.
@@ -66,10 +69,14 @@ fn mood(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> Option<(str
 pub fn draw(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
-    let name = st.person_name(id, a.info.me, a.info.me)
+    let name = bloody.base.label(st, id)
     let under = state(st, id, c)
     v.stack("foot", ui.Box { h: .Fixed(60.0) }) { mut v =>
         body(id, st, c, name, under, q, mut v)
+        for x in st.accounts { if !x.gone && x.info.id != id {
+            let who = bloody.base.person(st, c, x.info.id, x.info.me, x.info.me, FACE)
+            if !who.path.is_empty() { kit.wish(mut v, who.path, FACE, FACE, who.gone) } else if !who.remote.is_empty() { kit.wish_remote(mut v, who.account, who.remote) }
+        } }
         if q < 0.5 { if mood(st, id, c) is .Some(m) { kit.place(mut v, "mood", 41.0, 5.0) { mut v =>
             v.row("m", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.side), hover_bg: .Some(t.raise), corners: .Circle, opacity: 1.0 - q * 2.0, caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, m.1)
@@ -88,9 +95,9 @@ fn body(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, name: str, und
         kit.rule(mut v, t, "l")
         v.row("me", ui.Box { h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
             v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), clip_children: true, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
-                v.describe(0, "$name, ${a.info.name}")
+                v.describe(0, "$name, $under")
                 let shape = v.spring("shape", kit.shape_of(bloody.base.net(st, id)), kit.MORPH)
-                kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, 36.0), kit.Portrait { size: 36.0, shape: .Some(shape), seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.side) })
+                kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, FACE), kit.Portrait { size: FACE, shape: .Some(shape), seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.side) })
                 if q > 0.0 {
                     v.stack("words", ui.Box { w: .Fill, h: .Fixed(38.0), style: v.style(ui.Style { opacity: q, clip_children: true }) }) { mut v =>
                         v.col("who-${a.info.key}", ui.Box { style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 8.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
@@ -102,7 +109,7 @@ fn body(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, name: str, und
                 }
             }
             kit.anchor_input(mut v) { r => .Open(r) }
-            if q < 0.5 { kit.tip(mut v, if mood(st, id, c) is .Some(m) { "$name · ${m.1}" } else { "$name · ${a.info.name}" }, .Right) }
+            if q < 0.5 { kit.tip(mut v, if mood(st, id, c) is .Some(m) { "$name · ${m.1}" } else { "$name · $under" }, .Right) }
         }
     }
 }

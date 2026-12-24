@@ -382,10 +382,10 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Thread(p) => { if s.st.find_chat(p.chat) is .Some(i) { if s.st.front != i { s.visit(i) } }; s.open_thread(p) }
                 .Pane(x) => if s.x.profile.at == .Some(x.clone()) { s.close_pane() } else {
                     s.probe.hush()
-                    let was = s.frame().pane
+                    let from = if x is .Chat(k) && s.st.front != store.NONE && s.st.chats[s.st.front].chat.key == k && s.probe.home.is_some() { s.probe.home } else { s.probe.face }
                     bloody.profile.show(mut s.x.profile, move x, s.st, s.c, mut more)
                     let f = s.frame()
-                    bloody.profile.lift(mut s.x.profile, s.probe.face, s.c.w, f.pane, was, s.c)
+                    bloody.profile.lift(mut s.x.profile, from, f.pane, s.c)
                 }
                 .JumpIn { place, id } => if s.st.find_chat(place.chat) is .Some(i) {
                     if s.st.front != i { s.visit(i) }

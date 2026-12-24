@@ -31,6 +31,8 @@ pub struct Probe {
     pub remotes: Vec<str> = []
     /// The portrait under the pointer that opens a profile.
     pub face: Option<ui.Rect> = .None
+    /// The portrait of the open conversation: see `face_home`.
+    pub home: Option<ui.Rect> = .None
     /// Who has the keyboard.
     pub focus: ui.Id = ui.Id.none()
 }
@@ -129,7 +131,13 @@ pub fn Probe.sync<W: std.Copy + std.Eq, Msg>(mut p: Probe, mut r: ui.app.Runner<
                 p.focus = sc.eph.focus
                 p.wishes = []
                 p.remotes = []
+                p.home = .None
                 for m in d.marks {
+                    if m.value_len == 2 {
+                        let n = m.node.to_u64()
+                        let at = m.value_at.to_u64()
+                        if d.bytes.view_of()[at] == 1 && d.bytes.view_of()[at + 1] == 'O' && n < sc.slab.shown.presented.len() { p.home = .Some(sc.slab.shown.presented[n]) }
+                    }
                     if m.value_len < 3 { continue }
                     let b = d.bytes.view_of()[m.value_at.to_u64()..m.value_at.to_u64() + m.value_len.to_u64()]
                     if b[0] != 1 || (b[1] != 'P' && b[1] != 'R') { continue }
