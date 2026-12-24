@@ -1,0 +1,107 @@
+/// What comes back after a restart: the place, the last conversation of each account and the drafts. People's text,
+/// so only this user can read the file. Accounts go by the key of `account_key`, because ids change at each start.
+namespace bloody.config
+
+@derive(std.Json, Eq) pub struct Last { pub account: str, pub chat: str }
+
+@derive(std.Json, Eq)
+pub struct Memory {
+    /// Account of the rail; empty for the inbox.
+    pub account: str = ""
+    pub place: str = "Home"
+    /// Account of the open conversation; empty when none was open.
+    pub open: str = ""
+    pub last: Vec<Last> = []
+    pub drafts: Vec<Kept> = []
+}
+
+@derive(std.Json, Eq)
+pub struct Kept { pub account: str, pub chat: str, pub root: str = "", pub reply: str = "", pub paras: Vec<KeptPara> = [] }
+
+@derive(std.Json, Eq)
+pub struct KeptPara { pub kind: str = "", pub arg: str = "", pub indent: u32 = 0, pub quote: bool = false, pub spans: Vec<KeptSpan> = [] }
+
+@derive(std.Json, Eq)
+pub struct KeptSpan { pub text: str, pub marks: u8 = 0, pub link: str = "", pub atom: str = "", pub arg: str = "", pub glyph: str = "" }
+
+pub fn keep(account: str, place: model.Place, text: model.Rich, reply: str) -> Kept {
+    let paras: Vec<KeptPara> = []
+    for p in text.paras {
+        let (kind, arg) = match p.kind {
+            .Plain => ("", "")
+            .Heading { level } => ("heading", "$level")
+            .Bullet => ("bullet", "")
+            .Numbered { n } => ("numbered", "$n")
+            .Task { done } => ("task", if done { "1" } else { "" })
+            .Code { lang } => ("code", lang.clone())
+        }
+        let spans: Vec<KeptSpan> = []
+        for x in p.spans {
+            let (atom, a, glyph) = match x.atom {
+                .Person(id) => ("person", id.clone(), "")
+                .Chat(id) => ("chat", id.clone(), "")
+                .Group(id) => ("group", id.clone(), "")
+                .Broadcast(b) => ("all", match b { .Here => "here", .Channel => "channel", .Everyone => "everyone" }, "")
+                .Emoji(e) => ("emoji", e.name.clone(), e.glyph.clone())
+                _ => ("", "", "")
+            }
+            spans.push(KeptSpan { text: x.text.clone(), marks: x.marks.bits, link: x.link.clone(), atom, arg: a, glyph })
+        }
+        paras.push(KeptPara { kind, arg, indent: p.indent, quote: p.quote, spans })
+    }
+    Kept { account: account.clone(), chat: place.chat.id.clone(), root: place.root.clone(), reply: reply.clone(), paras }
+}
+
+pub fn Kept.text(k: Kept) -> model.Rich {
+    let paras: Vec<model.Para> = []
+    for p in k.paras {
+        let kind: model.ParaKind = match p.kind {
+            "heading" => .Heading { level: (std.num.parse_u64(p.arg) ?? 1).to_u32() }
+            "bullet" => .Bullet
+            "numbered" => .Numbered { n: (std.num.parse_u64(p.arg) ?? 1).to_u32() }
+            "task" => .Task { done: p.arg == "1" }
+            "code" => .Code { lang: p.arg.clone() }
+            _ => .Plain
+        }
+        let spans: Vec<model.Span> = []
+        for x in p.spans {
+            let atom: model.Atom = match x.atom {
+                "person" => .Person(x.arg.clone())
+                "chat" => .Chat(x.arg.clone())
+                "group" => .Group(x.arg.clone())
+                "all" => .Broadcast(match x.arg { "here" => .Here, "channel" => .Channel, _ => .Everyone })
+                "emoji" => .Emoji(model.Emoji { name: x.arg.clone(), glyph: x.glyph.clone() })
+                _ => .None
+            }
+            spans.push(model.Span { text: x.text.clone(), marks: model.Marks { bits: x.marks }, link: x.link.clone(), atom })
+        }
+        paras.push(model.Para { kind, indent: p.indent, quote: p.quote, spans })
+    }
+    model.Rich { paras }
+}
+
+pub fn recall(dir: str) -> Memory needs { std.sys.Fs } {
+    if dir.is_empty() { return Memory {} }
+    let text = try { std.sys.Fs.read_text("$dir/memory.json")? } catch { _ => return Memory {} }
+    try { std.json.decode<Memory>(text)? } catch { _ => Memory {} }
+}
+
+pub fn Memory.save(m: Memory, dir: str) -> bool needs { std.sys.Fs } { dir.is_empty() || write_private("$dir/memory.json", std.json.encode(m)) }
+
+pub fn Memory.last_of(m: Memory, account: str) -> str { for x in m.last { if x.account == account { return x.chat.clone() } }; "" }
+
+/// Forgets an account that left for good.
+pub fn Memory.drop(mut m: Memory, account: str) {
+    m.last.retain { x => x.account != account }
+    m.drafts.retain { x => x.account != account }
+    if m.open == account { m.open = "" }
+    if m.account == account { m.account = ""; m.place = "Home" }
+}
+
+/// Whole or not at all, and only for this user.
+fn write_private(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let f = try { std.sys.AtomicFile.create(path, 384)? } catch { _ => return false }
+    let whole = try { f.write_all(std.bytes.of_str(text).view_of())?; true } catch { _ => false }
+    if !whole { std.sys.AtomicFile.abort(move f); return false }
+    try { std.sys.AtomicFile.commit(move f)?; true } catch { _ => false }
+}
