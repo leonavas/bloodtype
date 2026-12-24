@@ -32,7 +32,7 @@ pub struct State {
     pub picked: Vec<u64> = []
 }
 
-pub fn State.new(me: bloody.base.View) -> State { State { me, feed: feed.Feed.new(if me == .Chat { "chat" } else { "thread" }, [], 600.0), flash: store.NONE } }
+pub fn State.new(me: bloody.base.View) -> State { State { me, feed: feed.Feed.new(match me { .Chat => "chat", .Thread => "thread", _ => "palette" }, [], 600.0), flash: store.NONE } }
 
 /// Another place, or none. The rows come with `follow`.
 pub fn turn(mut s: State, place: Option<model.Place>) {

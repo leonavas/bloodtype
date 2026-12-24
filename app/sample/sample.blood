@@ -1,0 +1,89 @@
+/// The example of docs/views.md: a pane with a chat's name, a menu, a command that wants its answer, a
+/// question, a toast with undo and a field. Not registered in views.blood.
+namespace bloody.sample
+
+/// How others open it. It says what to show; everything else comes from the store.
+pub enum Show { Chat(model.ChatKey) }
+
+@derive(Copy, Eq) enum Act { Archive, Leave }
+pub enum Msg { Close, More(ui.Rect), Menu(kit.MenuMsg), Refresh, Name(ui.FieldChange), Save }
+
+pub struct State {
+    at: Option<model.ChatKey> = .None
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    name: ui.TextField = ui.TextField {}
+    waits: bool = false
+}
+
+/// The `tag` of a `Want`: which answer this is.
+const REFRESH: u64 = 1
+
+pub fn open(s: State) -> bool { s.at.is_some() }
+pub fn shut(mut s: State) { s.at = .None }
+pub fn show(mut s: State, move x: Show, _st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move x { .Chat(k) => s.at = .Some(move k) }
+    out.push(.Focus("sample:name"))
+}
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    let .Some(key) = s.at.clone() else { return }
+    let .Some(i) = st.find_chat(key) else { return }
+    match move m {
+        .Close => s.at = .None
+        .More(at) => {
+            let items: Vec<kit.Item<Act>> = []
+            if st.chat_actions(i).archive { items.push(kit.item<Act>(l.t("Archive", "Arquivar"), .Archive).with_icon(.Archive)) }
+            items.push(kit.item<Act>(l.t("Leave", "Sair"), .Leave).red())
+            s.menu.show(at, move items)
+        }
+        .Menu(x) => match s.menu.on(x) {
+            .Some(.Archive) => {
+                out.push(.Do { account: key.account, command: .ShelveChat { chat: key.clone(), on: true } })
+                out.push(.Toast { text: l.t("Conversation archived", "Conversa arquivada"), tone: .Quiet, undo: .Some((l.t("Undo", "Desfazer"), [.Do { account: key.account, command: .ShelveChat { chat: key.clone(), on: false } }])) })
+            }
+            .Some(.Leave) => out.push(.Dialog(.Confirm {
+                title: l.t("Leave the conversation?", "Sair da conversa?"), text: "", yes: l.t("Leave", "Sair"), danger: true, msg: .None
+                asks: [.Do { account: key.account, command: .Leave(key.clone()) }]
+            }))
+            .None => {}
+        }
+        .Refresh => { s.waits = true; out.push(.Want { from: .Profile, tag: REFRESH, account: key.account, command: .Profile { person: "", chat: key.id.clone() } }) }
+        .Name(x) => { let _ = s.name.apply_change(x) }
+        .Save => out.push(.Do { account: key.account, command: .Rename { chat: key.clone(), name: s.name.value.clone() } })
+    }
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, _st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    if h is .Answer { tag, outcome } {
+        if tag != REFRESH { return }
+        s.waits = false
+        if outcome is .Problem(p) { out.push(bloody.base.toast(bloody.base.problem(c.l, p))) } else { out.push(bloody.base.toast(c.l.t("Up to date", "Atualizado"))) }
+    }
+}
+/// When `heard(.Due)` must come, in the nanoseconds of `ui.WindowHost.now_ns`; 0 for never.
+pub fn due(_s: State) -> u64 { 0 }
+
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let .Some(key) = s.at else { return }
+    let .Some(i) = st.find_chat(key) else { return }
+    v.col("sample", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets.all(18.0), style: v.style(ui.Style { bg: .Some(t.side) }) }) { mut v =>
+        v.row("top", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 40.0), kit.Portrait { size: 40.0, seal: true, ground: .Some(t.side), presence: bloody.base.chat_presence(st, i) })
+            kit.text(mut v, t, "n", bloody.base.title(st, i), kit.Txt { size: .Title, weight: .Semi, w: .Fill })
+            kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { tip: l.t("More", "Mais") }) { r => .More(r) }
+            kit.icon_button(mut v, t, "x", .X, kit.IconBtn { tip: l.t("Close", "Fechar"), keys: "Esc" }, .Close)
+        }
+        if st.caps(key.account).leave_chat { kit.text(mut v, t, "can", l.t("You can leave this conversation", "Você pode sair desta conversa"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        kit.field(mut v, t, "name", s.name, kit.Field { tag: "sample:name", label: l.t("Name", "Nome") }, .None, { move x => .Name(move x) }, .Some(.Save))
+        kit.button(mut v, t, "r", l.t("Refresh", "Atualizar"), kit.Btn { icon: .Some(.ArrowClockwise), loading: s.waits }, .Refresh)
+    }
+}
+
+/// What lies over the whole window: menus, and keys that work everywhere while the view is open.
+pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    if s.at.is_some() { v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Refresh) }
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+}
