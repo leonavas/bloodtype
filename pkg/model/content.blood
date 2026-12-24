@@ -116,6 +116,8 @@ pub fn Kind.is_visual(k: Kind) -> bool { k is .Image | .Video }
     pub who: str = ""
     pub people: Vec<str> = []
     pub text: str = ""
+    /// The name before, for `Renamed`.
+    pub old: str = ""
     pub on: bool = false
     pub secs: u64 = 0
 }
@@ -220,7 +222,10 @@ pub fn Kind.is_visual(k: Kind) -> bool { k is .Image | .Video }
     pub footer: str = ""
 }
 
-@derive(Eq, Show) pub struct WorkField { pub label: str, pub text: Rich, pub tag: str = "", pub pic: Pic = .None }
+/// `color` is empty, a color name of the app, or 6 hex digits.
+@derive(Eq, Show) pub struct WorkTag { pub text: str, pub color: str = "", pub pic: Pic = .None }
+
+@derive(Eq, Show) pub struct WorkField { pub label: str, pub text: Rich = Rich {}, pub tags: Vec<WorkTag> = [], pub pic: Pic = .None }
 
 @derive(Eq, Show) pub struct WorkObject {
     pub id: str
@@ -230,7 +235,10 @@ pub fn Kind.is_visual(k: Kind) -> bool { k is .Image | .Video }
     pub app_pic: Pic = .None
     pub title: str = ""
     pub subtitle: str = ""
+    /// The page of the app.
     pub url: str = ""
+    /// What "Copy link" copies: the link of the message. Empty when it is `url`.
+    pub link: str = ""
     pub pic: Pic = .None
     pub fields: Vec<WorkField> = []
     pub updated: i64 = 0

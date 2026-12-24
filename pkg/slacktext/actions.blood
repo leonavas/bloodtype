@@ -1,0 +1,143 @@
+namespace slacktext
+
+fn choice_raw(c: model.Control, value: str) -> str {
+    for o in c.choices { if o.value == value && !o.raw.is_empty() { return o.raw.clone() } }
+    "null"
+}
+
+/// The words of an app's own object, which end up inside our JSON, are only used when they are JSON.
+fn checked(raw: str) -> str {
+    if std.bytes.of_str(raw).len() > 65536 { return "null" }
+    if read(std.bytes.of_str(raw)) is .Some(_) { raw[0..raw.len()].clone() } else { "null" }
+}
+
+/// The fields an answer has, as Slack names them.
+fn pick_fields(mut a: Args, c: model.Control, pick: model.Pick) {
+    let many = c.kind is .MultiSelect(_) | .Checks
+    let stem = match c.kind {
+        .Select(f) | .MultiSelect(f) => match f { .People => "selected_user", .Chats => "selected_conversation", .Channels => "selected_channel", _ => "selected_option" }
+        _ => "selected_option"
+    }
+    let by_id = stem != "selected_option"
+    match pick {
+        .None => {}
+        .One(v) => {
+            if many { pick_fields(mut a, c, .Many([v.clone()])); return }
+            if by_id { a.put(stem, v) } else { a.raw(stem, checked(choice_raw(c, v))) }
+        }
+        .Many(vs) => {
+            let out: Vec<str> = []
+            if by_id { for v in vs { out.push(quoted(v)) } } else { for o in c.choices { if vs.contains(o.value) { out.push(checked(o.raw)) } } }
+            a.raw("${stem}s", json_list(out))
+        }
+        .Text(t) => if t.is_empty() { a.raw("value", "null") } else { a.put("value", t) }
+        .Date(d) => a.put("selected_date", d)
+        .Time(t) => a.put("selected_time", t)
+        .At(at) => a.int("selected_date_time", at / model.SECOND)
+    }
+}
+
+/// One element of `actions` in `blocks.actions`. `pick` is `.None` for a button. `now` in microseconds.
+pub fn action_json(c: model.Control, pick: model.Pick, now: i64) -> str {
+    let a = Args.new()
+    a.put("action_id", c.action)
+    a.put("block_id", c.block)
+    a.put("type", wire_type(c.kind))
+    let ms = std.num.max(now, 0) / 1000
+    let part = "${ms % 1000}"
+    while part.len() < 3 { part = "0$part" }
+    a.put("action_ts", "${ms / 1000}.$part")
+    let doc = read(std.bytes.of_str(c.raw))
+    if doc is .Some(d) {
+        let r = d.root()
+        if r.get("text") is .Some(t) { a.raw("text", raw_of(t)) }
+        if !(pick is .Text(_)) { if r.get("value") is .Some(v) { a.raw("value", raw_of(v)) } }
+    }
+    pick_fields(mut a, c, pick)
+    if doc is .Some(d) { if d.root().get("style") is .Some(s) { a.raw("style", raw_of(s)) } }
+    a.done()
+}
+
+fn holds_answer(k: model.ControlKind) -> bool { !(k is .Button | .Workflow | .Overflow | .Legacy) }
+
+fn state_value(c: model.Control, picks: Vec<model.PickState>) -> str {
+    let a = Args.new()
+    a.put("type", wire_type(c.kind))
+    for p in picks { if p.block == c.block && p.action == c.action { pick_fields(mut a, c, p.pick); return a.done() } }
+    let doc = read(std.bytes.of_str(c.raw))
+    let typed = false
+    if doc is .Some(d) {
+        let r = d.root()
+        if c.kind is .Field(_) { if r.get("initial_value") is .Some(v) { a.raw("value", raw_of(v)); typed = true } }
+        let it = r.fields()
+        while it.next(r) is .Some(f) {
+            let k = f.key_str()
+            if !k.starts_with("initial_") || k == "initial_value" { continue }
+            if r.get(k) is .Some(v) { a.raw("selected_${k[8..k.len()]}", raw_of(v)) }
+        }
+    }
+    if c.kind is .Field(_) && !typed { a.raw("value", "null") }
+    a.done()
+}
+
+fn controls_in(body: Vec<model.Block>, mut out: Vec<model.Control>) {
+    for b in body {
+        match b {
+            .Section(s) => for c in s.control { if holds_answer(c.kind) { out.push(c.clone()) } }
+            .Actions(cs) => for c in cs { if holds_answer(c.kind) { out.push(c.clone()) } }
+            .Input(i) => if holds_answer(i.control.kind) { out.push(i.control.clone()) }
+            .Attachment(a) => controls_in(a.body, mut out)
+            _ => {}
+        }
+    }
+}
+
+/// `state` of `blocks.actions`: every answer of the message, changed or as the app set it. Empty when it has none.
+pub fn state_json(body: Vec<model.Block>, picks: Vec<model.PickState>) -> str {
+    let all: Vec<model.Control> = []
+    controls_in(body, mut all)
+    if all.is_empty() { return "" }
+    let ids: Vec<str> = []
+    for c in all { if !ids.contains(c.block) { ids.push(c.block.clone()) } }
+    let values = Args.new()
+    for id in ids {
+        let one = Args.new()
+        let seen: Vec<str> = []
+        for c in all { if c.block == id && !seen.contains(c.action) { seen.push(c.action.clone()); one.raw(c.action, state_value(c, picks)) } }
+        values.raw(id, one.done())
+    }
+    let out = Args.new()
+    out.raw("values", values.done())
+    out.done()
+}
+
+/// The `payload` of `chat.attachmentAction`, for a control of kind Legacy.
+pub fn legacy_json(c: model.Control, chat: str, ts: str, root: str, ephemeral: bool) -> str {
+    let act = Args.new()
+    let a = Args.new()
+    if read(std.bytes.of_str(c.raw)) is .Some(d) {
+        let r = d.root()
+        for k in ["id", "name", "value", "type"] { act.put(k, txt(r, k)) }
+        a.raw("actions", "[${act.done()}]")
+        a.put("attachment_id", txt(r, "attachment_id"))
+        a.put("callback_id", txt(r, "callback_id"))
+    }
+    a.put("channel_id", chat)
+    a.yes("is_ephemeral", ephemeral)
+    a.opt("thread_ts", root)
+    a.put("message_ts", ts)
+    a.yes("prompt_app_install", false)
+    a.done()
+}
+
+/// The request to install an app that a Legacy button answers.
+@derive(Eq, Show) pub struct InstallRequest { pub app: str, pub request: str, pub team: str, pub approve: bool }
+
+pub fn install_request(c: model.Control) -> Option<InstallRequest> {
+    if !(c.kind is .Legacy) { return .None }
+    let .Some(d) = read(std.bytes.of_str(c.raw)) else { return .None }
+    let bits = txt(d.root(), "callback_id").split("_")
+    if bits.len() < 4 || bits[0] != "whitelist" || !bits[2].starts_with("Ar") { return .None }
+    for i in 1..4u64 { if !std.text.is_ascii(bits[i]) || bits[i].is_empty() { return .None } }
+    .Some(InstallRequest { app: bits[1].clone(), request: bits[2].clone(), team: bits[3].clone(), approve: c.value == "approved" || c.value == "approved_child_app_auto_install" })
+}

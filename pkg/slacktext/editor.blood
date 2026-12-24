@@ -1,0 +1,695 @@
+/// The composer without a view: text with atoms, marks, lists, quotes, code, selection and undo.
+/// The view draws `doc`, `caret` and `anchor`, and calls the methods. It never changes the fields.
+/// All places are those of document.blood. `now` is in microseconds and only groups typing for undo.
+namespace slacktext
+
+/// The largest document. More text is cut.
+pub const MAX_DOC: u64 = 120000
+const UNDO_STEPS: u64 = 100
+const TYPING_GAP: i64 = 1200000
+
+/// How far a movement or a deletion goes. `Edge` is the end of the paragraph.
+@derive(Copy, Eq, Show) pub enum Reach { Char, Word, Edge, All }
+
+/// Lines in place of others, and the selection to go back to.
+struct Change { at: u64, count: u64, lines: Vec<model.Para>, caret: u64, anchor: u64 }
+
+@derive(Copy) struct Pending { at: u64, bits: u8 }
+
+pub struct Editor {
+    pub doc: model.Rich
+    pub caret: u64 = 0
+    /// The other end of the selection.
+    pub anchor: u64 = 0
+    pub dialect: Dialect = .Slack
+    /// Changes with each change of the text, not with the selection.
+    pub rev: u64 = 0
+    /// Emoji of the workspace, for `:name:`. The view sets it.
+    pub custom: Vec<model.CustomEmoji> = []
+    priv pending: Option<Pending> = .None
+    priv undo: Vec<Change> = []
+    priv redo: Vec<Change> = []
+    priv typed_at: i64 = 0
+    priv typed_line: u64 = 0
+}
+
+/// What is on at the selection, for the toolbar. `kind` is `.None` when the lines differ.
+@derive(Eq, Show) pub struct Look { pub marks: model.Marks = model.Marks {}, pub link: str = "", pub kind: Option<LineKind> = .None, pub indent: u32 = 0 }
+
+/// What was copied: `text` for other programs, `lines` to paste here with its look.
+@derive(Eq, Show) pub struct Clip { pub text: str, pub lines: Vec<model.Para> }
+
+@derive(Copy, Eq, Show) pub enum TokenKind { Command, Person, Chat, Emoji }
+/// A word that asks for suggestions. `query` has no sign in front.
+@derive(Eq, Show) pub struct Token { pub kind: TokenKind, pub from: u64, pub to: u64, pub query: str }
+
+struct Ins { kind: Option<LineKind> = .None, indent: u32 = 0, quote: bool = false, spans: Vec<model.Span> = [] }
+
+pub fn Editor.new(dialect: Dialect) -> Editor { Editor { doc: model.Rich { paras: [model.Para {}] }, dialect } }
+
+/// Opens a draft or a message, with the caret at the end and nothing to undo.
+pub fn Editor.load(mut e: Editor, text: model.Rich) {
+    let rev = e.rev + 1
+    let dialect = e.dialect
+    let custom = std.mem.take(mut e.custom)
+    e = Editor { doc: editable(text, dialect), dialect, rev, custom: move custom }
+    e.caret = doc_len(e.doc)
+    e.anchor = e.caret
+}
+
+/// The workspace's own emoji by name, an alias of a standard one too.
+fn Editor.known_emoji(e: Editor, name: str) -> Option<model.Emoji> {
+    for c in e.custom {
+        if c.name != name { continue }
+        if c.alias.is_empty() { return .Some(model.Emoji { name: name.clone(), pic: c.pic.clone(), animated: c.animated }) }
+        if emoji_named(c.alias) is .Some(g) { return .Some(model.Emoji { name: name.clone(), glyph: g.text() }) }
+        for d in e.custom { if d.name == c.alias && d.alias.is_empty() { return .Some(model.Emoji { name: name.clone(), pic: d.pic.clone(), animated: d.animated }) } }
+    }
+    .None
+}
+
+pub fn Editor.clear(mut e: Editor) { e.load(model.Rich {}) }
+
+/// No characters at all. A lone empty list line is empty.
+pub fn Editor.is_empty(e: Editor) -> bool { e.doc.paras.len() == 1 && e.doc.paras[0].spans.is_empty() }
+/// Nothing to send.
+pub fn Editor.is_blank(e: Editor) -> bool { e.doc.paras.all { p => blank_line(p) } }
+pub fn Editor.length(e: Editor) -> u64 { doc_len(e.doc) }
+pub fn Editor.has_selection(e: Editor) -> bool { e.caret != e.anchor }
+/// Low and high end.
+pub fn Editor.selection(e: Editor) -> (u64, u64) { (std.num.min(e.caret, e.anchor), std.num.max(e.caret, e.anchor)) }
+pub fn Editor.can_undo(e: Editor) -> bool { !e.undo.is_empty() }
+pub fn Editor.can_redo(e: Editor) -> bool { !e.redo.is_empty() }
+pub fn Editor.spot(e: Editor, at: u64) -> Spot { spot_of(e.doc, at) }
+
+/// The nearest place that is not inside a character or an atom.
+fn Editor.clamp(e: Editor, at: u64) -> u64 {
+    let s = spot_of(e.doc, at)
+    place_of(e.doc, Spot { line: s.line, col: line_text(e.doc.paras[s.line]).floor_char_boundary(s.col) })
+}
+
+pub fn Editor.select(mut e: Editor, anchor: u64, caret: u64) {
+    e.anchor = e.clamp(anchor)
+    e.caret = e.clamp(caret)
+    e.pending = .None
+    e.typed_at = 0
+}
+
+pub fn Editor.set_caret(mut e: Editor, at: u64, extend: bool) {
+    let anchor = e.anchor
+    e.select(if extend { anchor } else { at }, at)
+}
+
+pub fn Editor.select_all(mut e: Editor) { let n = e.length(); e.select(0, n) }
+
+fn word_class(c: u32) -> u32 { if is_space(c) { 0 } else if is_alnum(c) || c == 95 { 1 } else if c == 65532 { 3 } else if c < 128 { 2 } else { 1 } }
+
+/// The end of the word at `i`, one direction or the other.
+fn word_run(s: str, i: u64, forward: bool) -> u64 {
+    let at = i
+    let k = word_class(if forward { cp_at(s, at) } else { cp_before(s, at) })
+    while if forward { at < s.len() && word_class(cp_at(s, at)) == k } else { at > 0 && word_class(cp_before(s, at)) == k } {
+        at = if forward { at + std.text.scalar_len(s.byte(at)) } else { std.text.char_start_before(s, at) }
+        if k == 3 { break }
+    }
+    at
+}
+
+pub fn Editor.select_word(mut e: Editor, at: u64) {
+    let s = spot_of(e.doc, at)
+    let text = line_text(e.doc.paras[s.line])
+    let col = text.floor_char_boundary(s.col)
+    if col == text.len() && col > 0 { col = std.text.char_start_before(text, col) }
+    let to = word_run(text, col, true)
+    let from = if to > col && word_class(cp_at(text, col)) == word_class(cp_before(text, col)) && word_class(cp_at(text, col)) != 3 { word_run(text, col, false) } else { col }
+    let base = place_of(e.doc, Spot { line: s.line, col: 0 })
+    e.select(base + from, base + to)
+}
+
+pub fn Editor.select_line(mut e: Editor, at: u64) {
+    let s = spot_of(e.doc, at)
+    let base = place_of(e.doc, Spot { line: s.line, col: 0 })
+    let n = line_len(e.doc.paras[s.line])
+    e.select(base, base + n)
+}
+
+/// Where a movement from `at` ends.
+pub fn Editor.reach(e: Editor, at: u64, reach: Reach, forward: bool) -> u64 {
+    if reach == .All { return if forward { e.length() } else { 0 } }
+    let s = spot_of(e.doc, at)
+    let text = line_text(e.doc.paras[s.line])
+    let base = at - s.col
+    if reach == .Edge { return if forward { base + text.len() } else { base } }
+    if forward && s.col >= text.len() { return if s.line + 1 < e.doc.paras.len() { base + text.len() + 1 } else { base + text.len() } }
+    if !forward && s.col == 0 { return if s.line > 0 { base - 1 } else { base } }
+    if reach == .Char { return base + if forward { std.text.next_grapheme(text, s.col) } else { std.text.prev_grapheme(text, s.col) } }
+    let i = s.col
+    if forward {
+        i = word_run(text, i, true)
+        if i < text.len() && is_space(cp_at(text, i)) { i = word_run(text, i, true) }
+    } else {
+        if is_space(cp_before(text, i)) { i = word_run(text, i, false) }
+        if i > 0 { i = word_run(text, i, false) }
+    }
+    base + i
+}
+
+/// Arrows, Home and End. Up and down need the layout, so the view gives the place to `set_caret`.
+pub fn Editor.move_caret(mut e: Editor, reach: Reach, forward: bool, extend: bool) {
+    let (lo, hi) = e.selection()
+    let at = if !extend && lo != hi && reach == .Char { if forward { hi } else { lo } } else { e.reach(e.caret, reach, forward) }
+    e.set_caret(at, extend)
+}
+
+fn drop_first(mut v: Vec<Change>) {
+    let next: Vec<Change> = []
+    let first = true
+    for c in move std.mem.take(mut v) { if !first { next.push(move c) }; first = false }
+    v = move next
+}
+
+/// The only place that changes the document. `typed` can join the step before it.
+fn Editor.splice(mut e: Editor, at: u64, count: u64, move lines: Vec<model.Para>, caret: u64, anchor: u64, typed: bool, now: i64) {
+    let n = lines.len()
+    let joins = typed && e.typed_at != 0 && now >= e.typed_at && now - e.typed_at < TYPING_GAP && count == 1 && n == 1 && e.typed_line == at && !e.undo.is_empty()
+    let old: Vec<model.Para> = []
+    if n == count {
+        let i = at
+        for p in move lines { old.push(std.mem.replace(mut e.doc.paras[i], move p)); i += 1 }
+    } else {
+        let next: Vec<model.Para> = []
+        let i: u64 = 0
+        let ins = move lines
+        for p in move std.mem.take(mut e.doc.paras) {
+            if i == at { for x in move std.mem.take(mut ins) { next.push(move x) } }
+            if i >= at && i < at + count { old.push(move p) } else { next.push(move p) }
+            i += 1
+        }
+        for x in move ins { next.push(move x) }
+        e.doc.paras = move next
+    }
+    renumber(mut e.doc.paras)
+    if !joins {
+        if e.undo.len() >= UNDO_STEPS { drop_first(mut e.undo) }
+        e.undo.push(Change { at, count: n, lines: move old, caret: e.caret, anchor: e.anchor })
+    }
+    e.redo = []
+    e.typed_at = if typed { now } else { 0 }
+    e.typed_line = at
+    e.caret = caret
+    e.anchor = anchor
+    e.pending = .None
+    e.rev += 1
+}
+
+/// Puts the lines of a step back and gives the step that goes the other way.
+fn Editor.swap(mut e: Editor, move c: Change) -> Change {
+    let at = c.at
+    let n = c.lines.len()
+    let (caret, anchor) = (e.caret, e.anchor)
+    let next: Vec<model.Para> = []
+    let old: Vec<model.Para> = []
+    let ins = move c.lines
+    let i: u64 = 0
+    for p in move std.mem.take(mut e.doc.paras) {
+        if i == at { for x in move std.mem.take(mut ins) { next.push(move x) } }
+        if i >= at && i < at + c.count { old.push(move p) } else { next.push(move p) }
+        i += 1
+    }
+    for x in move ins { next.push(move x) }
+    e.doc.paras = move next
+    renumber(mut e.doc.paras)
+    e.caret = c.caret
+    e.anchor = c.anchor
+    e.pending = .None
+    e.typed_at = 0
+    e.rev += 1
+    Change { at, count: n, lines: move old, caret, anchor }
+}
+
+pub fn Editor.undo_step(mut e: Editor) -> bool {
+    let .Some(c) = e.undo.try_pop() else { return false }
+    let back = e.swap(move c)
+    e.redo.push(move back)
+    true
+}
+
+pub fn Editor.redo_step(mut e: Editor) -> bool {
+    let .Some(c) = e.redo.try_pop() else { return false }
+    let back = e.swap(move c)
+    e.undo.push(move back)
+    true
+}
+
+/// The span that covers the byte before `col`, or the one after it.
+fn span_at(p: model.Para, col: u64, before: bool) -> Option<u64> {
+    let at: u64 = 0
+    for i in 0..p.spans.len() {
+        let n = wide(p.spans[i])
+        if before && col > at && col <= at + n { return .Some(i) }
+        if !before && col >= at && col < at + n { return .Some(i) }
+        at += n
+    }
+    .None
+}
+
+/// Marks and link of a character typed at `at`.
+fn Editor.look_at(e: Editor, at: u64) -> (u8, str) {
+    if e.pending is .Some(p) { if p.at == at { return (p.bits, "") } }
+    let s = spot_of(e.doc, at)
+    let p = e.doc.paras[s.line]
+    if p.kind is .Code(_) { return (0, "") }
+    if span_at(p, s.col, true) is .Some(i) {
+        let link = ""
+        if span_at(p, s.col, false) is .Some(j) { if p.spans[i].atom is .None && p.spans[j].atom is .None && p.spans[i].link == p.spans[j].link { link = p.spans[i].link.clone() } }
+        return (p.spans[i].marks.bits, move link)
+    }
+    if p.spans.len() > 0 && p.spans[0].atom is .None { return (p.spans[0].marks.without(model.CODE).bits, "") }
+    (0, "")
+}
+
+/// [a, b) becomes `ins`: the first joins the text before, the last the text after.
+fn Editor.put(mut e: Editor, a: u64, b: u64, move ins: Vec<Ins>, typed: bool, now: i64) {
+    let (sa, sb) = (spot_of(e.doc, a), spot_of(e.doc, b))
+    let first = line_kind(e.doc.paras[sa.line])
+    let indent = e.doc.paras[sa.line].indent
+    let quote = e.doc.paras[sa.line].quote
+    let head = part(e.doc.paras[sa.line].spans, 0, sa.col)
+    let tail = part(e.doc.paras[sb.line].spans, sb.col, NONE)
+    let fresh = first == .Plain && head.is_empty()
+    let lines: Vec<model.Para> = []
+    let size: u64 = 0
+    let count = ins.len()
+    let i: u64 = 0
+    for x in move ins {
+        let k = first
+        let q = quote && first.is_list()
+        let depth = indent
+        if i > 0 || fresh { if x.kind is .Some(own) { k = own; depth = x.indent; q = x.quote && own.is_list() } }
+        for s in x.spans { size += wide(s) }
+        let spans = if i == 0 { std.mem.take(mut head) } else { [] }
+        add_spans(mut spans, move x.spans)
+        if i + 1 == count { add_spans(mut spans, std.mem.take(mut tail)) }
+        let p = para_of(k, if e.dialect == .Slack { depth } else { 0 }, move spans)
+        if k == .Code { unlook(mut p) }
+        if q { p.quote = true }
+        lines.push(move p)
+        i += 1
+    }
+    let caret = a + size + count - 1
+    e.splice(sa.line, sb.line - sa.line + 1, move lines, caret, caret, typed, now)
+}
+
+fn unlook(mut p: model.Para) {
+    let out: Vec<model.Span> = []
+    for s in move std.mem.take(mut p.spans) { s.marks = model.Marks {}; add_span(mut out, move s) }
+    p.spans = move out
+}
+
+fn Editor.room(e: Editor) -> u64 { let n = e.length(); if n >= MAX_DOC { 0 } else { MAX_DOC - n } }
+
+fn plain_ins(text: str, bits: u8, link: str) -> Vec<Ins> {
+    let out: Vec<Ins> = []
+    let s = no_atom_char(text).replace("\r\n", "\n").replace("\r", "\n").replace("\u{2028}", "\n").replace("\u{2029}", "\n").replace("\0", "")
+    for t in s.split("\n") {
+        let x = Ins {}
+        add_span(mut x.spans, model.Span { text: t.clone(), marks: model.Marks { bits }, link: link.clone() })
+        out.push(move x)
+    }
+    out
+}
+
+/// Text from the keyboard or an input method, in place of the selection. One character can start a format.
+pub fn Editor.insert_text(mut e: Editor, text: str, now: i64) {
+    let (lo, hi) = e.selection()
+    let t = cap(text, e.room() + (hi - lo))
+    if t.is_empty() { return }
+    let (bits, link) = e.look_at(lo)
+    let one = std.text.scalar_len(t.byte(0)) == t.len() && t != "\n"
+    let word = lo == hi && !blank(t) && std.text.next_grapheme(t, 0) == t.len()
+    let starts = lo == hi && one
+    e.put(lo, hi, plain_ins(t, bits, link), word, now)
+    if starts { let _ = e.autoformat() }
+}
+
+/// An atom in place of the selection. In WhatsApp an emoji is its character.
+pub fn Editor.insert_atom(mut e: Editor, atom: model.Atom, label: str) { let (lo, hi) = e.selection(); let (bits, _) = e.look_at(lo); e.put_atom(lo, hi, atom, label, bits, false) }
+
+fn Editor.put_atom(mut e: Editor, a: u64, b: u64, atom: model.Atom, label: str, bits: u8, space: bool) {
+    if e.room() < ATOM + 1 { return }
+    let lines: Vec<Vec<model.Span>> = [[]]
+    load_span(mut lines, model.Span { text: cap(label, 500), marks: model.Marks { bits }, atom: atom.clone() }, true, false, false, e.dialect)
+    let x = Ins { spans: std.mem.take(mut lines[0]) }
+    if space { add_span(mut x.spans, model.Span { text: " ", marks: model.Marks { bits } }) }
+    e.put(a, b, [move x], false, 0)
+}
+
+/// An emoji by its name or picture.
+pub fn Editor.insert_emoji(mut e: Editor, emoji: model.Emoji) { e.insert_atom(.Emoji(emoji.clone()), "") }
+
+/// Shift+Enter, and Enter in code. On an empty list item or quote it ends that.
+pub fn Editor.newline(mut e: Editor) {
+    let (lo, hi) = e.selection()
+    let s = spot_of(e.doc, lo)
+    let k = line_kind(e.doc.paras[s.line])
+    if lo == hi && e.doc.paras[s.line].spans.is_empty() && (k.is_list() || k == .Quote) { e.set_kind(.Plain); return }
+    if e.room() == 0 { return }
+    let (bits, link) = e.look_at(lo)
+    e.put(lo, hi, plain_ins("\n", bits, link), false, 0)
+    if bits != 0 { e.pending = .Some(Pending { at: e.caret, bits }) }
+}
+
+/// Enter puts a line here and does not send.
+pub fn Editor.in_code(e: Editor) -> bool { let (lo, hi) = e.selection(); e.doc.paras[spot_of(e.doc, lo).line].kind is .Code(_) && e.doc.paras[spot_of(e.doc, hi).line].kind is .Code(_) }
+
+/// Deletes the selection, or from the caret to where the movement goes.
+/// Backspace at the start of a list item, quote or code takes the format off first.
+pub fn Editor.delete(mut e: Editor, reach: Reach, forward: bool) -> bool {
+    let (lo, hi) = e.selection()
+    if lo == hi {
+        if !forward && reach == .Char && e.unformat_line() { return true }
+        let to = e.reach(lo, reach, forward)
+        if to == lo { return false }
+        lo = std.num.min(lo, to)
+        hi = std.num.max(hi, to)
+    }
+    e.put(lo, hi, [Ins {}], false, 0)
+    true
+}
+
+fn Editor.unformat_line(mut e: Editor) -> bool {
+    let s = spot_of(e.doc, e.caret)
+    let k = line_kind(e.doc.paras[s.line])
+    if s.col != 0 || k == .Plain { return false }
+    if !k.is_list() && s.line > 0 && line_kind(e.doc.paras[s.line - 1]) == k { return false }
+    if k.is_list() && e.doc.paras[s.line].indent > 0 { return e.indent(-1) }
+    e.set_kind(.Plain)
+    true
+}
+
+/// The lines of the selection: first, and one past the last.
+fn Editor.lines(e: Editor) -> (u64, u64) {
+    let (lo, hi) = e.selection()
+    let (a, b) = (spot_of(e.doc, lo), spot_of(e.doc, hi))
+    (a.line, if hi > lo && b.col == 0 && b.line > a.line { b.line } else { b.line + 1 })
+}
+
+fn Editor.set_kind(mut e: Editor, kind: LineKind) {
+    let (a, b) = e.lines()
+    let out: Vec<model.Para> = []
+    for i in a..b {
+        let p = e.doc.paras[i].clone()
+        let keep = kind.is_list() && line_kind(p).is_list()
+        let x = para_of(kind, if keep { p.indent } else { 0 }, move p.spans)
+        if keep { x.quote = p.quote }
+        if kind == .Code { unlook(mut x) }
+        out.push(move x)
+    }
+    let (caret, anchor) = (e.caret, e.anchor)
+    e.splice(a, b - a, move out, caret, anchor, false, 0)
+}
+
+/// Off when all the lines have it.
+pub fn Editor.toggle_kind(mut e: Editor, kind: LineKind) {
+    let (a, b) = e.lines()
+    let all = true
+    for i in a..b { if line_kind(e.doc.paras[i]) != kind { all = false } }
+    e.set_kind(if all { .Plain } else { kind })
+}
+
+/// Tab and Shift+Tab. False when the selection is not in a list.
+pub fn Editor.indent(mut e: Editor, by: i32) -> bool {
+    let (a, b) = e.lines()
+    for i in a..b { if !line_kind(e.doc.paras[i]).is_list() { return false } }
+    if e.dialect == .WhatsApp { return true }
+    let out: Vec<model.Para> = []
+    let some = false
+    for i in a..b {
+        let p = e.doc.paras[i].clone()
+        let n = std.num.clamp(p.indent.to_i32() + by, 0, 8).to_u32()
+        some = some || n != p.indent
+        p.indent = n
+        out.push(move p)
+    }
+    let (caret, anchor) = (e.caret, e.anchor)
+    if some { e.splice(a, b - a, move out, caret, anchor, false, 0) }
+    true
+}
+
+/// Down on the last line, when that is a quote or code: a plain line after it.
+/// The view first looks that the caret is on the last row of the line.
+pub fn Editor.leave_block(mut e: Editor) -> bool {
+    let last = e.doc.paras.len() - 1
+    let k = line_kind(e.doc.paras[last])
+    if e.has_selection() || spot_of(e.doc, e.caret).line != last || !(k == .Code || k == .Quote) { return false }
+    let caret = e.length() + 1
+    e.splice(last + 1, 0, [model.Para {}], caret, caret, false, 0)
+    true
+}
+
+/// Changes the marks of [a, b) of a line.
+fn restyle(p: model.Para, a: u64, b: u64, add: u8, drop: u8) -> Vec<model.Span> {
+    let out = part(p.spans, 0, a)
+    for s in move part(p.spans, a, b) {
+        s.marks = model.Marks { bits: (s.marks.bits & (drop ^ 255u8)) | add }
+        if add & model.CODE != 0 { s.link = "" }
+        add_span(mut out, move s)
+    }
+    add_spans(mut out, part(p.spans, b, NONE))
+    out
+}
+
+/// One of `model.BOLD` and the others. Without a selection it is for the next text.
+pub fn Editor.toggle_mark(mut e: Editor, mark: u8) {
+    if mark == model.UNDERLINE && e.dialect == .WhatsApp { return }
+    let (lo, hi) = e.selection()
+    let (a, b) = (spot_of(e.doc, lo), spot_of(e.doc, hi))
+    if lo == hi {
+        if e.doc.paras[a.line].kind is .Code(_) { return }
+        let (bits, _) = e.look_at(lo)
+        e.pending = .Some(Pending { at: lo, bits: bits ^ mark })
+        return
+    }
+    let all = true
+    let some = false
+    for i in a.line..b.line + 1 {
+        if e.doc.paras[i].kind is .Code(_) { continue }
+        for s in part(e.doc.paras[i].spans, if i == a.line { a.col } else { 0 }, if i == b.line { b.col } else { NONE }) {
+            if s.atom is .None && blank(s.text) { continue }
+            some = true
+            all = all && s.marks.has(mark)
+        }
+    }
+    if !some { return }
+    let out: Vec<model.Para> = []
+    for i in a.line..b.line + 1 {
+        let p = e.doc.paras[i].clone()
+        if !(p.kind is .Code(_)) { p.spans = restyle(p, if i == a.line { a.col } else { 0 }, if i == b.line { b.col } else { line_len(p) }, if all { 0 } else { mark }, mark) }
+        out.push(move p)
+    }
+    let (caret, anchor) = (e.caret, e.anchor)
+    e.splice(a.line, b.line - a.line + 1, move out, caret, anchor, false, 0)
+}
+
+/// Marks, link and kind of line at the selection.
+pub fn Editor.look(e: Editor) -> Look {
+    let (a, b) = e.lines()
+    let out = Look { kind: .Some(line_kind(e.doc.paras[a])), indent: e.doc.paras[a].indent }
+    for i in a + 1..b { if out.kind is .Some(k) { if line_kind(e.doc.paras[i]) != k { out.kind = .None } } }
+    if e.doc.paras[a].kind is .Code(_) { return out }
+    let (lo, hi) = e.selection()
+    if lo == hi {
+        out.marks = model.Marks { bits: e.look_at(lo).0 }
+        let s = spot_of(e.doc, lo)
+        if span_at(e.doc.paras[s.line], s.col, true) is .Some(i) { out.link = e.doc.paras[s.line].spans[i].link.clone() }
+        return out
+    }
+    let bits: u8 = 255
+    let first = true
+    let (sa, sb) = (spot_of(e.doc, lo), spot_of(e.doc, hi))
+    for i in sa.line..sb.line + 1 {
+        if e.doc.paras[i].kind is .Code(_) { continue }
+        for s in part(e.doc.paras[i].spans, if i == sa.line { sa.col } else { 0 }, if i == sb.line { sb.col } else { NONE }) {
+            if s.atom is .None && blank(s.text) { continue }
+            bits = bits & s.marks.bits
+            if first { out.link = s.link.clone() } else if out.link != s.link { out.link = "" }
+            first = false
+        }
+    }
+    out.marks = model.Marks { bits: if first { 0 } else { bits } }
+    out
+}
+
+/// "x@y.z" to mailto, "example.com" to https. Empty when the app may not open it.
+pub fn typed_link(address: str) -> str {
+    let u = address.trim()
+    let safe = safe_link(u)
+    if !safe.is_empty() { return safe }
+    let head = u[0..std.num.min(u.find("/") ?? u.len(), u.find("?") ?? u.len())].clone()
+    if u.contains("://") || !head.contains(".") { return "" }
+    if head.contains("@") { return safe_link("mailto:$u") }
+    if (head.find(":") ?? 0) > (head.find(".") ?? 0) || !head.contains(":") { safe_link("https://$u") } else { "" }
+}
+
+/// Puts a link on the selection, or with `words` in place of it. An empty `address` takes the link off.
+/// False when the address is refused, or the network has no such links.
+pub fn Editor.set_link(mut e: Editor, address: str, words: str) -> bool {
+    let url = typed_link(address)
+    if url.is_empty() && !blank(address) { return false }
+    let (lo, hi) = e.selection()
+    if e.in_code() || (lo == hi && url.is_empty()) { return false }
+    let same = lo != hi && (words.trim().is_empty() || words.trim() == e.selected_text().trim())
+    if e.dialect == .WhatsApp || !same {
+        if url.is_empty() { return false }
+        let text = if words.trim().is_empty() { if lo == hi { address.trim() } else { e.selected_text() } } else { words.trim() }
+        let bits = e.look_at(lo).0 & (model.CODE ^ 255u8)
+        let s = model.Span { text: text.replace("\n", " "), marks: model.Marks { bits }, link: url.clone() }
+        if s.text.len() > e.room() { return false }
+        if e.dialect == .WhatsApp { let t = with_address(s, s.text); s.text = move t; s.link = "" }
+        e.put(lo, hi, [Ins { spans: [move s] }], false, 0)
+        return true
+    }
+    let (a, b) = (spot_of(e.doc, lo), spot_of(e.doc, hi))
+    let out: Vec<model.Para> = []
+    for i in a.line..b.line + 1 {
+        let p = e.doc.paras[i].clone()
+        let from = if i == a.line { a.col } else { 0 }
+        let to = if i == b.line { b.col } else { NONE }
+        let spans = part(p.spans, 0, from)
+        for s in move part(p.spans, from, to) {
+            if s.atom is .None && !(p.kind is .Code(_)) { s.link = url.clone(); if !url.is_empty() { s.marks = s.marks.without(model.CODE) } }
+            add_span(mut spans, move s)
+        }
+        add_spans(mut spans, part(p.spans, to, NONE))
+        p.spans = move spans
+        out.push(move p)
+    }
+    e.splice(a.line, b.line - a.line + 1, move out, hi, hi, false, 0)
+    true
+}
+
+fn Editor.slice(e: Editor, lo: u64, hi: u64) -> Vec<model.Para> {
+    let (a, b) = (spot_of(e.doc, lo), spot_of(e.doc, hi))
+    let out: Vec<model.Para> = []
+    for i in a.line..b.line + 1 {
+        let p = e.doc.paras[i].clone()
+        let spans = part(p.spans, if i == a.line { a.col } else { 0 }, if i == b.line { b.col } else { NONE })
+        p.spans = move spans
+        out.push(move p)
+    }
+    out
+}
+
+pub fn Editor.selected_text(e: Editor) -> str { let (lo, hi) = e.selection(); if lo == hi { "" } else { let r = model.Rich { paras: e.slice(lo, hi) }; r.to_plain() } }
+
+/// The selection, or `.None` without one. For a cut, `delete` after it.
+pub fn Editor.selected_clip(e: Editor) -> Option<Clip> {
+    let (lo, hi) = e.selection()
+    if lo == hi { return .None }
+    let r = model.Rich { paras: e.slice(lo, hi) }
+    let text = r.to_plain()
+    .Some(Clip { text: move text, lines: move r.paras })
+}
+
+/// `clip` is the last copy of this app: when the clipboard still has its text, its look comes back.
+/// Other text is read as the markup of the network, and in code it stays as it is.
+pub fn Editor.paste(mut e: Editor, text: str, clip: Option<Clip>, names: Names) {
+    let (lo, hi) = e.selection()
+    let t = cap(text, e.room() + (hi - lo)).replace("\r\n", "\n").replace("\r", "\n")
+    if t.is_empty() { return }
+    let (bits, link) = e.look_at(lo)
+    let raw = e.doc.paras[spot_of(e.doc, lo).line].kind is .Code(_) || bits & model.CODE != 0
+    let own = false
+    if clip is .Some(c) { own = c.text.replace("\r\n", "\n") == t }
+    if raw && !own { e.put(lo, hi, plain_ins(t, bits, link), false, 0); return }
+    let r = if own { if clip is .Some(c) { editable(model.Rich { paras: c.lines.clone() }, e.dialect) } else { model.Rich {} } } else if e.dialect == .Slack { from_markup(t, names) } else { editable(from_whatsapp(t, []), .WhatsApp) }
+    let ins: Vec<Ins> = []
+    for p in move r.paras {
+        let k = line_kind(p)
+        ins.push(Ins { kind: if k == .Plain && !own { .None } else { .Some(k) }, indent: p.indent, quote: p.quote, spans: move p.spans })
+    }
+    e.put(lo, hi, move ins, false, 0)
+}
+
+/// The word before the caret that asks for suggestions, if any.
+pub fn Editor.token(e: Editor) -> Option<Token> {
+    if e.has_selection() { return .None }
+    let s = spot_of(e.doc, e.caret)
+    let p = e.doc.paras[s.line]
+    if p.kind is .Code(_) { return .None }
+    let text = ""
+    for x in part(p.spans, 0, s.col) { if x.atom is .None && !x.marks.has(model.CODE) { text.push(x.text) } else { for _ in 0..wide(x) { text.push("\u{1}") } } }
+    let base = e.caret - s.col
+    if s.line == 0 && e.dialect == .Slack && text.starts_with("/") {
+        let ok = true
+        for i in 1..text.len() { let b = text.byte(i); if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45) { ok = false } }
+        if ok { return .Some(Token { kind: .Command, from: base, to: e.caret, query: text[1..text.len()].clone() }) }
+    }
+    let i = text.len()
+    let floor = if i > 200 { i - 200 } else { 0 }
+    while i > floor {
+        i = std.text.char_start_before(text, i)
+        let c = text.byte(i)
+        if !(c == 64 || c == 35 || c == 58) { if c == 1 { return .None }; continue }
+        if !(i == 0 || is_space(cp_before(text, i))) { if c == 58 { return .None }; continue }
+        let q = text[i + 1..text.len()].clone()
+        let kind: Option<TokenKind> = if c == 64 { if fits(q, if e.dialect == .Slack { 3 } else { 1 }, 30) { .Some(.Person) } else { .None } } else if c == 35 { if e.dialect == .Slack && fits(q, 1, 40) { .Some(.Chat) } else { .None } } else if emoji_query(q, e.dialect) { .Some(.Emoji) } else { .None }
+        let .Some(k) = kind else { return .None }
+        return .Some(Token { kind: k, from: base + i, to: e.caret, query: move q })
+    }
+    .None
+}
+
+/// Up to `words` words of up to `max` characters, with single spaces between.
+fn fits(q: str, words: u64, max: u64) -> bool {
+    let n: u64 = 1
+    let len: u64 = 0
+    for c in q.chars() {
+        if c == 32 { if len == 0 || n == words { return false }; n += 1; len = 0; continue }
+        if is_space(c) || c == 64 || c == 35 && words == 1 && max == 40 { return false }
+        len += 1
+        if len > max { return false }
+    }
+    n == 1 || len > 0
+}
+
+fn emoji_query(q: str, dialect: Dialect) -> bool {
+    if dialect == .Slack {
+        if q.len() < 2 || q.len() > 100 { return false }
+        for i in 0..q.len() { if !is_name_byte(q.byte(i)) { return false } }
+        return true
+    }
+    if q.len() > 60 { return false }
+    let n: u64 = 0
+    let first: u64 = 0
+    let gap = false
+    for c in q.chars() {
+        if c == 58 || (is_space(c) && c != 32) { return false }
+        if c == 32 { if n < 2 || gap { return false }; gap = true; if first == 0 { first = n }; continue }
+        gap = false
+        n += 1
+    }
+    n >= 2
+}
+
+/// A suggestion takes the place of its token, with a space after it.
+pub fn Editor.choose_atom(mut e: Editor, token: Token, atom: model.Atom, label: str) {
+    let is_emoji = atom is .Emoji(_)
+    let bits = if is_emoji { e.look_at(token.from).0 } else { 0u8 }
+    let (a, b) = (e.clamp(token.from), e.clamp(token.to))
+    if a <= b { e.put_atom(a, b, atom, label, bits, !(is_emoji && e.dialect == .WhatsApp)) }
+}
+
+pub fn Editor.choose_text(mut e: Editor, token: Token, text: str) {
+    let (a, b) = (e.clamp(token.from), e.clamp(token.to))
+    if a <= b && text.len() < e.room() { e.put(a, b, plain_ins("$text ", 0, ""), false, 0) }
+}
+
+/// The "@" button.
+pub fn Editor.start_mention(mut e: Editor) {
+    let at = e.caret
+    let (bits, link) = e.look_at(at)
+    let s = spot_of(e.doc, at)
+    let text = line_text(e.doc.paras[s.line])
+    if e.room() >= 2 { e.put(at, at, plain_ins(if is_space(cp_before(text, s.col)) { "@" } else { " @" }, bits, link), false, 0) }
+}

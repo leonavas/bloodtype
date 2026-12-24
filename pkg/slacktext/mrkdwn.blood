@@ -1,0 +1,235 @@
+namespace slacktext
+
+/// Slack's own markup, as in `text`, topics and `mrkdwn` objects.
+pub fn mrkdwn(text: str, names: Names) -> model.Rich {
+    let m = Meter {}
+    let f = Flow {}
+    mrkdwn_into(mut f, text, names, mut m)
+    f.finish()
+}
+
+/// Text without markup. Only `:emoji:` is read.
+pub fn plain_text(text: str, names: Names) -> model.Rich {
+    let m = Meter {}
+    let f = Flow {}
+    shortcodes(mut f, text, 0, "", names, mut m)
+    f.line_end()
+    f.finish()
+}
+
+/// Characters that are emoji become atoms.
+fn glyphs(mut f: Flow, s: str, marks: u8, link: str, mut m: Meter) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 128 && !(b <= 57 && (b >= 48 || b == 35 || b == 42)) { i += 1; continue }
+        let j = emoji_end(s, i)
+        if j == i { i += std.text.scalar_len(b); continue }
+        if emoji_of_glyph(s[i..j]) is .Some(e) {
+            f.put(s[from..i], marks, link, mut m)
+            let x = e.0.emoji(e.1)
+            f.atom(.Emoji(x.clone()), x.glyph, marks, link, mut m)
+            from = j
+        }
+        i = j
+    }
+    f.put(s[from..s.len()], marks, link, mut m)
+}
+
+fn emoji_label(e: model.Emoji) -> str { if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() } }
+
+fn Flow.emoji(mut f: Flow, e: model.Emoji, marks: u8, link: str, mut m: Meter) { f.atom(.Emoji(e.clone()), emoji_label(e), marks, link, mut m) }
+
+/// End of `:name:` or `:name::skin-tone-3:` at `i`, and where the name ends. `i` when there is none.
+fn shortcode_at(s: str, i: u64) -> (u64, u64) {
+    let j = i + 1
+    while j < s.len() && is_name_byte(s.byte(j)) { j += 1 }
+    if j == i + 1 || j >= s.len() || s.byte(j) != 58 { return (i, i) }
+    if j + 13 < s.len() && std.text.matches_at(s, j + 1, ":skin-tone-") && s.byte(j + 12) >= 50 && s.byte(j + 12) <= 54 && s.byte(j + 13) == 58 { return (j + 14, j) }
+    (j + 1, j)
+}
+
+fn shortcodes(mut f: Flow, s: str, marks: u8, link: str, names: Names, mut m: Meter) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) != 58 { i += 1; continue }
+        let (end, name_end) = shortcode_at(s, i)
+        if end == i { i += 1; continue }
+        let name = s[i + 1..name_end].clone()
+        if end > name_end + 1 { name.push("::skin-tone-${s[end - 2..end - 1]}") }
+        if emoji(name, names) is .Some(e) {
+            glyphs(mut f, s[from..i], marks, link, mut m)
+            f.emoji(e, marks, link, mut m)
+            from = end
+        }
+        i = end
+    }
+    glyphs(mut f, s[from..s.len()], marks, link, mut m)
+}
+
+fn is_id(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 { return false }
+    for i in 0..s.len() { let b = s.byte(i); if !((b >= 65 && b <= 90) || (b >= 48 && b <= 57)) { return false } }
+    true
+}
+
+fn bare_name(label: str, sigil: str) -> str { if label.starts_with(sigil) { label[1..label.len()].clone() } else { label.clone() } }
+
+fn Flow.person(mut f: Flow, id: str, label: str, marks: u8, link: str, names: Names, mut m: Meter) {
+    let fallback = bare_name(label, "@")
+    let name = known(names.people, id, if fallback.is_empty() { id } else { fallback })
+    f.atom(.Person(id.clone()), "@$name", marks, link, mut m)
+}
+fn Flow.chat(mut f: Flow, id: str, label: str, marks: u8, link: str, names: Names, mut m: Meter) {
+    let name = bare_name(label, "#")
+    if name.is_empty() { name = known(names.chats, id, "…") }
+    f.atom(.Chat(id.clone()), "#$name", marks, link, mut m)
+}
+fn Flow.group(mut f: Flow, id: str, label: str, marks: u8, link: str, names: Names, mut m: Meter) {
+    let fallback = bare_name(label, "@")
+    let name = known(names.groups, id, if fallback.is_empty() { "group" } else { fallback })
+    f.atom(.Group(id.clone()), "@$name", marks, link, mut m)
+}
+
+fn broadcast_of(s: str) -> Option<model.Broadcast> {
+    match s { "here" => .Some(.Here), "channel" => .Some(.Channel), "everyone" => .Some(.Everyone), _ => .None }
+}
+fn broadcast_name(b: model.Broadcast) -> str { match b { .Here => "here", .Channel => "channel", .Everyone => "everyone" } }
+
+fn moment_of(epoch: str) -> i64 {
+    let n = std.num.parse_i64(epoch) ?? 0
+    std.num.clamp(n, 0, 253402300799) * model.SECOND
+}
+
+/// What is between `<` and `>`.
+fn token(mut f: Flow, inner: str, marks: u8, link: str, names: Names, mut m: Meter, depth: u64) {
+    let bar = inner.find("|") ?? inner.len()
+    let target = inner[0..bar].clone()
+    let raw = if bar < inner.len() { inner[bar + 1..inner.len()].trim() } else { "" }
+    let label = unescape(raw)
+    let c: u8 = if target.is_empty() { 0 } else { target.byte(0) }
+    let rest = target[std.num.min(target.len(), std.text.scalar_len(c))..target.len()].clone()
+    if c == 64 && is_id(rest) && (rest.byte(0) == 85 || rest.byte(0) == 87 || rest.byte(0) == 66) { f.person(rest, label, marks, link, names, mut m); return }
+    if c == 35 && is_id(rest) && (rest.byte(0) == 67 || rest.byte(0) == 71 || rest.byte(0) == 68) { f.chat(rest, label, marks, link, names, mut m); return }
+    if c == 33 {
+        if broadcast_of(rest) is .Some(b) { f.atom(.Broadcast(b), "@$rest", marks, link, mut m); return }
+        let parts = rest.split("^")
+        if parts[0] == "subteam" && parts.len() > 1 { f.group(parts[1], label, marks, link, names, mut m); return }
+        if parts[0] == "date" && parts.len() > 1 {
+            let at = moment_of(parts[1])
+            let to = if parts.len() > 3 { safe_link(unescape(parts[3])) } else { "" }
+            if at == 0 { f.put(label, marks, to, mut m); return }
+            f.atom(.Date { at, format: if parts.len() > 2 { cap(parts[2], 200) } else { "{date_short}" } }, label, marks, to, mut m)
+            return
+        }
+        f.put(if label.is_empty() { "@${parts[0]}" } else { label }, marks, link, mut m)
+        return
+    }
+    let url = unescape(target)
+    let to = safe_link(url)
+    if raw.is_empty() { f.put(if url.starts_with("mailto:") { url[7..url.len()].clone() } else { url }, marks, to, mut m); return }
+    if to.starts_with("mailto:") { f.put(label, marks, to, mut m); return }
+    inline(mut f, raw, marks, to, names, mut m, depth + 1)
+}
+
+fn close_of(s: str, i: u64, mark: u8, mut m: Meter) -> u64 {
+    let j = i + 1 + if s.byte(i + 1) == 60 { 0 } else { std.text.scalar_len(s.byte(i + 1)) }
+    let start = j
+    let angles = true
+    while j < s.len() {
+        let c = s.byte(j)
+        if c == 60 && angles {
+            let k = find_in(s, ">", j, s.len())
+            angles = k != NONE
+            if angles { let _ = m.spend(k - j); j = k + 1; continue }
+        }
+        if c == mark && !is_space(cp_before(s, j)) && !is_alnum(cp_at(s, j + 1)) { let _ = m.spend(j - start); return j }
+        j += 1
+    }
+    let _ = m.spend(j - start)
+    NONE
+}
+
+fn mark_bit(c: u8) -> u8 { match c { 42 => model.BOLD, 95 => model.ITALIC, 126 => model.STRIKE, _ => 0 } }
+
+/// One line with its marks. `dead` remembers which closers cannot be found any more, so each is looked for once.
+fn inline(mut f: Flow, s: str, marks: u8, link: str, names: Names, mut m: Meter, depth: u64) {
+    let from: u64 = 0
+    let i: u64 = 0
+    let dead: u8 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 60 && dead & 64 == 0 {
+            let j = find_in(s, ">", i + 1, s.len())
+            if j == NONE { dead = dead | 64 }
+            if j != NONE && j > i + 1 && m.spend(j - i) {
+                shortcodes(mut f, unescape(s[from..i]), marks, link, names, mut m)
+                token(mut f, s[i + 1..j], marks, link, names, mut m, depth)
+                i = j + 1
+                from = i
+                continue
+            }
+        }
+        if c == 96 && dead & model.CODE == 0 {
+            let k = find_in(s, "`", i + 1, s.len())
+            if k == NONE { dead = dead | model.CODE }
+            if k != NONE && k > i + 1 {
+                shortcodes(mut f, unescape(s[from..i]), marks, link, names, mut m)
+                f.put(unescape(s[i + 1..k]), marks | model.CODE, link, mut m)
+                i = k + 1
+                from = i
+                continue
+            }
+        }
+        let bit = mark_bit(c)
+        if bit != 0 && dead & bit == 0 && depth < DEPTH && m.work > 0 && !is_space(cp_at(s, i + 1)) && !is_alnum(cp_before(s, i)) {
+            let e = close_of(s, i, c, mut m)
+            if e == NONE { dead = dead | bit } else {
+                shortcodes(mut f, unescape(s[from..i]), marks, link, names, mut m)
+                inline(mut f, s[i + 1..e], marks | bit, link, names, mut m, depth + 1)
+                i = e + 1
+                from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    shortcodes(mut f, unescape(s[from..s.len()]), marks, link, names, mut m)
+}
+
+fn code_lines(mut f: Flow, code: str, quote: bool, lang: str, mut m: Meter) {
+    f.start(.Code { lang: lang.clone() }, 0, quote)
+    f.put(code, 0, "", mut m)
+    f.line_end()
+    f.start(.Plain, 0, false)
+}
+
+fn drop_edge(s: str, first: bool, last: bool) -> str {
+    let a: u64 = if first && s.starts_with("\n") { 1 } else { 0 }
+    let b = if last && s.ends_with("\n") && s.len() > a { s.len() - 1 } else { s.len() }
+    s[a..b].clone()
+}
+
+fn mrkdwn_into(mut f: Flow, text: str, names: Names, mut m: Meter) {
+    if text.is_empty() { return }
+    let chunks = cap(text, m.bytes).replace("\r\n", "\n").split("```")
+    let closed = chunks.len() % 2 == 1
+    for n in 0..chunks.len() {
+        let odd = n % 2 == 1
+        if odd && (closed || n + 1 < chunks.len()) {
+            code_lines(mut f, unescape(drop_edge(chunks[n], true, true)), false, "", mut m)
+            continue
+        }
+        let chunk = drop_edge(if odd { "```${chunks[n]}" } else { chunks[n] }, n > 0 && !odd, n + 1 < chunks.len())
+        if chunk.is_empty() { continue }
+        for line in chunk.split("\n") {
+            let q: u64 = if line.starts_with("&gt;") { 4 } else if line.starts_with(">") { 1 } else { 0 }
+            f.start(.Plain, 0, q > 0)
+            if q > 0 && q < line.len() && is_space(cp_at(line, q)) { q += std.text.scalar_len(line.byte(q)) }
+            inline(mut f, line[q..line.len()], 0, "", names, mut m, 0)
+            f.line_end()
+        }
+    }
+}

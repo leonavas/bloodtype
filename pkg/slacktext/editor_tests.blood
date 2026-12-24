@@ -1,0 +1,235 @@
+namespace slacktext
+
+fn typed(dialect: Dialect, text: str) -> Editor {
+    let e = Editor.new(dialect)
+    for c in text.chars() { e.insert_text(std.text.from_scalar(c), 1000000) }
+    e
+}
+
+/// The normal form that every method must keep.
+fn check(e: Editor) {
+    assert !e.doc.paras.is_empty()
+    let copy: Vec<model.Para> = [p.clone() for p in e.doc.paras]
+    renumber(mut copy)
+    assert copy == e.doc.paras
+    for p in e.doc.paras {
+        for i in 0..p.spans.len() {
+            let s = p.spans[i]
+            assert !s.text.contains("\n") && !s.text.contains("\u{fffc}")
+            assert !(s.text.is_empty() && s.atom is .None)
+            if i > 0 { assert !same_look(p.spans[i - 1], s) }
+            if p.kind is .Code(_) { assert s.marks.bits == 0 }
+        }
+    }
+    let n = e.length()
+    assert e.caret <= n && e.anchor <= n
+    for at in [e.caret, e.anchor] { let s = spot_of(e.doc, at); assert place_of(e.doc, s) == at; assert line_text(e.doc.paras[s.line]).is_char_boundary(s.col) }
+}
+
+/// True when it typed: a character can join the step before it.
+fn step(mut e: Editor, mut r: u64, names: Names, mut now: i64) -> bool {
+    r = (r * 1103515245 + 12345) % 2147483648
+    let k = r / 16
+    let n = e.length() + 1
+    now += (k % 7 * 400000).to_i64()
+    let words = ["a", " ", "*", "_", "`", "~", ":", ">", "-", "1", ".", "é", "👍🏽", "word", "x\ny", ":+1:", "@", "\r\n", "\u{fffc}", "e\u{301}", "日本"]
+    let reach: Reach = match k / 97 % 4 { 0 => .Char, 1 => .Word, 2 => .Edge, _ => .All }
+    match k % 24 {
+        10 => e.select(k / 101 % n, k / 103 % n)
+        11 => e.set_caret(k / 101 % n, k / 7 % 2 == 0)
+        12 => e.toggle_mark(match k / 31 % 5 { 0 => model.BOLD, 1 => model.ITALIC, 2 => model.UNDERLINE, 3 => model.STRIKE, _ => model.CODE })
+        13 => e.toggle_kind(match k / 31 % 4 { 0 => .Quote, 1 => .Bullet, 2 => .Numbered, _ => .Code })
+        14 => e.newline()
+        15 => { let _ = e.delete(if reach == .All { .Char } else { reach }, k / 7 % 2 == 0) }
+        16 => { let _ = e.indent(if k / 7 % 3 == 0 { -1 } else { 1 }) }
+        17 => e.insert_atom(if k / 7 % 2 == 0 { .Person("U1") } else { .Broadcast(.Here) }, "@someone")
+        18 => { if emoji_nth(k / 11 % emoji_total()) is .Some(g) { e.insert_emoji(g.emoji((k / 13 % 7).to_u32())) } }
+        19 => { let _ = e.set_link(if k / 7 % 4 == 0 { "" } else { "https://a.example/x" }, if k / 11 % 3 == 0 { "words" } else { "" }) }
+        20 => { let _ = e.leave_block() }
+        21 => { let c = e.selected_clip(); let t = if c is .Some(x) { x.text.clone() } else { "*b* <@U1>\n- a\n> q\n```c\nd```" }; e.set_caret(k / 101 % n, false); e.paste(t, c, names) }
+        22 => { if e.token() is .Some(t) { if k / 7 % 2 == 0 { e.choose_text(t, "/cmd") } else { e.choose_atom(t, .Chat("C1"), "#general") } } }
+        23 => e.move_caret(reach, k / 7 % 2 == 0, k / 11 % 2 == 0)
+        _ => e.insert_text(words[k / 29 % words.len()], now)
+    }
+    k % 24 < 10
+}
+
+/// Steps of any kind: the document stays normal, undo gives each earlier document back to the byte, and redo the later.
+test "random edits" (seed: u64) { let names = Names.new(); for i in 0..25u64 { one_run(seed % 1000003 + 1 + i * 104729, names) } }
+
+fn one_run(from: u64, names: Names) {
+    for dialect in [Dialect.Slack, Dialect.WhatsApp] {
+        let r = from
+        let now: i64 = 1000000
+        let e = Editor.new(dialect)
+        for _ in 0..48 {
+            let before = e.doc.clone()
+            let depth = e.undo.len()
+            let typing = step(mut e, mut r, names, mut now)
+            check(e)
+            let back = e.clone()
+            if !typing && back.undo.len() > depth {
+                while back.undo.len() > depth { assert back.undo_step() }
+                assert back.doc == before
+                while back.redo_step() { check(back) }
+                assert back.doc == e.doc
+            }
+        }
+        let docs: Vec<model.Rich> = [e.doc.clone()]
+        while e.undo_step() { check(e); docs.push(e.doc.clone()) }
+        assert e.doc == Editor.new(dialect).doc
+        for i in 1..docs.len() { assert e.redo_step(); assert e.doc == docs[docs.len() - 1 - i] }
+        assert !e.redo_step()
+        let again = Editor.new(dialect)
+        again.load(e.doc)
+        let first = again.doc.clone()
+        again.load(first)
+        assert again.doc == first
+        assert first.to_plain() == e.doc.to_plain()
+        let _ = to_blocks(e.doc)
+        let _ = to_whatsapp(e.doc)
+    }
+}
+
+/// Text of the network and back: what is written reads the same.
+test "what is sent reads the same" (seed: u64) { let names = Names.new(); for i in 0..25u64 { one_trip(seed % 1000003 + 1 + i * 7919, names) } }
+
+fn one_trip(from: u64, names: Names) {
+    let r = from
+    let now: i64 = 1000000
+    let e = Editor.new(.Slack)
+    for _ in 0..40 { let _ = step(mut e, mut r, names, mut now) }
+    let once = reread(to_blocks(e.doc), names)
+    assert reread(once, names) == once
+}
+
+/// A character that is an emoji comes back as an emoji element, so the second time is the one that must hold.
+fn reread(sent: str, names: Names) -> str {
+    let .Some(d) = read(std.bytes.of_str(sent)) else { return "?" }
+    to_blocks(rich_text(els(d.root(), 1)[0], names))
+}
+
+test "typing" {
+    let e = typed(.Slack, "a *b* c")
+    assert e.doc.paras[0].spans.len() == 3
+    assert e.doc.paras[0].spans[1].text == "b" && e.doc.paras[0].spans[1].marks.has(model.BOLD)
+    assert e.doc.paras[0].spans[2].text == " c"
+    e = typed(.Slack, "a *b*")
+    assert e.undo_step()
+    assert e.doc.to_plain() == "a *b*"
+    e = typed(.Slack, "- one")
+    assert e.doc.paras[0].kind is .Bullet
+    e.newline()
+    assert e.doc.paras[1].kind is .Bullet
+    e.newline()
+    assert e.doc.paras[1].kind is .Plain
+    e = typed(.Slack, "```x")
+    assert e.in_code() && e.doc.to_plain() == "x"
+    e = typed(.Slack, ":+1::skin-tone-3:")
+    assert e.doc.paras[0].spans[0].atom == .Emoji(model.Emoji { name: "+1::skin-tone-3", glyph: "👍🏼" })
+    assert to_blocks(e.doc) == "[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"emoji\",\"name\":\"+1\",\"skin_tone\":3}]}]}]"
+    e = typed(.WhatsApp, "oi :tada: *x*!")
+    assert e.doc.to_plain() == "oi 🎉 x!"
+    assert to_whatsapp(e.doc).text == "oi 🎉 *x*!"
+    e = typed(.WhatsApp, "a*b*")
+    assert e.doc.to_plain() == "a*b*"
+}
+
+test "typing a word is one step" {
+    let e = Editor.new(.Slack)
+    let now: i64 = 1000000
+    for c in "one two".chars() { e.insert_text(std.text.from_scalar(c), now); now += 100000 }
+    assert e.undo_step() && e.doc.to_plain() == "one "
+    assert e.undo_step() && e.doc.to_plain() == "one"
+    assert e.undo_step() && e.is_empty() && !e.undo_step()
+}
+
+test "words and characters" {
+    let e = Editor.new(.Slack)
+    e.insert_text("one two, três 👩‍💻", 0)
+    e.set_caret(0, false)
+    e.move_caret(.Word, true, false)
+    assert e.caret == 4
+    e.move_caret(.Word, true, true)
+    assert e.selected_text() == "two"
+    e.set_caret(e.length(), false)
+    assert e.delete(.Char, false)
+    assert e.doc.to_plain() == "one two, três "
+    assert e.delete(.Word, false)
+    assert e.doc.to_plain() == "one two, "
+    e.select_word(5)
+    assert e.selected_text() == "two"
+    e.insert_atom(.Person("U1"), "@Ana Lima")
+    assert e.doc.to_plain() == "one @Ana Lima, "
+    assert e.length() == 9
+    let p = e.doc.paras[0].clone()
+    assert shown_of(p, 7) == 13 && col_of(p, 13) == 7 && col_of(p, 5) == 4 && col_of(p, 12) == 7
+    assert e.delete(.Char, false) && e.length() == 6
+}
+
+test "suggestions" {
+    let e = typed(.Slack, "/rem")
+    if e.token() is .Some(t) { assert t.kind == .Command && t.query == "rem" } else { assert false }
+    e = typed(.Slack, "oi @ana li")
+    if e.token() is .Some(t) {
+        assert t.kind == .Person && t.query == "ana li" && t.from == 3
+        e.choose_atom(t, .Person("U1"), "@Ana Lima")
+        assert to_text(e.doc) == "oi <@U1> "
+        assert e.doc.to_plain() == "oi @Ana Lima "
+    } else { assert false }
+    e = typed(.Slack, "x #ger")
+    if e.token() is .Some(t) { assert t.kind == .Chat && t.query == "ger" } else { assert false }
+    e = typed(.Slack, "a :ta")
+    if e.token() is .Some(t) { assert t.kind == .Emoji && t.query == "ta" } else { assert false }
+    for no in ["a:ta", "a@b", "x /cmd", ":t", "oi @ana ", "10:30", "```@ana"] { assert typed(.Slack, no).token() is .None }
+    if typed(.WhatsApp, "a :cora ver").token() is .Some(t) { assert t.query == "cora ver" } else { assert false }
+    assert typed(.WhatsApp, "a :cora  ").token() is .None
+}
+
+test "typed links" {
+    assert typed_link("example.com/a") == "https://example.com/a"
+    assert typed_link("jo@example.com") == "mailto:jo@example.com"
+    for bad in ["javascript:alert(1)", "file:///x", "word", "slack://open", "data:text/html,a.b"] { assert typed_link(bad) == "" }
+    let e = Editor.new(.Slack)
+    e.insert_text("see here", 0)
+    e.select(4, 8)
+    assert e.set_link("https://a.example/", "")
+    assert to_text(e.doc) == "see <https://a.example/|here>"
+    e.load(from_markup("go https://a.example/x now", Names.new()))
+    e.select(21, 22)
+    assert e.delete(.Char, true)
+    assert to_blocks(e.doc).contains("\"url\":\"https://a.example/\"")
+    let w = Editor.new(.WhatsApp)
+    w.load(from_markup("<https://a.example/x|here>", Names.new()))
+    assert to_whatsapp(w.doc).text == "here (https://a.example/x)"
+}
+
+test "copy and paste" {
+    let names = Names.new()
+    let e = Editor.new(.Slack)
+    e.paste("*b* <@U1>\n- a\n- b", .None, names)
+    let all = to_blocks(e.doc)
+    e.select_all()
+    let c = e.selected_clip()
+    let o = Editor.new(.Slack)
+    if c is .Some(x) { o.paste(x.text, c, names) }
+    assert to_blocks(o.doc) == all
+    o.clear()
+    o.toggle_kind(.Code)
+    o.paste("*b*\n- a", .None, names)
+    assert o.doc.to_plain() == "*b*\n- a" && o.doc.paras[1].kind is .Code(_)
+}
+
+test "hashtags become references" {
+    let r = link_refs(from_markup("(@here) #general, `@here` a@here #nope", Names.new()), { sign, name => if sign == "@" && name == "here" { .Some(model.Atom.Broadcast(.Here)) } else if name == "general" { .Some(model.Atom.Chat("C1")) } else { .None } })
+    assert to_text(r) == "(<!here>) <#C1>, `@here` a@here #nope"
+}
+
+test "whatsapp both ways" {
+    let who: Vec<Mentioned> = [Mentioned { user: "5511999", id: "5511999:3@s.whatsapp.net", name: "Ana" }]
+    for t in ["oi", "*b* _i_ ~s~ `c`", "- a\n- b", "1. a\n2. b", "> q\nx", "```a\nb```", "oi @5511999, tudo?", "see https://a.example/x_y_z.", "*_x_*", "a b"] { assert to_whatsapp(from_whatsapp(t, who)).text == t }
+    let r = to_whatsapp(from_whatsapp("oi @5511999 @5511999", who))
+    assert r.people == ["5511999:3@s.whatsapp.net"]
+    let m = model.Rich { paras: [model.Para { spans: [model.Span { text: "wo", marks: model.Marks { bits: model.BOLD } }, model.Span.plain("rd")] }] }
+    assert to_whatsapp(m).text == "word"
+}

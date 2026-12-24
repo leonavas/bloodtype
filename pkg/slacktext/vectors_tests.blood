@@ -1,0 +1,386 @@
+/// Compares with what the two source apps give (tools/slacktext/vectors.mjs). The wanted differences are
+/// in vectors/differences.jsonl, each with its reason and the result we want.
+namespace slacktext
+
+fn load_text(name: str) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("pkg/slacktext/vectors/$name")? } catch { _ => "" } }
+
+fn test_names() -> Names needs { std.sys.Fs } {
+    let raw = load_text("names.json")
+    let n = Names.new()
+    if read(std.bytes.of_str(raw)) is .Some(d) {
+        let r = d.root()
+        for key in ["people", "chats", "custom"] {
+            if r.get(key) is .Some(m) {
+                let it = m.fields()
+                while it.next(m) is .Some(f) {
+                    let k = f.key_str()
+                    let v = txt(m, k)
+                    if key == "people" { n.set_person(k, v) } else if key == "chats" { n.set_chat(k, v) } else { n.set_emoji(k, v) }
+                }
+            }
+        }
+    }
+    n
+}
+
+fn bit(b: bool) -> str { if b { "1" } else { "0" } }
+
+struct Bit { bits: u8, link: str, text: str, atom: bool }
+
+fn add_bit(mut out: Vec<Bit>, bits: u8, link: str, text: str, atom: bool) {
+    if text.is_empty() && !atom { return }
+    let n = out.len()
+    if n > 0 && !atom && !out[n - 1].atom && out[n - 1].bits == bits && out[n - 1].link == link { out[n - 1].text.push(text); return }
+    out.push(Bit { bits, link: link.clone(), text: text.clone(), atom })
+}
+
+fn show_bits(v: Vec<Bit>) -> str {
+    let out = ""
+    for b in v { out.push(if b.atom { "${b.bits}{${b.link}}[[${b.text}]]" } else { "${b.bits}{${b.link}}${b.text}" }) }
+    out
+}
+
+fn list_number(n: u32, indent: u32) -> str {
+    if indent % 3 == 1 {
+        let a = ""
+        let k = n
+        while k > 0 { k -= 1; a = "${std.text.from_scalar(97 + k % 26)}$a"; k = k / 26 }
+        return a
+    }
+    if indent % 3 == 2 { return match n { 1 => "i", 2 => "ii", 3 => "iii", 4 => "iv", 5 => "v", 6 => "vi", 7 => "vii", 8 => "viii", _ => "?" } }
+    "$n"
+}
+
+fn show_rich(mut out: Vec<str>, r: model.Rich, flat: bool) {
+    let j = if r.jumbo { "J" } else { "" }
+    for p in r.paras {
+        let k = if flat { "p" } else if p.kind is .Code(_) { "c" } else if p.quote { "q" } else { "p" }
+        let bits: Vec<Bit> = []
+        let pad = std.text.repeat("\u{a0}\u{a0}\u{a0}", p.indent.to_u64() + 1)
+        let dot = match p.indent % 3 { 0 => "•", 1 => "◦", _ => "▪" }
+        match p.kind {
+            .Bullet => add_bit(mut bits, 0, "", "$pad$dot ", false)
+            .Numbered(n) => add_bit(mut bits, 0, "", "$pad${list_number(n, p.indent)}. ", false)
+            .Task(done) => add_bit(mut bits, 0, "", "$pad${if done { "☑" } else { "☐" }} ", false)
+            _ => {}
+        }
+        for s in p.spans {
+            match s.atom {
+                .None | .Color(_) => {
+                    let first = true
+                    for t in s.text.split("\n") {
+                        if !first { out.push("$j$k ${show_bits(bits)}"); bits = [] }
+                        first = false
+                        add_bit(mut bits, s.marks.bits, s.link, t, false)
+                    }
+                }
+                .Person(id) | .Chat(id) => add_bit(mut bits, s.marks.bits, s.link, "$id=${s.text}", true)
+                .Group(_) | .Broadcast(_) => add_bit(mut bits, s.marks.bits, s.link, "=${s.text}", true)
+                .App { .. } => add_bit(mut bits, s.marks.bits, s.link, s.text, true)
+                .Emoji(e) => add_bit(mut bits, s.marks.bits, s.link, if e.glyph.is_empty() { s.text } else { e.glyph }, true)
+                .Date { at, format } => add_bit(mut bits, s.marks.bits, s.link, "D(${at / model.SECOND};$format)", false)
+            }
+        }
+        out.push("$j$k ${show_bits(bits)}")
+    }
+}
+
+fn url_of(p: model.Pic) -> str { if p is .Remote(u) { u.clone() } else { "" } }
+
+fn plain_of(r: model.Rich) -> str { r.to_plain() }
+
+fn label_of(c: model.Control, value: str) -> str {
+    for o in c.choices { if o.value == value { return o.text.clone() } }
+    match value { "U1" => "@Ana Lima", "U2" => "@João", "C1" => "#general", "C2" => "#a-equipe", _ => value.clone() }
+}
+
+fn show_control(c: model.Control) -> str {
+    let label = match c.kind {
+        .Button | .Workflow => c.text.clone()
+        .Field(.File) | .Field(.Rich) => ""
+        .Field(_) => "set ${if c.initial is .Text(t) { t.clone() } else { "" }}"
+        .Select(_) | .MultiSelect(_) => match c.initial { .One(v) => "picked ${label_of(c, v)}", .Many(vs) => "picked ${std.text.join([label_of(c, v) for v in vs], ", ")}", _ => "" }
+        _ => match c.initial { .Date(d) => d.clone(), .Time(t) => t.clone(), .At(at) => "${at / model.SECOND}", _ => "" }
+    }
+    let opts: Vec<str> = []
+    for o in c.choices {
+        let on = match c.initial { .One(v) => c.kind is .Radios && v == o.value, .Many(vs) => c.kind is .Checks && vs.contains(o.value), _ => false }
+        opts.push("${o.text}~${o.about}~${o.url}~${o.value}~${bit(on)}")
+    }
+    let tone = match c.tone { .Primary => "primary", .Danger => "danger", _ => "" }
+    "ctl ${wire_type(c.kind)}|$label|${c.url}|$tone|${bit(c.multiline)}|${c.hint}|${std.text.join(opts, ";")}"
+}
+
+fn show_file(x: model.File) -> str {
+    let kind = "${x.kind}".replace("FileKind.", "")
+
+    "$kind|${x.id}|${x.name}|${x.title}|${url_of(x.thumb)}|${x.w}x${x.h}|${x.size}|${x.type_label}|${x.mime}|${x.millis}|${url_of(x.poster)}|${bit(x.partial)}|${bit(x.external)}|${x.link}"
+}
+
+fn show_image(i: model.ImageBlock) -> str { "image ${url_of(i.pic)}|${i.title}|${i.alt}|${i.w}x${i.h}|${i.size}" }
+
+fn show_blocks(mut out: Vec<str>, body: Vec<model.Block>) {
+    for b in body {
+        match b {
+            .Text(r) => show_rich(mut out, r, false)
+            .Heading { level, text } => { let v: Vec<str> = []; show_rich(mut v, text, true); for l in v { out.push("h$level${l[1..l.len()]}") } }
+            .Divider => out.push("divider")
+            .Section(s) => {
+                out.push("section")
+                show_rich(mut out, s.text, false)
+                for f in s.fields { out.push("field"); show_rich(mut out, f, true) }
+                for c in s.control { out.push(show_control(c)) }
+                if !(s.pic is .None) { out.push("pic ${url_of(s.pic)}|${s.alt}") }
+            }
+            .Context(bits) => {
+                out.push("context")
+                for x in bits { match x { .Text(r) => { out.push("bit"); show_rich(mut out, r, true) }, .Pic { pic, .. } => out.push("pic ${url_of(pic)}") } }
+            }
+            .Actions(cs) => { out.push("actions"); for c in cs { out.push(show_control(c)) } }
+            .Input(i) => { out.push("input ${i.label}|${i.hint}|${bit(i.optional)}"); out.push(show_control(i.control)) }
+            .Image(i) => out.push(show_image(i))
+            .Video(v) => out.push("video ${v.title}|${v.url}|${url_of(v.thumb)}")
+            .Table(t) => {
+                let names: Vec<str> = [match a { .Left => "left", .Center => "center", .Right => "right" } for a in t.align]
+                out.push("table ${std.text.join(names, ",")}")
+                for r in t.rows { out.push("row"); for c in r { out.push("cell"); if c.paras.is_empty() { out.push("p ") } else { show_rich(mut out, c, true) } } }
+            }
+            .File(f) => out.push("file ${show_file(f)}|${f.owner}|${f.created / model.SECOND}|${f.updated / model.SECOND}|${f.viewed / model.SECOND}|${f.read_minutes}")
+            .Snippet(s) => { let f = s.file; out.push("snippet ${show_file(f)}|${f.owner}|${f.created / model.SECOND}|${f.updated / model.SECOND}|${f.viewed / model.SECOND}|${f.read_minutes}|${s.lines}|${s.more_lines}|${s.preview.replace("\n", "⏎")}") }
+            .Shared(s) => {
+                out.push("shared ${s.chat}|${s.id}|${s.root}|${s.author.name}|${s.author.id}|${s.footer}")
+                show_blocks(mut out, s.body)
+                out.push("end")
+            }
+            .Work(w) => {
+                out.push("work ${w.app}|${w.title}|${w.subtitle}|${w.id}|${w.updated / 1000}|${w.url}|${w.link}|${url_of(w.pic)}|${url_of(w.app_pic)}")
+                for f in w.fields { out.push("wfield ${f.label}|${if f.tags.is_empty() { "${plain_of(f.text)}~~" } else { std.text.join(["${t.text}~${t.color}~${url_of(t.pic)}" for t in f.tags], ";") }}") }
+                for c in w.primary { out.push("${c.block} ${show_control(c)}") }
+                for c in w.more { out.push("more ${c.block} ${show_control(c)}") }
+            }
+            .Attachment(a) => {
+                out.push("attachment ${a.id}|${a.color}|${a.site}|${url_of(a.site_pic)}|${a.author}|${url_of(a.author_pic)}|${a.author_url}|${url_of(a.thumb)}|${a.footer}|${a.at / model.SECOND}")
+                out.push("title ${a.title}|${a.url}")
+                if !a.pretext.paras.is_empty() { out.push("pretext"); show_rich(mut out, a.pretext, true) }
+                show_blocks(mut out, a.body)
+                for f in a.fields { out.push("afield ${f.title}|${bit(f.short)}"); show_rich(mut out, f.text, true) }
+                if a.image is .Some(i) { out.push(show_image(i)) }
+                for c in a.controls { out.push("legacy ${c.text}|${match c.tone { .Primary => "primary", .Danger => "danger", _ => "" }}|${c.url}") }
+                out.push("end")
+            }
+            _ => out.push("other")
+        }
+    }
+}
+
+/// The source drops marks from previews with patterns, we by reading them: compared without them.
+fn no_marks(s: str) -> str {
+    let out = s[0..s.len()].clone()
+    for x in ["*", "_", "~", "`", ">", "\u{fe0f}"] { out = out.replace(x, "") }
+    one_line(out, 100000).replace(" ", "")
+}
+
+fn person_name(names: Names, id: str) -> str { known(names.people, id, id) }
+
+fn sentence(s: model.System, names: Names) -> str {
+    match s.kind {
+        .Topic => if s.text.is_empty() { "cleared the channel topic" } else { "set the channel topic: ${s.text}" }
+        .Purpose => if s.text.is_empty() { "cleared the channel description" } else { "set the channel description: ${s.text}" }
+        .Renamed => if s.old.is_empty() { "renamed the channel to #${s.text}" } else { "renamed the channel from #${s.old} to #${s.text}" }
+        .Joined => "joined the channel"
+        .Added => "was added by @${person_name(names, s.who)}"
+        .Left => "left the channel"
+        .Archived => "archived the channel"
+        .Unarchived => "unarchived the channel"
+        .MadePrivate => "made the channel private"
+        .MadePublic => "made the channel public"
+        .Pinned => "pinned a message to this channel"
+        _ => "?"
+    }
+}
+
+fn wa_canon(r: model.Rich) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in r.paras {
+        let bits: Vec<Bit> = []
+        let sp = "\u{a0}\u{a0}"
+        if p.quote { add_bit(mut bits, 0, "", "▎", false) }
+        match p.kind { .Bullet => add_bit(mut bits, 0, "", "$sp•$sp", false), .Numbered(n) => add_bit(mut bits, 0, "", "$sp$n.\u{a0}", false), _ => {} }
+        for s in p.spans {
+            let b = if p.kind is .Code(_) { model.CODE } else { s.marks.bits }
+            let link = match s.atom { .Person(id) => "mention:$id", _ => s.link.clone() }
+            add_bit(mut bits, b, link, s.text, false)
+        }
+        out.push(show_bits(bits))
+    }
+    out
+}
+
+fn doc_canon(e: Editor) -> str {
+    let out = ""
+    for p in e.doc.paras {
+        let k = match line_kind(p) { .Plain => "p", .Quote => "q", .Code => "c", .Bullet => "*${p.indent}", .Numbered => "#${p.indent}" }
+        let bits: Vec<Bit> = []
+        for s in p.spans {
+            match s.atom {
+                .None => add_bit(mut bits, s.marks.bits, s.link, s.text, false)
+                .Emoji(x) => add_bit(mut bits, s.marks.bits, "", ":${x.name}", true)
+                .Person(id) | .Chat(id) | .Group(id) => add_bit(mut bits, s.marks.bits, "", id, true)
+                .Broadcast(b) => add_bit(mut bits, s.marks.bits, "", broadcast_name(b), true)
+                _ => {}
+            }
+        }
+        out.push("$k ${show_bits(bits)}\n")
+    }
+    let s = spot_of(e.doc, e.caret)
+    let n: u64 = 0
+    for _ in line_text(e.doc.paras[s.line])[0..s.col].chars() { n += 1 }
+    out.push("@${s.line},$n")
+    out
+}
+
+fn unit_place(e: Editor, at: std.json.DocNode) -> u64 {
+    let v = els(at, 2)
+    let line = (v[0].as_f64() ?? 0.0).to_u64()
+    let left = (v[1].as_f64() ?? 0.0).to_u64()
+    let text = line_text(e.doc.paras[line])
+    let i: u64 = 0
+    while left > 0 && i < text.len() { i += std.text.scalar_len(text.byte(i)); left -= 1 }
+    place_of(e.doc, Spot { line, col: i })
+}
+
+fn edit_step(mut e: Editor, st: std.json.DocNode, names: Names, now: i64) {
+    let text = txt(st, "text")
+    match txt(st, "do") {
+        "type" | "text" => e.insert_text(text, now)
+        "mark" => e.toggle_mark(count(st, "mark").to_u8())
+        "kind" => e.toggle_kind(match txt(st, "kind") { "q" => .Quote, "c" => .Code, "*" => .Bullet, _ => .Numbered })
+        "newline" => e.newline()
+        "back" => { let _ = e.delete(.Char, false) }
+        "del" => { let _ = e.delete(.Char, true) }
+        "indent" => { let _ = e.indent(real(st, "by").to_i32()) }
+        "undo" => { let _ = e.undo_step() }
+        "redo" => { let _ = e.redo_step() }
+        "atom" => if txt(st, "atom") == "user" { e.insert_atom(.Person("U1"), "@Ana Lima") } else { if emoji_named("+1") is .Some(g) { e.insert_emoji(g.emoji(0)) } }
+        "link" => { let _ = e.set_link("https://l.example/", "") }
+        "leave" => { let _ = e.leave_block() }
+        "paste" => e.paste(text, .None, names)
+        _ => {}
+    }
+    if st.get("a") is .Some(a) { if st.get("c") is .Some(c) { let (x, y) = (unit_place(e, a), unit_place(e, c)); e.select(x, y) } }
+}
+
+fn find_control(body: Vec<model.Block>, block: str, action: str) -> Option<model.Control> {
+    let all: Vec<model.Control> = []
+    for b in body { match b { .Section(s) => for c in s.control { all.push(c.clone()) }, .Actions(cs) => for c in cs { all.push(c.clone()) }, .Input(i) => all.push(i.control.clone()), _ => {} } }
+    for c in all { if c.block == block && c.action == action { return .Some(c.clone()) } }
+    .None
+}
+
+fn answer(op: str, x: std.json.DocNode, names: Names) -> Vec<str> {
+    let out: Vec<str> = []
+    let s = x.as_str() ?? ""
+    match op {
+        "mrkdwn" => { show_rich(mut out, mrkdwn(s, names), false) }
+        "markdown" => show_blocks(mut out, markdown(s, names))
+        "rich" => show_rich(mut out, rich_text(x, names), false)
+        "flat" => out.push(no_marks(message(x, names).plain))
+        "system" => { for b in message(x, names).body { if b is .System(y) { out.push(sentence(y, names)) } } }
+        "message" => { let b = message(x, names); show_blocks(mut out, b.body); for i in 0..out.len() { let _ = i } }
+        "mention" => {
+            let b = message(x, names)
+            let m = mention_of(b.body, Reader { me: "U1" })
+            out.push(if m is .Direct { "true" } else { "false" })
+            out.push(if m is .None { "false" } else { "true" })
+        }
+        "outgoing" => { let r = from_markup(s, names); out.push(to_blocks(r)); out.push(to_markup(r)); out.push(to_text(r)); out.push(escape(s)) }
+        "reload" => { let r = if els(x, 1).is_empty() { model.Rich {} } else { rich_text(els(x, 1)[0], names) }; out.push(to_blocks(r)) }
+        "emoji_name" => {
+            let custom = names.custom_emoji()
+            for h in emoji_by_name(s, custom, ["joy", "eyes", "parrot", "wave"], 12) { out.push("${h.name} ${std.text.join(["${f.0}-${f.1}" for f in h.found], ",")}") }
+        }
+        "emoji_words" => { for g in emoji_by_words(txt(x, "q"), flag(x, "pt"), ["🔥", "💚", "😭"], 24) { out.push(g.text()) } }
+        "whatsapp" => out = wa_canon(from_whatsapp(s, [Mentioned { user: "5511999", id: "5511999@s.whatsapp.net", name: "Ana" }, Mentioned { user: "all", id: "", name: "all" }]))
+        "action" => {
+            if x.get("m") is .Some(raw) {
+                let body = message(raw, names).body
+                if find_control(body, txt(x, "block"), txt(x, "action")) is .Some(c) {
+                    let ids: Vec<str> = []
+                    let word = ""
+                    if x.get("pick") is .Some(p) { for v in els(p, 20) { ids.push(v.as_str() ?? "") }; word = p.as_str() ?? "" }
+                    let pick: model.Pick = match txt(x, "how") { "one" => .One(word), "many" => .Many(move ids), "text" => .Text(word), "date" => .Date(word), "time" => .Time(word), "at" => .At(seconds(x, "pick")), _ => .None }
+                    out.push(action_json(c, pick, 1790000000123000))
+                    out.push(state_json(body, if pick is .None { [] } else { [model.PickState { block: c.block.clone(), action: c.action.clone(), pick: pick.clone() }] }))
+                }
+            }
+        }
+        "legacy" => {
+            if x.get("m") is .Some(raw) {
+                let k: u64 = 0
+                for b in message(raw, names).body { if b is .Attachment(a) { if k == size_of(x, "a") { out.push(legacy_json(a.controls[size_of(x, "n")], "C1", txt(raw, "ts"), txt(x, "root"), false)) }; k += 1 } }
+            }
+        }
+        "edit" => {
+            let e = Editor.new(.Slack)
+            e.custom = names.custom_emoji()
+            let now: i64 = 1000000000
+            for st in els(x, 1000) { edit_step(mut e, st, names, now); now += 10000000; out.push(doc_canon(e)) }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn conform(op: str) needs { std.sys.Fs } {
+    let names = test_names()
+    let known_diffs: Map<str, str> = Map.new()
+    for line in load_text("differences.jsonl").split("\n") {
+        if !line.starts_with("{\"id\":\"$op/") { continue }
+        if read(std.bytes.of_str(line)) is .Some(d) { let r = d.root(); if r.get("got") is .Some(g) { known_diffs.insert(txt(r, "id"), raw_of(g)) } }
+    }
+    let total: u64 = 0
+    let wrong: u64 = 0
+    let wanted: u64 = 0
+    let dump = ""
+    for line in load_text("$op.jsonl").split("\n") {
+        if line.is_empty() { continue }
+        let .Some(d) = read(std.bytes.of_str(line)) else { assert false; return }
+        let r = d.root()
+        let .Some(x) = r.get("in") else { continue }
+        let .Some(w) = r.get("want") else { continue }
+        total += 1
+        let got = answer(op, x, names)
+        let want: Vec<str> = []
+        for v in els(w, 100000) { want.push(v.as_str() ?? "") }
+        let same = got == want
+        let id = txt(r, "id")
+        let mine = json_list([quoted(g) for g in got])
+        if known_diffs.get_view(id) is .Some(k) { wanted += 1; if k.to_owned() == mine && !same { continue } } else if same { continue }
+        wrong += 1
+        let a = Args.new()
+        a.put("id", id)
+        a.raw("got", mine)
+        dump.push(a.done())
+        dump.push("\n")
+    }
+    if wrong > 0 { try { std.sys.Fs.write("/tmp/slacktext-$op.jsonl", std.bytes.of_str(dump))? } catch { _ => {} } }
+    assert total > 0
+    assert wrong == 0
+    assert wanted == known_diffs.len()
+}
+
+test "vectors mrkdwn" { provide { std.sys.Host } { conform("mrkdwn") } }
+test "vectors markdown" { provide { std.sys.Host } { conform("markdown") } }
+test "vectors rich" { provide { std.sys.Host } { conform("rich") } }
+test "vectors flat" { provide { std.sys.Host } { conform("flat") } }
+test "vectors system" { provide { std.sys.Host } { conform("system") } }
+test "vectors message" { provide { std.sys.Host } { conform("message") } }
+test "vectors mention" { provide { std.sys.Host } { conform("mention") } }
+test "vectors outgoing" { provide { std.sys.Host } { conform("outgoing") } }
+test "vectors reload" { provide { std.sys.Host } { conform("reload") } }
+test "vectors emoji by name" { provide { std.sys.Host } { conform("emoji_name") } }
+test "vectors emoji by words" { provide { std.sys.Host } { conform("emoji_words") } }
+test "vectors whatsapp" { provide { std.sys.Host } { conform("whatsapp") } }
+test "vectors action" { provide { std.sys.Host } { conform("action") } }
+test "vectors legacy" { provide { std.sys.Host } { conform("legacy") } }
+test "vectors edit" { provide { std.sys.Host } { conform("edit") } }

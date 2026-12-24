@@ -1,0 +1,111 @@
+namespace slacktext
+
+/// WhatsApp reads a mark only next to one of these, a space or the edge of the line.
+fn is_bound(c: u32) -> bool { is_space(c) || (c < 128 && ".,;:!?()[]{}'\"-/|<>".contains(std.text.from_scalar(c))) || c == 8220 || c == 8221 || c == 8216 || c == 8217 || c == 171 || c == 187 || c == 8230 || c == 8211 || c == 8212 }
+
+fn edge_ok(d: Dialect, c: u32) -> bool { if d == .Slack { !is_alnum(c) } else { is_bound(c) || c == 65532 } }
+
+/// What the last typed character finished: marks, lists, quotes, code and emoji names.
+/// It is a step of its own, so one undo gives back what was typed.
+fn Editor.autoformat(mut e: Editor) -> bool {
+    let s = spot_of(e.doc, e.caret)
+    let p = e.doc.paras[s.line]
+    let text = line_text(p)
+    if s.col == 0 { return false }
+    let ch = text.byte(s.col - 1)
+    if ch == 96 && s.col >= 3 && text.byte(s.col - 2) == 96 && text.byte(s.col - 3) == 96 { return e.fence(s) }
+    if p.kind is .Code(_) { return false }
+    let .Some(i) = span_at(p, s.col, true) else { return false }
+    if p.spans[i].marks.has(model.CODE) { return false }
+    match ch {
+        32 => e.list_start(s, text)
+        58 => e.emoji_name(s, text)
+        42 | 95 | 126 | 96 => e.close_mark(s, text, ch)
+        _ => false
+    }
+}
+
+fn Editor.close_mark(mut e: Editor, s: Spot, text: str, mark: u8) -> bool {
+    let close = s.col - 1
+    if close < 2 || is_space(cp_before(text, close)) || !edge_ok(e.dialect, cp_at(text, s.col)) { return false }
+    let p = e.doc.paras[s.line].clone()
+    let o = close - 1
+    while o > 0 {
+        o -= 1
+        if text.byte(o) != mark { continue }
+        if o + 1 == close || is_space(cp_at(text, o + 1)) || !edge_ok(e.dialect, cp_before(text, o)) { continue }
+        if span_at(p, o, false) is .Some(k) { if p.spans[k].marks.has(model.CODE) { continue } }
+        let after = if span_at(p, close, false) is .Some(k) { p.spans[k].marks.bits } else { 0u8 }
+        let bit = mark_bit(mark) | if mark == 96 { model.CODE } else { 0 }
+        let spans = part(p.spans, 0, o)
+        for x in move part(p.spans, o + 1, close) {
+            x.marks = x.marks.with(bit)
+            if mark == 96 { x.link = "" }
+            add_span(mut spans, move x)
+        }
+        add_spans(mut spans, part(p.spans, s.col, NONE))
+        p.spans = move spans
+        let caret = e.caret - 2
+        e.splice(s.line, 1, [move p], caret, caret, false, 0)
+        e.pending = .Some(Pending { at: caret, bits: after })
+        return true
+    }
+    false
+}
+
+fn Editor.list_start(mut e: Editor, s: Spot, text: str) -> bool {
+    if line_kind(e.doc.paras[s.line]) != .Plain { return false }
+    let pre = text[0..s.col - 1].clone()
+    let digits = pre.len() >= 2 && pre.len() <= 4 && (pre.ends_with(".") || pre.ends_with(")"))
+    if digits { for i in 0..pre.len() - 1 { if !is_digit(pre.byte(i).to_u32()) { digits = false } } }
+    let kind: LineKind = if pre == ">" { .Quote } else if pre == "-" || pre == "*" || pre == "•" { .Bullet } else if digits { .Numbered } else { return false }
+    let caret = e.caret - s.col
+    let rest = part(e.doc.paras[s.line].spans, s.col, NONE)
+    e.splice(s.line, 1, [para_of(kind, 0, move rest)], caret, caret, false, 0)
+    true
+}
+
+fn Editor.emoji_name(mut e: Editor, s: Spot, text: str) -> bool {
+    let close = s.col - 1
+    let j = close
+    while j > 0 && is_name_byte(text.byte(j - 1)) { j -= 1 }
+    if j == close || j == 0 || text.byte(j - 1) != 58 { return false }
+    j -= 1
+    let name = text[j + 1..close].clone()
+    if is_alnum(cp_before(text, j)) { return false }
+    let base = e.caret - s.col
+    let p = e.doc.paras[s.line]
+    if name.starts_with("skin-tone-") {
+        let .Some(k) = span_at(p, j, true) else { return false }
+        let bits = p.spans[k].marks.bits
+        let tone = split_tone("x::$name").1
+        if p.spans[k].atom is .Emoji(old) {
+            let .Some(g) = emoji_named(split_tone(old.name).0) else { return false }
+            if tone == 0 { return false }
+            e.put_atom(base + j - ATOM, base + s.col, .Emoji(g.emoji(tone)), "", bits, false)
+            return true
+        }
+        return false
+    }
+    let bits = if span_at(p, j, false) is .Some(k) { p.spans[k].marks.bits } else { 0u8 }
+    if emoji_named(name) is .Some(g) { e.put_atom(base + j, base + s.col, .Emoji(g.emoji(0)), "", bits, false); return true }
+    if e.dialect == .Slack && e.known_emoji(name) is .Some(x) { e.put_atom(base + j, base + s.col, .Emoji(x.clone()), "", bits, false); return true }
+    false
+}
+
+/// Three back quotes: into code with the rest of the line, or out of it.
+fn Editor.fence(mut e: Editor, s: Spot) -> bool {
+    let p = e.doc.paras[s.line].clone()
+    let head = part(p.spans, 0, s.col - 3)
+    let tail = part(p.spans, s.col, NONE)
+    let inside = p.kind is .Code(_)
+    let lines: Vec<model.Para> = []
+    let base = e.caret - s.col
+    let caret = base
+    if !head.is_empty() { p.spans = move head; caret = base + line_len(p) + 1; lines.push(move p) }
+    let next = para_of(if inside { .Plain } else { .Code }, 0, move tail)
+    if !inside { unlook(mut next) }
+    lines.push(move next)
+    e.splice(s.line, 1, move lines, caret, caret, false, 0)
+    true
+}

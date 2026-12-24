@@ -110,7 +110,8 @@ pub fn Envelope.answer(account: AccountId, request: RequestId, move event: Event
 @derive(Eq, Show) pub enum Reply {
     Search(SearchPage)
     LinkPreview(Option<LinkCard>)
-    MessageInfo { receipts: Vec<Receipt>, others: bool }
+    /// `others`: people in the group besides you, 0 for a direct chat.
+    MessageInfo { receipts: Vec<Receipt>, others: u32 }
     /// A chat that was opened, created or found.
     Chat(str)
     Link(str)
@@ -123,6 +124,7 @@ pub fn Envelope.answer(account: AccountId, request: RequestId, move event: Event
     Saved { path: str }
     Text(str)
     Message(Message)
+    Messages(Vec<Message>)
     StickerFavorite(bool)
 }
 

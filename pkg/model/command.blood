@@ -76,6 +76,8 @@ pub struct Request { pub id: RequestId, pub account: AccountId, pub command: Com
     LinkTo(MsgKey)
     MessageInfo(MsgKey)
     FindMessage(MsgKey)
+    /// The newest unread messages of a chat, for a preview outside of it. Answers with `Reply.Messages`.
+    Peek { chat: ChatKey, limit: u32 }
     /// `pick` is the new answer, `state` every answer of the message.
     Act { msg: MsgKey, control: Control, pick: Pick, state: Vec<PickState> }
     RefreshWork { msg: MsgKey, id: str }
@@ -129,6 +131,8 @@ pub struct Request { pub id: RequestId, pub account: AccountId, pub command: Com
     ReadActivity { id: str, raw: str, on: bool }
     StarFile { id: str, on: bool }
     FavoriteSticker { msg: MsgKey, on: bool }
+    /// Only asks. Both answer with `Reply.StickerFavorite`.
+    StickerState(MsgKey)
     /// `chat` empty for everywhere. `next` comes from the page before.
     Search { text: str, chat: str, files: bool, sort: Sort, next: str }
     ChatLines

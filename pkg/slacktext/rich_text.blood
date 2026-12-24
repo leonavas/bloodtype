@@ -1,0 +1,138 @@
+namespace slacktext
+
+/// One `rich_text` block.
+pub fn rich_text(node: std.json.DocNode, names: Names) -> model.Rich {
+    let m = Meter {}
+    let f = Flow {}
+    rich_into(mut f, node, names, mut m)
+    f.finish()
+}
+
+fn style_bits(el: std.json.DocNode) -> u8 {
+    let .Some(st) = el.get("style") else { return 0 }
+    let bits: u8 = 0
+    if flag(st, "bold") { bits = bits | model.BOLD }
+    if flag(st, "italic") { bits = bits | model.ITALIC }
+    if flag(st, "underline") { bits = bits | model.UNDERLINE }
+    if flag(st, "strike") { bits = bits | model.STRIKE }
+    if flag(st, "code") { bits = bits | model.CODE }
+    bits
+}
+
+fn unmark(s: str) -> str { s.replace("\u{e000}", "").replace("\u{e001}", "") }
+
+fn is_color(s: str) -> bool {
+    if s.len() < 4 || s.len() > 9 || s.byte(0) != 35 { return false }
+    for i in 1..s.len() { if !std.text.is_ascii_hexdigit(s.byte(i)) { return false } }
+    true
+}
+
+fn element(mut f: Flow, el: std.json.DocNode, code: bool, names: Names, mut m: Meter) {
+    let kind = txt(el, "type")
+    let marks = if code { 0u8 } else { style_bits(el) }
+    match kind {
+        "text" => {
+            let t = txt(el, "text")
+            if code || marks & model.CODE != 0 { f.put(t, marks, "", mut m) } else { shortcodes(mut f, t, marks, "", names, mut m) }
+        }
+        "link" => {
+            let url = txt(el, "url")
+            let label = unmark(txt(el, "text"))
+            let to = safe_link(url)
+            if label.is_empty() { f.put(url, marks, to, mut m) } else if code { f.put(label, 0, "", mut m) } else { shortcodes(mut f, label, marks, to, names, mut m) }
+        }
+        "attachment_mention" => {
+            let url = txt(el, "url")
+            let label = unmark(txt(el, "text"))
+            f.atom(.App { pic: safe_pic(txt(el, "icon_url")) }, if label.is_empty() { url } else { label }, marks, safe_link(url), mut m)
+        }
+        "user" => f.person(txt(el, "user_id"), "", marks, "", names, mut m)
+        "channel" => f.chat(txt(el, "channel_id"), "", marks, "", names, mut m)
+        "usergroup" => f.group(txt(el, "usergroup_id"), "", marks, "", names, mut m)
+        "broadcast" => {
+            let range = txt(el, "range")
+            if broadcast_of(range) is .Some(b) { f.atom(.Broadcast(b), "@$range", marks, "", mut m) } else if range.is_empty() { f.atom(.Broadcast(.Here), "@here", marks, "", mut m) } else { f.put("@$range", marks, "", mut m) }
+        }
+        "emoji" => {
+            let name = txt(el, "name")
+            let tone = count(el, "skin_tone")
+            if tone >= 2 && tone <= 6 && !name.contains("::") { name.push("::skin-tone-$tone") }
+            let glyph = glyph_of_hex(txt(el, "unicode"))
+            if !glyph.is_empty() {
+                let e = model.Emoji { name: cap(name, 130), glyph }
+                if emoji_of_glyph(e.glyph) is .Some(g) { e = g.0.emoji(g.1); if !name.is_empty() && !name.contains("::") { e.name = cap(name, 130); if g.1 > 0 { e.name.push("::skin-tone-${g.1}") } } }
+                f.emoji(e, marks, "", mut m)
+            } else if emoji(name, names) is .Some(e) { f.emoji(e, marks, "", mut m) } else { f.put(":${txt(el, "name")}:", marks, "", mut m) }
+        }
+        "date" => {
+            let at = seconds(el, "timestamp")
+            let format = txt(el, "format")
+            let to = safe_link(txt(el, "url"))
+            if at == 0 { f.put(txt(el, "fallback"), marks, to, mut m) } else {
+                f.atom(.Date { at, format: if format.is_empty() { "{date_short}" } else { cap(format, 200) } }, txt(el, "fallback"), marks, to, mut m)
+            }
+        }
+        "color" => {
+            let v = txt(el, "value")
+            if is_color(v) { f.atom(.Color(v.clone()), v, marks, "", mut m) } else { f.put(v, marks, "", mut m) }
+        }
+        _ => f.put(txt(el, "text"), marks, "", mut m)
+    }
+}
+
+/// The elements of a section, without the line ends that close it.
+fn elements(mut f: Flow, node: std.json.DocNode, code: bool, names: Names, mut m: Meter) {
+    let before = f.paras.len()
+    if node.get("elements") is .Some(a) { for el in els(a, 4000) { element(mut f, el, code, names, mut m) } }
+    f.line_end()
+    if code { return }
+    while f.paras.len() > before + 1 && f.paras[f.paras.len() - 1].spans.is_empty() { let _ = f.paras.try_pop() }
+}
+
+/// A list item is one paragraph: its line ends stay in the text.
+fn join_lines(mut f: Flow, from: u64) {
+    while f.paras.len() > from + 1 {
+        let .Some(last) = f.paras.try_pop() else { return }
+        let k = f.paras.len() - 1
+        let n = f.paras[k].spans.len()
+        if n > 0 && f.paras[k].spans[n - 1].atom is .None { f.paras[k].spans[n - 1].text.push("\n") } else { f.paras[k].spans.push(model.Span.plain("\n")) }
+        let first = f.paras[k].spans.len() - 1
+        let spans = std.mem.take(mut last.spans)
+        for s in move spans {
+            let at = f.paras[k].spans.len() - 1
+            let same = s.atom is .None && at == first && f.paras[k].spans[at].atom is .None && f.paras[k].spans[at].marks == s.marks && f.paras[k].spans[at].link == s.link
+            if same { f.paras[k].spans[at].text.push(s.text) } else { f.paras[k].spans.push(move s) }
+        }
+    }
+}
+
+fn rich_into(mut f: Flow, node: std.json.DocNode, names: Names, mut m: Meter) {
+    let .Some(list) = node.get("elements") else { return }
+    for e in els(list, 1000) {
+        if m.spans == 0 || m.bytes == 0 { return }
+        let quoted_box = count(e, "border") == 1
+        match txt(e, "type") {
+            "rich_text_preformatted" => {
+                f.start(.Code { lang: cap(txt(e, "language"), 40) }, 0, quoted_box)
+                elements(mut f, e, true, names, mut m)
+            }
+            "rich_text_quote" => { f.start(.Plain, 0, true); elements(mut f, e, false, names, mut m) }
+            "rich_text_list" => {
+                let indent = std.num.min(count(e, "indent"), 8)
+                let ordered = txt(e, "style") == "ordered"
+                let n = std.num.min(count(e, "offset"), 1000000)
+                let .Some(items) = e.get("elements") else { continue }
+                for item in els(items, 1000) {
+                    if m.spans == 0 { return }
+                    n += 1
+                    f.start(if ordered { .Numbered { n } } else { .Bullet }, indent, quoted_box)
+                    let from = f.paras.len()
+                    elements(mut f, item, false, names, mut m)
+                    join_lines(mut f, from)
+                }
+            }
+            _ => { f.start(.Plain, 0, false); elements(mut f, e, false, names, mut m) }
+        }
+        f.start(.Plain, 0, false)
+    }
+}

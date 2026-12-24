@@ -1,0 +1,494 @@
+namespace slacktext
+
+/// End of a Slack reference at `i` (`<@U1>`, `<#C1|x>`, `<!here>`, `<https://…|words>`), or `i`.
+fn ref_end(s: str, i: u64) -> u64 {
+    if i + 2 >= s.len() || s.byte(i) != 60 { return i }
+    let j = i + 1
+    let c = s.byte(j)
+    if c == 64 || c == 35 {
+        j += 1
+        while j < s.len() && ((s.byte(j) >= 65 && s.byte(j) <= 90) || (s.byte(j) >= 48 && s.byte(j) <= 57)) { j += 1 }
+        if j == i + 2 { return i }
+    } else if c == 33 {
+        j += 1
+        while j < s.len() && (is_word_byte(s.byte(j)) || s.byte(j) == 94 || s.byte(j) == 95 || s.byte(j) == 46 || s.byte(j) == 45) { j += 1 }
+        if j == i + 2 { return i }
+    } else {
+        let head: u64 = if std.text.matches_at(s, j, "https://") { 8 } else if std.text.matches_at(s, j, "http://") || std.text.matches_at(s, j, "mailto:") { 7 } else { 0 }
+        if head == 0 { return i }
+        j += head
+        let from = j
+        while j < s.len() {
+            let c = cp_at(s, j)
+            if is_space(c) || c == 60 || c == 62 || c == 124 { break }
+            j += std.text.scalar_len(s.byte(j))
+        }
+        if j == from { return i }
+    }
+    if j < s.len() && s.byte(j) == 124 { while j < s.len() && s.byte(j) != 60 && s.byte(j) != 62 && s.byte(j) != 10 { j += 1 } }
+    if j < s.len() && s.byte(j) == 62 { j + 1 } else { i }
+}
+
+/// End of a bare web address at `i`, without what usually follows it in a sentence, or `i`.
+fn url_end(s: str, i: u64) -> u64 {
+    if s.byte(i) != 104 || !(std.text.matches_at(s, i, "http://") || std.text.matches_at(s, i, "https://")) || is_alnum(cp_before(s, i)) { return i }
+    let j = i
+    let open = false
+    while j < s.len() {
+        let c = cp_at(s, j)
+        if is_space(c) || c == 60 || c == 62 { break }
+        if c == 40 { open = true }
+        j += std.text.scalar_len(s.byte(j))
+    }
+    while j > i && (".,;:!?*_~'\"`".contains(std.text.from_scalar(cp_before(s, j))) || (s.byte(j - 1) == 41 && !open)) { j -= 1 }
+    if j > i + 8 { j } else { i }
+}
+
+fn ref_or_url(s: str, i: u64) -> u64 {
+    let e = ref_end(s, i)
+    if e > i { e } else { url_end(s, i) }
+}
+
+@derive(Copy, Eq) enum TokKind { Text, Ref, Url, Emoji }
+@derive(Copy) struct Tok { kind: TokKind, from: u64, to: u64 }
+
+/// Text as its references, bare addresses and `:emoji:`.
+fn scan(s: str, with_emoji: bool) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let kind: TokKind = .Text
+        let e = i
+        if b == 60 { e = ref_end(s, i); kind = .Ref } else if b == 104 { e = url_end(s, i); kind = .Url } else if b == 58 && with_emoji && !is_alnum(cp_before(s, i)) { e = shortcode_at(s, i).0; kind = .Emoji }
+        if e == i { i += 1; continue }
+        if i > from { out.push(Tok { kind: .Text, from, to: i }) }
+        out.push(Tok { kind, from: i, to: e })
+        i = e
+        from = e
+    }
+    if s.len() > from { out.push(Tok { kind: .Text, from, to: s.len() }) }
+    out
+}
+
+/// One element of rich_text. Text stays open, so that text of the same look joins it.
+struct El { text: str = "", bits: u8 = 0, json: str = "" }
+
+fn push_text(mut out: Vec<El>, text: str, bits: u8) {
+    if text.is_empty() { return }
+    let n = out.len()
+    if n > 0 && out[n - 1].json.is_empty() && out[n - 1].bits == bits { out[n - 1].text.push(text); return }
+    out.push(El { text: text[0..text.len()].clone(), bits })
+}
+
+fn put_style(mut a: Args, bits: u8) {
+    if bits == 0 { return }
+    let st = Args.new()
+    if bits & model.BOLD != 0 { st.yes("bold", true) }
+    if bits & model.ITALIC != 0 { st.yes("italic", true) }
+    if bits & model.UNDERLINE != 0 { st.yes("underline", true) }
+    if bits & model.STRIKE != 0 { st.yes("strike", true) }
+    if bits & model.CODE != 0 { st.yes("code", true) }
+    a.raw("style", st.done())
+}
+
+fn El.done(e: El) -> str {
+    if !e.json.is_empty() { return e.json[0..e.json.len()].clone() }
+    let a = Args.new()
+    a.put("type", "text")
+    a.put("text", e.text)
+    put_style(mut a, e.bits)
+    a.done()
+}
+
+fn push_el(mut out: Vec<El>, kind: str, key: str, value: str, bits: u8) {
+    let a = Args.new()
+    a.put("type", kind)
+    a.put(key, value)
+    put_style(mut a, bits)
+    out.push(El { json: a.done() })
+}
+
+fn push_link(mut out: Vec<El>, url: str, text: str, bits: u8) {
+    let a = Args.new()
+    a.put("type", "link")
+    a.put("url", url)
+    if text != url { a.opt("text", text) }
+    put_style(mut a, bits)
+    out.push(El { json: a.done() })
+}
+
+fn push_emoji(mut out: Vec<El>, name: str, bits: u8) {
+    let (base, tone) = split_tone(name)
+    let a = Args.new()
+    a.put("type", "emoji")
+    a.put("name", base)
+    if tone > 0 { a.int("skin_tone", tone.to_i64()) }
+    put_style(mut a, bits)
+    out.push(El { json: a.done() })
+}
+
+fn push_ref(mut out: Vec<El>, r: str, bits: u8) {
+    let inner = r[1..r.len() - 1].clone()
+    let bar = inner.find("|") ?? inner.len()
+    let id = inner[0..bar].clone()
+    let label = if bar < inner.len() { inner[bar + 1..inner.len()].clone() } else { "" }
+    let c = id.byte(0)
+    let rest = id[1..id.len()].clone()
+    if c == 64 { push_el(mut out, "user", "user_id", rest, bits); return }
+    if c == 35 { push_el(mut out, "channel", "channel_id", rest, bits); return }
+    if c != 33 { push_link(mut out, id, label, bits); return }
+    if rest.starts_with("subteam^") { push_el(mut out, "usergroup", "usergroup_id", rest[8..rest.len()], bits); return }
+    if broadcast_of(rest) is .Some(_) { push_el(mut out, "broadcast", "range", rest, bits); return }
+    out.push(El { text: if label.is_empty() { rest } else { label }, bits })
+}
+
+fn push_words(mut out: Vec<El>, text: str, bits: u8) {
+    for t in scan(text, bits & model.CODE == 0) {
+        let s = text[t.from..t.to].clone()
+        match t.kind {
+            .Text => push_text(mut out, s, bits)
+            .Ref => push_ref(mut out, s, bits)
+            .Url => push_link(mut out, s, "", bits)
+            .Emoji => push_emoji(mut out, s, bits)
+        }
+    }
+}
+
+fn push_atom(mut out: Vec<El>, s: model.Span, bits: u8) {
+    let b = bits & (model.CODE ^ 255u8)
+    match s.atom {
+        .Person(id) => push_el(mut out, "user", "user_id", id, b)
+        .Chat(id) => push_el(mut out, "channel", "channel_id", id, b)
+        .Group(id) => push_el(mut out, "usergroup", "usergroup_id", id, b)
+        .Broadcast(x) => push_el(mut out, "broadcast", "range", broadcast_name(x), b)
+        .Emoji(e) => push_emoji(mut out, e.name, 0)
+        _ => push_text(mut out, s.text, b)
+    }
+}
+
+fn push_line(mut out: Vec<El>, p: model.Para) {
+    let code = p.kind is .Code(_)
+    for s in p.spans {
+        let bits = if code { 0u8 } else { s.marks.bits }
+        if !(s.atom is .None) { push_atom(mut out, s, bits) } else if !s.link.is_empty() { push_link(mut out, s.link, s.text, bits) } else if code || bits & model.CODE != 0 { push_text(mut out, s.text, bits) } else { push_words(mut out, s.text, bits) }
+    }
+}
+
+fn els_json(e: Vec<El>) -> str { json_list([x.done() for x in e]) }
+
+fn box_json(kind: str, e: Vec<El>, border: Option<bool>) -> str {
+    let a = Args.new()
+    a.put("type", kind)
+    a.raw("elements", els_json(e))
+    if border is .Some(b) { a.int("border", if b { 1 } else { 0 }) }
+    a.done()
+}
+
+/// The `blocks` parameter: one `rich_text` block, as Slack's own client sends it.
+pub fn to_blocks(text: model.Rich) -> str {
+    let r = editable(text, .Slack)
+    let (first, end) = trimmed(r.paras)
+    let out: Vec<str> = []
+    let counts = [0u64 for _ in 0..9u64]
+    let i = first
+    while i < end {
+        let k = line_kind(r.paras[i])
+        let box_quote = r.paras[i].quote
+        if k.is_list() {
+            let d = r.paras[i].indent.to_u64()
+            if i == first || !line_kind(r.paras[i - 1]).is_list() { for c in 0..9u64 { counts[c] = 0 } }
+            let items: Vec<str> = []
+            while i < end && line_kind(r.paras[i]) == k && r.paras[i].indent.to_u64() == d && r.paras[i].quote == box_quote {
+                let e: Vec<El> = []
+                push_line(mut e, r.paras[i])
+                if !e.is_empty() { items.push(box_json("rich_text_section", e, .None)) }
+                i += 1
+            }
+            for c in d + 1..9 { counts[c] = 0 }
+            if items.is_empty() { continue }
+            let a = Args.new()
+            a.put("type", "rich_text_list")
+            a.put("style", if k == .Numbered { "ordered" } else { "bullet" })
+            a.int("indent", d.to_i64())
+            a.int("border", if box_quote { 1 } else { 0 })
+            a.raw("elements", json_list(items))
+            if k == .Numbered { if counts[d] > 0 { a.int("offset", counts[d].to_i64()) }; counts[d] += items.len() } else { counts[d] = 0 }
+            out.push(a.done())
+            continue
+        }
+        let e: Vec<El> = []
+        let from = i
+        while i < end && line_kind(r.paras[i]) == k {
+            if i > from { push_text(mut e, "\n", 0) }
+            push_line(mut e, r.paras[i])
+            i += 1
+        }
+        if e.is_empty() { continue }
+        out.push(match k { .Code => box_json("rich_text_preformatted", e, .Some(false)), .Quote => box_json("rich_text_quote", e, .None), _ => box_json("rich_text_section", e, .None) })
+    }
+    "[{\"type\":\"rich_text\",\"elements\":${json_list(out)}}]"
+}
+
+fn wire_of(s: model.Span) -> str {
+    match s.atom {
+        .Person(id) => "<@$id>"
+        .Chat(id) => "<#$id>"
+        .Group(id) => "<!subteam^$id>"
+        .Broadcast(b) => "<!${broadcast_name(b)}>"
+        .Emoji(e) => ":${e.name}:"
+        _ => s.text.clone()
+    }
+}
+
+/// Puts the marks around the words, not around the spaces at their ends.
+fn wrap_marks(t: str, bits: u8) -> str {
+    if bits == 0 || blank(t) { return t[0..t.len()].clone() }
+    let a: u64 = 0
+    while is_space(cp_at(t, a)) { a += std.text.scalar_len(t.byte(a)) }
+    let b = t.len()
+    while is_space(cp_before(t, b)) { b = std.text.char_start_before(t, b) }
+    let open = ""
+    if bits & model.BOLD != 0 { open.push("*") }
+    if bits & model.ITALIC != 0 { open.push("_") }
+    if bits & model.STRIKE != 0 { open.push("~") }
+    if bits & model.CODE != 0 { open.push("`") }
+    let close = ""
+    let i = open.len()
+    while i > 0 { close.push(open[i - 1..i]); i -= 1 }
+    "${t[0..a]}$open${t[a..b]}$close${t[b..t.len()]}"
+}
+
+fn clean_label(s: str) -> str { s.replace("<", "").replace(">", "").replace("|", "").replace("\n", "") }
+
+fn line_markup(p: model.Para) -> str {
+    let out = ""
+    let code = p.kind is .Code(_)
+    for s in p.spans {
+        let t = if !(s.atom is .None) { wire_of(s) } else if s.link.is_empty() || s.link == s.text { s.text.clone() } else { "<${s.link}|${clean_label(s.text)}>" }
+        let bits = if code { 0u8 } else if s.atom is .None { s.marks.bits } else { s.marks.bits & (model.CODE ^ 255u8) }
+        out.push(wrap_marks(t, bits))
+    }
+    out
+}
+
+/// Slack's markup with its references, not escaped: for slash commands and drafts on disk.
+pub fn to_markup(text: model.Rich) -> str {
+    let r = editable(text, .Slack)
+    let (first, end) = trimmed(r.paras)
+    let out: Vec<str> = []
+    let part: Vec<model.Para> = [r.paras[i].clone() for i in first..end]
+    renumber(mut part)
+    let i: u64 = 0
+    while i < part.len() {
+        let pad = std.text.repeat("  ", part[i].indent.to_u64())
+        match part[i].kind {
+            .Code(_) => {
+                let code: Vec<str> = []
+                while i < part.len() && part[i].kind is .Code(_) { code.push(line_markup(part[i])); i += 1 }
+                out.push("```${std.text.join(code, "\n")}```")
+                continue
+            }
+            .Bullet => out.push("$pad- ${line_markup(part[i])}")
+            .Numbered(n) => out.push("$pad$n. ${line_markup(part[i])}")
+            _ => out.push("${if part[i].quote { "> " } else { "" }}${line_markup(part[i])}")
+        }
+        i += 1
+    }
+    std.text.join(out, "\n")
+}
+
+/// Escapes `& < >` and keeps valid references.
+pub fn escape(s: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b != 60 && b != 62 && b != 38 { i += 1; continue }
+        out.push(s[from..i])
+        let e = if b == 60 { ref_end(s, i) } else { i }
+        if e > i {
+            let c = s.byte(i + 1)
+            let whole = s[i..e].clone()
+            out.push(if c == 64 || c == 35 || c == 33 { whole } else { whole.replace("&", "&amp;") })
+            i = e
+        } else { out.push(if b == 60 { "&lt;" } else if b == 62 { "&gt;" } else { "&amp;" }); i += 1 }
+        from = i
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+/// The `text` parameter that goes with the blocks.
+pub fn to_text(text: model.Rich) -> str { escape(to_markup(text)) }
+
+fn markup_words(mut f: Flow, s: str, bits: u8, code: bool, names: Names, mut m: Meter) {
+    for t in scan(s, !code && bits & model.CODE == 0) {
+        let x = s[t.from..t.to].clone()
+        match t.kind {
+            .Text => f.put(x, bits, "", mut m)
+            .Url => f.put(x, bits, safe_link(x), mut m)
+            .Emoji => if emoji(x, names) is .Some(e) { f.emoji(e, bits, "", mut m) } else { f.put(x, bits, "", mut m) }
+            .Ref => {
+                let inner = x[1..x.len() - 1].clone()
+                let bar = inner.find("|") ?? inner.len()
+                let id = inner[0..bar].clone()
+                let label = if bar < inner.len() { inner[bar + 1..inner.len()].clone() } else { "" }
+                let rest = id[1..id.len()].clone()
+                match id.byte(0) {
+                    64 => f.person(rest, "", bits, "", names, mut m)
+                    35 => f.chat(rest, "", bits, "", names, mut m)
+                    33 => if rest.starts_with("subteam^") { f.group(rest[8..rest.len()], "", bits, "", names, mut m) } else if broadcast_of(rest) is .Some(b) { f.atom(.Broadcast(b), "@$rest", bits, "", mut m) } else { f.put(if label.is_empty() { rest } else { label }, bits, "", mut m) }
+                    _ => f.put(if label.is_empty() { id.clone() } else { label }, bits, safe_link(id), mut m)
+                }
+            }
+        }
+    }
+}
+
+fn markup_close(s: str, i: u64, mark: u8, mut m: Meter) -> u64 {
+    let j = i + 1 + if ref_or_url(s, i + 1) > i + 1 { 0 } else { std.text.scalar_len(s.byte(i + 1)) }
+    let start = j
+    while j < s.len() {
+        let c = s.byte(j)
+        if c == 60 || c == 104 { let e = ref_or_url(s, j); if e > j { j = e; continue } }
+        if c == mark && !is_space(cp_before(s, j)) && !is_alnum(cp_at(s, j + 1)) { let _ = m.spend(j - start); return j }
+        j += 1
+    }
+    let _ = m.spend(j - start)
+    NONE
+}
+
+fn markup_inline(mut f: Flow, s: str, bits: u8, names: Names, mut m: Meter, depth: u64) {
+    let from: u64 = 0
+    let i: u64 = 0
+    let dead: u8 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 60 || c == 104 { let e = ref_or_url(s, i); if e > i { i = e; continue } }
+        if c == 96 && dead & model.CODE == 0 {
+            let k = find_in(s, "`", i + 1, s.len())
+            if k == NONE { dead = dead | model.CODE } else if k > i + 1 {
+                markup_words(mut f, s[from..i], bits, false, names, mut m)
+                markup_words(mut f, s[i + 1..k], bits | model.CODE, false, names, mut m)
+                i = k + 1
+                from = i
+                continue
+            }
+        }
+        let bit = mark_bit(c)
+        if bit != 0 && dead & bit == 0 && depth < DEPTH && m.work > 0 && !is_space(cp_at(s, i + 1)) && !is_alnum(cp_before(s, i)) {
+            let e = markup_close(s, i, c, mut m)
+            if e == NONE { dead = dead | bit } else {
+                markup_words(mut f, s[from..i], bits, false, names, mut m)
+                markup_inline(mut f, s[i + 1..e], bits | bit, names, mut m, depth + 1)
+                i = e + 1
+                from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    markup_words(mut f, s[from..s.len()], bits, false, names, mut m)
+}
+
+@derive(Copy) struct Lead { kind: LineKind, indent: u32, skip: u64 }
+
+/// What the start of a line of markup makes of it.
+fn lead_of(line: str) -> Lead {
+    if line.starts_with("> ") { return Lead { kind: .Quote, indent: 0, skip: 2 } }
+    if line.starts_with(">") { return Lead { kind: .Quote, indent: 0, skip: 1 } }
+    let i: u64 = 0
+    while i < line.len() && line.byte(i) == 32 { i += 1 }
+    let indent = std.num.min(i / 2, 8).to_u32()
+    for mark in ["- ", "* ", "• "] { if std.text.matches_at(line, i, mark) { return Lead { kind: .Bullet, indent, skip: i + mark.len() } } }
+    let j = i
+    while j < line.len() && j < i + 3 && is_digit(line.byte(j).to_u32()) { j += 1 }
+    if j > i && std.text.matches_at(line, j, ". ") { return Lead { kind: .Numbered, indent, skip: j + 2 } }
+    Lead { kind: .Plain, indent: 0, skip: 0 }
+}
+
+fn markup_lines(mut out: Vec<model.Para>, text: str, names: Names, mut m: Meter) {
+    if text.is_empty() { return }
+    let last: LineKind = .Code
+    for line in text.split("\n") {
+        let l = lead_of(line)
+        if l.kind != last { drop_blank_end(mut out, last) }
+        last = l.kind
+        let rest = line[l.skip..line.len()].clone()
+        if l.kind.is_list() && blank(rest) { continue }
+        let f = Flow {}
+        markup_inline(mut f, rest, 0, names, mut m, 0)
+        out.push(para_of(l.kind, l.indent, std.mem.take(mut f.open.spans)))
+    }
+    drop_blank_end(mut out, last)
+}
+
+/// An empty line that ends a group of lines only separates it from the next.
+fn drop_blank_end(mut out: Vec<model.Para>, group: LineKind) {
+    let n = out.len()
+    if n > 0 && (group == .Plain || group == .Quote) && line_kind(out[n - 1]) == group && out[n - 1].spans.is_empty() { let _ = out.try_pop() }
+}
+
+/// Slack's markup as a person writes it: drafts, pasted text, a message that came back.
+pub fn from_markup(text: str, names: Names) -> model.Rich {
+    let m = Meter {}
+    let s = no_atom_char(cap(text, MAX_DOC)).replace("\r\n", "\n").replace("\r", "\n")
+    let out: Vec<model.Para> = []
+    let fences: Vec<u64> = []
+    let at = find_in(s, "```", 0, s.len())
+    while at != NONE { fences.push(at); at = find_in(s, "```", at + 3, s.len()) }
+    let pos: u64 = 0
+    for k in 0..fences.len() / 2 {
+        let (a, b) = (fences[k * 2], fences[k * 2 + 1])
+        markup_lines(mut out, drop_edge(s[pos..a], pos > 0, true), names, mut m)
+        let code = drop_edge(s[a + 3..b], true, true)
+        if !code.is_empty() {
+            let f = Flow {}
+            markup_words(mut f, code, 0, true, names, mut m)
+            f.line_end()
+            for p in move f.paras { out.push(para_of(.Code, 0, move p.spans)) }
+        }
+        pos = b + 3
+    }
+    markup_lines(mut out, drop_edge(s[pos..s.len()], pos > 0, false), names, mut m)
+    editable(model.Rich { paras: move out }, .Slack)
+}
+
+/// Typed `@here` and `#channel` become references. `find` gets "@" or "#" and the name.
+/// Not in code, not in links.
+pub fn link_refs(text: model.Rich, find: (str, str) -> Option<model.Atom>) -> model.Rich {
+    let r = editable(text, .Slack)
+    for li in 0..r.paras.len() {
+        if r.paras[li].kind is .Code(_) { continue }
+        let mask = ""
+        for s in r.paras[li].spans { if s.atom is .None && s.link.is_empty() && !s.marks.has(model.CODE) { mask.push(s.text) } else { for _ in 0..wide(s) { mask.push("\u{1}") } } }
+        let i: u64 = 0
+        let shift: i64 = 0
+        while i < mask.len() {
+            let c = mask.byte(i)
+            let before = cp_before(mask, i)
+            if !(c == 64 || c == 35) || !(i == 0 || is_space(before) || before == 40) { i += 1; continue }
+            let j = i + 1
+            while j < mask.len() && j < i + 81 && (is_word_byte(mask.byte(j)) || mask.byte(j) == 95 || mask.byte(j) == 46 || mask.byte(j) == 45) { j += 1 }
+            while j > i + 1 && (mask.byte(j - 1) == 46 || mask.byte(j - 1) == 45) { j -= 1 }
+            if j == i + 1 { i += 1; continue }
+            let sign = mask[i..i + 1].clone()
+            let name = mask[i + 1..j].clone()
+            if find(sign, name) is .Some(atom) {
+                let from = (i.to_i64() + shift).to_u64()
+                let to = from + (j - i)
+                let marks = part(r.paras[li].spans, from, from + 1)[0].marks
+                let spans = part(r.paras[li].spans, 0, from)
+                spans.push(model.Span { text: mask[i..j].clone(), marks, atom: atom.clone() })
+                add_spans(mut spans, part(r.paras[li].spans, to, line_len(r.paras[li])))
+                r.paras[li].spans = move spans
+                shift += ATOM.to_i64() - (j - i).to_i64()
+            }
+            i = j
+        }
+    }
+    r
+}

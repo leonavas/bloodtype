@@ -1,0 +1,37 @@
+/// Budgets: one key of an emoji search under 2,000,000 ns; one message under 100,000 ns; one key in the composer under 1,000,000 ns.
+namespace slacktext
+
+fn custom_set() -> Vec<model.CustomEmoji> { [model.CustomEmoji { name: "team-${i % 37}-party_$i" } for i in 0..2000] }
+
+fn search_all(mut b: std.perf.Bencher, words: Vec<str>) -> u64 {
+    let custom = custom_set()
+    let used: Vec<str> = ["+1", "tada", "heart"]
+    let n: u64 = 0
+    let sum: u64 = 0
+    while b.step() { sum = sum.wrapping_add(emoji_search(words[n % words.len()], custom, used, true, 60).len()); n += 1 }
+    sum
+}
+
+pub fn bench_emoji_1_letter(mut b: std.perf.Bencher) -> u64 { search_all(mut b, ["e", "a", "c", "s"]) }
+pub fn bench_emoji_3_letters(mut b: std.perf.Bencher) -> u64 { search_all(mut b, ["cor", "par", "fel", "smi"]) }
+pub fn bench_emoji_word(mut b: std.perf.Bencher) -> u64 { search_all(mut b, ["coração", "party", "bandeira", "smile face"]) }
+pub fn bench_emoji_nothing(mut b: std.perf.Bencher) -> u64 { search_all(mut b, ["zzqx", "xqwkj"]) }
+
+pub fn bench_message(mut b: std.perf.Bencher) -> u64 {
+    let names = Names.new()
+    let sum: u64 = 0
+    let text = "{\"type\":\"message\",\"user\":\"U1\",\"text\":\"Hello <@U2>, see <https://a.example/x|this> :tada:\",\"blocks\":[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"Hello \"},{\"type\":\"user\",\"user_id\":\"U2\"},{\"type\":\"text\",\"text\":\", see \"},{\"type\":\"link\",\"url\":\"https://a.example/x\",\"text\":\"this\"},{\"type\":\"emoji\",\"name\":\"tada\"}]}]}]}"
+    while b.step() { if read(std.bytes.of_str(text)) is .Some(d) { sum = sum.wrapping_add(message(d.root(), names).plain.len()) } }
+    sum
+}
+
+fn key_in(mut b: std.perf.Bencher, lines: u64) -> u64 {
+    let e = Editor.new(.Slack)
+    e.paste(std.text.repeat("one line of *usual* text with <@U1> and more words\n", lines), .None, Names.new())
+    let now: i64 = 1000000
+    while b.step() { e.insert_text("a", now); let _ = e.token(); let _ = e.delete(.Char, false); now += 100000 }
+    e.length()
+}
+
+pub fn bench_key_short(mut b: std.perf.Bencher) -> u64 { key_in(mut b, 3) }
+pub fn bench_key_1000_lines(mut b: std.perf.Bencher) -> u64 { key_in(mut b, 1000) }

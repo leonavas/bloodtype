@@ -17,7 +17,8 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 | pkg/model | tipos e nada mais: Account, Chat, Person, Message, conteúdo, Caps, Event, Command, chaves | - |
 | pkg/store | estado em memória, redutor de Event, seletores (inbox, badges, busca local), sem IO | model |
 | pkg/wa | adapter do bridge | model, native |
-| pkg/slacktext | mrkdwn, rich_text, Block Kit e anexos para model; composer para rich_text; tabela de emoji. Puro | model |
+| pkg/composer | campo de mensagem das duas redes: editor, autocomplete, painel de emoji e figurinhas, anexos, gravação | kit, rich, slacktext, model |
+| pkg/slacktext | formatação do WhatsApp nos dois sentidos; mrkdwn, rich_text, Block Kit e anexos para model; composer para rich_text; tabela de emoji. Puro | model |
 | pkg/slack | adapter do transport: contas, API, socket, envio, arquivos | model, native, slacktext |
 | pkg/kit | tokens de tema, ícones, portrait, botão, menu, modal, tooltip, campo, toast, scroll, motion | ui, rich, omarchy |
 | app | main, shell, uma pasta por view, i18n, configurações | todos |

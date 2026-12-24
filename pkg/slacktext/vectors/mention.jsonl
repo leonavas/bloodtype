@@ -1,0 +1,200 @@
+{"id":"mention/0","in":{"text":""},"want":["false","false"]}
+{"id":"mention/1","in":{"text":"plain"},"want":["false","false"]}
+{"id":"mention/2","in":{"text":"*bold* _italic_ ~strike~ `code`"},"want":["false","false"]}
+{"id":"mention/3","in":{"text":"*_both_*"},"want":["false","false"]}
+{"id":"mention/4","in":{"text":"a*b*c"},"want":["false","false"]}
+{"id":"mention/5","in":{"text":"* not bold*"},"want":["false","false"]}
+{"id":"mention/6","in":{"text":"*a *"},"want":["false","false"]}
+{"id":"mention/7","in":{"text":"*a* *b*"},"want":["false","false"]}
+{"id":"mention/8","in":{"text":"snake_case_name"},"want":["false","false"]}
+{"id":"mention/9","in":{"text":"_a_b_"},"want":["false","false"]}
+{"id":"mention/10","in":{"text":"`a*b*`"},"want":["false","false"]}
+{"id":"mention/11","in":{"text":"```code\nblock```"},"want":["false","false"]}
+{"id":"mention/12","in":{"text":"before ```x``` after"},"want":["false","false"]}
+{"id":"mention/13","in":{"text":"```open"},"want":["false","false"]}
+{"id":"mention/14","in":{"text":"a\n```\nx\n```\nb"},"want":["false","false"]}
+{"id":"mention/15","in":{"text":"&gt; quote\n&gt; more\nend"},"want":["false","false"]}
+{"id":"mention/16","in":{"text":">q"},"want":["false","false"]}
+{"id":"mention/17","in":{"text":"&gt;&gt;&gt; x"},"want":["false","false"]}
+{"id":"mention/18","in":{"text":"&lt;b&gt; &amp;amp;"},"want":["false","false"]}
+{"id":"mention/19","in":{"text":"<https://a.example>"},"want":["false","false"]}
+{"id":"mention/20","in":{"text":"<https://a.example|label>"},"want":["false","false"]}
+{"id":"mention/21","in":{"text":"<https://a.example?a=1&amp;b=2|x &amp; y>"},"want":["false","false"]}
+{"id":"mention/22","in":{"text":"<@U1>"},"want":["true","true"]}
+{"id":"mention/23","in":{"text":"<@U1|ana>"},"want":["true","true"]}
+{"id":"mention/24","in":{"text":"<@UME> hi"},"want":["false","false"]}
+{"id":"mention/25","in":{"text":"<@U404>"},"want":["false","false"]}
+{"id":"mention/26","in":{"text":"<#C1>"},"want":["false","false"]}
+{"id":"mention/27","in":{"text":"<#C1|general>"},"want":["false","false"]}
+{"id":"mention/28","in":{"text":"<#C404>"},"want":["false","false"]}
+{"id":"mention/29","in":{"text":"<!here> <!channel> <!everyone>"},"want":["false","true"]}
+{"id":"mention/30","in":{"text":"<!subteam^S1|@team>"},"want":["false","false"]}
+{"id":"mention/31","in":{"text":"<!date^1700000000^{date_num} {time}|fallback>"},"want":["false","false"]}
+{"id":"mention/32","in":{"text":"<!foo|bar>"},"want":["false","false"]}
+{"id":"mention/33","in":{"text":"<!foo^x>"},"want":["false","false"]}
+{"id":"mention/34","in":{"text":"<mailto:a@b.example|mail>"},"want":["false","false"]}
+{"id":"mention/35","in":{"text":"<mailto:a@b.example>"},"want":["false","false"]}
+{"id":"mention/36","in":{"text":"<>"},"want":["false","false"]}
+{"id":"mention/37","in":{"text":"<a"},"want":["false","false"]}
+{"id":"mention/38","in":{"text":"< b >"},"want":["false","false"]}
+{"id":"mention/39","in":{"text":"x < y > z"},"want":["false","false"]}
+{"id":"mention/40","in":{"text":":+1:"},"want":["false","false"]}
+{"id":"mention/41","in":{"text":":+1::skin-tone-4:"},"want":["false","false"]}
+{"id":"mention/42","in":{"text":":nope:"},"want":["false","false"]}
+{"id":"mention/43","in":{"text":"10:30:45"},"want":["false","false"]}
+{"id":"mention/44","in":{"text":":parrot:"},"want":["false","false"]}
+{"id":"mention/45","in":{"text":":shipit:"},"want":["false","false"]}
+{"id":"mention/46","in":{"text":"👍🏽 👩‍💻 🇧🇷 1️⃣ ©"},"want":["false","false"]}
+{"id":"mention/47","in":{"text":"*<https://a.example|x>*"},"want":["false","false"]}
+{"id":"mention/48","in":{"text":"*a\nb*"},"want":["false","false"]}
+{"id":"mention/49","in":{"text":"_*x* y_"},"want":["false","false"]}
+{"id":"mention/50","in":{"text":"~a~b~"},"want":["false","false"]}
+{"id":"mention/51","in":{"text":"*a**b*"},"want":["false","false"]}
+{"id":"mention/52","in":{"text":"é*x*"},"want":["false","false"]}
+{"id":"mention/53","in":{"text":"*x*é"},"want":["false","false"]}
+{"id":"mention/54","in":{"text":"\n\na\n\n"},"want":["false","false"]}
+{"id":"mention/55","in":{"text":"• item"},"want":["false","false"]}
+{"id":"mention/56","in":{"text":"1. one\n2. two"},"want":["false","false"]}
+{"id":"mention/57","in":{"text":"`` x ``"},"want":["false","false"]}
+{"id":"mention/58","in":{"text":"`a\nb`"},"want":["false","false"]}
+{"id":"mention/59","in":{"text":"*`x`*"},"want":["false","false"]}
+{"id":"mention/60","in":{"text":"<https://a.example|`code`>"},"want":["false","false"]}
+{"id":"mention/61","in":{"text":"hit miss"},"want":["false","false"]}
+{"id":"mention/62","in":{"text":"a b"},"want":["false","false"]}
+{"id":"mention/63","in":{"text":"abc&gt; :wave::skin-tone-3:<@U2|jo>:wave::skin-tone-3::parrot:**<https://a.example/x|*la* bel>bc,:nope:"},"want":["false","false"]}
+{"id":"mention/64","in":{"text":":wave::skin-tone-3:* &lt;- <#C9|x>:wave::skin-tone-3:\n~word\n :parrot:"},"want":["false","false"]}
+{"id":"mention/65","in":{"text":"(👍<mailto:a@b.example>é:+1:<#C1>:+1:,1. <@U2|jo><https://a.example/x|*la* bel>word"},"want":["false","false"]}
+{"id":"mention/66","in":{"text":"<mailto:a@b.example>:wave::skin-tone-3:)<#C1> <mailto:a@b.example>**<#C1><@U2|jo><!here>:+1:<#C9|x>"},"want":["false","true"]}
+{"id":"mention/67","in":{"text":"> )> bc*"},"want":["false","false"]}
+{"id":"mention/68","in":{"text":"a\n\n👍&gt; > "},"want":["false","false"]}
+{"id":"mention/69","in":{"text":"```<https://a.example/?a=1&amp;b=2>&lt;~<!here>"},"want":["false","true"]}
+{"id":"mention/70","in":{"text":"&amp;:wave::skin-tone-3:``` <!here>&lt;"},"want":["false","true"]}
+{"id":"mention/71","in":{"text":":+1:<https://a.example/x|*la* bel>**<@U1>> \n\n:parrot:"},"want":["true","true"]}
+{"id":"mention/72","in":{"text":"<https://a.example/x|*la* bel><https://a.example/?a=1&amp;b=2>(&amp;_<https://a.example/x|*la* bel>`"},"want":["false","false"]}
+{"id":"mention/73","in":{"text":"(:wave::skin-tone-3:<https://a.example/?a=1&amp;b=2>```1. ~<!here>:parrot:"},"want":["false","true"]}
+{"id":"mention/74","in":{"text":" &gt; 1. "},"want":["false","false"]}
+{"id":"mention/75","in":{"text":"<#C1><@U2|jo>&gt; a"},"want":["false","false"]}
+{"id":"mention/76","in":{"text":"word~,\n\n<#C9|x>wordword<#C1>,"},"want":["false","false"]}
+{"id":"mention/77","in":{"text":"👍<https://a.example/x|*la* bel>\n<mailto:a@b.example>&gt; "},"want":["false","false"]}
+{"id":"mention/78","in":{"text":"<mailto:a@b.example><@U1>, 1. :wave::skin-tone-3:~) <#C9|x>a"},"want":["true","true"]}
+{"id":"mention/79","in":{"text":":parrot:<https://a.example/x|*la* bel>&amp;~é"},"want":["false","false"]}
+{"id":"mention/80","in":{"text":" :+1::wave::skin-tone-3:<#C1>~:+1:"},"want":["false","false"]}
+{"id":"mention/81","in":{"text":"&gt; aé\n"},"want":["false","false"]}
+{"id":"mention/82","in":{"text":",> &gt; <https://a.example/?a=1&amp;b=2>_<!here>a&gt; \né\n\n`<mailto:a@b.example>"},"want":["false","true"]}
+{"id":"mention/83","in":{"text":"&lt;<#C9|x>*<https://a.example/x|*la* bel>\n`bc:wave::skin-tone-3:)"},"want":["false","false"]}
+{"id":"mention/84","in":{"text":"<#C1>👍```&lt;~\n"},"want":["false","false"]}
+{"id":"mention/85","in":{"text":"\n<#C1>> - :+1:"},"want":["false","false"]}
+{"id":"mention/86","in":{"text":":nope:**word&gt; "},"want":["false","false"]}
+{"id":"mention/87","in":{"text":"_ <@U2|jo>**)**.:nope:```:nope:`.<#C9|x><@U1>"},"want":["true","true"]}
+{"id":"mention/88","in":{"text":"> bc**<@U1>,\n\n\n\n"},"want":["true","true"]}
+{"id":"mention/89","in":{"text":":wave::skin-tone-3:<#C1>:wave::skin-tone-3:<https://a.example/x|*la* bel>  <#C1>_"},"want":["false","false"]}
+{"id":"mention/90","in":{"text":"<https://a.example/x|*la* bel> &amp;<#C9|x>"},"want":["false","false"]}
+{"id":"mention/91","in":{"text":"):wave::skin-tone-3: <@U2|jo>éword"},"want":["false","false"]}
+{"id":"mention/92","in":{"text":"&gt; 1. .*```:nope:<@U1>- "},"want":["true","true"]}
+{"id":"mention/93","in":{"text":")&gt; é&amp;bc<@U2|jo>`*<mailto:a@b.example>"},"want":["false","false"]}
+{"id":"mention/94","in":{"text":" - _bc<#C1>\n<#C1><@U1><@U1><https://a.example/x|*la* bel>"},"want":["true","true"]}
+{"id":"mention/95","in":{"text":"&gt; _```a<@U2|jo>)<https://a.example/x|*la* bel> &gt; 1. "},"want":["false","false"]}
+{"id":"mention/96","in":{"text":"```.:wave::skin-tone-3:é> <@U1>&amp;.é```"},"want":["true","true"]}
+{"id":"mention/97","in":{"text":"bc).:wave::skin-tone-3:,:+1: :nope:"},"want":["false","false"]}
+{"id":"mention/98","in":{"text":"<mailto:a@b.example>:wave::skin-tone-3: <https://a.example/?a=1&amp;b=2><mailto:a@b.example><#C1>&gt; <!here>"},"want":["false","true"]}
+{"id":"mention/99","in":{"text":"é<https://a.example/x|*la* bel>:nope:*<#C9|x>**bc"},"want":["false","false"]}
+{"id":"mention/100","in":{"text":"1. * a> "},"want":["false","false"]}
+{"id":"mention/101","in":{"text":"bc_:wave::skin-tone-3:1. ```<@U1>,- <@U1>"},"want":["true","true"]}
+{"id":"mention/102","in":{"text":"bc<@U1><mailto:a@b.example>_ <!here> ):wave::skin-tone-3:):wave::skin-tone-3:"},"want":["true","true"]}
+{"id":"mention/103","in":{"text":"word:wave::skin-tone-3:👍*>  <!here>word<#C1>bc\n\n<https://a.example/x|*la* bel>&amp;1. "},"want":["false","true"]}
+{"id":"mention/104","in":{"text":"(<@U2|jo>"},"want":["false","false"]}
+{"id":"mention/105","in":{"text":"<#C1><https://a.example/?a=1&amp;b=2>,"},"want":["false","false"]}
+{"id":"mention/106","in":{"text":"<#C1>word&gt; :+1:```,1. bc\n\n"},"want":["false","false"]}
+{"id":"mention/107","in":{"text":"é<https://a.example/x|*la* bel><#C1>word:parrot:1. :+1:&amp;\n"},"want":["false","false"]}
+{"id":"mention/108","in":{"text":"<@U1>~- - &amp;"},"want":["true","true"]}
+{"id":"mention/109","in":{"text":"bc:wave::skin-tone-3:<https://a.example/?a=1&amp;b=2>~"},"want":["false","false"]}
+{"id":"mention/110","in":{"text":"<#C1>(<@U2|jo>(:nope:  <mailto:a@b.example>1. "},"want":["false","false"]}
+{"id":"mention/111","in":{"text":",:+1:&amp;<@U2|jo>a&amp;."},"want":["false","false"]}
+{"id":"mention/112","in":{"text":":+1:&amp;(:nope:<#C9|x>bc(1. _<@U1>1. ~()"},"want":["true","true"]}
+{"id":"mention/113","in":{"text":"&lt; :nope:<mailto:a@b.example>"},"want":["false","false"]}
+{"id":"mention/114","in":{"text":"éword> *:nope:<!here>`"},"want":["false","true"]}
+{"id":"mention/115","in":{"text":"bc```,```&lt;> :+1:_<https://a.example/?a=1&amp;b=2>_ ("},"want":["false","false"]}
+{"id":"mention/116","in":{"text":"> <#C1> - é\n<@U2|jo>👍<mailto:a@b.example>\n"},"want":["false","false"]}
+{"id":"mention/117","in":{"text":")&amp;,é```<https://a.example/x|*la* bel>,<!here>a).`"},"want":["false","true"]}
+{"id":"mention/118","in":{"text":"``` :wave::skin-tone-3:👍_```👍bc_\n\nword,"},"want":["false","false"]}
+{"id":"mention/119","in":{"text":"&amp;a~):+1:"},"want":["false","false"]}
+{"id":"mention/120","in":{"text":"<#C1>word1. ~aé:wave::skin-tone-3:<mailto:a@b.example><https://a.example/?a=1&amp;b=2>"},"want":["false","false"]}
+{"id":"mention/121","in":{"text":" &gt; <mailto:a@b.example>(*<#C9|x> )<@U1>.<@U2|jo>"},"want":["true","true"]}
+{"id":"mention/122","in":{"text":".a"},"want":["false","false"]}
+{"id":"mention/123","in":{"text":"<@U1>&lt;<https://a.example/?a=1&amp;b=2>:parrot:<#C9|x><!here><mailto:a@b.example>:parrot:<https://a.example/?a=1&amp;b=2> bc<#C9|x>- "},"want":["true","true"]}
+{"id":"mention/124","in":{"text":"1. _- ```.éa"},"want":["false","false"]}
+{"id":"mention/125","in":{"text":"word👍<#C9|x>\n :parrot:<!here><https://a.example/?a=1&amp;b=2>"},"want":["false","true"]}
+{"id":"mention/126","in":{"text":"word**"},"want":["false","false"]}
+{"id":"mention/127","in":{"text":"```<#C1><!here><@U1>,,- é"},"want":["true","true"]}
+{"id":"mention/128","in":{"text":"*(<https://a.example/x|*la* bel>~wordbc```)"},"want":["false","false"]}
+{"id":"mention/129","in":{"text":"> <https://a.example/x|*la* bel>.- \n\n,:nope::nope:,<mailto:a@b.example>word)"},"want":["false","false"]}
+{"id":"mention/130","in":{"text":":+1:word> \n(<@U2|jo>a<@U1>👍<#C9|x>*"},"want":["true","true"]}
+{"id":"mention/131","in":{"text":"`<https://a.example/?a=1&amp;b=2>👍<!here>1. )&lt;<#C1><!here>&gt; _é"},"want":["false","true"]}
+{"id":"mention/132","in":{"text":":+1:```<mailto:a@b.example>1. <https://a.example/x|*la* bel>**<https://a.example/x|*la* bel>\n.1. **<mailto:a@b.example>.<https://a.example/?a=1&amp;b=2>"},"want":["false","false"]}
+{"id":"mention/133","in":{"text":"👍:+1:`<@U2|jo>**"},"want":["false","false"]}
+{"id":"mention/134","in":{"text":" <@U1>~`,"},"want":["true","true"]}
+{"id":"mention/135","in":{"text":"👍ébc:nope: <https://a.example/?a=1&amp;b=2><@U1>word"},"want":["true","true"]}
+{"id":"mention/136","in":{"text":"_&amp;- <https://a.example/x|*la* bel>(<#C9|x>aa"},"want":["false","false"]}
+{"id":"mention/137","in":{"text":"\n\n<#C1>_:+1::nope: ,:parrot:1. 1. "},"want":["false","false"]}
+{"id":"mention/138","in":{"text":"👍- *:nope:),\n\nbcé<https://a.example/x|*la* bel>> wordéé"},"want":["false","false"]}
+{"id":"mention/139","in":{"text":":wave::skin-tone-3:<mailto:a@b.example>:parrot:<https://a.example/?a=1&amp;b=2>:parrot:<!here>:parrot:*&amp;<#C1>"},"want":["false","true"]}
+{"id":"mention/140","in":{"text":"<https://a.example/x|*la* bel>bc:+1::parrot:"},"want":["false","false"]}
+{"id":"mention/141","in":{"text":":parrot:````"},"want":["false","false"]}
+{"id":"mention/142","in":{"text":":+1:- ) \n"},"want":["false","false"]}
+{"id":"mention/143","in":{"text":".\n`:wave::skin-tone-3::parrot::+1:bc"},"want":["false","false"]}
+{"id":"mention/144","in":{"text":":parrot::+1:bca<mailto:a@b.example>\n:wave::skin-tone-3:> `<#C1>:parrot:"},"want":["false","false"]}
+{"id":"mention/145","in":{"text":"<!here><@U1>):nope:- "},"want":["true","true"]}
+{"id":"mention/146","in":{"text":":nope:👍"},"want":["false","false"]}
+{"id":"mention/147","in":{"text":"👍wordbc<#C1>"},"want":["false","false"]}
+{"id":"mention/148","in":{"text":":parrot:<#C1><mailto:a@b.example>```:wave::skin-tone-3:"},"want":["false","false"]}
+{"id":"mention/149","in":{"text":"\n\n&amp;) \n word<@U2|jo>"},"want":["false","false"]}
+{"id":"mention/150","in":{"text":"<@U1>(<@U2|jo>&amp;(`\n\n**a<@U2|jo>:wave::skin-tone-3::+1:a"},"want":["true","true"]}
+{"id":"mention/151","in":{"text":"***<#C1>>  __<mailto:a@b.example>"},"want":["false","false"]}
+{"id":"mention/152","in":{"text":"<mailto:a@b.example>_<#C1>1. .- \n"},"want":["false","false"]}
+{"id":"mention/153","in":{"text":",word\n(> <#C9|x>bcword&lt;\n\n("},"want":["false","false"]}
+{"id":"mention/154","in":{"text":"<#C9|x>a**```<#C1> :wave::skin-tone-3:<@U2|jo>"},"want":["false","false"]}
+{"id":"mention/155","in":{"text":" :parrot:*<#C9|x>~**&amp;~\n\n(<https://a.example/?a=1&amp;b=2>:+1:a`"},"want":["false","false"]}
+{"id":"mention/156","in":{"text":"<@U1><https://a.example/?a=1&amp;b=2>- <@U2|jo>&amp;\n"},"want":["true","true"]}
+{"id":"mention/157","in":{"text":"*<https://a.example/?a=1&amp;b=2><!here>*1. .> <#C9|x>.```,1. "},"want":["false","true"]}
+{"id":"mention/158","in":{"text":")<https://a.example/x|*la* bel><mailto:a@b.example>\n<https://a.example/?a=1&amp;b=2>* 1. :parrot:\n"},"want":["false","false"]}
+{"id":"mention/159","in":{"text":"(<https://a.example/?a=1&amp;b=2>👍)word&gt; ~."},"want":["false","false"]}
+{"id":"mention/160","in":{"text":"<https://a.example/?a=1&amp;b=2><@U2|jo> ~<#C1><@U2|jo>(<!here>_a> ,"},"want":["false","true"]}
+{"id":"mention/161","in":{"text":" <mailto:a@b.example>:wave::skin-tone-3::nope:**"},"want":["false","false"]}
+{"id":"mention/162","in":{"text":"_(&lt; **_\n\n**"},"want":["false","false"]}
+{"id":"mention/163","in":{"text":"<https://a.example/x|*la* bel>👍<!here><https://a.example/?a=1&amp;b=2><#C9|x>word"},"want":["false","true"]}
+{"id":"mention/164","in":{"text":"1. \n<https://a.example/?a=1&amp;b=2> <mailto:a@b.example>~,- \n\n:nope:👍<https://a.example/x|*la* bel>"},"want":["false","false"]}
+{"id":"mention/165","in":{"text":"é<https://a.example/x|*la* bel>\n\n<#C9|x>&gt;  word<#C1>&lt;\né1. "},"want":["false","false"]}
+{"id":"mention/166","in":{"text":"`*)<@U2|jo>"},"want":["false","false"]}
+{"id":"mention/167","in":{"text":"<#C9|x>word"},"want":["false","false"]}
+{"id":"mention/168","in":{"text":"  ~<https://a.example/x|*la* bel>"},"want":["false","false"]}
+{"id":"mention/169","in":{"text":"<https://a.example/?a=1&amp;b=2>:nope:<https://a.example/?a=1&amp;b=2>\né- "},"want":["false","false"]}
+{"id":"mention/170","in":{"text":"**```:+1:bc<!here>👍aword_:nope:<#C1>,"},"want":["false","true"]}
+{"id":"mention/171","in":{"text":"~<https://a.example/?a=1&amp;b=2><https://a.example/?a=1&amp;b=2>~<@U1>"},"want":["true","true"]}
+{"id":"mention/172","in":{"text":"&amp;<https://a.example/?a=1&amp;b=2>bc)a<mailto:a@b.example><https://a.example/?a=1&amp;b=2><#C1>&amp;:nope:é<#C9|x>"},"want":["false","false"]}
+{"id":"mention/173","in":{"text":"**)👍<!here>"},"want":["false","true"]}
+{"id":"mention/174","in":{"text":":nope:word<https://a.example/?a=1&amp;b=2>&lt;"},"want":["false","false"]}
+{"id":"mention/175","in":{"text":"👍bc<mailto:a@b.example>word1. bc:parrot:> **```"},"want":["false","false"]}
+{"id":"mention/176","in":{"text":")- &amp;:parrot:"},"want":["false","false"]}
+{"id":"mention/177","in":{"text":"- &gt; é👍  > :nope::+1:<mailto:a@b.example>\n<#C1>&lt;\n\n"},"want":["false","false"]}
+{"id":"mention/178","in":{"text":"(&amp;<https://a.example/?a=1&amp;b=2>&gt; ~)\n<mailto:a@b.example><https://a.example/x|*la* bel> word*a"},"want":["false","false"]}
+{"id":"mention/179","in":{"text":",, :nope:<@U2|jo>```"},"want":["false","false"]}
+{"id":"mention/180","in":{"text":":+1:`<@U2|jo>bc<https://a.example/?a=1&amp;b=2>\n &lt;,- )```<!here>&amp;"},"want":["false","true"]}
+{"id":"mention/181","in":{"text":"word>  :nope:bc"},"want":["false","false"]}
+{"id":"mention/182","in":{"text":":nope:_`<#C9|x><@U1>```:+1:1. :+1:- > <@U2|jo><mailto:a@b.example>"},"want":["true","true"]}
+{"id":"mention/183","in":{"text":"\n\n&gt; (> <#C1>&amp;<#C9|x>> \n<@U1>:wave::skin-tone-3:"},"want":["true","true"]}
+{"id":"mention/184","in":{"text":"\n_:parrot:&amp;"},"want":["false","false"]}
+{"id":"mention/185","in":{"text":"&lt;:parrot:a<https://a.example/x|*la* bel><https://a.example/x|*la* bel>)<@U2|jo>"},"want":["false","false"]}
+{"id":"mention/186","in":{"text":"\n<#C1>&gt; \n. )<!here><#C9|x>\n\n:nope:1. ,:wave::skin-tone-3:"},"want":["false","true"]}
+{"id":"mention/187","in":{"text":"- **<@U2|jo>word\n\n( &lt;👍"},"want":["false","false"]}
+{"id":"mention/188","in":{"text":"~_<@U1>word**> 1. "},"want":["true","true"]}
+{"id":"mention/189","in":{"text":")<https://a.example/?a=1&amp;b=2><#C9|x>"},"want":["false","false"]}
+{"id":"mention/190","in":{"text":"1. é<mailto:a@b.example> "},"want":["false","false"]}
+{"id":"mention/191","in":{"text":"<@U1>\n<https://a.example/?a=1&amp;b=2>~```é:wave::skin-tone-3::+1:,~:+1:"},"want":["true","true"]}
+{"id":"mention/192","in":{"text":"> <!here>"},"want":["false","true"]}
+{"id":"mention/193","in":{"text":"a\nworda👍"},"want":["false","false"]}
+{"id":"mention/194","in":{"text":" <@U2|jo>👍<#C9|x>é <!here>,,:parrot:bc"},"want":["false","true"]}
+{"id":"mention/195","in":{"text":"1. \n:nope:<https://a.example/x|*la* bel><mailto:a@b.example><https://a.example/?a=1&amp;b=2>"},"want":["false","false"]}
+{"id":"mention/196","in":{"text":"<#C1>1. .&gt; "},"want":["false","false"]}
+{"id":"mention/197","in":{"text":"&gt; <@U2|jo>> > ("},"want":["false","false"]}
+{"id":"mention/198","in":{"text":"word\n\n)"},"want":["false","false"]}
+{"id":"mention/199","in":{"text":"<@U2|jo>a`&lt;) <#C9|x>\n\n`:nope:\n\n:+1:&gt; <#C1>"},"want":["false","false"]}

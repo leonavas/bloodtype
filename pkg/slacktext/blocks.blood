@@ -1,0 +1,289 @@
+namespace slacktext
+
+/// A list of Block Kit blocks. Kinds that are not known are left out.
+pub fn blocks(list: std.json.DocNode, names: Names) -> Vec<model.Block> {
+    let m = Meter {}
+    let out: Vec<model.Block> = []
+    blocks_into(mut out, list, names, mut m, 0)
+    out
+}
+
+/// A text object: `mrkdwn` with its marks, or plain with emoji.
+fn text_object(t: std.json.DocNode, names: Names, mut m: Meter) -> model.Rich {
+    let f = Flow {}
+    if t.as_str() is .Some(s) { shortcodes(mut f, s, 0, "", names, mut m); f.line_end(); return f.finish() }
+    let s = txt(t, "text")
+    if s.is_empty() { return model.Rich {} }
+    if txt(t, "type") == "mrkdwn" { mrkdwn_into(mut f, s, names, mut m) } else { shortcodes(mut f, s, 0, "", names, mut m); f.line_end() }
+    f.finish()
+}
+
+fn rich_at(n: std.json.DocNode, key: str, names: Names, mut m: Meter) -> model.Rich {
+    if n.get(key) is .Some(t) { return text_object(t, names, mut m) }
+    model.Rich {}
+}
+
+/// A text object as words, for the labels of controls.
+fn label_at(n: std.json.DocNode, key: str, names: Names, mut m: Meter) -> str { cap(rich_at(n, key, names, mut m).to_plain(), 3000) }
+
+fn picture_url(n: std.json.DocNode) -> str {
+    let u = txt(n, "image_url")
+    if !u.is_empty() { return u }
+    if n.get("slack_file") is .Some(f) { return txt(f, "url") }
+    ""
+}
+
+fn tone_of(style: str) -> model.Tone { match style { "primary" => .Primary, "danger" => .Danger, _ => .Normal } }
+
+fn choices_into(mut out: Vec<model.Choice>, list: std.json.DocNode, names: Names, mut m: Meter) {
+    for o in els(list, 500) {
+        if out.len() >= 500 || m.work == 0 { return }
+        let raw = raw_of(o)
+        if raw.len() > 8192 || !m.spend(raw.len()) { continue }
+        out.push(model.Choice { value: loose(o, "value"), text: label_at(o, "text", names, mut m), about: label_at(o, "description", names, mut m), url: safe_link(txt(o, "url")), raw: move raw })
+    }
+}
+
+fn ids_at(n: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if n.get(key) is .Some(a) { for x in els(a, 500) { if x.as_str() is .Some(s) { out.push(cap(s, 128)) } } }
+    out
+}
+
+fn option_values(n: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if n.get(key) is .Some(a) { for o in els(a, 500) { out.push(loose(o, "value")) } }
+    out
+}
+
+fn control_kind(kind: str) -> Option<model.ControlKind> {
+    let many = kind.starts_with("multi_")
+    let from: model.PickFrom = match if many { kind[6..kind.len()].clone() } else { kind.clone() } {
+        "static_select" => .Choices
+        "users_select" => .People
+        "conversations_select" => .Chats
+        "channels_select" => .Channels
+        "external_select" => .Outside
+        _ => {
+            return match kind {
+                "button" => .Some(.Button)
+                "workflow_button" => .Some(.Workflow)
+                "overflow" => .Some(.Overflow)
+                "checkboxes" => .Some(.Checks)
+                "radio_buttons" => .Some(.Radios)
+                "datepicker" => .Some(.Date)
+                "timepicker" => .Some(.Time)
+                "datetimepicker" => .Some(.DateTime)
+                "plain_text_input" => .Some(.Field(.Text))
+                "email_text_input" => .Some(.Field(.Email))
+                "url_text_input" => .Some(.Field(.Url))
+                "number_input" => .Some(.Field(.Number))
+                "rich_text_input" => .Some(.Field(.Rich))
+                "file_input" => .Some(.Field(.File))
+                _ => .None
+            }
+        }
+    }
+    .Some(if many { .MultiSelect(from) } else { .Select(from) })
+}
+
+fn from_name(f: model.PickFrom) -> str { match f { .Choices => "static", .People => "users", .Chats => "conversations", .Channels => "channels", .Outside => "external" } }
+
+/// The `type` of a control, as Slack names it.
+fn wire_type(k: model.ControlKind) -> str {
+    match k {
+        .Button | .Legacy => "button"
+        .Workflow => "workflow_button"
+        .Overflow => "overflow"
+        .Checks => "checkboxes"
+        .Radios => "radio_buttons"
+        .Date => "datepicker"
+        .Time => "timepicker"
+        .DateTime => "datetimepicker"
+        .Select(f) => "${from_name(f)}_select"
+        .MultiSelect(f) => "multi_${from_name(f)}_select"
+        .Field(f) => match f { .Text => "plain_text_input", .Email => "email_text_input", .Url => "url_text_input", .Number => "number_input", .Rich => "rich_text_input", .File => "file_input" }
+    }
+}
+
+fn first_id(n: std.json.DocNode) -> str {
+    for key in ["initial_user", "initial_conversation", "initial_channel"] { let s = txt(n, key); if !s.is_empty() { return cap(s, 128) } }
+    ""
+}
+
+fn initial_of(k: model.ControlKind, el: std.json.DocNode) -> model.Pick {
+    match k {
+        .Date => { let s = txt(el, "initial_date"); if s.is_empty() { .None } else { .Date(cap(s, 10)) } }
+        .Time => { let s = txt(el, "initial_time"); if s.is_empty() { .None } else { .Time(cap(s, 5)) } }
+        .DateTime => { let at = seconds(el, "initial_date_time"); if at == 0 { .None } else { .At(at) } }
+        .Checks => { let v = option_values(el, "initial_options"); if v.is_empty() { .None } else { .Many(move v) } }
+        .Radios => { if el.get("initial_option") is .Some(o) { .One(loose(o, "value")) } else { .None } }
+        .Field(_) => { let s = loose(el, "initial_value"); if s.is_empty() { .None } else { .Text(cap(s, 12000)) } }
+        .Select(_) => {
+            if el.get("initial_option") is .Some(o) { return .One(loose(o, "value")) }
+            let s = first_id(el)
+            if s.is_empty() { .None } else { .One(move s) }
+        }
+        .MultiSelect(_) => {
+            let v = option_values(el, "initial_options")
+            for key in ["initial_users", "initial_conversations", "initial_channels"] { if v.is_empty() { v = ids_at(el, key) } }
+            if v.is_empty() { .None } else { .Many(move v) }
+        }
+        _ => .None
+    }
+}
+
+/// What the app's own object has and an answer needs back.
+fn raw_control(el: std.json.DocNode) -> str {
+    let a = Args.new()
+    let it = el.fields()
+    while it.next(el) is .Some(f) {
+        let k = f.key_str()
+        if !(k == "type" || k == "text" || k == "value" || k == "style" || k.starts_with("initial_")) { continue }
+        let .Some(v) = el.get(k) else { continue }
+        let raw = v.raw_bytes()
+        if raw.len() + a.out.len() > 24000 { continue }
+        a.key(k)
+        a.out.push_bytes(raw)
+    }
+    a.done()
+}
+
+/// Marks are not drawn in the question of a control.
+fn words(s: str) -> str { s.replace("*", "").replace("_", "").replace("~", "").replace("`", "") }
+
+fn confirm_of(c: std.json.DocNode, names: Names, mut m: Meter) -> model.Confirm {
+    model.Confirm {
+        title: words(label_at(c, "title", names, mut m)), text: words(label_at(c, "text", names, mut m))
+        yes: words(label_at(c, "confirm", names, mut m)), no: words(label_at(c, "deny", names, mut m)), danger: txt(c, "style") == "danger"
+    }
+}
+
+/// A leading custom emoji of a label is a picture, so it goes apart.
+fn split_emoji(mut c: model.Control, move r: model.Rich) {
+    if r.paras.len() == 1 && r.paras[0].spans.len() > 0 {
+        let lead: Option<model.Emoji> = if r.paras[0].spans[0].atom is .Emoji(e) { if e.glyph.is_empty() { .Some(e.clone()) } else { .None } } else { .None }
+        if lead is .Some(_) {
+            c.emoji = move lead
+            r.paras[0].spans[0].text = ""
+            c.text = cap(r.to_plain().trim(), 3000)
+            if c.text.starts_with(":") && c.text.len() < 2 { c.text = "" }
+            return
+        }
+    }
+    c.text = cap(r.to_plain(), 3000)
+}
+
+fn control(el: std.json.DocNode, block: str, typed_sends: bool, names: Names, mut m: Meter) -> Option<model.Control> {
+    let .Some(kind) = control_kind(txt(el, "type")) else { return .None }
+    let c = model.Control { kind, block: cap(block, 255), action: cap(txt(el, "action_id"), 255) }
+    split_emoji(mut c, rich_at(el, "text", names, mut m))
+    c.tone = tone_of(txt(el, "style"))
+    c.value = cap(loose(el, "value"), 8192)
+    c.hint = label_at(el, "placeholder", names, mut m)
+    let url = txt(el, "url")
+    c.url = safe_link(url)
+    if el.get("options") is .Some(list) { choices_into(mut c.choices, list, names, mut m) }
+    if el.get("option_groups") is .Some(groups) { for g in els(groups, 100) { if g.get("options") is .Some(list) { choices_into(mut c.choices, list, names, mut m) } } }
+    c.initial = initial_of(kind, el)
+    if el.get("confirm") is .Some(x) { if x.is_object() { c.confirm = .Some(confirm_of(x, names, mut m)) } }
+    c.multiline = flag(el, "multiline")
+    c.max_len = count(el, "max_length")
+    c.sends = if kind is .Field(_) { typed_sends } else { true }
+    c.outside = kind is .Select(.Outside) | .MultiSelect(.Outside) | .Field(.Rich) | .Field(.File) || (!url.is_empty() && c.url.is_empty())
+    c.raw = raw_control(el)
+    .Some(move c)
+}
+
+fn block_control(b: std.json.DocNode, key: str, names: Names, mut m: Meter) -> Option<model.Control> {
+    let .Some(el) = b.get(key) else { return .None }
+    control(el, txt(b, "block_id"), flag(b, "dispatch_action"), names, mut m)
+}
+
+fn image_block(b: std.json.DocNode, names: Names, mut m: Meter) -> Option<model.ImageBlock> {
+    let pic = safe_pic(picture_url(b))
+    if pic is .None { return .None }
+    .Some(model.ImageBlock { pic: move pic, title: label_at(b, "title", names, mut m), alt: cap(txt(b, "alt_text"), 2000), w: count(b, "image_width"), h: count(b, "image_height"), size: size_of(b, "image_bytes") })
+}
+
+fn table_of(b: std.json.DocNode, names: Names, mut m: Meter) -> model.Table {
+    let t = model.Table { rows: [] }
+    if b.get("column_settings") is .Some(cols) {
+        for c in els(cols, 40) { t.align.push(match txt(c, "align") { "center" => .Center, "right" => .Right, _ => .Left }) }
+    }
+    if b.get("rows") is .Some(rows) {
+        for r in els(rows, 200) {
+            let line: Vec<model.Rich> = []
+            for cell in els(r, 40) {
+                if m.spans == 0 { break }
+                if txt(cell, "type") == "rich_text" { let f = Flow {}; rich_into(mut f, cell, names, mut m); line.push(f.finish()) } else {
+                    let f = Flow {}
+                    shortcodes(mut f, loose(cell, "text"), 0, "", names, mut m)
+                    f.line_end()
+                    line.push(f.finish())
+                }
+            }
+            t.rows.push(move line)
+        }
+    }
+    t
+}
+
+fn section_of(b: std.json.DocNode, names: Names, mut m: Meter) -> model.Section {
+    let s = model.Section { text: rich_at(b, "text", names, mut m) }
+    if b.get("fields") is .Some(list) { for f in els(list, 40) { s.fields.push(text_object(f, names, mut m)) } }
+    if b.get("accessory") is .Some(a) {
+        if txt(a, "type") == "image" { s.pic = safe_pic(picture_url(a)); s.alt = cap(txt(a, "alt_text"), 2000) } else if block_control(b, "accessory", names, mut m) is .Some(c) { s.control.push(c.clone()) }
+    }
+    s
+}
+
+fn blocks_into(mut out: Vec<model.Block>, list: std.json.DocNode, names: Names, mut m: Meter, depth: u64) {
+    if depth >= DEPTH { return }
+    for b in els(list, 400) {
+        if m.blocks == 0 || m.spans == 0 || m.bytes == 0 { return }
+        m.blocks -= 1
+        match txt(b, "type") {
+            "rich_text" => { let f = Flow {}; rich_into(mut f, b, names, mut m); let r = f.finish(); if !r.paras.is_empty() { out.push(.Text(move r)) } }
+            "section" => out.push(.Section(section_of(b, names, mut m)))
+            "header" => out.push(.Heading { level: 0, text: rich_at(b, "text", names, mut m) })
+            "context" => {
+                let bits: Vec<model.ContextBit> = []
+                if b.get("elements") is .Some(list) {
+                    for el in els(list, 60) {
+                        if txt(el, "type") == "image" {
+                            let pic = safe_pic(picture_url(el))
+                            if pic.is_some() { bits.push(.Pic { pic: move pic, alt: cap(txt(el, "alt_text"), 2000) }) }
+                        } else { bits.push(.Text(text_object(el, names, mut m))) }
+                    }
+                }
+                if !bits.is_empty() { out.push(.Context(move bits)) }
+            }
+            "actions" => {
+                let items: Vec<model.Control> = []
+                let id = txt(b, "block_id")
+                if b.get("elements") is .Some(list) { for el in els(list, 60) { if control(el, id, false, names, mut m) is .Some(c) { items.push(c.clone()) } } }
+                if !items.is_empty() { out.push(.Actions(move items)) }
+            }
+            "input" => {
+                let c = block_control(b, "element", names, mut m) ?? model.Control { kind: .Field(.Rich), block: cap(txt(b, "block_id"), 255), action: "", outside: true }
+                out.push(.Input(model.InputBlock { label: label_at(b, "label", names, mut m), hint: label_at(b, "hint", names, mut m), optional: flag(b, "optional"), control: move c }))
+            }
+            "divider" => out.push(.Divider)
+            "image" => if image_block(b, names, mut m) is .Some(i) { out.push(.Image(i.clone())) }
+            "video" => {
+                let u = safe_link(txt(b, "title_url"))
+                if u.is_empty() { u = safe_link(txt(b, "video_url")) }
+                out.push(.Video(model.VideoBlock { title: label_at(b, "title", names, mut m), text: label_at(b, "description", names, mut m), url: move u, thumb: safe_pic(txt(b, "thumbnail_url")) }))
+            }
+            "file" => {
+                if b.get("file") is .Some(f) { out.push(file_block(f)) } else {
+                    out.push(.File(model.File { id: cap(txt(b, "external_id"), 255), kind: .Document, external: true, can_download: false }))
+                }
+            }
+            "markdown" => markdown_into(mut out, txt(b, "text"), names, mut m)
+            "table" => { let t = table_of(b, names, mut m); if !t.rows.is_empty() { out.push(.Table(move t)) } }
+            _ => {}
+        }
+    }
+}

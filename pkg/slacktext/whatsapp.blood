@@ -1,0 +1,333 @@
+namespace slacktext
+
+/// Someone a message mentions. `user` is what stands after the "@" in the text, `id` the person.
+@derive(Eq, Show) pub struct Mentioned { pub user: str, pub id: str, pub name: str }
+
+const TLDS: str = " com net org br io app dev me co info gov edu tv ly gl gg ai xyz online site store shop link us uk pt de fr es it jp ru cn in ca au mx ar cl biz news blog tech cloud page sh "
+
+/// The address without what usually follows it in a sentence.
+fn trim_url(s: str, from: u64, to: u64) -> u64 {
+    let e = to
+    let open: u64 = 0
+    let shut: u64 = 0
+    for i in from..to { if s.byte(i) == 40 { open += 1 } else if s.byte(i) == 41 { shut += 1 } }
+    while e > from {
+        let b = s.byte(e - 1)
+        if b == 41 && open < shut { shut -= 1; e -= 1; continue }
+        if b < 128 && ".,;:!?'\"*_~".contains(std.text.from_scalar(b.to_u32())) { e -= 1; continue }
+        break
+    }
+    e
+}
+
+fn is_host(b: u8) -> bool { is_word_byte(b) || b == 45 }
+
+fn url_stop(s: str, i: u64) -> u64 {
+    let j = i
+    while j < s.len() {
+        let c = cp_at(s, j)
+        if is_space(c) || c == 60 || c == 62 || c == 34 { break }
+        j += std.text.scalar_len(s.byte(j))
+    }
+    j
+}
+
+/// "sub.example.com" from `i`: end of the host name, and whether its last part is a known one.
+fn host_end(s: str, i: u64) -> (u64, bool) {
+    let j = i
+    let good = i
+    while j < s.len() {
+        let from = j
+        while j < s.len() && is_host(s.byte(j)) { j += 1 }
+        let full = j
+        while j > from && s.byte(j - 1) == 45 { j -= 1 }
+        if j == from || s.byte(from) == 45 { break }
+        let part = s[from..j].clone()
+        if from > i && TLDS.contains(" ${std.text.ascii_lower_str(part)} ") { good = j }
+        if j != full || j >= s.len() || s.byte(j) != 46 { break }
+        j += 1
+    }
+    (good, good > i)
+}
+
+/// "jo@example.com" from `i`: its end, or `i`.
+fn mail_end(s: str, i: u64) -> u64 {
+    let j = i
+    while j < s.len() && j < i + 100 && (is_word_byte(s.byte(j)) || ".%+-_".contains(std.text.from_scalar(s.byte(j).to_u32()))) { j += 1 }
+    if j == i || j >= s.len() || s.byte(j) != 64 { return i }
+    let k = j + 1
+    let good = i
+    while k < s.len() {
+        let from = k
+        let letters = true
+        let ends = k
+        while k < s.len() && is_host(s.byte(k)) { letters = letters && s.byte(k) > 57; if letters { ends = k + 1 }; k += 1 }
+        if k == from { break }
+        if from > j + 1 && ends >= from + 2 { good = ends }
+        if k >= s.len() || s.byte(k) != 46 { break }
+        k += 1
+    }
+    good
+}
+
+fn is_web_at(s: str, i: u64) -> bool {
+    let b = s.byte(i) | 32
+    if b != 104 && b != 119 { return false }
+    let start = s[i..s.floor_char_boundary(std.num.min(s.len(), i + 8))].clone()
+    let low = std.text.ascii_lower_str(start)
+    low.starts_with("https://") || low.starts_with("http://") || low.starts_with("www.")
+}
+
+/// A link that starts at `i`: its end and its address. Mail and names of hosts only at the start of a word.
+fn wa_link(s: str, i: u64, word: bool) -> (u64, str) {
+    if word { let e = mail_end(s, i); if e > i { return (e, "mailto:${s[i..e]}") } }
+    if is_web_at(s, i) {
+        let e = trim_url(s, i, url_stop(s, i))
+        let to = safe_link(if s.byte(i) | 32 == 104 { s[i..e].clone() } else { "https://${s[i..e]}" })
+        return if !to.is_empty() && e > i + 4 { (e, move to) } else { (i, "") }
+    }
+    if !word { return (i, "") }
+    let (h, ok) = host_end(s, i)
+    if !ok { return (i, "") }
+    let e = h
+    if h < s.len() && (s.byte(h) == 47 || s.byte(h) == 63 || s.byte(h) == 35) { e = trim_url(s, i, url_stop(s, h)) }
+    (e, safe_link("https://${s[i..e]}"))
+}
+
+struct Piece { from: u64, to: u64, link: str = "", id: str = "", text: str = "", all: bool = false }
+
+/// Links and mentions of a line, in order.
+fn wa_pieces(s: str, people: Vec<Mentioned>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let i: u64 = 0
+    let tried: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let fresh = i == 0 || !(is_word_byte(s.byte(i - 1)) || s.byte(i - 1) == 95)
+        if b == 64 && fresh {
+            let j = i + 1
+            while j < s.len() && j < i + 40 && is_digit(s.byte(j).to_u32()) { j += 1 }
+            let all = std.text.matches_at(s, i + 1, "all") && (i + 4 == s.len() || !(is_word_byte(s.byte(i + 4)) || s.byte(i + 4) == 95))
+            let user = if all { "all" } else if j >= i + 6 { s[i + 1..j].clone() } else { "" }
+            let hit = false
+            let glued = i + 1 < s.len() && !all && !user.is_empty() && wa_link(s, i + 1, true).0 > i + 1 + user.len()
+            if !user.is_empty() && !glued {
+                for p in people {
+                    if p.user != user { continue }
+                    out.push(Piece { from: i, to: i + 1 + user.len(), id: p.id.clone(), text: "@${if p.name.is_empty() { user } else { p.name }}", all })
+                    i += 1 + user.len()
+                    hit = true
+                    break
+                }
+            }
+            if hit { continue }
+        }
+        let word = i == 0 || !is_word_byte(s.byte(i - 1))
+        if is_word_byte(b) && (word || b | 32 == 104 || b | 32 == 119) && i >= tried {
+            let (e, to) = wa_link(s, i, word)
+            if e > i && !to.is_empty() { out.push(Piece { from: i, to: e, link: move to }); i = e; tried = e; continue }
+        }
+        i += 1
+    }
+    out
+}
+
+/// Next to a link, a mention or a mark that was read, a mark counts as at an edge.
+const HELD: u8 = 128
+const GONE: u8 = 64
+
+fn edge_before(s: str, i: u64, bits: Vec<u8>) -> bool { i == 0 || bits[i - 1] & (HELD | GONE) != 0 || is_bound(cp_before(s, i)) }
+fn edge_after(s: str, i: u64, bits: Vec<u8>) -> bool { i >= s.len() || bits[i] & (HELD | GONE) != 0 || is_bound(cp_at(s, i)) }
+
+/// End of `*words*` that starts at `i`, or `i`.
+fn wa_close(s: str, i: u64, mark: u8, bits: Vec<u8>) -> u64 {
+    if i + 1 >= s.len() || is_space(cp_at(s, i + 1)) || !edge_before(s, i, bits) { return i }
+    for j in i + 1..s.len() {
+        if s.byte(j) != mark || bits[j] & HELD != 0 { continue }
+        return if j > i + 1 && !is_space(cp_before(s, j)) && edge_after(s, j + 1, bits) { j } else { i }
+    }
+    i
+}
+
+/// One line. Marks come as bits for each byte, so that they can cross.
+fn wa_inline(mut f: Flow, s: str, base: u8, people: Vec<Mentioned>, mut m: Meter) {
+    if s.is_empty() { return }
+    if !m.spend(s.len() * 8) { f.put(s, base, "", mut m); return }
+    let held = wa_pieces(s, people)
+    let bits = [base for _ in 0..s.len()]
+    for h in held { for k in h.from..h.to { bits[k] = bits[k] | HELD } }
+    for mark in [96u8, 42, 95, 126, 42, 95, 126] {
+        let bit = if mark == 96 { model.CODE } else { mark_bit(mark) }
+        let i: u64 = 0
+        while i < s.len() {
+            if s.byte(i) != mark || bits[i] & (HELD | GONE | model.CODE) != 0 { i += 1; continue }
+            let e = wa_close(s, i, mark, bits)
+            if !m.spend(std.num.max(e - i, 1)) { break }
+            if e == i || bits[e] & (GONE | model.CODE) != 0 { i += 1; continue }
+            for k in i + 1..e { bits[k] = bits[k] | bit }
+            bits[i] = GONE
+            bits[e] = GONE
+            i = e + 1
+        }
+    }
+    let i: u64 = 0
+    let h: u64 = 0
+    while i < s.len() {
+        if bits[i] & GONE != 0 { i += 1; continue }
+        let look = bits[i] & 63
+        if h < held.len() && held[h].from == i {
+            let x = held[h].clone()
+            if !x.link.is_empty() { f.run(s[i..x.to], look, x.link, mut m) } else if x.all { f.atom(.Broadcast(.Everyone), x.text, look, "", mut m) } else { f.atom(.Person(x.id.clone()), x.text, look, "", mut m) }
+            i = x.to
+            h += 1
+            continue
+        }
+        let j = i + std.text.scalar_len(s.byte(i))
+        while j < s.len() && bits[j] == bits[i] && (h >= held.len() || held[h].from != j) { j += std.text.scalar_len(s.byte(j)) }
+        f.run(s[i..j], look, "", mut m)
+        i = j
+    }
+}
+
+fn wa_line(mut f: Flow, line: str, people: Vec<Mentioned>, mut m: Meter) {
+    f.start(.Plain, 0, false)
+    let from: u64 = 0
+    if line.starts_with(">") {
+        f.open.quote = true
+        from = if line.starts_with("> ") { 2 } else { 1 }
+    } else {
+        let i: u64 = 0
+        while i < line.len() && is_space(cp_at(line, i)) { i += std.text.scalar_len(line.byte(i)) }
+        for mark in ["- ", "* ", "• "] { if std.text.matches_at(line, i, mark) { f.open.kind = .Bullet; from = i + mark.len() } }
+        if from == 0 {
+            let j = i
+            while j < line.len() && j < i + 3 && is_digit(line.byte(j).to_u32()) { j += 1 }
+            if j > i && std.text.matches_at(line, j, ". ") { f.open.kind = .Numbered { n: std.num.parse_u32(line[i..j]) ?? 1 }; from = j + 2 }
+        }
+    }
+    wa_inline(mut f, line[from..line.len()], 0, people, mut m)
+}
+
+/// The text of a WhatsApp message. `people` are those it mentions; "all" is everyone in the group.
+pub fn from_whatsapp(text: str, people: Vec<Mentioned>) -> model.Rich {
+    let m = Meter {}
+    let s = no_atom_char(cap(text, m.bytes)).replace("\u{e000}", "").replace("\u{e001}", "").replace("\r\n", "\n").replace("\r", "\n")
+    let f = Flow {}
+    let parts = s.split("```")
+    let fresh = true
+    for p in 0..parts.len() {
+        if p % 2 == 1 && p + 1 < parts.len() {
+            let t = parts[p]
+            let alone = f.open.spans.is_empty() && fresh && (parts[p + 1].is_empty() || parts[p + 1].starts_with("\n"))
+            if alone || t.contains("\n") {
+                if !f.open.spans.is_empty() || !(f.open.kind is .Plain) || f.open.quote { f.line_end() }
+                for l in drop_edge(t, true, true).split("\n") { f.start(.Code { lang: "" }, 0, false); f.run(l, 0, "", mut m); f.line_end() }
+                f.start(.Plain, 0, false)
+                fresh = true
+                if parts[p + 1].starts_with("\n") { parts[p + 1] = parts[p + 1][1..parts[p + 1].len()].clone(); if parts[p + 1].is_empty() && p + 2 == parts.len() { return wa_done(move f, s) } }
+                if parts[p + 1].is_empty() && p + 2 == parts.len() { return wa_done(move f, s) }
+            } else { f.run(t, model.CODE, "", mut m); fresh = false }
+            continue
+        }
+        let t = if p % 2 == 1 { "```${parts[p]}" } else { parts[p].clone() }
+        let first = true
+        for l in t.split("\n") {
+            if !first { f.line_end(); fresh = true }
+            first = false
+            if fresh { wa_line(mut f, l, people, mut m) } else { wa_inline(mut f, l, 0, people, mut m) }
+            fresh = false
+        }
+    }
+    f.line_end()
+    wa_done(move f, s)
+}
+
+fn wa_done(move f: Flow, s: str) -> model.Rich {
+    let r = f.finish()
+    let n = count_emoji(s)
+    r.jumbo = n >= 1 && n <= 3
+    r
+}
+
+/// The text to send, and the people it mentions, once each. "all" is for everyone.
+@derive(Eq, Show) pub struct WhatsAppText { pub text: str, pub people: Vec<str> = [], pub everyone: bool = false }
+
+/// What stands after the "@": the user part of the address, without the device.
+fn user_part(id: str) -> str { let a = id[0..id.find("@") ?? id.len()].clone(); a[0..a.find(":") ?? a.len()].clone() }
+
+fn wa_marks(bits: u8) -> str {
+    let out = ""
+    if bits & model.BOLD != 0 { out.push("*") }
+    if bits & model.ITALIC != 0 { out.push("_") }
+    if bits & model.STRIKE != 0 { out.push("~") }
+    if bits & model.CODE != 0 { out.push("`") }
+    out
+}
+
+struct Run { text: str, bits: u8 }
+
+fn wa_write_line(p: model.Para, mut out: WhatsAppText) -> str {
+    let runs: Vec<Run> = []
+    for s in p.spans {
+        let t = match s.atom {
+            .Person(id) => { if !out.people.contains(id) { out.people.push(id.clone()) }; "@${user_part(id)}" }
+            .Broadcast(_) => { out.everyone = true; "@all" }
+            .Emoji(e) => if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() }
+            _ => with_address(s, s.text)
+        }
+        if t.is_empty() { continue }
+        let bits = if p.kind is .Code(_) { 0u8 } else { s.marks.bits & (model.BOLD | model.ITALIC | model.STRIKE | model.CODE) }
+        let n = runs.len()
+        if n > 0 && runs[n - 1].bits == bits { runs[n - 1].text.push(t) } else { runs.push(Run { text: move t, bits }) }
+    }
+    let line = ""
+    for i in 0..runs.len() {
+        let t = runs[i].text
+        let marks = wa_marks(runs[i].bits)
+        let a: u64 = 0
+        while a < t.len() && is_space(cp_at(t, a)) { a += std.text.scalar_len(t.byte(a)) }
+        let b = t.len()
+        while b > a && is_space(cp_before(t, b)) { b = std.text.char_start_before(t, b) }
+        let next = if b < t.len() { 32u32 } else if i + 1 < runs.len() { if runs[i + 1].bits != 0 { 42 } else { cp_at(runs[i + 1].text, 0) } } else { 0u32 }
+        line.push(t[0..a])
+        let core = t[a..b].clone()
+        let clash = false
+        for k in 0..marks.len() { if core.contains(marks[k..k + 1]) { clash = true } }
+        if marks.is_empty() || core.is_empty() || clash || !is_bound(cp_before(line, line.len())) || !is_bound(next) { line.push(core) } else {
+            line.push(marks)
+            line.push(core)
+            let k = marks.len()
+            while k > 0 { line.push(marks[k - 1..k]); k -= 1 }
+        }
+        line.push(t[b..t.len()])
+    }
+    line
+}
+
+/// A mark that WhatsApp would not read is left out, and the words stay.
+pub fn to_whatsapp(text: model.Rich) -> WhatsAppText {
+    let r = editable(text, .WhatsApp)
+    let (first, end) = trimmed(r.paras)
+    let out = WhatsAppText { text: "" }
+    let lines: Vec<str> = []
+    let i = first
+    while i < end {
+        let p = r.paras[i]
+        if p.kind is .Code(_) {
+            let code: Vec<str> = []
+            while i < end && r.paras[i].kind is .Code(_) { code.push(wa_write_line(r.paras[i], mut out)); i += 1 }
+            lines.push("```${std.text.join(code, "\n")}```")
+            continue
+        }
+        let body = wa_write_line(p, mut out)
+        lines.push(match line_kind(p) {
+            .Bullet => "- $body"
+            .Numbered => { let n = if p.kind is .Numbered(k) { k } else { 1u32 }; "$n. $body" }
+            .Quote => "> $body"
+            _ => move body
+        })
+        i += 1
+    }
+    out.text = std.text.join(lines, "\n")
+    out
+}
