@@ -37,6 +37,10 @@ fn raise(old: model.Delivery, new: model.Delivery) -> model.Delivery {
 /// `.None` when it was deleted.
 fn Store.put(mut s: Store, chat: u64, move m: model.Message, asked: u64, live: bool) -> Option<u64> {
     let key = CellKey { chat, id: m.key.id.clone() }
+    if m.expires > 0 {
+        if m.expires <= s.now { return .None }
+        if !s.fading.any({ x => x.0 == m.expires && x.1 == key }) { s.fading.push((m.expires, key.clone())) }
+    }
     if s.orphans.lookup(key) is .Some(o) {
         if o.gone { return .None }
         if o.msg is .Some(late) { if o.seq > asked || late.edited > m.edited { let root = m.root.clone(); m = late.clone(); if m.root.is_empty() { m.root = move root } } }

@@ -143,6 +143,8 @@ pub struct Store {
     orphan_at: u64 = 0
     saved: Set<CellKey>
     typing: Vec<TypingState> = []
+    /// Messages that disappear, and when.
+    fading: Vec<(i64, CellKey)> = []
     drafts: Map<model.Place, Draft>
     fetches: Map<model.AssetKey, model.Fetch>
     asset_revs: Map<model.AssetKey, u64>
