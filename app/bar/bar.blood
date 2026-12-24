@@ -6,8 +6,6 @@ pub struct State {}
 
 pub fn on(mut _s: State, _m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
 pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-/// After each change of the store, so also for each `Note`.
 pub fn news(mut _s: State, _notes: Vec<store.Note>, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
+pub fn follow(mut _s: State, _st: store.Store, _c: bloody.base.Ctx, _sys: bloody.system.State, _look: bloody.os.Look, _now: u64, mut _out: Vec<bloody.base.Ask>) {}
 pub fn due(_s: State) -> u64 { 0 }
-/// Cards under the top of the window.
-pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}

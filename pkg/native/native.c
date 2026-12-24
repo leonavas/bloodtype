@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -199,4 +200,18 @@ int32_t native_connect(const uint8_t *path, uint64_t len) {
 int32_t native_wait(int32_t fd, int32_t ms) {
     struct pollfd p = { .fd = fd, .events = POLLIN };
     return poll(&p, 1, ms) > 0;
+}
+
+int64_t native_program(uint8_t *out, uint64_t cap) { return readlink("/proc/self/exe", (char *)out, cap); }
+
+int64_t native_whole(const uint8_t *path, uint64_t len, uint8_t *out, uint64_t cap) {
+    char in[PATH_MAX], full[PATH_MAX];
+    if (len >= sizeof(in)) return -1;
+    memcpy(in, path, len);
+    in[len] = 0;
+    if (!realpath(in, full)) return -1;
+    size_t n = strlen(full);
+    if (n > cap) return -1;
+    memcpy(out, full, n);
+    return (int64_t)n;
 }

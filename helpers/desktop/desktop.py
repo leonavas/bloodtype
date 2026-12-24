@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the app needs from the desktop, in a process of its own: notifications, sounds, the place of the
+"""What the app needs from the desktop, in a process of its own: notifications, the place of the
 window on Hyprland and the search for updates. JSON lines on the standard streams; it ends with them.
 
 It has no credentials. The only address it opens is the one in the setting `update_source`."""
@@ -20,8 +20,6 @@ from hypr import Hyprland, Window  # noqa: E402
 
 NOTIFY = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications")
 LINE = 1 << 20
-SOUND_GAP = 1.5
-SYSTEM_SOUNDS = ["/usr/share/sounds/freedesktop/stereo/message-new-instant.oga", "/usr/share/sounds/freedesktop/stereo/message.oga"]
 
 
 class App:
@@ -31,7 +29,7 @@ class App:
         self.hypr = Hyprland()
         self.window = Window(self.hypr, self.send, self.later)
         self.bus, self.caps, self.ids, self.keys = None, [], {}, {}
-        self.sounds, self.sounded, self.name = "", 0.0, "Bloody Chat"
+        self.name, self.base, self.watching = "Bloody Chat", "", False
         self.children = []
 
     def send(self, **o):
@@ -127,22 +125,6 @@ class App:
                 self.ids.pop(args[0], None)
                 self.keys.pop(key, None)
 
-    # ---- sound
-    def sound(self, name, now=False):
-        if not re.fullmatch(r"[a-z-]{1,40}", name) or name == "none":
-            return
-        if not now and time.monotonic() - self.sounded < SOUND_GAP:
-            return
-        self.sounded = time.monotonic()
-        for f in [os.path.join(self.sounds, name + ".oga")] + SYSTEM_SOUNDS:
-            if os.path.isfile(f):
-                try:
-                    self.children.append(subprocess.Popen(["pw-play", f], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                    self.send(e="sounded", file=os.path.basename(f))
-                except OSError:
-                    pass
-                return
-
     # ---- updates
     def check(self, o):
         def run():
@@ -166,6 +148,35 @@ class App:
         except OSError:
             self.send(e="update-failed")
 
+    def outcome(self, wait):
+        """The updater writes `<base>.json` when it starts and `<base>.rc` when it ends."""
+        def read(end, most):
+            try:
+                with open(self.base + end, encoding="utf-8", errors="replace") as f:
+                    return f.read(most)
+            except OSError:
+                return None
+        note, code = read(".json", 4096), read(".rc", 16)
+        if note is None or code is None:
+            self.watching = wait
+            if wait:
+                self.later(1000, lambda: self.outcome(True))
+            return
+        self.watching = False
+        lines = [x.strip() for x in (read(".log", 65536) or "").split("\n") if x.strip()]
+        for end in (".json", ".rc", ".log"):
+            try:
+                os.unlink(self.base + end)
+            except OSError:
+                pass
+        try:
+            n = json.loads(note)
+            bad = [x for x in lines if re.match(r"(error|fatal|install):", x)]
+            why = re.sub(r"^(error|fatal|install):\s*", "", (bad or lines or [""])[0 if bad else -1])[:160]
+            self.send(e="updated", code=int(code), to=str(n.get("to", "")), open=n.get("open") is True, log=why, **{"from": str(n.get("from", ""))})
+        except (ValueError, AttributeError):
+            self.send(e="update-failed")
+
     # ---- the loop
     def hear_app(self):
         got = os.read(0, 65536)
@@ -184,7 +195,7 @@ class App:
     def run_one(self, o):
         c = o["c"]
         if c == "hello":
-            self.sounds, self.window.icon, self.window.cls = o["sounds"], o["icon"], o["app"]
+            self.base, self.window.icon, self.window.cls = o["base"], o["icon"], o["app"]
             self.connect()
             self.send(e="caps", notify=self.caps, hyprland=self.hypr.on)
         elif c == "options":
@@ -193,16 +204,14 @@ class App:
             self.window.do(o["op"], o["mapped"], o["focused"])
         elif c == "notify":
             self.notify(o)
-            if o.get("sound"):
-                self.sound(o["sound"])
         elif c == "dismiss":
             self.dismiss(o["key"])
-        elif c == "sound":
-            self.sound(o["name"], True)
         elif c == "check":
             self.check(o)
         elif c == "update":
             self.update(o["argv"])
+        elif c == "outcome" and not self.watching:
+            self.outcome(o["wait"])
 
     def hear_hypr(self):
         try:

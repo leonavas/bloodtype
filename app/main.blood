@@ -6,7 +6,7 @@ namespace bloody
 
 pub enum Msg {
     View(V), ListGrip(kit.GripMsg), PaneGrip(kit.GripMsg), Fold, PaneFlip, Esc, Zoom(i64), Account(u64), Prefs, Find, Compose, Keys
-    Window(ui.WindowInfo), Theme, ThemeRead, FontRead, Font, Peer, Minute, Save, ToastOff, Undo(Undo), Redraw, Due, Net, NetFd(i32), Picked, Pics, Glide, Focus(ui.Id), Poke
+    Window(ui.WindowInfo), Theme, ThemeRead, FontRead, Font, Desk(i32), DeskFlush, DeskDue, Shut, Minute, Save, ToastOff, Undo(Undo), Redraw, Due, Net, NetFd(i32), Picked, Pics, Glide, Focus(ui.Id), Poke
 }
 /// What the button of a toast does.
 pub struct Undo { asks: Vec<bloody.base.Ask> }
@@ -39,7 +39,8 @@ pub struct State {
     theme_fd: i32 = -1
     font_at: u64 = 0
     font_fd: i32 = -1
-    peer_fd: i32 = -1
+    desk: bloody.os.Desk
+    focused: bool = false
     /// Name of the node that gets the keyboard when it shows up.
     focus: str = ""
     /// A view asked for it, so it works in an overlay too.
@@ -50,7 +51,6 @@ pub struct State {
     back: ui.Id = ui.Id.none()
     covered: bool = false
     copy: Option<str> = .None
-    raise: bool = false
     fonts: bool = false
     zoomed: bool = true
 }
@@ -92,14 +92,17 @@ fn State.title(s: State) -> str {
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let size = ui.app.Size { w: s.c.set.window_w.to_f32(), h: s.c.set.window_h.to_f32() }
-    sh.window_with(.Main, s.title(), ui.app.WindowSpec {
-        kind: .Standard { initial_size: size, min: .Some(ui.app.Size { w: 760.0, h: 500.0 }) }
+    sh.window_with(.Main, s.desk.name(s.title()), ui.app.WindowSpec {
+        kind: .Standard { initial_size: size, min: .Some(ui.app.Size { w: 760.0, h: 500.0 }), visible: s.desk.look.mapped }
         theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full }
     })
     sh.on_change() { i => .Window(i) }
     if s.theme_fd >= 0 { sh.fd(s.theme_fd, .Theme) }
     if s.font_fd >= 0 { sh.fd(s.font_fd, .Font) }
-    if s.peer_fd >= 0 { sh.fd(s.peer_fd, .Peer) }
+    sh.on_close(.Shut)
+    for f in s.desk.fds() { sh.fd(f, .Desk(f)) }
+    if s.desk.waits() { sh.every("desk", std.time.millis(40), .DeskFlush) }
+    if s.desk.due() > 0 { sh.at("desk", s.desk.due(), .DeskDue) }
     if s.picker.fd() >= 0 { sh.fd(s.picker.fd(), .Picked) }
     sh.fd(s.waker.read_fd, .Pics)
     for f in s.net.fds() { sh.fd(f, .NetFd(f)) }
@@ -296,7 +299,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                     if s.x.rail.account == .Some(account) { s.go(.None, .Home) }
                     s.net.forget(mut s.st, account, wipe)
                 }
-                .Notify { account, title, body, icon, exec } => s.net.notify(account, title, body, icon, exec)
+                .Pause { account, until } => for a in bloody.rail.accounts(s.st) { if account == .None || account == .Some(a) { s.pause(a, until) } }
                 .Voice(a) => s.net.silence(a)
                 .Accounts(a) => bloody.login.show(mut s.x.login, .Manage(a), s.st, s.c, mut more)
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x)
@@ -304,14 +307,17 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Copy(x) => s.copy = .Some(x)
                 .Folder(p) => if s.c.demo { more.push(bloody.base.toast(p)) } else { bloody.os.open_folder(p) }
                 .Sound(name) => if !s.headless { bloody.os.play(s.helpers, name, s.c.set.sound_file) }
-                .CheckUpdate => {}
-                .DoUpdate => {}
-                .Link(url) => if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
+                .Link(url) => if bloody.system.ours(url, s.st) { more.push(.Visit(move url)) } else if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
                 .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
                 .Focus(name) => { s.focus = move name; s.focus_over = true }
                 .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
                 .Draft { place, text, reply } => s.st.set_draft(place, move text, reply)
                 .Filter(f) => { s.st.set_filter(s.x.inbox.list, f); bloody.inbox.renew(mut s.x.inbox) }
+                .Desk(w) => { s.desk.run(move w, s.ns); s.sight() }
+                .Visit(url) => bloody.system.visit(mut s.x.system, url, s.st, s.c, mut more)
+                .CheckUpdate => bloody.system.check(mut s.x.system, true, s.c, mut more)
+                .SetUpdate(u) => s.c.update = move u
+                .DoUpdate => bloody.system.update(mut s.x.system, s.desk.look, s.c, mut more)
                 .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; s.c.set = move set; s.restyle(); s.save() }
             }
         }
@@ -337,16 +343,48 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
         }
         let notes = std.mem.replace(mut s.st.notes, [])
         if !notes.is_empty() {
-            bloody.system.news(mut s.x.system, notes, s.st, s.c, mut more)
+            bloody.system.news(mut s.x.system, notes, s.st, s.c, s.ns, mut more)
+            bloody.bar.news(mut s.x.bar, notes, s.st, s.c, mut more)
             for n in notes { if n.kind == .Problem { more.push(.Toast { text: if n.text.is_empty() { s.c.l.t("Something went wrong.", "Algo deu errado.") } else { n.text.clone() }, tone: .Alert, undo: .None }) } }
         }
         if more.is_empty() { break }
         s.run(move more)
     }
+    let more: Vec<bloody.base.Ask> = []
+    bloody.system.follow(mut s.x.system, s.st, s.c, s.desk.look, s.ns, mut more)
+    bloody.bar.follow(mut s.x.bar, s.st, s.c, s.x.system, s.desk.look, s.ns, mut more)
+    if !more.is_empty() { s.run(move more) }
     bloody.inbox.follow(mut s.x.inbox, s.st, s.ns)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
     bloody.chat.follow(mut s.x.thread, s.st, s.c, s.ns)
     s.net_at = s.net.deadline(s.st, s.ns)
+}
+
+/// Slack keeps the pause of an account. For a network that does not, it lives here and in the settings.
+fn State.pause(mut s: State, a: model.AccountId, until: i64) needs { native.Sys, std.sys.Fs } {
+    if s.st.caps(a).pause_on_server { s.net.issue(mut s.st, a, .PauseUntil { until }, .None, s.ns); return }
+    let _ = s.st.apply(model.Envelope.of(a, .MyPause(model.Pause { until })))
+    let key = s.st.account(a).info.key.clone()
+    s.c.set.paused = [x.clone() for x in s.c.set.paused if x.key != key]
+    if until != 0 { s.c.set.paused.push(bloody.config.Paused { key, until }) }
+    s.save()
+}
+
+/// The window has the eyes of the user only when it is on the screen and not on its way out of it.
+fn State.sight(mut s: State) {
+    let l = s.desk.look
+    s.desk.look.focused = s.focused
+    let on = s.headless || (s.focused && l.mapped && !s.desk.stowing)
+    if on != s.st.focused { s.st.set_focused(on); s.net.focus(on, 0) }
+}
+
+fn State.words(mut s: State, move words: Vec<bloody.os.Word>, mut asks: Vec<bloody.base.Ask>) {
+    for w in move words {
+        let to = if w is .Line { .. } | .Gone(_) { bloody.base.View.Bar } else { bloody.base.View.System }
+        s.x.heard(to, .Desk(move w), s.st, s.c, mut asks)
+    }
+    if !s.desk.look.mapped { s.focused = false }
+    s.sight()
 }
 
 fn State.fold(mut s: State) {
@@ -355,7 +393,8 @@ fn State.fold(mut s: State) {
     if f.tight { s.peek = f.thin } else { s.c.set.list_thin = !s.c.set.list_thin; s.save() }
 }
 
-fn State.restyle(mut s: State) needs { std.sys.Env, std.sys.Fs } {
+fn State.restyle(mut s: State) needs { native.Sys, std.sys.Env, std.sys.Fs } {
+    s.desk.set(s.c.set.special_name, s.c.set.open_in_special, s.c.set.hide_mode, s.c.set.launch_foreground)
     let phones: Vec<str> = [a.info.detail.clone() for a in s.st.accounts if !a.gone]
     s.c.l = bloody.base.Lang.pick(s.c.set.lang, phones)
     s.c.now.l = s.c.l
@@ -435,8 +474,8 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
             s.toast.say(s.ns, "Zoom ${s.c.set.zoom}%")
         }
         .Window(i) => if i.w > 0.0 {
-            s.st.set_focused(i.focused || s.headless)
-            s.net.focus(s.st.focused, 0)
+            s.focused = i.focused
+            s.sight()
             if s.c.w != i.w || s.c.h != i.h {
                 s.c.w = i.w
                 s.c.h = i.h
@@ -453,7 +492,10 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         }
         .Font => { let _ = native.drain(s.font_fd); s.font_at = s.ns + 300000000 }
         .FontRead => { s.font_at = 0; s.fonts = true; s.c.t.rev += 1 }
-        .Peer => { let _ = native.accept_line(s.peer_fd); s.raise = true }
+        .Desk(fd) => { let words = s.desk.ready(fd, s.ns); s.words(move words, mut asks) }
+        .DeskFlush => { let words = s.desk.flush(); s.words(move words, mut asks) }
+        .DeskDue => { s.desk.tick(s.ns); s.sight() }
+        .Shut => if s.c.demo && !s.desk.has_clients() { s.desk.quit = true } else { asks.push(.Desk(.Window(.Hide))) }
         .Minute => s.minute()
         .Save => { s.save_at = 0; let _ = s.c.set.save(s.cfg) }
         .ToastOff => s.toast.hide()
@@ -471,6 +513,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
     }
     s.run(move asks)
     s.pump()
+    if s.desk.quit { c.quit() }
 }
 
 fn family(set: bloody.config.Settings) -> str needs { std.sys.Process } { if set.theme_font { omarchy.mono_font() } else { "sans-serif" } }
@@ -494,14 +537,20 @@ pub fn main() -> u8 {
     provide { ui.WindowHost, ui.WaylandHost, native.Sys, kit.Embed, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let script = bloody.harness.Script.from_args()
+        let call = bloody.os.Call.from_args(args)
         let is_demo = args.contains("--demo") || script.headless
-        let peer: i32 = -1
+        let door: i32 = -1
         let many = if args.contains("--many") { 10000u64 } else { 0u64 }
         let dirs = setup(is_demo, "", many)
         if args.contains("--fake") { dirs.fake = is_demo }
-        if !is_demo {
+        if call.bad { std.sys.Stdio.eprintln(bloody.os.USAGE); return 2 }
+        if !script.headless {
             let _ = try { std.sys.Fs.create_dir_mode(dirs.runtime, 448)? } catch { _ => {} }
-            match native.single_instance("${dirs.runtime}/app.sock", "show") { .First(fd) => peer = fd, .Second => return 0 }
+            match native.listen("${dirs.runtime}/app.sock") {
+                .Open(fd) => { if call.needs_app { std.sys.Stdio.eprintln("bloody: not running"); return 1 }; door = fd }
+                .Taken => return call.send("${dirs.runtime}/app.sock")
+                .Failed(e) => { std.sys.Stdio.eprintln("bloody: no socket in ${dirs.runtime} (error $e)"); if !is_demo { return 1 } }
+            }
         }
         let cfg = if is_demo { "" } else { dirs.config.clone() }
         let set = bloody.config.load(cfg)
@@ -517,6 +566,8 @@ pub fn main() -> u8 {
         let waker = native.Waker.new()
         let jobs: std.sync.Channel<bloody.pics.Job> = std.sync.Channel.new(0)
         let done: std.sync.Channel<bloody.pics.Done> = std.sync.Channel.new(0)
+        let shown = script.headless || (!set.open_in_special && !call.hidden && (set.launch_foreground || !call.auto))
+        ui.WaylandHost.set_app_id("bloody-chat")
         scope {
             let w1 = fork { bloody.pics.worker(jobs, done, waker) }
             let w2 = fork { bloody.pics.worker(jobs, done, waker) }
@@ -528,10 +579,13 @@ pub fn main() -> u8 {
             let s = State {
                 c: bloody.base.Ctx { t: kit.Theme.from_palette(p, 1, set.reduced), pics: bloody.pics.Pics.new(), demo: is_demo, set: set.clone(), config, cache, w: set.window_w.to_f32(), h: set.window_h.to_f32() }
                 st: move st, net: move net, x: move x, cfg, helpers, picker: bloody.os.Picker.new(), waker, headless: script.headless
-                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig")), peer_fd: peer
+                theme_fd: native.watch_dir(dir), theme_dir: dir, font_fd: native.watch_dir(dir_of("XDG_CONFIG_HOME", ".config/fontconfig"))
+                desk: bloody.os.Desk.new(door, shown, bloody.os.again(is_demo), dirs.runtime)
             }
+            if !script.headless { s.desk.start(s.helpers, bloody.os.icon(s.helpers)) }
             s.minute()
             s.restyle()
+            s.begin(call, shown)
             s.pump()
             let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }
             kit.fonts(mut r, family(s.c.set), true)
@@ -561,7 +615,6 @@ pub fn main() -> u8 {
                 if s.zoomed { s.zoomed = false; let z = s.c.set.zoom * 10; let _ = r.with_window(.Main) { mut w => let _ = w.set_ui_scale(z) } }
                 if s.fonts { s.fonts = false; kit.fonts(mut r, family(s.c.set), false); r.invalidate(.Main) }
                 if s.copy is .Some(x) { let _ = r.with_window(.Main) { mut w => let _ = w.clipboard_write(x) }; s.copy = .None }
-                if s.raise { s.raise = false; let _ = r.with_window(.Main) { mut w => let _ = w.set_visible(true) } }
                 let over = s.x.over()
                 if over != s.covered {
                     s.covered = over
@@ -579,6 +632,7 @@ pub fn main() -> u8 {
             }
             r.close()
             s.net.close()
+            s.desk.close()
             if keep && times.len() > 0 {
                 times.sort()
                 let n = times.len()
@@ -593,6 +647,14 @@ pub fn main() -> u8 {
         std.sync.Channel.release(move done)
         0
     }
+}
+
+/// What the command line asked for, now that there is an app to do it.
+fn State.begin(mut s: State, call: bloody.os.Call, shown: bool) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, ui.WindowHost } {
+    let asks: Vec<bloody.base.Ask> = []
+    if !shown && !call.hidden { asks.push(.Desk(.Window(.Launch))) }
+    if !call.link.is_empty() { asks.push(.Visit(call.link.clone())) }
+    s.run(move asks)
 }
 
 /// Pictures that only an account can open. One ask for each address: the store knows what is on its way.

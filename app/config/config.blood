@@ -3,6 +3,9 @@
 namespace bloody.config
 
 @derive(std.Json, Eq)
+pub struct Paused { pub key: str, pub until: i64 }
+
+@derive(std.Json, Eq)
 pub struct Settings {
     /// "", "pt" or "en"; empty follows the system.
     pub lang: str = ""
@@ -48,6 +51,19 @@ pub struct Settings {
     pub sound_file: str = ""
 
     pub update_check: bool = true
+    /// Special workspace of Hyprland where the window hides.
+    pub special_name: str = "scratchpad"
+    pub open_in_special: bool = false
+    /// A click on the bar hides a focused window; off, it only brings the focus.
+    pub hide_mode: bool = true
+    pub launch_foreground: bool = true
+    pub auto_start: bool = false
+    pub seen_hint: bool = false
+    /// Where new versions are: "owner/name" on GitHub or an https address. Empty turns updates off.
+    pub update_source: str = ""
+    pub update_dev: bool = false
+    /// Key of an account that pauses on this side, and until when, for the next start.
+    pub paused: Vec<Paused> = []
 }
 
 pub fn dir() -> str needs { std.sys.Env } {

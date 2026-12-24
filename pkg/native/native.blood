@@ -18,6 +18,8 @@ pub shareable extern service Sys {
     priv fn listen_at(path: [u8]) -> i32 = "native_listen"
     priv fn accept_one(listener: i32) -> i32 = "native_accept"
     priv fn connect_to(path: [u8]) -> i32 = "native_connect"
+    priv fn program_at(mut buf: [u8]) -> i64 = "native_program"
+    priv fn whole_of(path: [u8], mut buf: [u8]) -> i64 = "native_whole"
     priv fn wait_for(fd: i32, ms: i32) -> i32 = "native_wait"
 }
 
@@ -229,4 +231,20 @@ pub fn Peer.close(mut p: Peer) needs { Sys } {
     if p.fd >= 0 { Sys.close(p.fd) }
     p.fd = -1
     p.open = false
+}
+
+/// The file of this program, or empty.
+pub fn program() -> str needs { Sys } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = Sys.program_at(mut buf)
+    if n <= 0 { return "" }
+    let p = std.text.from_utf8_lossy(buf[0..n.to_u64()])
+    if p.ends_with(" (deleted)") { p[0..p.len() - 10].clone() } else { p }
+}
+
+/// The path without links and without "..", or empty when there is no such file.
+pub fn whole(path: str) -> str needs { Sys } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = Sys.whole_of(path, mut buf)
+    if n <= 0 { "" } else { std.text.from_utf8_lossy(buf[0..n.to_u64()]) }
 }

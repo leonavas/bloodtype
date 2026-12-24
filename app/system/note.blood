@@ -1,0 +1,87 @@
+/// Words of a desktop notification.
+namespace bloody.system
+
+fn escaped(s: str) -> str { s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+/// Bold, italic and strike; links, mentions and code as their text. At most about `most` bytes of text.
+pub fn markup(r: model.Rich, most: u64) -> str {
+    let out = ""
+    let left = most
+    for p in r.paras {
+        if !out.is_empty() { out.push(" ") }
+        for s in p.spans {
+            let t = if s.text.is_empty() { if s.atom is .Emoji(e) { if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() } } else { "" } } else { s.text.clone() }
+            let cut = t.floor_char_boundary(std.num.min(t.len(), left))
+            let x = escaped(t[0..cut].clone())
+            if s.marks.has(model.STRIKE) { x = "<s>$x</s>" }
+            if s.marks.has(model.ITALIC) { x = "<i>$x</i>" }
+            if s.marks.has(model.BOLD) { x = "<b>$x</b>" }
+            out.push(x)
+            left -= cut
+            if cut < t.len() { out.push("…"); return out }
+        }
+    }
+    out
+}
+
+/// What a message without text is, with the emoji of its kind.
+pub fn kind_words(k: model.Kind, l: bloody.base.Lang) -> str {
+    match k {
+        .Image => l.t("📷 Photo", "📷 Foto"), .Video | .VideoNote => l.t("🎥 Video", "🎥 Vídeo"), .Gif => "GIF"
+        .Audio | .Voice => l.t("🎤 Voice message", "🎤 Áudio"), .Document => l.t("📄 Document", "📄 Documento"), .Sticker => l.t("Sticker", "Figurinha")
+        .Location | .LiveLocation => l.t("📍 Location", "📍 Localização"), .Contact => l.t("👤 Contact", "👤 Contato"), .Poll => l.t("📊 Poll", "📊 Enquete")
+        .Event => l.t("📅 Event", "📅 Evento"), .Invite => l.t("Group invitation", "Convite para grupo"), .Call | .Huddle => l.t("📞 Call", "📞 Ligação"), .ViewOnce => l.t("View once: open it on your phone", "Visualização única: abra no celular")
+        _ => l.t("New message", "Nova mensagem")
+    }
+}
+
+/// `text` of the message as markup, with its kind in front when it is a file.
+pub fn said(m: model.Message, l: bloody.base.Lang, most: u64) -> str {
+    let body = ""
+    for b in m.body { if b is .Text(r) { let x = markup(r, most); if !x.is_empty() { if !body.is_empty() { body.push(" ") }; body.push(x) } } }
+    if m.kind is .Text | .Me | .Card { return if body.is_empty() { if m.plain.is_empty() { kind_words(m.kind, l) } else { escaped(clip(m.plain, most)) } } else { body } }
+    let k = kind_words(m.kind, l)
+    if body.is_empty() { k } else { "$k · $body" }
+}
+pub fn clip(s: str, most: u64) -> str { if s.len() <= most { s.replace("\n", " ") } else { "${s[0..s.floor_char_boundary(most)].clone().replace("\n", " ")}…" } }
+
+/// Several accounts of the same network: a notification must say which one.
+fn whose(st: store.Store, a: model.AccountId) -> str { if bloody.base.twins(st, a) { " · ${st.account(a).info.name}" } else { "" } }
+
+fn face(st: store.Store, c: bloody.base.Ctx, slot: u64, person: str, name: str) -> bloody.os.Face {
+    let a = st.chats[slot].chat.key.account
+    let slack = st.account(a).info.network == .Slack
+    let w = if slack && !person.is_empty() { bloody.base.person(st, c, a, person, name, 40.0) } else { bloody.base.chat(st, c, slot, 40.0) }
+    let i = kit.pick(w.id, c.t.plates.len())
+    bloody.os.Face { path: w.path, round: !slack, initials: kit.initials(w.name), ground: web(c.t.plates[i]), ink: web(c.t.plate_inks[i]) }
+}
+fn web(x: ui.Color) -> str {
+    let d = "0123456789abcdef"
+    let out = "#"
+    for v in [x.r, x.g, x.b] { let n = (std.num.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u64(); out.push(d[n / 16..n / 16 + 1]); out.push(d[n % 16..n % 16 + 1]) }
+    out
+}
+
+pub fn of_message(st: store.Store, c: bloody.base.Ctx, n: store.Note, slot: u64) -> bloody.os.Wish {
+    let l = c.l
+    let x = st.chats[slot].chat
+    let who = st.person_name(n.account, n.person, n.detail)
+    let title = if x.kind is .Direct | .App | .Official | .Myself { bloody.base.title(st, slot) } else { "$who · ${bloody.base.title(st, slot)}" }
+    if !n.root.is_empty() && n.root != n.msg { title.push(l.t(" (thread)", " (thread)")) }
+    title.push(whose(st, n.account))
+    let body = if !c.set.notify_preview { l.t("New message", "Nova mensagem") }
+        else if st.find_message(x.key.msg(n.msg)) is .Some(m) { said(st.message(m), l, 400) }
+        else { escaped(clip(n.text, 400)) }
+    .Notify { key: "${n.account.n}|${n.chat}|${n.msg}", title, body, face: face(st, c, slot, n.person, n.detail), link: link_to(st, n.account, n.chat, n.msg, n.root), open: l.t("Open", "Abrir"), reply: l.t("Reply", "Responder"), sticky: false }
+}
+
+pub fn of_reaction(st: store.Store, c: bloody.base.Ctx, n: store.Note, slot: u64) -> bloody.os.Wish {
+    let l = c.l
+    let who = st.person_name(n.account, n.person, n.detail)
+    let e = if n.emoji is .Some(x) { if x.glyph.is_empty() { ":${x.name}:" } else { x.glyph.clone() } } else { "" }
+    let place = if st.chats[slot].chat.kind.is_direct() { "" } else { " · ${bloody.base.title(st, slot)}" }
+    let body = if !c.set.notify_preview { l.t("New reaction", "Nova reação") }
+        else if n.text.is_empty() { l.t("reacted ${escaped(e)} to your message", "reagiu com ${escaped(e)} à sua mensagem") }
+        else { let t = escaped(clip(n.text, 80)); l.t("reacted ${escaped(e)} to: \"$t\"", "reagiu com ${escaped(e)} a: \"$t\"") }
+    .Notify { key: "${n.account.n}|${n.chat}|${n.msg}|${n.person}", title: "$who$place${whose(st, n.account)}", body, face: face(st, c, slot, n.person, n.detail), link: link_to(st, n.account, n.chat, n.msg, n.root), open: l.t("Open", "Abrir"), reply: "", sticky: false }
+}

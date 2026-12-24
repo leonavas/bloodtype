@@ -37,10 +37,10 @@ pub enum Ask {
     AddAccount
     /// Starts a sign-in; `Heard.SignIn` tells how it goes.
     Begin(Begin)
+    /// Pauses the notifications of an account, or of all; `until` 0 ends the pause.
+    Pause { account: Option<model.AccountId>, until: i64 }
     /// Takes an account out of the app. `wipe`: with its secret and its files.
     Forget { account: model.AccountId, wipe: bool }
-    /// A notification of the desktop by the bridge of a WhatsApp account; nothing for Slack. A click runs `exec`.
-    Notify { account: model.AccountId, title: str, body: str, icon: str, exec: Vec<str> }
     /// This account starts to play sound: the others stop. `.None` stops all.
     Voice(Option<model.AccountId>)
     /// The accounts, or one of them.
@@ -58,6 +58,8 @@ pub enum Ask {
     /// Plays a sound of `bloody.prefs.SOUNDS` at once.
     Sound(str)
     CheckUpdate
+    /// Only for System: where the search for a new version is.
+    SetUpdate(Update)
     DoUpdate
     /// The desktop's file chooser; `Heard.Files` brings the paths. `exts` such as "png jpg".
     PickFiles { from: View, tag: u64, title: str, many: bool, exts: str }
@@ -67,6 +69,10 @@ pub enum Ask {
     Write { place: model.Place, show: bloody.write.Show }
     Draft { place: model.Place, text: model.Rich, reply: str }
     Filter(store.Filter)
+    /// Something for the desktop around the window: `app/os/desk.blood`.
+    Desk(bloody.os.Wish)
+    /// Opens a link or a place written as a link, as if it came from outside.
+    Visit(str)
     /// Changed settings: save them and draw again.
     Settle(bloody.config.Settings)
 }
@@ -81,6 +87,8 @@ pub enum Heard {
     Files { tag: u64, paths: Vec<str> }
     /// Only for Login: where the sign-in in Slack is, and the account made by the last `Begin`.
     SignIn { state: slack.SignIn, made: Option<model.AccountId> }
+    /// Only for System and Bar.
+    Desk(bloody.os.Word)
     /// The time that `due` gave has come.
     Due
 }
