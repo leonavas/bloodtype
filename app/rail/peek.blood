@@ -109,7 +109,7 @@ fn card_of(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p:
             let said = if msg is .Some(m) { m.plain.clone() } else { "" }
             let id = if !person.is_empty() { person.clone() } else if msg is .Some(m) { m.author.id.clone() } else { "" }
             let name = place_name(st, a, chat)
-            let mark = if emoji is .Some(e) { e.glyph.clone() } else { "" }
+            let mark = if emoji is .Some(e) { if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() } } else { "" }
             let what = match kind {
                 .Reaction => l.t("Reacted $mark in $name", "Reagiu $mark em $name"), .Thread => l.t("Thread in $name", "Thread em $name")
                 .Direct => l.t("Direct message", "Mensagem direta"), .Invite | .ExternalInvite => l.t("Invited you to $name", "Convidou você para $name"), _ => l.t("Mention in $name", "Menção em $name")

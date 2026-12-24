@@ -339,7 +339,7 @@ fn section_row(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId
             if near {
                 if sec.kind is .Channels | .Directs { kit.icon_button(mut v, t, "add", .Plus, kit.IconBtn { size: 24.0, icon: 14.0, tip: if sec.kind == .Channels { c.l.t("Add channels", "Adicionar canais") } else { c.l.t("New message", "Nova mensagem") } }, .Do(if sec.kind == .Channels { .Browse } else { .Compose })) }
                 kit.icon_button_at(mut v, t, "more", .DotsThreeVertical, kit.IconBtn { size: 24.0, icon: 16.0, tip: c.l.t("Section options", "Opções da seção") }) { r => .LineMenu(k, r) }
-            } else if shut && sec.mentions > 0 && sec.kind != .Silenced { kit.badge(mut v, t, "b", sec.mentions, .Alert) }
+            }
         }
         let r = side_rows(s, 1.0)
         side_input(k, .Section(i), r.tops[k] + above, s.scroll.to, s.scroll.view, q > 0.9, mine, mut v)

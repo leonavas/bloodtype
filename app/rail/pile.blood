@@ -67,7 +67,7 @@ fn pile_row(s: State, st: store.Store, c: bloody.base.Ctx, id: model.AccountId, 
         kit.portrait(mut v, t, "p", face(st, c, id, 36.0), kit.Portrait { size: 36.0, seal: true, ground: .Some(t.raise), off: !a.conn.is_live() })
         v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             kit.text(mut v, t, "n", a.info.name, kit.Txt { weight: .Medium, w: .Fill })
-            kit.text(mut v, t, "d", if a.info.detail.is_empty() { bloody.base.net_name(bloody.base.net(st, id)) } else if a.info.caps.contacts { bloody.base.phone(a.info.detail) } else { a.info.detail.clone() }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
+            kit.text(mut v, t, "d", if a.info.detail.is_empty() { bloody.base.net_name(bloody.base.net(st, id)) } else { a.info.detail.clone() }, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
         }
         if n.number > 0 { kit.badge(mut v, t, "b", n.number, .Accent) }
         else if n.dots > 0 { v.rect("b", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Circle }) }) }

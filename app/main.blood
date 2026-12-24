@@ -170,7 +170,7 @@ fn column(s: State, w: f32, full: f32, mut v: ui.View<Msg>) {
                 v.scope("inbox", { move m => .View(.Inbox(move m)) }) { mut v => bloody.inbox.draw(s.x.inbox, s.st, s.c, place, w, full, h, mut v) }
             }
         }
-        if bloody.footer.whose(s.st, r.account) is .Some(a) { v.scope("footer", { move m => .View(.Footer(move m)) }) { mut v => bloody.footer.draw(a, s.st, s.c, w, q, mut v) } }
+        if bloody.footer.whose(s.st, r.account) is .Some(a) { v.scope("footer", { move m => .View(.Footer(move m)) }) { mut v => bloody.footer.draw(s.x.footer, a, s.st, s.c, w, q, mut v) } }
     }
 }
 
