@@ -32,8 +32,24 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [ ] F01 contas em app/login (agente slack, slice/contas)
 - [ ] F12, F13, F14 em app/system, app/bar e plugin/ (agente sistema, slice/sistema)
 
-## Onda 2: fatias F02 a F15 em paralelo
-Cada fatia: implementar, tirar PNG no demo em tema escuro e claro, revisar com impeccable delight e polish, corrigir, marcar ok.
+## Onda 2: fatias em paralelo (em andamento)
+Briefing comum: docs/slice-brief.md. Worktrees em /work/bloody-wt, branch slice/<nome>.
+
+| Branch | Fatias |
+|---|---|
+| base | F00, encaixe das views, conversa virtualizada |
+| palette | F07 Ctrl+K |
+| composer | F05 |
+| contas | F01 |
+| sistema | F12, F13, F14 |
+| inbox | F02 |
+| conversa | F03 |
+| conteudo | F04, F09 |
+| paginas | F06, F08 |
+| dialogos | F10, F11 |
+
+## Onda 3: juntar e validar
+Juntar um branch por vez na main, build e PNG a cada junção; revisão independente por fatia (critérios do DESIGN.md) e devolução ao agente até passar; teste com contas reais junto com o dono; status.tsv junta pelo melhor estado de cada linha.
 
 ## Decisões
 - Defeitos do omaslack que corrigimos: aba Arquivadas do Later vazia, "Convidar pessoas" que ignora o workspace escolhido, menção a grupo que mostra o id cru.
