@@ -44,7 +44,7 @@ pub struct State {
     /// A view asked for it, so it works in an overlay too.
     focus_over: bool = false
     /// The release of a click takes the keyboard back, so a focus is asked until it holds.
-    focus_tries: u8 = 0
+    focus_until: u64 = 0
     /// Who had the keyboard before something covered the columns.
     back: ui.Id = ui.Id.none()
     covered: bool = false
@@ -225,7 +225,8 @@ fn State.visit(mut s: State, i: u64) needs { native.Sys, std.sys.Fs } {
     bloody.chat.turn(mut s.x.chat, .Some(key.place()))
     bloody.write.turn(mut s.x.write, .Some(key.place()), s.st)
     s.peek = false
-    s.focus = bloody.write.tag(key.place()); s.focus_over = false
+    s.probe.hush()
+    s.focus = bloody.write.tag(key.place()); s.focus_over = false; s.focus_until = 0
 }
 
 fn State.open_thread(mut s: State, p: model.Place) needs { native.Sys, std.sys.Fs } {
@@ -234,7 +235,7 @@ fn State.open_thread(mut s: State, p: model.Place) needs { native.Sys, std.sys.F
     bloody.chat.turn(mut s.x.thread, .Some(p.clone()))
     bloody.write.turn(mut s.x.reply, .Some(p.clone()), s.st)
     s.net.issue(mut s.st, p.chat.account, .Open(p.clone()), .None, s.ns)
-    s.focus = bloody.write.tag(p); s.focus_over = false
+    s.focus = bloody.write.tag(p); s.focus_over = false; s.focus_until = 0
 }
 
 fn State.leave(mut s: State) {
@@ -246,7 +247,7 @@ fn State.leave(mut s: State) {
 
 fn State.close_pane(mut s: State) {
     if bloody.profile.open(s.x.profile) { s.x.profile.at = .None } else { bloody.chat.turn(mut s.x.thread, .None); s.st.open_thread("") }
-    if s.st.front != store.NONE { s.focus = bloody.write.tag(s.st.chats[s.st.front].chat.key.place()); s.focus_over = false }
+    if s.st.front != store.NONE { s.focus = bloody.write.tag(s.st.chats[s.st.front].chat.key.place()); s.focus_over = false; s.focus_until = 0 }
 }
 
 fn State.go(mut s: State, account: Option<model.AccountId>, place: bloody.base.Place) {
@@ -303,7 +304,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Copy(x) => s.copy = .Some(x)
                 .Link(url) => if !bloody.os.open_link(url) { s.toast.say(s.ns, s.c.l.t("This kind of link is not opened.", "Este tipo de link não é aberto.")) }
                 .PickFiles { from, tag, title, many, exts } => { let _ = s.picker.start(from, tag, s.st.front, title, many, exts) }
-                .Focus(name) => { s.focus = move name; s.focus_over = true }
+                .Focus(name) => { s.focus = move name; s.focus_over = true; s.focus_until = 0 }
                 .Write { place, show } => if place.root.is_empty() { bloody.write.show(mut s.x.write, move show, s.st, s.c, mut more) } else { bloody.write.show(mut s.x.reply, move show, s.st, s.c, mut more) }
                 .Draft { place, text, reply } => s.st.set_draft(place, move text, reply)
                 .Filter(f) => { s.st.set_filter(s.x.inbox.list, f); bloody.inbox.renew(mut s.x.inbox) }
@@ -529,10 +530,11 @@ pub fn main() -> u8 {
             let cursor = ui.PointerCursor.Default
             let times: Vec<u64> = []
             let keep = args.contains("--stats")
-            let was = ui.WindowHost.now_ns()
+            // The first turn waits for the first event, so it is not counted.
+            let was = std.u64.MAX
             while r.next(mut s, shell, draw, on) {
                 s.ns = ui.WindowHost.now_ns()
-                if keep && s.ns - was > 100000 { times.push(s.ns - was) }
+                if keep && s.ns > was && s.ns - was > 100000 { times.push(s.ns - was) }
                 if s.x.chat.feed.sync(mut r, .Main) { r.invalidate(.Main) }
                 if s.x.thread.place.is_some() { if s.x.thread.feed.sync(mut r, .Main) { r.invalidate(.Main) } }
                 if s.probe.sync(mut r, .Main, s.ns) { r.invalidate(.Main) }
@@ -561,8 +563,9 @@ pub fn main() -> u8 {
                 if !over { s.back = s.probe.focus }
                 if !s.focus.is_empty() && !s.probe.held && (!over || s.focus_over) {
                     if kit.find(mut r, .Main, s.focus) is .Some(f) {
-                        if s.probe.focus == f.id || s.focus_tries > 4 { s.focus = ""; s.focus_over = false; s.focus_tries = 0 }
-                        else { s.focus_tries += 1; let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) }
+                        if s.focus_until == 0 { s.focus_until = s.ns + 400000000 }
+                        if s.ns > s.focus_until { s.focus = ""; s.focus_over = false; s.focus_until = 0 }
+                        else if s.probe.focus != f.id { let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) }
                     } else if s.st.front == store.NONE { s.focus = "" }
                 }
                 if !script.step(mut r, .Main) { break }
