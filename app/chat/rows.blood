@@ -51,7 +51,7 @@ fn row(x: Row, news: u32, mut v: ui.View<Msg>) {
     if x.r.fresh && !x.thread { fresh_line(c, lines, news, mut v) }
     let enter = v.style(ui.Style { fade_enter: x.k.fresh, enter_dy: if x.k.fresh && !t.reduced { 14.0 } else { 0.0 }, transition: .Curve(kit.REFLOW.enter) })
     v.stack("in", ui.Box { style: enter }) { mut v =>
-        if x.k.lit { v.row("lit", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, if lines { t.yellow } else { t.accent }, if t.dark { 0.08 } else { 0.12 })), radius: t.rad(8.0), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) } }
+        if x.k.lit { v.row("lit", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("l", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, if lines { t.yellow } else { t.accent }, if t.dark { 0.08 } else { 0.09 })), radius: t.rad(8.0), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) } }
         else if x.k.picked && x.k.choosing { v.rect("chosen", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.12)), fade_enter: true, fade_exit: true, transition: .Curve(kit.REFLOW.enter) }) }) }
         if x.r.kind == .Moves && lines { moved(x, m, mut v) }
         else if m.kind.is_notice() && !lines { chip(x, notice_text(x.st, c.l, m), mut v) }

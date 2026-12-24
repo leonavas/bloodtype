@@ -143,7 +143,7 @@ fn replies(x: Row, m: model.Message, r: model.Replies, ground: ui.Color, mut v: 
         for i in 0..std.num.min(r.people.len(), 5) { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.portrait(mut v, t, "p", bloody.base.person(x.st, c, m.key.chat.account, r.people[i], "", 24.0), kit.Portrait { size: 24.0, ground: .Some(ground) }) } }
         kit.text(mut v, t, "n", c.l.n(r.count.to_u64(), "reply", "replies", "resposta", "respostas"), kit.Txt { size: .Small, weight: .Semi, color: .Some(kit.readable(t.accent_ink, [ground], 4.5)) })
         v.stack("when", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>
-            let when = c.now.relative(r.latest / 1000000)
+            let when = c.now.at(r.latest / 1000000, true)
             v.text_box("t", c.l.t("Last reply $when", "Última resposta $when"), .Fill, .Fixed(17.0), v.style(ui.Style { font: kit.font(.Small), color: .Some(t.soft), hover_opacity: .Some(0.0), inherit_hover: true }))
             v.text_box("o", c.l.t("View thread", "Ver thread"), .Fill, .Fixed(17.0), v.style(ui.Style { font: kit.font(.Small), color: .Some(t.soft), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }))
         }
