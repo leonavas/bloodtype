@@ -1,0 +1,98 @@
+namespace slacktext
+
+fn next(mut r: u64) -> u64 { r = (r * 1103515245 + 12345) % 2147483648; r / 16 }
+
+fn wild_text(mut r: u64) -> str {
+    let bits = ["*", "_", "~", "`", "```", "<", ">", "|", "<@U1>", "<!subteam^S1>", "<!date^99999999999999999999^{date}^x|y>", "&lt;", "&", ":+1:", ":", "::skin-tone-9:", "- ", "1. ", "99999999999999999999. ", "\\n", "\\u0000", "\\ud800", "é", "👩‍💻", "https://a.b/", "javascript:x", "[a](b)", "| a |", "|--|", "# ", "\\r", "@5511999", "\\u200b", " "]
+    let s = ""
+    for _ in 0..next(mut r) % 12 { s.push(bits[next(mut r) % bits.len()]) }
+    s
+}
+
+/// Any JSON with the words that Slack uses, so most of the readers are reached with a wrong type.
+fn wild(mut r: u64, mut s: str, depth: u64) {
+    let types = ["rich_text", "rich_text_section", "rich_text_list", "rich_text_quote", "rich_text_preformatted", "text", "link", "emoji", "user", "usergroup", "channel", "broadcast", "date", "color", "section", "actions", "context", "image", "video", "header", "divider", "input", "file", "table", "markdown", "call", "button", "static_select", "multi_users_select", "overflow", "datepicker", "timepicker", "datetimepicker", "checkboxes", "radio_buttons", "plain_text_input", "mrkdwn", "plain_text", "raw_text", "context_actions", "feedback_buttons", "icon_button", "alert", "card", "carousel", "plan", "task_card"]
+    let keys = ["blocks", "elements", "element", "text", "fields", "accessory", "attachments", "files", "url", "image_url", "slack_file", "options", "option_groups", "initial_option", "initial_options", "confirm", "actions", "message_blocks", "message", "rows", "style", "indent", "border", "offset", "name", "unicode", "user_id", "timestamp", "ts", "value", "title", "pretext", "footer", "color", "subtype", "user", "permalink", "size", "mode", "mimetype", "original_w", "original_h", "duration_ms", "waveform", "work_object_entity", "label", "root", "old_name", "purpose", "column_settings", "initial_date", "initial_time", "initial_date_time", "min_length", "max_length", "tasks", "video", "preview", "thumb_360"]
+    match next(mut r) % if depth == 0 { 14 } else { 22 } {
+        0 => { s.push("null") }
+        1 => { s.push("true") }
+        2 => { s.push("-1") }
+        3 => { s.push("1e400") }
+        4 => { s.push("99999999999999999999999") }
+        5 => { s.push("0.0001") }
+        6 => { s.push("\"https://files.slack.com/a.png\"") }
+        7 => { s.push("\"javascript:alert(1)\"") }
+        8 => { s.push("\"${types[next(mut r) % types.len()]}\"") }
+        9 | 10 | 11 | 12 | 13 => { let t = wild_text(mut r); s.push("\"${t}\"") }
+        14 | 15 | 16 => {
+            s.push("[")
+            let n = next(mut r) % 5
+            for i in 0..n { if i > 0 { s.push(",") }; wild(mut r, mut s, depth - 1) }
+            s.push("]")
+        }
+        _ => {
+            s.push("{\"type\":\"${types[next(mut r) % types.len()]}\"")
+            for _ in 0..next(mut r) % 7 { s.push(",\"${keys[next(mut r) % keys.len()]}\":"); wild(mut r, mut s, depth - 1) }
+            s.push("}")
+        }
+    }
+}
+
+test "wild JSON" (seed: u64) {
+    let names = Names.new()
+    let who = Reader { me: "U1", groups: ["S1"], keywords: ["a", ""] }
+    let r = seed % 1000003 + 1
+    for _ in 0..150 {
+        let s = "{\"text\":\"x\",\"blocks\":[".clone()
+        for i in 0..4u64 { if i > 0 { s.push(",") }; wild(mut r, mut s, 5) }
+        s.push("],\"attachments\":[")
+        wild(mut r, mut s, 5)
+        s.push("],\"files\":[")
+        wild(mut r, mut s, 3)
+        s.push("],\"subtype\":")
+        wild(mut r, mut s, 1)
+        s.push("}")
+        if read(std.bytes.of_str(s)) is .Some(d) {
+            let b = message(d.root(), names)
+            assert b.plain.len() <= 4100
+            let state = state_json(b.body, [])
+            assert state.is_empty() || read(std.bytes.of_str(state)) is .Some(_)
+            let _ = mention_of(b.body, who)
+        }
+    }
+}
+
+test "wild text" (seed: u64) {
+    let names = Names.new()
+    let r = seed % 1000003 + 1
+    for _ in 0..60 {
+        let s = "".clone()
+        for _ in 0..next(mut r) % 6 { s.push(wild_text(mut r)) }
+        s = s.replace("\\n", "\n").replace("\\r", "\r").replace("\\u0000", "\0")
+        let a = mrkdwn(s, names)
+        let _ = to_blocks(a)
+        let _ = markdown(s, names)
+        let _ = to_text(from_markup(s, names))
+        let _ = to_whatsapp(from_whatsapp(s, []))
+        let _ = emoji_search(s, [], [], true, 20)
+        let _ = typed_link(s)
+        for dialect in [Dialect.Slack, Dialect.WhatsApp] { let e = Editor.new(dialect); e.paste(s, .None, names); check(e); let _ = e.token() }
+    }
+}
+
+test "very deep and very long" {
+    let names = Names.new()
+    let deep = "{\"blocks\":[${std.text.repeat("{\"type\":\"rich_text\",\"elements\":[", 5000)}${std.text.repeat("]}", 5000)}]}"
+    if read(std.bytes.of_str(deep)) is .Some(d) { let _ = message(d.root(), names) }
+    let from = std.perf.now_ns()
+    for t in ["*", "_a ", "<", "`", "```", "> ", ":a", "[", "|", "*_~", "<@U1>", "&", "- a\n", "|a|\n|--|\n", "@5", "https://a.b/ ", "a.b@c.d "] {
+        let s = std.text.repeat(t, 200000 / t.len())
+        let _ = mrkdwn(s, names)
+        let _ = markdown(s, names)
+        let _ = from_markup(s, names)
+        let _ = from_whatsapp(s, [])
+        for dialect in [Dialect.Slack, Dialect.WhatsApp] { let e = Editor.new(dialect); e.paste(s, .None, names); check(e); let _ = e.token() }
+    }
+    let ms = (std.perf.now_ns() - from) / 1000000
+    assert ms < 15000
+}

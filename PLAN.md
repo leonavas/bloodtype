@@ -18,8 +18,12 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 
 ## Onda 1: base (em andamento)
 - [x] pkg/model e pkg/store (23 testes; busca em 10 mil itens 0,18 ms; 1 evento em 10 mil passa de 0,2 ms)
-- [ ] pkg/wa (agente dados)
-- [ ] pkg/slacktext (agente texto) e pkg/slack (agente slack)
+- [x] pkg/wa: 42 comandos, 38 eventos, só contra o demo; falta testar com o bridge real
+- [ ] F07 Ctrl+K em pkg/palette (agente dados)
+- [ ] pkg/native: limite de tamanho por linha em Child.lines
+- [x] pkg/slacktext: textos das duas redes, núcleo do composer, emoji (30 testes, 4.720 vetores)
+- [ ] pkg/slack (agente slack)
+- [ ] F05 composer em pkg/composer (agente texto)
 - [x] pkg/kit, shell, i18n, lista colapsável, rodapé, com dados inventados (74 linhas done)
 - [ ] trocar app/demo por pkg/store, conversa virtualizada, resto da F00 (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono

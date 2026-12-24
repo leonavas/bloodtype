@@ -1,0 +1,11 @@
+namespace wa
+
+test "phone numbers, and a mention goes both ways" {
+    std.test.assert_eq("phone", "${phone("5511988887777")} ${phone("12125550123")} ${phone("351912345678")}", "+55 11 98888-7777 +1 212-555-0123 +351 912 34 5678")
+    let b = bench()
+    b.hear("{\"t\":\"message\",\"msg\":${row("m", 1700000000, ",\"kind\":\"text\",\"text\":\"oi @5511900000000 e @all\",\"mentions\":[{\"user\":\"5511900000000\",\"jid\":\"5511900000000@s.whatsapp.net\",\"name\":\"\",\"me\":true},{\"user\":\"all\",\"jid\":\"\",\"name\":\"\",\"all\":true}]")}}")
+    let .Some(m) = b.message("m") else { assert false; return }
+    std.test.assert_eq("mention", m.mention, .Direct)
+    let .Some(at) = m.text_at() else { assert false; return }
+    if m.body[at] is .Text(r) { std.test.assert_eq("back", slacktext.to_whatsapp(r).text, "oi @5511900000000 e @all") }
+}

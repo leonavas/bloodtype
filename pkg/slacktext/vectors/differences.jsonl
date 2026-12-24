@@ -1,0 +1,95 @@
+{"id":"emoji_name/194","got":["man_and_woman_holding_hands 0-6","man_dancing 0-4,5-7","man_mechanic 0-4,8-10","man_standing 0-4,6-8","man_astronaut 0-5,9-10","man_with_turban 0-4,13-15","man_with_probing_cane 0-4,18-20","man_in_manual_wheelchair 0-4,8-10","man_with_white_cane_facing_right 0-4,16-18","man_in_manual_wheelchair_facing_right 0-4,8-10","couplekiss_man_man 11-15,16-18","couplekiss_man_woman 11-15,18-20"],"why":"one name, one emoji: a name that two emoji have is listed once"}
+{"id":"emoji_words/9pt-BR","got":["🤣","😊","😁","🤗","🙂","😃","😄","😀","🙋","🥲","😺","😹","🧑‍🎄","🤸","🤸‍♂️","🤸‍♀️","🎂","🥳","🤩","😒","😭","😩"],"why":"a phrase in two words counts also when the table has it in one word"}
+{"id":"emoji_words/114pt-BR","got":["🤣","😊","😁","🤗","🎂","🙂","🥳","😃","😄","😀","🙋","🥲","😺","😹","🧑‍🎄","🤸","🤸‍♂️","🤸‍♀️","🐱","🐈","🐈‍⬛","🤩","😒","😭"],"why":"a phrase in two words counts also when the table has it in one word"}
+{"id":"flat/96","got":[".:wave::skin-tone-3:é<@U1&.é"],"why":"the preview shows code as it is written"}
+{"id":"flat/117","got":[")&,é<https://a.example/x|label,<!herea)."],"why":"the preview shows code as it is written"}
+{"id":"flat/118","got":[":wave::skin-tone-3:👍👍bcword,"],"why":"the preview shows code as it is written"}
+{"id":"flat/242","got":["(,,,<mailto:a@b.example-a👍"],"why":"the preview shows code as it is written"}
+{"id":"flat/283","got":["(:nope::parrot:word<word1."],"why":"the preview shows code as it is written"}
+{"id":"flat/334","got":["<https://a.example/?a=1&b=2-👋🏼1.."],"why":"the preview shows code as it is written"}
+{"id":"flat/353","got":[":wave::skin-tone-3:1.@AnaLima#xé<@João:nope:"],"why":"the preview shows code as it is written"}
+{"id":"flat/360","got":["(<#C9|x<!here1.(bc"],"why":"the preview shows code as it is written"}
+{"id":"flat/402","got":["👍<!here:+1:<1.👍a@b.example1.👍1."],"why":"the preview shows code as it is written"}
+{"id":"flat/433","got":["label):wave::skin-tone-3:<@U1<!here"],"why":"the preview shows code as it is written"}
+{"id":"flat/m5","got":["Deploy🚀Build#1okwithstarsby@AnaLimaplain"],"why":"the preview has the emoji of a header, and no table rules"}
+{"id":"flat/m13","got":["Haab12HR1"],"why":"the preview has the emoji of a header, and no table rules"}
+{"id":"markdown/48","got":["p 0{https://b.example}https://b.example0{}```","p 0{}a","p 0{}|--|:-:|","p 0{}bc|**","p 0{}|--|:-:|","h1 0{}*bc0{https://a.example}x0{https://b.example}https://b.example0{}_"],"why":"no empty line before a rule, a heading or a table"}
+{"id":"markdown/295","got":["p 0{}*||a","divider","p 0{}*|*","h1 0{}-","divider"],"why":"no empty line before a rule, a heading or a table"}
+{"id":"mention/96","got":["false","false"],"why":"a mention inside code does not call"}
+{"id":"mention/117","got":["false","false"],"why":"a mention inside code does not call"}
+{"id":"message/13","got":["h1 0{}H","p 0{}   • a","table left,left","row","cell","p 0{}a","cell","p 0{}b","row","cell","p 0{}1","cell","p 0{}2","table right,left","row","cell","p 0{}H","cell","p 1{}R","row","cell","p 0{}1","cell","p "],"why":"no empty line before a rule, a heading or a table"}
+{"id":"mrkdwn/38","got":["p 0{} b "],"why":"an address that is not http, https, mailto or tel is plain text"}
+{"id":"mrkdwn/39","got":["p 0{}x  y  z"],"why":"an address that is not http, https, mailto or tel is plain text"}
+{"id":"mrkdwn/61","got":["p 32{}hit0{} miss"],"why":"search marks become FOUND"}
+{"id":"mrkdwn/63","got":["p 0{}abc> 0{}[[👋🏼]]0{}[[U2=@João]]0{}[[👋🏼]]0{}[[🦜]]0{}**1{https://a.example/x}la0{https://a.example/x} bel0{}bc,:nope:"],"why":"a link right after a mark stays whole"}
+{"id":"mrkdwn/83","got":["p 0{}<0{}[[C9=#x]]0{}*1{https://a.example/x}la0{https://a.example/x} bel","p 0{}`bc0{}[[👋🏼]]0{})"],"why":"a link right after a mark stays whole"}
+{"id":"mrkdwn/132","got":["p 0{}[[👍]]","p 0{}```0{mailto:a@b.example}a@b.example0{}1. 1{https://a.example/x}la0{https://a.example/x} bel0{}**1{https://a.example/x}la0{https://a.example/x} bel","p 0{}.1. **0{mailto:a@b.example}a@b.example0{}.0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"],"why":"a link right after a mark stays whole"}
+{"id":"mrkdwn/351","got":["p 0{}- 0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}&(,0{}[[=@here]]0{}[[🦜]]0{}[[=@here]]0{}é<*1{https://a.example/x}la0{https://a.example/x} bel"],"why":"a link right after a mark stays whole"}
+{"id":"reload/33","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"emoji\",\"name\":\"+1\"},{\"type\":\"text\",\"text\":\"b\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/84","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"<\"},{\"type\":\"channel\",\"channel_id\":\"C1\"},{\"type\":\"text\",\"text\":\"wordword\"},{\"type\":\"emoji\",\"name\":\"+1\"},{\"type\":\"text\",\"text\":\"  - \\n\"},{\"type\":\"broadcast\",\"range\":\"here\"},{\"type\":\"text\",\"text\":\"_\"},{\"type\":\"link\",\"url\":\"https://a.example/x\",\"text\":\"here\"},{\"type\":\"text\",\"text\":\"> 1. \"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/87","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"link\",\"url\":\"https://a.example/y\"},{\"type\":\"text\",\"text\":\"``\"},{\"type\":\"text\",\"text\":\"<\",\"style\":{\"code\":true}}]},{\"type\":\"rich_text_quote\",\"elements\":[{\"type\":\"link\",\"url\":\"https://a.example/x\",\"text\":\"here\"},{\"type\":\"text\",\"text\":\" word\"},{\"type\":\"emoji\",\"name\":\"+1\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/124","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"&- \"},{\"type\":\"usergroup\",\"usergroup_id\":\"S1\"},{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"emoji\",\"name\":\"+1\"},{\"type\":\"link\",\"url\":\"https://a.example/y\"},{\"type\":\"text\",\"text\":\"~    2. \"},{\"type\":\"channel\",\"channel_id\":\"C1\"},{\"type\":\"text\",\"text\":\"<é\"},{\"type\":\"emoji\",\"name\":\"+1\"},{\"type\":\"link\",\"url\":\"https://a.example/y\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/174","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"~é\"},{\"type\":\"emoji\",\"name\":\"+1\"},{\"type\":\"channel\",\"channel_id\":\"C1\"},{\"type\":\"link\",\"url\":\"https://a.example/y\"},{\"type\":\"usergroup\",\"usergroup_id\":\"S1\"},{\"type\":\"text\",\"text\":\"aa````\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/179","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"link\",\"url\":\"https://a.example/x\",\"text\":\"here\"},{\"type\":\"text\",\"text\":\"~~bc\",\"style\":{\"bold\":true}},{\"type\":\"emoji\",\"name\":\"wave\"},{\"type\":\"emoji\",\"name\":\"skin-tone-2\",\"style\":{\"bold\":true}},{\"type\":\"user\",\"user_id\":\"U1\",\"style\":{\"bold\":true}},{\"type\":\"usergroup\",\"usergroup_id\":\"S1\"},{\"type\":\"link\",\"url\":\"https://a.example/x\",\"text\":\"here\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/201","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"emoji\",\"name\":\"+1\"},{\"type\":\"text\",\"text\":\"```\"},{\"type\":\"user\",\"user_id\":\"U1\"},{\"type\":\"text\",\"text\":\"a\\n_\"},{\"type\":\"channel\",\"channel_id\":\"C1\"},{\"type\":\"text\",\"text\":\"<&\"},{\"type\":\"link\",\"url\":\"https://a.example/y~:+1\"},{\"type\":\"text\",\"text\":\":<\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"reload/214","got":["[{\"type\":\"rich_text\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"<&- _word  - - é\"},{\"type\":\"channel\",\"channel_id\":\"C1\"},{\"type\":\"text\",\"text\":\"éa\"},{\"type\":\"emoji\",\"name\":\"wave\"},{\"type\":\"emoji\",\"name\":\"skin-tone-2\"},{\"type\":\"text\",\"text\":\"bc\"}]}]}]"],"why":":name: next to a letter is drawn as an emoji, and stays one when the message is edited"}
+{"id":"rich/3","got":["p 0{}[[=@group]]"],"why":"a user group shows its name, never its id"}
+{"id":"rich/5","got":["c 0{https://a.example}https://a.example0{} x","c 0{}[[U1=@Ana Lima]]"],"why":"links and mentions work inside a code block"}
+{"id":"rich/6","got":["p 0{}x"],"why":"an address that is not http, https, mailto or tel is plain text"}
+{"id":"rich/114","got":["p 0{}D(1700000000;{date_long})0{}[[=@everyone]]","p 0{}   5. ","p 0{}   6. word ","p 0{}   7. 23{}a","c 0{}<z>"],"why":"a line end that closes inline code is not an empty line"}
+{"id":"rich/366","got":["p ","c 0{} y y yx","p 0{}[[🦜]]0{}#ff00aa","p 4{}[[👍]]4{}[[👍]]4{}&","p 17{}:+1:👍","p 17{}éa8{https://a.example/4}https://a.example/40{}word "],"why":"a line end that closes inline code is not an empty line"}
+{"id":"rich/388","got":["p 0{}[[=@everyone]]0{}[[🚀]]","p 18{}éa","p 0{}            • 0{}[[👋🏽]]0{https://a.example/3}here7{}[[👍]]7{}aé","p 0{}            • "],"why":"a line end that closes inline code is not an empty line"}
+{"id":"whatsapp/44","got":["0{}\"1{}a0{}\""],"why":"marks work next to a quotation mark"}
+{"id":"whatsapp/53","got":["0{https://A.COM}A.COM"],"why":"the ending of a host name can be in capitals"}
+{"id":"whatsapp/54","got":["0{}~@5500000word. word```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/64","got":["0{}```)0{https://a.com}a.com0{}.br0{https://a.example/x_y_z}https://a.example/x_y_z0{}**. "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/67","got":["16{} @5511999_12. 0{}12. 0{https://bca.com.br}bca.com.br"],"why":"a code block with lines stands alone, and the text after code does not start a list"}
+{"id":"whatsapp/82","got":["0{}  1. 0{https://a.com.br}a.com.br0{} - _```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/111","got":["0{}`, ` ~éabc👍","0{https://www.a.comhttps://a.example/x_y_z}www.a.comhttps://a.example/x_y_z0{}*```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/112","got":["0{}@all, `~0{https://a.com.br}a.com.br0{}. _0{mailto:jo@a.com}jo@a.com0{}@5511999 "],"why":"an address does not take the mark before it"}
+{"id":"whatsapp/129","got":["0{}_@0{https://5500000a.com.br}5500000a.com.br0{}(0{https://a.com.br}a.com.br0{}- ","0{} 0{mention:5511999@s.whatsapp.net}@Ana"],"why":"an address does not take the mark before it"}
+{"id":"whatsapp/134","got":["0{}``` @0{https://allwww.a.com}allwww.a.com"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/147","got":["0{https://a.com.br}a.com.br0{}```)"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/161","got":["0{}```. * "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/170","got":["0{}```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/174","got":["0{}é@0{mailto:5511999jo@a.com}5511999jo@a.com0{} @all@all```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/175","got":["0{} a ```, 12. 1. 👍a(é*"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/176","got":["0{} , @55000001. 0{https://a.example/x_y_z}https://a.example/x_y_z0{}```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/182","got":["0{}. 0{https://a.com.br}a.com.br0{}(👍  bc)👍 ```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/251","got":["","0{}```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/256","got":["0{}▎0{https://www.a.com}www.a.com0{}_```)"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/266","got":["0{}``` 12. "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/270","got":["0{}@all*","0{}```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/276","got":["0{}@allé> _a, . @5500000 , 0{https://www.a.com}www.a.com0{}```(👍"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/292","got":["0{}~@all``` 0{https://www.a.comaa.com.br}www.a.comaa.com.br0{}. a"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/314","got":["0{mention:5511999@s.whatsapp.net}@Ana0{https://a.example/x_y_z}https://a.example/x_y_z0{}```0{https://a.com}a.com0{}.br1. "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/337","got":["0{}@0{https://5500000wordwww.a.com}5500000wordwww.a.com0{}(~@5500000bc```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/346","got":["0{}~1. 0{https://a.example/x_y_z12}https://a.example/x_y_z120{}. a. ~","0{}  1. ```, 1. "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/352","got":["0{}▎0{https://www.a.comwww.a.com👍}www.a.comwww.a.com👍0{}> * 👍1. 0{mention:5511999@s.whatsapp.net}@Ana0{}*__```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/362","got":["0{}  1. ","16{}~(> _","16{}é- 👍","0{mention:5511999@s.whatsapp.net}@Ana0{} "],"why":"a code block with lines stands alone, and the text after code does not start a list"}
+{"id":"whatsapp/367","got":["0{} ``` 12. - é1. , @all"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/373","got":["0{https://a.example/x_y_z}https://a.example/x_y_z","0{}  •  )0{mailto:ajo@a.com}ajo@a.com0{}`1. @all @55119991. 0{mailto:jo@a.com}jo@a.com0{}```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/374","got":["0{}é ```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/375","got":["0{}  12. ``` é"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/376","got":["0{}  •  ~~> *)@all(word** 👍"],"why":"two marks together do not close bold"}
+{"id":"whatsapp/385","got":["0{}*, * 16{}1. bc0{}```. -  "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/402","got":["0{}  •  0{mailto:jo@a.combcwww.a.com}jo@a.combcwww.a.com0{}```0{mention:5511999@s.whatsapp.net}@Ana0{} @5500000 ~"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/404","got":["0{}  1. word1. ```- 12. "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/408","got":["0{}```@all"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/414","got":["0{} ```","0{}. *"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/415","got":["0{}bc  *> 0{https://www.a.com}www.a.com","0{}~~> 0{https://www.a.com_é}www.a.com_é0{}```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/433","got":["0{mention:5511999@s.whatsapp.net}@Ana0{}```0{https://wordwww.a.com}wordwww.a.com0{}@all👍0{https://a.example/x_y_zé(bc}https://a.example/x_y_zé(bc0{}> , "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/444","got":["0{}a```@all"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/446","got":["0{}  12. 1. ```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/455","got":["0{} 0{mailto:ajo@a.com}ajo@a.com0{}(12.  ~bc(```()* 1. "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/461","got":["0{}, 1. `- 0{https://www.a.com@5511999((a.com.br}www.a.com@5511999((a.com.br0{}_```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/471","got":["0{}. `0{https://a.com.br}a.com.br0{}```- 12. ","0{https://a.example/x_y_z}https://a.example/x_y_z0{}> "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/475","got":["0{https://a.com.br}a.com.br","0{}```- 0{https://a.example/x_y_z}https://a.example/x_y_z0{}*> 0{mailto:jo@a.comjo}jo@a.comjo0{}@0{https://a.com}a.com0{}@5500000 "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/480","got":["","0{}  1. @5500000```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/491","got":["0{mention:5511999@s.whatsapp.net}@Ana0{}wordword. @5500000@0{mailto:alljo@a.combc}alljo@a.combc0{}> ```"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/501","got":["0{}_","16{}> . @all(","16{}a.com.brhttps://a.example/x_y_z","0{}*0{https://a.com.br}a.com.br0{} @5500000"],"why":"a code block with lines stands alone, and the text after code does not start a list"}
+{"id":"whatsapp/514","got":["0{}~👍~12.  0{mailto:jo@a.com}jo@a.com0{}```, , *(, "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/531","got":["0{}bc```, , * 0{https://a.com.br}a.com.br0{}👍, 0{mailto:jo@a.com}jo@a.com0{}éé)"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/535","got":["0{}_> 0{mention:5511999@s.whatsapp.net}@Ana0{}*~0{https://a.example/x_y_z}https://a.example/x_y_z0{}``` 0{mailto:www.a.comjo@a.com}www.a.comjo@a.com0{}@all"],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/539","got":["0{}▎ ","0{}(a``` 0{mention:5511999@s.whatsapp.net}@Ana0{}@all* "],"why":"three back quotes without a pair stay as they are"}
+{"id":"whatsapp/548","got":["0{}  •  , wordword```@all "],"why":"three back quotes without a pair stay as they are"}

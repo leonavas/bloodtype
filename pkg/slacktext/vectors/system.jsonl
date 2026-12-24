@@ -1,0 +1,17 @@
+{"id":"system/15","in":{"ts":"7.0","user":"U2","subtype":"channel_topic","text":"x","topic":"New &amp; <@U1>"},"want":["set the channel topic: New & @Ana Lima"]}
+{"id":"system/16","in":{"ts":"7.1","user":"U2","subtype":"channel_topic","text":"x","topic":""},"want":["cleared the channel topic"]}
+{"id":"system/17","in":{"ts":"7.2","user":"U2","subtype":"group_purpose","text":"x","purpose":"why"},"want":["set the channel description: why"]}
+{"id":"system/18","in":{"ts":"7.3","user":"U2","subtype":"channel_purpose","text":"x"},"want":["cleared the channel description"]}
+{"id":"system/19","in":{"ts":"7.4","user":"U2","subtype":"channel_name","text":"x","name":"new","old_name":"old"},"want":["renamed the channel from #old to #new"]}
+{"id":"system/20","in":{"ts":"7.5","user":"U2","subtype":"group_name","text":"x","name":"new"},"want":["renamed the channel to #new"]}
+{"id":"system/21","in":{"ts":"7.6","user":"U2","subtype":"channel_join","text":"x"},"want":["joined the channel"]}
+{"id":"system/22","in":{"ts":"7.7","user":"U2","subtype":"channel_join","text":"x","inviter":"U1"},"want":["was added by @Ana Lima"]}
+{"id":"system/23","in":{"ts":"7.8","user":"U2","subtype":"group_leave","text":"x"},"want":["left the channel"]}
+{"id":"system/24","in":{"ts":"7.9","user":"U2","subtype":"channel_archive","text":"x"},"want":["archived the channel"]}
+{"id":"system/25","in":{"ts":"7.10","user":"U2","subtype":"group_unarchive","text":"x"},"want":["unarchived the channel"]}
+{"id":"system/26","in":{"ts":"7.11","user":"U2","subtype":"channel_convert_to_private","text":"x"},"want":["made the channel private"]}
+{"id":"system/27","in":{"ts":"7.12","user":"U2","subtype":"channel_convert_to_public","text":"x"},"want":["made the channel public"]}
+{"id":"system/28","in":{"ts":"7.13","user":"U2","subtype":"pinned_item","text":"x"},"want":["pinned a message to this channel"]}
+{"id":"system/30","in":{"user":"U0LENA","subtype":"channel_join","ts":"1789825200.000100","text":"<@U0LENA> has joined the channel"},"want":["joined the channel"]}
+{"id":"system/31","in":{"user":"U0HANA","subtype":"channel_join","ts":"1789825300.000100","text":"<@U0HANA> has joined the channel"},"want":["joined the channel"]}
+{"id":"system/32","in":{"user":"U0NOAH","subtype":"channel_join","ts":"1789825400.000100","text":"<@U0NOAH> has joined the channel"},"want":["joined the channel"]}

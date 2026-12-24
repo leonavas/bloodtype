@@ -1,0 +1,483 @@
+namespace wa
+
+/// A path the bridge gave, only when it points into its own folders.
+fn Link.path(l: Link, n: std.json.DocNode, key: str) -> str {
+    let p = text(n, key, PATH_MAX)
+    if p.is_empty() || p.contains("/../") { return "" }
+    if (!l.data.is_empty() && p.starts_with("${l.data}/")) || (!l.cache.is_empty() && p.starts_with("${l.cache}/")) { p } else { "" }
+}
+
+fn after(s: str, mark: str) -> str {
+    let a = std.text.find(s, mark) ?? NONE
+    if a == NONE { s.clone() } else { s[a + mark.len()..s.len()].clone() }
+}
+
+/// Only ASCII case is folded, so places in the text stay the same.
+fn find_fold(s: str, what: str, from: u64) -> Option<u64> {
+    let k = std.text.find_from(std.text.ascii_lower_str(s), std.text.ascii_lower_str(what), from) ?? NONE
+    if k == NONE { .None } else { .Some(k) }
+}
+
+fn pic(path: str) -> model.Pic { if path.is_empty() { .None } else { .Path(path.clone()) } }
+
+/// A name to write. A bare number gets its spaces.
+fn tidy(shown: str) -> str { if shown.starts_with("+") { phone(shown) } else { shown.clone() } }
+
+fn is_user(jid: str) -> bool { jid.ends_with("@s.whatsapp.net") }
+
+/// Remembers a person. `shown` is a name as the bridge writes it: "" for you, "~push", "+number" or the saved name.
+fn Link.note(mut l: Link, jid: str, shown: str) {
+    if jid.is_empty() || !jid.contains("@") { return }
+    let known = l.people.get_view(jid) is .Some(_)
+    let p = l.people.lookup(jid) ?? model.Person { id: jid.clone(), phone: if is_user(jid) { phone(user_of(jid)) } else { "" }, pic: .Remote("avatar:$jid"), photo: .Remote("photo:$jid") }
+    let old = p.clone()
+    if shown.starts_with("~") { p.push_name = shown[1..shown.len()].trim() } else if !shown.is_empty() && !shown.starts_with("+") { p.name = shown.clone(); p.saved = jid != l.me }
+    let same = known && old == p
+    l.store_person(move p, same)
+}
+
+fn Link.store_person(mut l: Link, move p: model.Person, same: bool) {
+    if same { return }
+    if !l.changed.contains(p.id) { l.changed.push(p.id.clone()) }
+    l.people.insert(p.id.clone(), move p)
+}
+
+fn kind_of(k: str) -> model.Kind {
+    if k == "text" { .Text } else if k == "image" { .Image } else if k == "video" { .Video } else if k == "gif" { .Gif }
+    else if k == "ptv" { .VideoNote } else if k == "audio" { .Audio } else if k == "ptt" { .Voice } else if k == "document" { .Document }
+    else if k == "sticker" { .Sticker } else if k == "location" { .Location } else if k == "live_location" { .LiveLocation }
+    else if k == "contact" { .Contact } else if k == "poll" { .Poll } else if k == "event" { .Event } else if k == "invite" { .Invite }
+    else if k == "call" { .Call } else if k == "card" { .Card } else if k == "system" { .System } else if k == "revoked" { .Deleted }
+    else if k == "view_once" { .ViewOnce } else if k == "placeholder" { .Waiting } else { .Unsupported }
+}
+
+fn delivery_of(n: i64) -> model.Delivery {
+    if n < 0 { .Failed("send") } else if n == 0 { .Pending } else if n == 1 { .Sent } else if n == 2 { .Delivered } else if n == 3 { .Read } else { .Played }
+}
+
+fn system_kind(t: str) -> Option<model.SystemKind> {
+    if t == "group_create" { .Some(.Created) } else if t == "group_subject" { .Some(.Renamed) } else if t == "group_icon" { .Some(.Pictured) }
+    else if t == "group_description" { .Some(.Described) } else if t == "group_restrict" { .Some(.OnlyAdminsEdit) } else if t == "group_announce" { .Some(.OnlyAdminsSend) }
+    else if t == "group_add" { .Some(.Added) } else if t == "group_remove" { .Some(.Removed) } else if t == "group_leave" { .Some(.Left) }
+    else if t == "group_join" { .Some(.Joined) } else if t == "group_promote" { .Some(.Promoted) } else if t == "group_demote" { .Some(.Demoted) }
+    else if t == "change_number" { .Some(.NumberChanged) } else if t == "ephemeral" { .Some(.Disappearing) } else if t == "security_code" { .Some(.SecurityCode) }
+    else if t == "pin" { .Some(.Pinned) } else if t == "unpin" { .Some(.Unpinned) } else { .None }
+}
+
+fn degrees(n: std.json.DocNode, key: str, most: f64) -> Option<i64> {
+    let f = real(n, key)?
+    if f < -most || f > most { return .None }
+    .Some((f * 10000000.0).round().to_i64())
+}
+
+fn Link.people_in(mut l: Link, n: std.json.DocNode, key: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(list) = n.get(key) else { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(p) {
+        if out.len() >= most { break }
+        let jid = text(p, "jid", NAME_MAX)
+        if jid.is_empty() { continue }
+        l.note(jid, text(p, "name", NAME_MAX))
+        out.push(move jid)
+    }
+    out
+}
+
+/// The blocks of a kind that lives in `x`. The last line of a chat uses the same ones.
+fn Link.read_x(mut l: Link, kind: model.Kind, n: std.json.DocNode, sender: str, words: str) -> Vec<model.Block> {
+    let out: Vec<model.Block> = []
+    match kind {
+        .Deleted => { out.push(.Deleted); return out }
+        .Waiting => { out.push(.Waiting); return out }
+        .Unsupported => { out.push(.Unsupported(words.clone())); return out }
+        _ => {}
+    }
+    let .Some(x) = n.get("x") else { return out }
+    let thumb = pic(l.path(x, "thumb"))
+    if kind == .ViewOnce { out.push(.ViewOnce(kind_of(text(x, "of", 32)))); return out }
+    if x.get("link") is .Some(k) {
+        let url = slacktext.safe_link(text(k, "url", PATH_MAX))
+        if !url.is_empty() {
+            let host = after(url, "://")
+            let site = host[0..std.text.find(host, "/") ?? host.len()].clone()
+            out.push(.Link(model.LinkCard { url, title: text(k, "title", 1000), text: text(k, "desc", 4000), site, pic: thumb.clone(), large: pic(l.path(k, "image")), w: small(k, "w"), h: small(k, "h") }))
+        }
+    }
+    if x.get("loc") is .Some(k) {
+        let at: Option<model.Point> = .None
+        if degrees(k, "lat", 90.0) is .Some(lat) { if degrees(k, "lon", 180.0) is .Some(lon) { at = .Some(model.Point { lat_e7: lat, lon_e7: lon }) } }
+        out.push(.Location(model.Location { at, live: kind == .LiveLocation, name: text(k, "name", 1000), address: text(k, "addr", 2000), url: slacktext.safe_link(text(k, "url", PATH_MAX)), thumb: thumb.clone() }))
+    }
+    if x.get("contacts") is .Some(list) {
+        let cards: Vec<model.ContactCard> = []
+        let it = list.elems()
+        while it.next(list) is .Some(c) {
+            if cards.len() >= 100 { break }
+            let phones: Vec<model.ContactPhone> = []
+            if c.get("phones") is .Some(ps) {
+                let pt = ps.elems()
+                while pt.next(ps) is .Some(p) {
+                    if phones.len() >= 20 { break }
+                    let wa = text(p, "wa", 40)
+                    phones.push(model.ContactPhone { number: text(p, "number", 60), person: if wa.is_empty() { "" } else { "$wa@s.whatsapp.net" } })
+                }
+            }
+            cards.push(model.ContactCard { name: text(c, "name", NAME_MAX), phones })
+        }
+        out.push(.Contacts(cards))
+    }
+    if x.get("poll") is .Some(k) {
+        let options: Vec<model.PollOption> = []
+        if k.get("options") is .Some(list) {
+            let it = list.elems()
+            while it.next(list) is .Some(o) { if options.len() < 32 { options.push(model.PollOption { text: cut(o.as_str() ?? "", 1000) }) } }
+        }
+        if n.get("votes") is .Some(list) {
+            let it = list.elems()
+            let i: u64 = 0
+            while it.next(list) is .Some(v) {
+                if i >= options.len() { break }
+                options[i].count = small(v, "count")
+                options[i].mine = yes(v, "mine")
+                options[i].who = l.people_in(v, "by", 1000)
+                i += 1
+            }
+        }
+        out.push(.Poll(model.Poll { question: words.clone(), options, many: yes(k, "multi") }))
+    }
+    if x.get("event") is .Some(k) {
+        out.push(.Event(model.EventCard { name: text(k, "name", 1000), text: text(k, "desc", 8000), start: micros(int(k, "start")), end: micros(int(k, "end")), canceled: yes(k, "canceled"), place: text(k, "place", 1000) }))
+    }
+    if x.get("invite") is .Some(k) {
+        out.push(.Invite(model.InviteCard { group: text(k, "group", NAME_MAX), chat: text(k, "jid", NAME_MAX), code: text(k, "code", 100), thumb: thumb.clone() }))
+    }
+    if x.get("call") is .Some(k) {
+        let o = text(k, "outcome", 32)
+        let outcome: model.CallOutcome = if o == "answered" { .Answered } else if o == "elsewhere" { .Elsewhere } else if o == "missed" { .Missed } else if o == "rejected" { .Rejected } else if o == "ongoing" { .Ongoing } else { .Unanswered }
+        out.push(.Call(model.Call { video: yes(k, "video"), group: yes(k, "group"), outcome, secs: small(k, "secs") }))
+    }
+    if x.get("sys") is .Some(k) {
+        let people = l.people_in(k, "people", 1000)
+        if system_kind(text(k, "type", 64)) is .Some(what) {
+            let s = model.System { kind: what, who: sender.clone(), people }
+            match what {
+                .OnlyAdminsEdit | .OnlyAdminsSend => s.on = yes(k, "value")
+                .Disappearing => s.secs = std.num.clamp(int(k, "value"), 0, 1000000000).to_u64()
+                _ => s.text = text(k, "value", 4000)
+            }
+            out.push(.System(s))
+        } else { out.push(.Unsupported(text(k, "type", 64))) }
+    }
+    out
+}
+
+fn Link.read_file(mut l: Link, chat: str, id: str, kind: model.Kind, md: std.json.DocNode) -> model.File {
+    let key = key_of(chat, id)
+    let what = text(md, "kind", 32)
+    let fk: model.FileKind = match kind {
+        .Image => .Image
+        .Video => .Video
+        .Gif => .Gif
+        .VideoNote => .VideoNote
+        .Audio => .Audio
+        .Voice => .Voice
+        .Sticker => .Sticker
+        .Document => .Document
+        _ => if what == "image" { .Image } else if what == "video" { .Video } else if what == "sticker" { .Sticker } else if what == "audio" { .Audio } else { .Document }
+    }
+    let path = l.path(md, "file")
+    let had = l.files.lookup(key) ?? ""
+    if path != had {
+        if path.is_empty() { let _ = l.files.remove(key); l.up(.Fetch { id: key.clone(), state: .Idle }) } else { l.have(key, path) }
+    }
+    let thumb = l.path(md, "thumb")
+    let moves = fk is .Video | .Gif | .VideoNote
+    let wave: Vec<u8> = []
+    if md.get("wave") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(v) { if wave.len() < 64 { wave.push(std.num.clamp(v.as_i64() ?? 0, 0, 100).to_u8()) } }
+    }
+    model.File {
+        id: move key, kind: fk, name: text(md, "name", NAME_MAX), mime: text(md, "mime", 128), size: std.num.max(int(md, "size"), 0).to_u64()
+        w: small(md, "w"), h: small(md, "h"), millis: seconds_to_millis(md, "secs"), wave, pages: small(md, "pages"), animated: yes(md, "animated")
+        thumb: pic(thumb), poster: if !moves { .None } else if thumb.ends_with(".frame.jpg") { .Path(thumb.clone()) } else { .Remote("poster:${key_of(chat, id)}") }
+    }
+}
+
+/// A file is on disk.
+fn Link.have(mut l: Link, key: str, path: str) {
+    l.files.insert(key.clone(), path.clone())
+    l.up(.Fetch { id: key.clone(), state: .Ready(path.clone()) })
+}
+
+struct Mentions { who: Vec<slacktext.Mentioned> = [], me: bool = false, all: bool = false }
+
+fn Link.read_who(mut l: Link, n: std.json.DocNode) -> Mentions {
+    let out = Mentions {}
+    let .Some(list) = n.get("mentions") else { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(m) {
+        if out.who.len() >= 1000 { break }
+        let user = text(m, "user", 40)
+        let jid = text(m, "jid", NAME_MAX)
+        let name = text(m, "name", NAME_MAX)
+        if user.is_empty() { continue }
+        if yes(m, "all") { out.all = true; name = "all" } else if yes(m, "me") { out.me = true } else { l.note(jid, name) }
+        out.who.push(slacktext.Mentioned { user, id: jid, name: tidy(name) })
+    }
+    out
+}
+
+fn Link.read_msg(mut l: Link, n: std.json.DocNode) -> Option<model.Message> {
+    let chat = text(n, "chat", NAME_MAX)
+    let id = text(n, "id", NAME_MAX)
+    if chat.is_empty() || id.is_empty() { return .None }
+    let key = key_of(chat, id)
+    let ts = int(n, "ts")
+    let seen = l.times.contains(key)
+    if l.times.len() > 200000 { l.times.clear() }
+    l.times.insert(key.clone(), ts)
+    let sender = text(n, "sender", NAME_MAX)
+    let shown = text(n, "name", NAME_MAX)
+    let mine = yes(n, "from_me")
+    if !mine { l.note(sender, shown) }
+    let kind = kind_of(text(n, "kind", 32))
+    let raw = text(n, "text", TEXT_MAX)
+    let who = l.read_who(n)
+    let body: Vec<model.Block> = []
+    if n.get("card") is .Some(c) {
+        let buttons: Vec<model.CardButton> = []
+        if c.get("buttons") is .Some(list) {
+            let it = list.elems()
+            while it.next(list) is .Some(b) {
+                if buttons.len() >= 10 { break }
+                let k = text(b, "kind", 16)
+                let what: model.CardButtonKind = if k == "url" { .Url } else if k == "call" { .Call } else if k == "copy" { .Copy } else if k == "list" { .List } else { .Reply }
+                buttons.push(model.CardButton { text: text(b, "text", NAME_MAX), kind: what, url: slacktext.safe_link(text(b, "url", PATH_MAX)) })
+            }
+        }
+        body.push(.Card(model.CardFrame { title: text(c, "title", 2000), footer: text(c, "footer", 2000), buttons }))
+    }
+    if n.get("media") is .Some(md) { if md.is_object() { body.push(.File(l.read_file(chat, id, kind, md))) } }
+    body.append_move(l.read_x(kind, n, sender, raw))
+    if kind is .Poll {
+        for b in body { if b is .Poll(p) { if l.polls.len() > 2000 { l.polls.clear() }; l.polls.insert(key.clone(), [o.text.clone() for o in p.options]) } }
+    }
+    let own_words = kind is .Poll | .Event | .Deleted | .Waiting | .Unsupported | .System
+    let quote: Option<model.Quote> = .None
+    if n.get("quote") is .Some(q) {
+        let from = text(q, "from", NAME_MAX)
+        if from != l.me { l.note(from, text(q, "name", NAME_MAX)) }
+        quote = .Some(model.Quote { id: text(q, "id", NAME_MAX), author: from.clone(), name: tidy(text(q, "name", NAME_MAX)), mine: from == l.me, kind: kind_of(text(q, "kind", 32)), text: plain_text(text(q, "text", 4000)), thumb: pic(l.path(q, "thumb")) })
+    }
+    let fwd = small(n, "fwd")
+    if !raw.is_empty() && !own_words {
+        let r = slacktext.from_whatsapp(raw, who.who)
+        r.jumbo = r.jumbo && kind == .Text && quote.is_none() && fwd == 0
+        body.push(.Text(r))
+    }
+    let reactions: Vec<model.Reaction> = []
+    if n.get("reactions") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(r) {
+            if reactions.len() >= 200 { break }
+            let glyph = text(r, "emoji", 64)
+            if glyph.is_empty() { continue }
+            reactions.push(model.Reaction { emoji: model.Emoji { name: glyph.clone(), glyph }, count: small(r, "count"), mine: yes(r, "mine"), who: l.people_in(r, "by", 1000) })
+        }
+    }
+    let mention: model.Mention = .None
+    if !mine {
+        if who.all { mention = .Broadcast }
+        let answers = if quote is .Some(q) { q.mine && chat.ends_with("@g.us") } else { false }
+        if answers || who.me { mention = .Direct }
+    }
+    let quiet = false
+    for b in body { if b is .Call(c) { quiet = c.outcome != .Missed } }
+    let status = int(n, "status")
+    let local = if mine && status == 0 && !seen && fwd == 0 { l.claim(chat, id, kind, raw) } else { "" }
+    let m = model.Message {
+        key: model.ChatKey.new(l.id, chat).msg(id), at: micros(ts), kind, author: model.Author { id: sender, name: tidy(shown) }, mine, body
+        delivery: if mine && !(kind is .System | .Call | .Deleted) { delivery_of(status) } else { .None }
+        edited: if yes(n, "edited") { micros(ts) } else { 0 }
+        quote, reactions, mention, forwarded: fwd, starred: yes(n, "star"), expires: micros(int(n, "expires_at")), silent: quiet || kind == .System, local
+    }
+    m.fill_plain()
+    if mine && status <= 0 { l.keep_again(n, chat, id, raw) }
+    .Some(m)
+}
+
+/// The first copy of a message of yours belongs to the send that waits for its id.
+fn Link.claim(mut l: Link, chat: str, id: str, kind: model.Kind, raw: str) -> str {
+    for k in 0..l.sends.len() {
+        let at = l.sends[k].at
+        if l.sends[k].chat != chat || !l.sends[k].steps[at].sent || !l.sends[k].steps[at].id.is_empty() { continue }
+        let words = l.sends[k].steps[at].kind == "text"
+        if words != (kind == .Text) || (words && l.sends[k].steps[at].text != raw.trim()) { continue }
+        l.sends[k].steps[at].id = id.clone()
+        if at > 0 { return "" }
+        l.sends[k].first = id.clone()
+        return l.sends[k].local.clone()
+    }
+    ""
+}
+
+/// How to send again one of your messages that did not get through.
+fn Link.keep_again(mut l: Link, n: std.json.DocNode, chat: str, id: str, raw: str) {
+    let reply = if n.get("quote") is .Some(q) { text(q, "id", NAME_MAX) } else { "" }
+    let kind = text(n, "kind", 32)
+    let c = cmd(if kind == "text" { "send" } else { "send_file" })
+    c.s("chat", chat)
+    if kind == "text" { c.s("text", raw) } else {
+        let .Some(md) = n.get("media") else { return }
+        let file = l.path(md, "file")
+        if file.is_empty() { return }
+        c.s("path", file)
+        c.s("kind", kind)
+        c.s("name", text(md, "name", NAME_MAX))
+        c.s("caption", raw)
+    }
+    if !reply.is_empty() { c.s("reply", reply) }
+    l.keep_failed(key_of(chat, id), [Step { line: c.end(), kind, text: raw.trim() }])
+}
+
+fn Link.read_msgs(mut l: Link, n: std.json.DocNode, key: str, most: u64) -> Vec<model.Message> {
+    let out: Vec<model.Message> = []
+    let .Some(list) = n.get(key) else { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(x) { if out.len() < most { if l.read_msg(x) is .Some(m) { out.push(m) } } }
+    out
+}
+
+fn Link.read_chat(mut l: Link, n: std.json.DocNode) -> Option<model.Chat> {
+    let jid = text(n, "jid", NAME_MAX)
+    if jid.is_empty() { return .None }
+    let name = text(n, "name", NAME_MAX)
+    let k = text(n, "kind", 16)
+    let kind: model.ChatKind = if k == "group" { .Group } else if k == "self" { .Myself } else if k == "official" { .Official } else { .Direct }
+    let verified = yes(n, "verified")
+    if kind != .Group {
+        l.note(jid, name)
+        let p = l.people.lookup(jid) ?? model.Person { id: jid.clone() }
+        let old = p.clone()
+        p.verified = verified
+        if kind == .Official { p.kind = .Official; p.saved = false; p.pic = .None; p.photo = .None }
+        let same = old == p
+        l.store_person(move p, same)
+    }
+    let ro = text(n, "ro", 16)
+    let count = small(n, "unread")
+    let marked = yes(n, "marked")
+    l.rows.insert(jid.clone(), RowInfo { unread: count > 0 || marked, marked, ro: ro.clone() })
+    let last = model.Last {}
+    if n.get("last") is .Some(x) {
+        let kind = kind_of(text(x, "kind", 32))
+        let words = plain_text(text(x, "text", 2000))
+        let mine = yes(x, "from_me")
+        let file = text(x, "file", NAME_MAX)
+        last = model.Last {
+            id: text(x, "id", NAME_MAX), at: micros(int(n, "ts")), kind, mine, author: if mine { l.me.clone() } else if kind_is_person(jid) { jid.clone() } else { "" }
+            author_name: tidy(text(x, "who", NAME_MAX)), delivery: if mine && !(kind is .System | .Call | .Deleted) { delivery_of(int(x, "status")) } else { .None }
+            text: if words.is_empty() { file } else { words.clone() }, millis: seconds_to_millis(x, "secs"), expires: micros(int(x, "expires_at")), detail: if kind is .Deleted | .Waiting { [] } else { l.read_x(kind, x, "", words) }
+        }
+    }
+    let mute = int(n, "mute")
+    let at = micros(int(n, "ts"))
+    .Some(model.Chat {
+        key: model.ChatKey.new(l.id, jid), kind, name, person: if kind == .Group { "" } else { jid.clone() }, pic: if kind == .Official { .None } else { .Remote("avatar:$jid") }
+        phone: if is_user(jid) { phone(user_of(jid)) } else { "" }, shelf: if yes(n, "archived") { .Archived } else { .Active }
+        access: if ro.is_empty() { .Write } else { .Read(if ro == "official" { .Official } else if ro == "admins" { .AdminsOnly } else if ro == "left" { .Left } else { .Refused }) }
+        verified, pin: micros(int(n, "pin")), favorite: small(n, "fav"), mute: if mute < 0 { -1 } else { micros(mute) }
+        unread: model.Unread { any: count > 0 || marked, count, marked, latest: if count > 0 { at } else { 0 } }, last, at
+    })
+}
+
+fn kind_is_person(jid: str) -> bool { !jid.ends_with("@g.us") }
+
+fn Link.read_profile(mut l: Link, n: std.json.DocNode) -> model.Profile {
+    let jid = text(n, "chat", NAME_MAX)
+    let group = yes(n, "group")
+    let p = model.Profile { about: text(n, "about", 8000), i_am_admin: yes(n, "admin"), locked: yes(n, "locked"), announce: yes(n, "announce"), owner: text(n, "owner", NAME_MAX), created: micros(int(n, "created")), problem: text(n, "error", NAME_MAX) }
+    if n.get("counts") is .Some(c) { p.counts = model.MediaCounts { media: small(c, "media"), docs: small(c, "docs"), links: small(c, "links"), starred: small(n, "starred") } }
+    if n.get("members") is .Some(list) {
+        p.members_known = true
+        let it = list.elems()
+        while it.next(list) is .Some(m) {
+            if p.members.len() >= 4096 { break }
+            let who = text(m, "jid", NAME_MAX)
+            if who.is_empty() { continue }
+            l.note(who, text(m, "name", NAME_MAX))
+            let push = text(m, "push", NAME_MAX)
+            if !push.is_empty() { l.note(who, "~$push") }
+            p.members.push(model.Member { person: who, admin: yes(m, "admin") })
+        }
+    }
+    if group { return p }
+    if n.get("common") is .Some(list) {
+        p.common_known = true
+        let it = list.elems()
+        while it.next(list) is .Some(c) { if p.common.len() < 1000 { p.common.push(text(c, "jid", NAME_MAX)) } }
+    }
+    l.note(jid, text(n, "name", NAME_MAX))
+    if l.people.lookup(jid) is .Some(who) {
+        let old = who.clone()
+        let push = text(n, "push", NAME_MAX)
+        if !push.is_empty() { who.push_name = push }
+        if n.get("saved") is .Some(_) { who.saved = !text(n, "saved", NAME_MAX).is_empty() }
+        who.business = yes(n, "biz")
+        who.real_name = text(n, "business", NAME_MAX)
+        who.email = text(n, "email", NAME_MAX)
+        let same = old == who
+        l.store_person(move who, same)
+    }
+    if !yes(n, "biz") { return p }
+    let b = model.Business { description: text(n, "description", 8000), category: text(n, "category", NAME_MAX), address: text(n, "address", 2000), email: text(n, "email", NAME_MAX), map_url: slacktext.safe_link(text(n, "maps", PATH_MAX)) }
+    if n.get("tz") is .Some(t) { if t.is_number() { b.tz_offset = .Some(std.num.clamp(int(n, "tz"), -86400, 86400).to_i32()) } }
+    if n.get("website") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(u) {
+            let raw = u.as_str() ?? ""
+            let url = slacktext.safe_link(if raw.contains("://") { raw.clone() } else { "https://$raw" })
+            if !url.is_empty() && b.websites.len() < 10 { b.websites.push(url) }
+        }
+    }
+    if n.get("hours") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(h) {
+            let mode = text(h, "mode", 32)
+            if b.hours.len() < 50 { b.hours.push(model.Hours { day: std.num.min(small(h, "day"), 6), mode: if mode == "open_24h" { .AllDay } else if mode == "appointment_only" { .Appointment } else { .Range }, open: small(h, "open"), close: small(h, "close") }) }
+        }
+    }
+    p.business = .Some(b)
+    p
+}
+
+/// Marks what a search found, without regard to case.
+fn mark_found(mut m: model.Message, query: str) {
+    if query.is_empty() { return }
+    for b in mut m.body {
+        let .Text(r) = b else { continue }
+        let next = r.clone()
+        for p in mut next.paras {
+            let spans: Vec<model.Span> = []
+            let old = std.mem.replace(mut p.spans, [])
+            for s in old {
+                let at: u64 = 0
+                if s.atom is .None {
+                    while find_fold(s.text, query, at) is .Some(k) {
+                        if k > at { let x = s.clone(); x.text = s.text[at..k].clone(); spans.push(move x) }
+                        let x = s.clone()
+                        x.text = s.text[k..k + query.len()].clone()
+                        x.marks = s.marks.with(model.FOUND)
+                        spans.push(move x)
+                        at = k + query.len()
+                    }
+                }
+                if at < s.text.len() || s.text.is_empty() { let x = s.clone(); x.text = s.text[at..s.text.len()].clone(); spans.push(move x) }
+            }
+            p.spans = move spans
+        }
+        b = .Text(move next)
+    }
+}

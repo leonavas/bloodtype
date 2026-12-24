@@ -1,0 +1,214 @@
+{"id":"emoji_name/0","in":"+1","want":["+1 0-2"]}
+{"id":"emoji_name/1","in":"thmup","want":["thumbsup 0-2,3-4,6-8"]}
+{"id":"emoji_name/2","in":"tada","want":["tada 0-4"]}
+{"id":"emoji_name/3","in":"he","want":["heart 0-2","herb 0-2","hearts 0-2","hedgehog 0-2","headstone 0-2","heartbeat 0-2","headphones 0-2","heart_eyes 0-2","heartpulse 0-2","helicopter 0-2","heart_hands 0-2","hear_no_evil 0-2"]}
+{"id":"emoji_name/4","in":"h","want":["heart 0-1","hut 0-1","hand 0-1","harp 0-1","hash 0-1","herb 0-1","hole 0-1","hook 0-1","haiti 0-1","hamsa 0-1","hocho 0-1","horse 0-1"]}
+{"id":"emoji_name/5","in":"pepe","want":["hot_pepper 4-7,8-9","bell_pepper 5-8,9-10"]}
+{"id":"emoji_name/6","in":"brain","want":["brain 0-5","bahrain 0-1,3-7","broken_chain 0-2,9-12","bullettrain_side 0-1,7-11","bullettrain_front 0-1,7-11","sun_behind_rain_cloud 4-5,11-15","breast-feeding 0-2,3-4,11-13"]}
+{"id":"emoji_name/7","in":"smile","want":["smile 0-5","smiley 0-5","smile_cat 0-5","smiley_cat 0-5","sweat_smile 6-11","smirk_cat ","smiling_face_with_tear 0-4,11-12","smiling_face_with_3_hearts 0-4,11-12","smiling_face_with_smiling_eyes_and_hand_covering_mouth 0-4,11-12","small_red_triangle 0-2,12-13,16-18","slightly_smiling_face 0-1,10-13,20-21","small_red_triangle_down 0-2,12-13,16-18"]}
+{"id":"emoji_name/8","in":"thumb","want":["thumbsup 0-5","thumbsdown 0-5","hand_with_index_finger_and_thumb_crossed 27-32"]}
+{"id":"emoji_name/9","in":"flag","want":["flags 0-4","flag-ac 0-4","flag-ad 0-4","flag-ae 0-4","flag-af 0-4","flag-ag 0-4","flag-ai 0-4","flag-al 0-4","flag-am 0-4","flag-ao 0-4","flag-aq 0-4","flag-ar 0-4"]}
+{"id":"emoji_name/10","in":":wave:","want":["wave 0-4","blob_wave 5-9","ocean ","sound ","loud_sound ","waving_white_flag 0-3,11-12"]}
+{"id":"emoji_name/11","in":"par","want":["parrot 0-3","parking 0-3","paraguay 0-3","parachute 0-3","partly_sunny 0-3","partying_face 0-3","parasol_on_ground 0-3","partly_sunny_rain 0-3","part_alternation_mark 0-3","national_park 9-12","men-with-bunny-ears-partying 20-23","women-with-bunny-ears-partying 22-25"]}
+{"id":"emoji_name/12","in":"ship","want":["ship 0-4","shipit 0-4","passenger_ship 10-14","place_of_worship 12-16"]}
+{"id":"emoji_name/13","in":"blob","want":["blob_wave 0-4"]}
+{"id":"emoji_name/14","in":"100","want":["100 0-3"]}
+{"id":"emoji_name/15","in":"zzzz","want":[]}
+{"id":"emoji_name/16","in":"ok_h","want":["ok_hand 0-4"]}
+{"id":"emoji_name/17","in":"cry","want":["cry 0-3","crystal_ball 0-3","crying_cat_face 0-3","sob ","canary_islands 0-1,4-6","lower_left_crayon 11-13,14-15","plate_with_cutlery 11-12,16-18"]}
+{"id":"emoji_name/18","in":"g-kp","want":["flag-kp 3-7"]}
+{"id":"emoji_name/19","in":"atm","want":["atm 0-3","atom_symbol 0-2,3-4"]}
+{"id":"emoji_name/20","in":"e_wit","want":["page_with_curl 3-8","bride_with_veil 4-9","couple_with_heart 5-10","face_with_monocle 3-8","house_with_garden 4-9","frame_with_picture 4-9","plate_with_cutlery 4-9","envelope_with_arrow 7-12","face_with_cowboy_hat 3-8","globe_with_meridians 4-9","face_with_peeking_eye 3-8","face_with_spiral_eyes 3-8"]}
+{"id":"emoji_name/21","in":"fa","want":["fax 0-2","fairy 0-2","family 0-2","farmer 0-2","factory 0-2","falafel 0-2","face_palm 0-2","facepunch 0-2","fairy_man 0-2","fairy_woman 0-2","fallen_leaf 0-2","fast_forward 0-2"]}
+{"id":"emoji_name/22","in":"f","want":["fire 0-1","fr 0-1","fu 0-1","fax 0-1","fly 0-1","fog 0-1","feet 0-1","fish 0-1","fist 0-1","five 0-1","foot 0-1","four 0-1"]}
+{"id":"emoji_name/23","in":"rai","want":["raised_hands 0-3","rainbow 0-3","rain_cloud 0-3","railway_car 0-3","raised_hand 0-3","rainbow-flag 0-3","raising_hand 0-3","railway_track 0-3","raised_eyebrow 0-3","raising_hand_man 0-3","raising_hand_woman 0-3","raised_back_of_hand 0-3"]}
+{"id":"emoji_name/24","in":"white_","want":["white_check_mark 0-6","white_flag 0-6","white_heart 0-6","white_circle 0-6","white_flower 0-6","white_haired_man 0-6","white_haired_woman 0-6","white_large_square 0-6","white_small_square 0-6","white_frowning_face 0-6","white_haired_person 0-6","white_medium_square 0-6"]}
+{"id":"emoji_name/25","in":"fi","want":["fire 0-2","fiji 0-2","fish 0-2","fist 0-2","five 0-2","finland 0-2","fireworks 0-2","fish_cake 0-2","fist_left 0-2","fist_right 0-2","fight_cloud 0-2","file_folder 0-2"]}
+{"id":"emoji_name/26","in":"s","want":["slightly_smiling_face 0-1","sa 0-1","six 0-1","ski 0-1","sob 0-1","sos 0-1","sake 0-1","salt 0-1","sari 0-1","seal 0-1","seat 0-1","ship 0-1"]}
+{"id":"emoji_name/27","in":"da","want":["dart 0-2","dash 0-2","date 0-2","dango 0-2","dancer 0-2","dancers 0-2","dancing_men 0-2","dagger_knife 0-2","dancing_women 0-2","dark_sunglasses 0-2","wavy_dash 5-7","man_dancing 4-6"]}
+{"id":"emoji_name/28","in":"es","want":["es 0-2","estonia 0-2","eyes 2-4","aries 3-5","dress 2-4","fries 3-5","notes 3-5","desert 1-3","gloves 4-6","grapes 4-6","houses 4-6","leaves 4-6"]}
+{"id":"emoji_name/29","in":"non","want":["non-potable_water 0-3","lebanon 4-7","no_entry 0-2,4-5","no_smoking 0-2,8-9","no_good_man 0-2,10-11","no_good_woman 0-2,12-13","national_park 0-1,4-6","no_entry_sign 0-2,4-5","new_caledonia 0-1,9-11","no_pedestrians 0-2,12-13","norfolk_island 0-2,12-13","no_mobile_phones 0-2,13-14"]}
+{"id":"emoji_name/30","in":"wh","want":["white_check_mark 0-2","whale 0-2","wheel 0-2","whale2 0-2","wheelchair 0-2","white_flag 0-2","white_heart 0-2","white_circle 0-2","white_flower 0-2","wheel_of_dharma 0-2","white_haired_man 0-2","white_haired_woman 0-2"]}
+{"id":"emoji_name/31","in":"wom","want":["woman 0-3","womens 0-3","woman-boy 0-3","woman-girl 0-3","woman_cook 0-3","womans_hat 0-3","woman_judge 0-3","woman_pilot 0-3","woman-biking 0-3","woman-bowing 0-3","woman_artist 0-3","woman_farmer 0-3"]}
+{"id":"emoji_name/32","in":"compre","want":["compression 0-6","computer_mouse 0-4,7-8,13-14"]}
+{"id":"emoji_name/33","in":"two","want":["two 0-3","two_hearts 0-3","two_men_holding_hands 0-3","two_women_holding_hands 0-3","clock2 ","clock230 ","tipping_hand_woman 0-1,13-15","twisted_rightwards_arrows 0-2,22-23"]}
+{"id":"emoji_name/34","in":"l","want":["leg 0-1","leo 0-1","laos 0-1","lime 0-1","link 0-1","lips 0-1","lock 0-1","loop 0-1","label 0-1","lemon 0-1","libra 0-1","libya 0-1"]}
+{"id":"emoji_name/35","in":"g","want":["gb 0-1","gem 0-1","gun 0-1","gear 0-1","gift 0-1","girl 0-1","goat 0-1","golf 0-1","grin 0-1","guam 0-1","gabon 0-1","genie 0-1"]}
+{"id":"emoji_name/36","in":"t","want":["tada 0-1","tm 0-1","tr 0-1","tv 0-1","tea 0-1","top 0-1","two 0-1","taco 0-1","taxi 0-1","tent 0-1","togo 0-1","tram 0-1"]}
+{"id":"emoji_name/37","in":"feet","want":["feet 0-4"]}
+{"id":"emoji_name/38","in":"lef","want":["left_luggage 0-3","leftwards_hand 0-3","left-facing_fist 0-3","left_right_arrow 0-3","left_speech_bubble 0-3","leftwards_pushing_hand 0-3","leftwards_arrow_with_hook 0-3","arrow_left 6-9","point_left 6-9","arrow_lower_left 12-15","arrow_upper_left 12-15","lower_left_crayon 6-9"]}
+{"id":"emoji_name/39","in":"_t","want":["palm_tree 4-6","test_tube 4-6","bubble_tea 6-8","inbox_tray 5-7","keycap_ten 6-8","mouse_trap 5-7","circus_tent 6-8","man_teacher 3-5","outbox_tray 6-8","tokyo_tower 5-7","hindu_temple 5-7","pickup_truck 6-8"]}
+{"id":"emoji_name/40","in":"male-","want":["male-cook 0-5","male-guard 0-5","male-judge 0-5","male-pilot 0-5","male-artist 0-5","male-doctor 0-5","male-farmer 0-5","male-singer 0-5","male-student 0-5","male-teacher 0-5","male-mechanic 0-5","male-astronaut 0-5"]}
+{"id":"emoji_name/41","in":"la","want":["laos 0-2","label 0-2","ladder 0-2","latvia 0-2","ladybug 0-2","lantern 0-2","lab_coat 0-2","lacrosse 0-2","laughing 0-2","landslide 0-2","latin_cross 0-2","large_red_square 0-2"]}
+{"id":"emoji_name/42","in":"lack","want":["black_cat 1-5","black_nib 1-5","black_bird 1-5","black_heart 1-5","black_joker 1-5","black_circle 1-5","waving_black_flag 8-12","black_large_square 1-5","black_small_square 1-5","black_medium_square 1-5","black_square_button 1-5","black_square_for_stop 1-5"]}
+{"id":"emoji_name/43","in":"o_hear","want":["two_hearts 2-8","orange_heart 0-1,6-11"]}
+{"id":"emoji_name/44","in":"turt","want":["turtle 0-4","turkmenistan 0-3,9-10"]}
+{"id":"emoji_name/45","in":"mouse","want":["mouse 0-5","mouse2 0-5","mouse_trap 0-5","three_button_mouse 13-18"]}
+{"id":"emoji_name/46","in":"fl","want":["fly 0-2","flags 0-2","flute 0-2","flag-ac 0-2","flag-ad 0-2","flag-ae 0-2","flag-af 0-2","flag-ag 0-2","flag-ai 0-2","flag-al 0-2","flag-am 0-2","flag-ao 0-2"]}
+{"id":"emoji_name/47","in":"syrin","want":["syringe 0-5","serious_face_with_symbols_covering_mouth 0-1,19-20,30-33","smiling_face_with_smiling_eyes_and_hand_covering_mouth 0-1,27-28,44-47"]}
+{"id":"emoji_name/48","in":"spaghe","want":["spaghetti 0-6","sparkling_heart 0-3,8-9,10-12"]}
+{"id":"emoji_name/49","in":"flag-","want":["flag-ac 0-5","flag-ad 0-5","flag-ae 0-5","flag-af 0-5","flag-ag 0-5","flag-ai 0-5","flag-al 0-5","flag-am 0-5","flag-ao 0-5","flag-aq 0-5","flag-ar 0-5","flag-as 0-5"]}
+{"id":"emoji_name/50","in":"flags","want":["flags 0-5","crossed_flags 8-13","flag-as 0-4,6-7","flag-bs 0-4,6-7","flag-es 0-4,6-7","flag-gs 0-4,6-7","flag-is 0-4,6-7","flag-ls 0-4,6-7","flag-ms 0-4,6-7","flag-ps 0-4,6-7","flag-rs 0-4,6-7","flag-sa 0-4,5-6"]}
+{"id":"emoji_name/51","in":"mo","want":["moon 0-2","moose 0-2","mouse 0-2","moyai 0-2","monaco 0-2","monkey 0-2","mosque 0-2","mouse2 0-2","moldova 0-2","morocco 0-2","moneybag 0-2","mongolia 0-2"]}
+{"id":"emoji_name/52","in":"neckti","want":["necktie 0-6"]}
+{"id":"emoji_name/53","in":"motor","want":["motorway 0-5","motor_boat 0-5","motorcycle 0-5","motor_scooter 0-5","motorized_wheelchair 0-5","man_in_motorized_wheelchair 7-12","woman_in_motorized_wheelchair 9-14","person_in_motorized_wheelchair 10-15","man_in_motorized_wheelchair_facing_right 7-12","woman_in_motorized_wheelchair_facing_right 9-14","person_in_motorized_wheelchair_facing_right 10-15","male-doctor 0-1,6-7,8-11"]}
+{"id":"emoji_name/54","in":"camer","want":["camera 0-5","cameroon 0-5","camera_with_flash 0-5","movie_camera 6-11","video_camera 6-11"]}
+{"id":"emoji_name/55","in":"mailbo","want":["mailbox 0-6","mailbox_closed 0-6","mailbox_with_mail 0-6","mailbox_with_no_mail 0-6"]}
+{"id":"emoji_name/56","in":"pill","want":["pill 0-4"]}
+{"id":"emoji_name/57","in":"man","want":["man 0-3","mango 0-3","man-boy 0-3","man-girl 0-3","man_cook 0-3","mandarin 0-3","man_judge 0-3","man_pilot 0-3","mans_shoe 0-3","man-biking 0-3","man-bowing 0-3","man_artist 0-3"]}
+{"id":"emoji_name/58","in":"tan","want":["tanzania 0-3","tangerine 0-3","tanabata_tree 0-3","bhutan 3-6","pakistan 5-8","orangutan 6-9","kazakhstan 7-10","kyrgyzstan 7-10","mauritania 5-8","tajikistan 7-10","uzbekistan 7-10","afghanistan 8-11"]}
+{"id":"emoji_name/59","in":"c","want":["cd 0-1","cl 0-1","cn 0-1","car 0-1","cat 0-1","cop 0-1","cow 0-1","cry 0-1","cake 0-1","cat2 0-1","chad 0-1","clap 0-1"]}
+{"id":"emoji_name/60","in":"tig","want":["tiger 0-3","tiger2 0-3","antigua_barbuda 2-5","laughing ","stuck_out_tongue_closed_eyes ","tipping_hand_person 0-2,6-7","man-tipping-hand 4-6,10-11","woman-tipping-hand 6-8,12-13"]}
+{"id":"emoji_name/61","in":"id","want":["id 0-2","identification_card 0-2","ideograph_advantage 0-2","flag-id 5-7","cupid 3-5","squid 3-5","spider 2-4","mermaid 5-7","trident 2-4","minidisc 3-5","guide_dog 2-4","landslide 6-8"]}
+{"id":"emoji_name/62","in":"flu","want":["flute 0-3","flushed 0-3","leaves ","flag-au 0-2,6-7","flag-cu 0-2,6-7","flag-eu 0-2,6-7","flag-gu 0-2,6-7","flag-hu 0-2,6-7","flag-lu 0-2,6-7","flag-mu 0-2,6-7","flag-nu 0-2,6-7","flag-ru 0-2,6-7"]}
+{"id":"emoji_name/63","in":"m","want":["m 0-1","mag 0-1","man 0-1","mage 0-1","mali 0-1","mask 0-1","mega 0-1","memo 0-1","mens 0-1","moon 0-1","mute 0-1","macau 0-1"]}
+{"id":"emoji_name/64","in":"chicke","want":["chicken 0-6"]}
+{"id":"emoji_name/65","in":"aries","want":["aries 0-5","united_arab_emirates 7-9,14-15,18-20"]}
+{"id":"emoji_name/66","in":"lue","want":["blue_car 1-4","blue_book 1-4","blue_heart 1-4","blueberries 1-4","light_blue_heart 7-10","large_blue_circle 7-10","large_blue_square 7-10","large_blue_diamond 7-10","small_blue_diamond 7-10","luggage 0-2,6-7","luxembourg 0-2,3-4"]}
+{"id":"emoji_name/67","in":"ph","want":["phone 0-2","phoenix 0-2","philippines 0-2","mobile_phone_off 7-9","no_mobile_phones 10-12","iphone 1-3","tophat 2-4","trophy 3-5","amphora 2-4","dolphin 3-5","triumph 5-7","elephant 3-5"]}
+{"id":"emoji_name/68","in":"sym","want":["symbols 0-3","om_symbol 3-6","atom_symbol 5-8","baby_symbol 5-8","peace_symbol 6-9","medical_symbol 8-11","transgender_symbol 12-15","face_with_symbols_on_mouth 10-13","100 ","abc ","zzz ","1234 "]}
+{"id":"emoji_name/69","in":"judge","want":["judge 0-5","male-judge 5-10","female-judge 7-12"]}
+{"id":"emoji_name/70","in":"ls","want":["flag-ls 5-7","dolls 3-5","symbols 5-7","heartpulse 7-9","nesting_dolls 11-13","heavy_equals_sign 10-12","face_with_symbols_on_mouth 15-17","lips 0-1,3-4","laos 0-1,3-4","lungs 0-1,4-5","lotus 0-1,4-5","leaves 0-1,5-6"]}
+{"id":"emoji_name/71","in":"ock5","want":["clock5 2-6","clock530 2-6"]}
+{"id":"emoji_name/72","in":"cream","want":["ice_cream 4-9","scream 1-6","icecream 3-8","scream_cat 1-6","cricket_game 0-2,5-6,9-11"]}
+{"id":"emoji_name/73","in":"n","want":["ng 0-1","new 0-1","nine 0-1","niue 0-1","nose 0-1","nauru 0-1","nepal 0-1","niger 0-1","ninja 0-1","notes 0-1","norway 0-1","namibia 0-1"]}
+{"id":"emoji_name/74","in":"woman-","want":["woman-boy 0-6","woman-girl 0-6","woman-biking 0-6","woman-bowing 0-6","woman-boy-boy 0-6","woman-golfing 0-6","woman-pouting 0-6","woman-running 0-6","woman-surfing 0-6","woman-walking 0-6","woman-frowning 0-6","woman-girl-boy 0-6"]}
+{"id":"emoji_name/75","in":"woma","want":["woman 0-4","woman-boy 0-4","woman-girl 0-4","woman_cook 0-4","womans_hat 0-4","woman_judge 0-4","woman_pilot 0-4","woman-biking 0-4","woman-bowing 0-4","woman_artist 0-4","woman_farmer 0-4","woman_singer 0-4"]}
+{"id":"emoji_name/76","in":"dov","want":["dove_of_peace 0-3","moldova 3-6","double_vertical_bar 0-2,7-8","black_left_pointing_double_triangle_with_vertical_bar 20-22,41-42","black_right_pointing_double_triangle_with_vertical_bar 21-23,42-43","black_right_pointing_triangle_with_double_vertical_bar 35-37,42-43"]}
+{"id":"emoji_name/77","in":"non-","want":["non-potable_water 0-4"]}
+{"id":"emoji_name/78","in":"cros","want":["crossed_flags 0-4","crossed_swords 0-4","crossed_fingers 0-4","latin_cross 6-10","orthodox_cross 9-13","children_crossing 9-13","skull_and_crossbones 10-14","helmet_with_white_cross 18-22","negative_squared_cross_mark 17-21","hand_with_index_finger_and_thumb_crossed 33-37","lacrosse 2-6","microscope 2-6"]}
+{"id":"emoji_name/79","in":"clock1","want":["clock1 0-6","clock10 0-6","clock11 0-6","clock12 0-6","clock130 0-6","clock1030 0-6","clock1130 0-6","clock1230 0-6"]}
+{"id":"emoji_name/80","in":"sne","want":["sneezing_face 0-3","snake 0-2,4-5","senegal 0-1,2-4","snowflake 0-2,8-9","saxophone 0-1,7-9","snowboarder 0-2,9-10","slot_machine 0-1,10-12","sierra_leone 0-1,10-12","small_airplane 0-1,12-14","st_kitts_nevis 0-1,9-11","studio_microphone 0-1,15-17","snow_capped_mountain 0-2,9-10"]}
+{"id":"emoji_name/81","in":"ol","want":["olive 0-2","old_key 0-2","older_man 0-2","older_adult 0-2","older_woman 0-2","cool 2-4","golf 1-3","hole 1-3","wolf 1-3","dolls 1-3","troll 2-4","angola 3-5"]}
+{"id":"emoji_name/82","in":"flag-v","want":["flag-va 0-6","flag-vc 0-6","flag-ve 0-6","flag-vg 0-6","flag-vi 0-6","flag-vn 0-6","flag-vu 0-6","flag-bv 0-5,6-7","flag-cv 0-5,6-7","flag-lv 0-5,6-7","flag-mv 0-5,6-7","flag-sv 0-5,6-7"]}
+{"id":"emoji_name/83","in":"wi","want":["wing 0-2","wink 0-2","window 0-2","wireless 0-2","wind_chime 0-2","wine_glass 0-2","wilted_flower 0-2","wind_blowing_face 0-2","man_with_veil 4-6","sun_with_face 4-6","cup_with_straw 4-6","man_with_beard 4-6"]}
+{"id":"emoji_name/84","in":"e","want":["eyes 0-1","es 0-1","eu 0-1","ear 0-1","egg 0-1","elf 0-1","end 0-1","eye 0-1","euro 0-1","eagle 0-1","egypt 0-1","eight 0-1"]}
+{"id":"emoji_name/85","in":"end","want":["end 0-3","calendar 3-6","mending_heart 1-4","transgender_flag 6-9","transgender_symbol 6-9","spiral_calendar_pad 10-13","chart_with_upwards_trend 21-24","chart_with_downwards_trend 23-26","reversed_hand_with_middle_finger_extended 36-39","date ","chart ","flag-england 5-7,11-12"]}
+{"id":"emoji_name/86","in":"whi","want":["white_check_mark 0-3","white_flag 0-3","white_heart 0-3","white_circle 0-3","white_flower 0-3","white_haired_man 0-3","white_haired_woman 0-3","white_large_square 0-3","white_small_square 0-3","white_frowning_face 0-3","white_haired_person 0-3","white_medium_square 0-3"]}
+{"id":"emoji_name/87","in":"drop","want":["droplet 0-4","drop_of_blood 0-4","sweat_drops 6-10","umbrella_with_rain_drops 19-23"]}
+{"id":"emoji_name/88","in":"d","want":["de 0-1","dna 0-1","dog 0-1","dvd 0-1","dart 0-1","dash 0-1","date 0-1","deer 0-1","dodo 0-1","dog2 0-1","door 0-1","duck 0-1"]}
+{"id":"emoji_name/89","in":"ll","want":["llama 0-2","bell 2-4","pill 2-4","8ball 3-5","dolls 2-4","shell 3-5","skull 3-5","troll 3-5","dollar 2-4","scroll 4-6","balloon 2-4","calling 2-4"]}
+{"id":"emoji_name/90","in":"movie","want":["movie_camera 0-5"]}
+{"id":"emoji_name/91","in":"le","want":["leg 0-2","leo 0-2","lemon 0-2","leaves 0-2","ledger 0-2","lebanon 0-2","leopard 0-2","lesotho 0-2","leafy_green 0-2","left_luggage 0-2","level_slider 0-2","leafless_tree 0-2"]}
+{"id":"emoji_name/92","in":"a","want":["a 0-1","ab 0-1","abc 0-1","ant 0-1","art 0-1","atm 0-1","axe 0-1","abcd 0-1","adult 0-1","alien 0-1","angel 0-1","anger 0-1"]}
+{"id":"emoji_name/93","in":"ge_","want":["mage_man 2-5","mage_woman 2-5","massage_man 5-8","orange_book 4-7","beverage_box 6-9","orange_heart 4-7","baggage_claim 5-8","massage_woman 5-8","page_facing_up 2-5","page_with_curl 2-5","bridge_at_night 4-7","large_red_square 3-6"]}
+{"id":"emoji_name/94","in":"bald_p","want":["bald_person 0-6"]}
+{"id":"emoji_name/95","in":"city_s","want":["city_sunset 0-6","city_sunrise 0-6"]}
+{"id":"emoji_name/96","in":"tsprin","want":["hotsprings 2-8"]}
+{"id":"emoji_name/97","in":"wanin","want":["waning_gibbous_moon 0-5","waning_crescent_moon 0-5","warning 0-2,3-6","woman-bowing 0-1,3-5,9-11","woman_singer 0-1,3-5,7-9","woman-pouting 0-1,3-5,10-12","woman-walking 0-1,3-5,10-12","woman-running 0-1,3-5,10-12","woman_dancing 0-1,3-5,10-12","woman-golfing 0-1,3-5,10-12","woman-surfing 0-1,3-5,10-12","woman-frowning 0-1,3-5,11-13"]}
+{"id":"emoji_name/98","in":"handba","want":["handbag 0-6","handball 0-6","man-playing-handball 12-18","woman-playing-handball 14-20","field_hockey_stick_and_ball 6-7,19-22,23-25"]}
+{"id":"emoji_name/99","in":"b","want":["b 0-1","bat 0-1","bed 0-1","bee 0-1","bow 0-1","boy 0-1","bug 0-1","bus 0-1","baby 0-1","back 0-1","bank 0-1","bath 0-1"]}
+{"id":"emoji_name/100","in":"ow","want":["owl 0-2","bow 1-3","cow 1-3","cow2 1-3","crown 2-4","shower 2-4","window 4-6","bowling 1-3","rainbow 5-7","rowboat 1-3","snowman 2-4","arrow_up 3-5"]}
+{"id":"emoji_name/101","in":"mask","want":["mask 0-4","diving_mask 7-11"]}
+{"id":"emoji_name/102","in":"ra","want":["raised_hands 0-2","ram 0-2","rat 0-2","rage 0-2","radio 0-2","ramen 0-2","razor 0-2","rabbit 0-2","rabbit2 0-2","raccoon 0-2","rainbow 0-2","racehorse 0-2"]}
+{"id":"emoji_name/103","in":"oks","want":["books 2-5","ok_person 0-2,6-7"]}
+{"id":"emoji_name/104","in":"six","want":["six 0-3","six_pointed_star 0-3","clock6 ","clock630 "]}
+{"id":"emoji_name/105","in":"eft_lu","want":["left_luggage 1-7"]}
+{"id":"emoji_name/106","in":"man-","want":["man-boy 0-4","man-girl 0-4","man-biking 0-4","man-bowing 0-4","man-boy-boy 0-4","man-golfing 0-4","man-man-boy 0-4","man-pouting 0-4","man-running 0-4","man-surfing 0-4","man-walking 0-4","man-frowning 0-4"]}
+{"id":"emoji_name/107","in":"th","want":["three 0-2","thread 0-2","thailand 0-2","thumbsup 0-2","the_horns 0-2","thumbsdown 0-2","thermometer 0-2","thong_sandal 0-2","thinking_face 0-2","thought_balloon 0-2","third_place_medal 0-2","three_button_mouse 0-2"]}
+{"id":"emoji_name/108","in":"stron","want":["astronaut 1-6","male-astronaut 6-11","female-astronaut 8-13","standing_person 0-2,11-12,13-15","studio_microphone 0-2,10-12,15-16","st_pierre_miquelon 0-2,6-7,16-18"]}
+{"id":"emoji_name/109","in":"03","want":["clock1030 6-8"]}
+{"id":"emoji_name/110","in":"n_of_","want":["sign_of_the_horns 3-8","shallow_pan_of_food 10-15"]}
+{"id":"emoji_name/111","in":"ab","want":["ab 0-2","abc 0-2","abcd 0-2","abacus 0-2","capital_abcd 8-10","baby 1-3","crab 2-4","gabon 1-3","kaaba 2-4","label 1-3","rabbit 1-3","rabbit2 1-3"]}
+{"id":"emoji_name/112","in":"cac","want":["cactus 0-3","cancer 0-2,3-4","curacao 0-1,3-5","cold_face 0-1,6-8","cockroach 0-1,6-8","capricorn 0-2,5-6","clown_face 0-1,7-9","cursing_face 0-1,9-11","capital_abcd 0-2,10-11","turks_caicos_islands 6-8,9-10","man_with_white_cane_facing_right 15-17,22-23","woman_with_white_cane_facing_right 17-19,24-25"]}
+{"id":"emoji_name/113","in":"ipho","want":["iphone 0-4"]}
+{"id":"emoji_name/114","in":"do","want":["dog 0-2","dodo 0-2","dog2 0-2","door 0-2","dolls 0-2","dollar 0-2","donkey 0-2","dolphin 0-2","dominica 0-2","doughnut 0-2","do_not_litter 0-2","dove_of_peace 0-2"]}
+{"id":"emoji_name/115","in":"las","want":["last_quarter_moon 0-3","last_quarter_moon_with_face 0-3","hourglass 5-8","eyeglasses 4-7","flashlight 1-4","sunglasses 4-7","wine_glass 6-9","glass_of_milk 1-4","tumbler_glass 9-12","dark_sunglasses 9-12","clinking_glasses 10-13","camera_with_flash 13-16"]}
+{"id":"emoji_name/116","in":"sau","want":["sauropod 0-3","sauna_man 0-3","sauna_woman 0-3","saudi_arabia 0-3","sauna_person 0-3","flying_saucer 7-10","guinea_bissau 10-13","sagittarius 0-2,9-10","saluting_face 0-2,3-4","vulcan_salute 7-9,10-11"]}
+{"id":"emoji_name/117","in":"sweat","want":["sweat 0-5","sweat_drops 0-5","sweat_smile 0-5","cold_sweat 5-10","sweet_potato 0-3,9-11"]}
+{"id":"emoji_name/118","in":"whale2","want":["whale2 0-6"]}
+{"id":"emoji_name/119","in":"arro","want":["arrow_up 0-4","arrow_down 0-4","arrow_left 0-4","arrow_right 0-4","arrow_forward 0-4","arrow_up_down 0-4","arrow_backward 0-4","arrow_up_small 0-4","arrow_double_up 0-4","arrow_down_small 0-4","arrow_heading_up 0-4","arrow_lower_left 0-4"]}
+{"id":"emoji_name/120","in":"ear","want":["ear 0-3","earth_asia 0-3","ear_of_rice 0-3","earth_africa 0-3","earth_americas 0-3","ear_with_hearing_aid 0-3","men-with-bunny-ears-partying 15-18","women-with-bunny-ears-partying 17-20","heart 1-4","bear 1-4","gear 1-4","pear 1-4"]}
+{"id":"emoji_name/121","in":"biki","want":["bikini 0-4","biking_man 0-4","biking_woman 0-4","man-mountain-biking 13-17","woman-mountain-biking 15-19"]}
+{"id":"emoji_name/122","in":"clock","want":["clock1 0-5","clock2 0-5","clock3 0-5","clock4 0-5","clock5 0-5","clock6 0-5","clock7 0-5","clock8 0-5","clock9 0-5","clock10 0-5","clock11 0-5","clock12 0-5"]}
+{"id":"emoji_name/123","in":"ue","want":["niue 2-4","fondue 4-6","mosque 4-6","tongue 4-6","bouquet 4-6","blue_car 2-4","fuelpump 1-3","guernsey 1-3","question 1-3","blue_book 2-4","synagogue 7-9","venezuela 5-7"]}
+{"id":"emoji_name/124","in":"p","want":["parrot 0-1","pray 0-1","pen 0-1","pie 0-1","pig 0-1","pear 0-1","peru 0-1","pick 0-1","pig2 0-1","pill 0-1","poop 0-1","pout 0-1"]}
+{"id":"emoji_name/125","in":"perso","want":["person_bald 0-5","person_fencing 0-5","person_climbing 0-5","person_frowning 0-5","person_red_hair 0-5","person_in_tuxedo 0-5","person_with_ball 0-5","person_with_veil 0-5","person_curly_hair 0-5","person_white_hair 0-5","person_with_crown 0-5","person_with_turban 0-5"]}
+{"id":"emoji_name/126","in":"wo","want":["wolf 0-2","wood 0-2","worm 0-2","woman 0-2","womens 0-2","worried 0-2","woman-boy 0-2","world_map 0-2","woman-girl 0-2","woman_cook 0-2","womans_hat 0-2","woozy_face 0-2"]}
+{"id":"emoji_name/127","in":"ancho","want":["anchor 0-5"]}
+{"id":"emoji_name/128","in":"fla","want":["flags 0-3","flag-ac 0-3","flag-ad 0-3","flag-ae 0-3","flag-af 0-3","flag-ag 0-3","flag-ai 0-3","flag-al 0-3","flag-am 0-3","flag-ao 0-3","flag-aq 0-3","flag-ar 0-3"]}
+{"id":"emoji_name/129","in":"bar","want":["barber 0-3","barbados 0-3","bar_chart 0-3","barely_sunny 0-3","chocolate_bar 10-13","st_barthelemy 3-6","antigua_barbuda 8-11","double_vertical_bar 16-19","black_left_pointing_double_triangle_with_vertical_bar 50-53","black_right_pointing_double_triangle_with_vertical_bar 51-54","black_right_pointing_triangle_with_double_vertical_bar 51-54","svalbard_jan_mayen 4-7"]}
+{"id":"emoji_name/130","in":"ro","want":["rocket 0-2","rock 0-2","rose 0-2","romania 0-2","rooster 0-2","rosette 0-2","rowboat 0-2","roll_eyes 0-2","robot_face 0-2","rowing_man 0-2","roller_skate 0-2","rowing_woman 0-2"]}
+{"id":"emoji_name/131","in":"g-et","want":["flag-et 3-7"]}
+{"id":"emoji_name/132","in":"phora","want":["amphora 2-7"]}
+{"id":"emoji_name/133","in":"rk","want":["white_check_mark 14-16","shark 3-5","smirk 3-5","turkey 2-4","denmark 5-7","parking 2-4","sparkle 3-5","bookmark 6-8","sparkler 3-5","sparkles 3-5","fireworks 6-8","flag-sark 7-9"]}
+{"id":"emoji_name/134","in":"tri","want":["trident 0-3","triumph 0-3","trinidad_tobago 0-3","triangular_ruler 0-3","tristan_da_cunha 0-3","triangular_flag_on_post 0-3","small_red_triangle 10-13","small_red_triangle_down 10-13","black_left_pointing_double_triangle_with_vertical_bar 27-30","black_right_pointing_double_triangle_with_vertical_bar 28-31","black_right_pointing_triangle_with_double_vertical_bar 21-24","austria 3-6"]}
+{"id":"emoji_name/135","in":"un","want":["unlock 0-2","unamused 0-2","underage 0-2","unicorn_face 0-2","united_nations 0-2","united_arab_emirates 0-2","european_union 9-11","martial_arts_uniform 13-15","face_with_bags_under_eyes 15-17","gun 1-3","lungs 1-3","pound 2-4"]}
+{"id":"emoji_name/136","in":"helic","want":["helicopter 0-5","helmet_with_white_cross 0-3,8-9,18-19"]}
+{"id":"emoji_name/137","in":"-speec","want":["eye-in-speech-bubble 6-12"]}
+{"id":"emoji_name/138","in":"bo","want":["bow 0-2","boy 0-2","boar 0-2","boat 0-2","bomb 0-2","bone 0-2","book 0-2","boom 0-2","boot 0-2","books 0-2","bolivia 0-2","bouquet 0-2"]}
+{"id":"emoji_name/139","in":"deco","want":["heart_decoration 6-10","notebook_with_decorative_cover 14-18","bamboo ","deciduous_tree 0-3,6-7","desktop_computer 0-2,8-10"]}
+{"id":"emoji_name/140","in":"ne","want":["new 0-2","nepal 0-2","necktie 0-2","new_moon 0-2","nerd_face 0-2","newspaper 0-2","netherlands 0-2","new_zealand 0-2","neutral_face 0-2","nesting_dolls 0-2","new_caledonia 0-2","nest_with_eggs 0-2"]}
+{"id":"emoji_name/141","in":"w","want":["wave 0-1","white_check_mark 0-1","wc 0-1","wing 0-1","wink 0-1","wolf 0-1","wood 0-1","worm 0-1","wales 0-1","watch 0-1","weary 0-1","whale 0-1"]}
+{"id":"emoji_name/142","in":"packa","want":["package 0-5","eight_pointed_black_star 6-7,16-19,22-23"]}
+{"id":"emoji_name/143","in":"ice","want":["iceland 0-3","ice_cube 0-3","icecream 0-3","ice_cream 0-3","ice_skate 0-3","ice_hockey_stick_and_puck 0-3","shaved_ice 7-10","rice 1-4","office 3-6","rice_ball 1-4","police_car 3-6","rice_scene 1-4"]}
+{"id":"emoji_name/144","in":"tr","want":["tr 0-2","tram 0-2","train 0-2","troll 0-2","truck 0-2","train2 0-2","trophy 0-2","tractor 0-2","trident 0-2","triumph 0-2","trumpet 0-2","trombone 0-2"]}
+{"id":"emoji_name/145","in":"top","want":["top 0-3","tophat 0-3","busstop 4-7","octopus 2-5","stop_sign 1-4","stopwatch 1-4","desktop_computer 4-7","black_square_for_stop 18-21","trophy 0-1,2-4","telescope 0-1,6-8","tropical_fish 0-1,2-4","tropical_drink 0-1,2-4"]}
+{"id":"emoji_name/146","in":"zero","want":["zero 0-4"]}
+{"id":"emoji_name/147","in":"lou","want":["loud_sound 0-3","loudspeaker 0-3","cloud 1-4","guadeloupe 5-8","rain_cloud 6-9","snow_cloud 6-9","fight_cloud 7-10","tornado_cloud 9-12","face_in_clouds 9-12","lightning_cloud 11-14","sun_small_cloud 11-14","sun_behind_cloud 12-15"]}
+{"id":"emoji_name/148","in":"smil","want":["smile 0-4","smiley 0-4","smile_cat 0-4","smiley_cat 0-4","smiling_imp 0-4","smiling_face_with_tear 0-4","smiling_face_with_3_hearts 0-4","smiling_face_with_smiling_eyes_and_hand_covering_mouth 0-4","slightly_smiling_face 9-13","sweat_smile 6-10","kissing_smiling_eyes 8-12","grin "]}
+{"id":"emoji_name/149","in":"fac","want":["factory 0-3","face_palm 0-3","facepunch 0-3","face_exhaling 0-3","face_vomiting 0-3","face_in_clouds 0-3","factory_worker 0-3","face_with_monocle 0-3","face_with_cowboy_hat 0-3","face_with_peeking_eye 0-3","face_with_spiral_eyes 0-3","face_with_thermometer 0-3"]}
+{"id":"emoji_name/150","in":"tiger","want":["tiger 0-5","tiger2 0-5","tipping_hand_person 0-2,6-7,14-16"]}
+{"id":"emoji_name/151","in":"mal","want":["mali 0-3","malta 0-3","malawi 0-3","malaysia 0-3","maldives 0-3","male_elf 0-3","male-cook 0-3","male_mage 0-3","male_sign 0-3","male-guard 0-3","male-judge 0-3","male-pilot 0-3"]}
+{"id":"emoji_name/152","in":"handsh","want":["handshake 0-6"]}
+{"id":"emoji_name/153","in":"das","want":["dash 0-3","wavy_dash 5-8","dancers 0-2,6-7","diving_mask 0-1,8-10","dark_sunglasses 0-2,5-6"]}
+{"id":"emoji_name/154","in":"man_","want":["man_cook 0-4","man_judge 0-4","man_pilot 0-4","man_artist 0-4","man_farmer 0-4","man_singer 0-4","man_dancing 0-4","man_student 0-4","man_teacher 0-4","man_climbing 0-4","man_juggling 0-4","man_kneeling 0-4"]}
+{"id":"emoji_name/155","in":"te","want":["tea 0-2","tent 0-2","teapot 0-2","tennis 0-2","teacher 0-2","telephone 0-2","telescope 0-2","test_tube 0-2","teddy_bear 0-2","technologist 0-2","telephone_receiver 0-2","bubble_tea 7-9"]}
+{"id":"emoji_name/156","in":"blac","want":["black_cat 0-4","black_nib 0-4","black_bird 0-4","black_flag 0-4","black_heart 0-4","black_joker 0-4","black_circle 0-4","black_large_square 0-4","black_small_square 0-4","black_medium_square 0-4","black_square_button 0-4","black_square_for_stop 0-4"]}
+{"id":"emoji_name/157","in":"dodo","want":["dodo 0-4","arrow_double_down 6-8,13-15"]}
+{"id":"emoji_name/158","in":"ice_","want":["ice_cube 0-4","ice_cream 0-4","ice_skate 0-4","ice_hockey_stick_and_puck 0-4","rice_ball 1-5","police_car 3-7","rice_scene 1-5","service_dog 4-8","rice_cracker 1-5","office_worker 3-7","police_officer 3-7","man_office_worker 7-11"]}
+{"id":"emoji_name/159","in":"aster","want":["asterisk 0-5","eight_spoked_asterisk 13-18","roller_coaster 9-14","arrows_counterclockwise 0-1,5-6,11-14"]}
+{"id":"emoji_name/160","in":"sc","want":["scarf 0-2","scales 0-2","school 0-2","scream 0-2","scroll 0-2","scooter 0-2","scissors 0-2","scorpion 0-2","scorpius 0-2","scotland 0-2","scientist 0-2","scream_cat 0-2"]}
+{"id":"emoji_name/161","in":"soccer","want":["soccer 0-6"]}
+{"id":"emoji_name/162","in":"ch","want":["chad 0-2","chair 0-2","chart 0-2","child 0-2","chile 0-2","chains 0-2","church 0-2","chicken 0-2","cherries 0-2","chestnut 0-2","chipmunk 0-2","champagne 0-2"]}
+{"id":"emoji_name/163","in":"o","want":["o 0-1","o2 0-1","ok 0-1","on 0-1","ox 0-1","one 0-1","owl 0-1","oden 0-1","oman 0-1","orca 0-1","ocean 0-1","olive 0-1"]}
+{"id":"emoji_name/164","in":"nose","want":["nose 0-4","pig_nose 4-8","bullettrain_front "]}
+{"id":"emoji_name/165","in":"lo","want":["lock 0-2","loop 0-2","lotus 0-2","lobster 0-2","lollipop 0-2","long_drum 0-2","loud_sound 0-2","love_hotel 0-2","loudspeaker 0-2","love_letter 0-2","low_battery 0-2","lotion_bottle 0-2"]}
+{"id":"emoji_name/166","in":"mea","want":["meat_on_bone 0-3","cut_of_meat 7-10","mega 0-2,3-4","metal 0-2,3-4","medal 0-2,3-4","merman 0-2,4-5","mermaid 0-2,4-5","mechanic 0-2,4-5","man_teacher 0-1,5-7","melting_face 0-2,9-10","mending_heart 0-2,10-11","man-heart-man 0-1,5-7"]}
+{"id":"emoji_name/167","in":"books","want":["books 0-5","bookmark_tabs 0-4,12-13"]}
+{"id":"emoji_name/168","in":"leftwa","want":["leftwards_hand 0-6","leftwards_pushing_hand 0-6","leftwards_arrow_with_hook 0-6","end ","back ","repeat ","arrow_left ","repeat_one "]}
+{"id":"emoji_name/169","in":"sewi","want":["sewing_needle 0-4","serious_face_with_symbols_covering_mouth 0-2,13-15"]}
+{"id":"emoji_name/170","in":"no_","want":["no_bell 0-3","no_good 0-3","no_entry 0-3","no_mouth 0-3","no_smoking 0-3","no_bicycles 0-3","no_good_man 0-3","no_entry_sign 0-3","no_good_woman 0-3","no_pedestrians 0-3","no_mobile_phones 0-3","see_no_evil 4-7"]}
+{"id":"emoji_name/171","in":"ar","want":["art 0-2","aries 0-2","aruba 0-2","artist 0-2","armenia 0-2","arrow_up 0-2","argentina 0-2","arrow_down 0-2","arrow_left 0-2","arrow_right 0-2","arrow_forward 0-2","arrow_up_down 0-2"]}
+{"id":"emoji_name/172","in":"bd","want":["flag-bd 5-7","bed 0-1,2-3","bird 0-1,3-4","bread 0-1,4-5","badger 0-1,2-3","burundi 0-1,5-6","bermuda 0-1,5-6","bald_man 0-1,3-4","birthday 0-1,5-6","barbados 0-1,5-6","bald_woman 0-1,3-4","black_bird 0-1,9-10"]}
+{"id":"emoji_name/173","in":"tor","want":["tornado 0-3","factory 3-6","tractor 4-7","elevator 5-8","motorway 2-5","motor_boat 2-5","male-doctor 8-11","female-doctor 10-13","motor_scooter 2-5","distorted_face 3-6","factory_worker 3-6","film_projector 11-14"]}
+{"id":"emoji_name/174","in":"baby_b","want":["baby_bottle 0-6","baby_symbol 0-5,8-9"]}
+{"id":"emoji_name/175","in":"ging","want":["ginger_root 0-4","hugging_face 3-7","man-shrugging 9-13","people_hugging 10-14","woman-shrugging 11-15","golfing 0-1,4-7","man-golfing 4-5,8-11","man-gesturing-no 4-5,10-13","man-gesturing-ok 4-5,10-13","man-getting-massage 4-5,8-11","man-getting-haircut 4-5,8-11","woman-golfing 6-7,10-13"]}
+{"id":"emoji_name/176","in":"leve","want":["level_slider 0-4","clock11 ","clock1130 ","leaves 0-2,3-5","four_leaf_clover 5-7,13-15"]}
+{"id":"emoji_name/177","in":"man_in","want":["man_in_tuxedo 0-6","man_in_steamy_room 0-6","man_in_lotus_position 0-6","man_in_manual_wheelchair 0-6","man_in_motorized_wheelchair 0-6","man_in_business_suit_levitating 0-6","man_in_manual_wheelchair_facing_right 0-6","man_in_motorized_wheelchair_facing_right 0-6","woman_in_tuxedo 2-8","woman_in_steamy_room 2-8","woman_in_lotus_position 2-8","woman_in_manual_wheelchair 2-8"]}
+{"id":"emoji_name/178","in":"cn","want":["cn 0-2","corn 0-1,3-4","coin 0-1,3-4","candy 0-1,2-3","canoe 0-1,2-3","crown 0-1,4-5","candle 0-1,2-3","chains 0-1,4-5","coffin 0-1,5-6","cancer 0-1,2-3","cinema 0-1,2-3","canada 0-1,2-3"]}
+{"id":"emoji_name/179","in":"1","want":["100 0-1","1234 0-1","1st_place_medal 0-1","+1 1-2","-1 1-2","u7121 2-3","u7981 4-5","clock1 5-6","clock10 5-6","clock11 5-6","clock12 5-6","clock130 5-6"]}
+{"id":"emoji_name/180","in":"sou","want":["sound 0-3","south_sudan 0-3","south_africa 0-3","south_georgia_south_sandwich_islands 0-3","loud_sound 5-8","information_source 12-15","french_southern_territories 7-10","kr ","arrow_lower_left ","arrow_lower_right ","sun_small_cloud 0-1,12-14","stuck_out_tongue 0-1,6-8"]}
+{"id":"emoji_name/181","in":"-ss","want":["flag-ss 4-7"]}
+{"id":"emoji_name/182","in":"pickup","want":["pickup_truck 0-6"]}
+{"id":"emoji_name/183","in":"ootb","want":["football 1-5","rugby_football 7-11"]}
+{"id":"emoji_name/184","in":"famil","want":["family 0-5","family_man_boy 0-5","family_man_girl 0-5","family_woman_boy 0-5","family_woman_girl 0-5","family_adult_child 0-5","family_man_boy_boy 0-5","family_man_man_boy 0-5","family_man_girl_boy 0-5","family_man_man_girl 0-5","family_man_girl_girl 0-5","family_man_woman_boy 0-5"]}
+{"id":"emoji_name/185","in":"r","want":["raised_hands 0-1","rocket 0-1","ru 0-1","ram 0-1","rat 0-1","rage 0-1","rice 0-1","ring 0-1","rock 0-1","rose 0-1","radio 0-1","ramen 0-1"]}
+{"id":"emoji_name/186","in":"chris","want":["christmas_tree 0-5","christmas_island 0-5","mother_christmas 7-12","santa "]}
+{"id":"emoji_name/187","in":"white","want":["white_check_mark 0-5","white_flag 0-5","white_heart 0-5","white_circle 0-5","white_flower 0-5","white_haired_man 0-5","white_haired_woman 0-5","white_large_square 0-5","white_small_square 0-5","white_frowning_face 0-5","white_haired_person 0-5","white_medium_square 0-5"]}
+{"id":"emoji_name/188","in":"owl","want":["owl 0-3","bowling 1-4","bowl_with_spoon 1-4","ramen "]}
+{"id":"emoji_name/189","in":"perfor","want":["performing_arts 0-6"]}
+{"id":"emoji_name/190","in":"y","want":["yen 0-1","yum 0-1","yarn 0-1","yemen 0-1","yo-yo 0-1","yin_yang 0-1","yawning_face 0-1","yellow_heart 0-1","yellow_circle 0-1","yellow_square 0-1","flag-yt 5-6","i_love_you_hand_sign 7-8"]}
+{"id":"emoji_name/191","in":"u6e8","want":["u6e80 0-4"]}
+{"id":"emoji_name/192","in":"clock5","want":["clock5 0-6","clock530 0-6"]}
+{"id":"emoji_name/193","in":"n-shr","want":["man-shrugging 2-7","woman-shrugging 4-9"]}
+{"id":"emoji_name/194","in":"man_an","want":["man_and_woman_holding_hands 0-6","man_dancing 0-4,5-7","man_mechanic 0-4,8-10","man_standing 0-4,6-8","man_astronaut 0-5,9-10","man_with_turban 0-4,13-15","man_with_turban 0-4,13-15","man_with_probing_cane 0-4,18-20","man_in_manual_wheelchair 0-4,8-10","man_with_white_cane_facing_right 0-4,16-18","man_in_manual_wheelchair_facing_right 0-4,8-10","couplekiss_man_man 11-15,16-18"]}
+{"id":"emoji_name/195","in":"g-","want":["flag-ac 3-5","flag-ad 3-5","flag-ae 3-5","flag-af 3-5","flag-ag 3-5","flag-ai 3-5","flag-al 3-5","flag-am 3-5","flag-ao 3-5","flag-aq 3-5","flag-ar 3-5","flag-as 3-5"]}
+{"id":"emoji_name/196","in":"sanda","want":["sandal 0-5","thong_sandal 6-11","standing_man 0-1,2-5,10-11","standing_woman 0-1,2-5,12-13","spiral_calendar_pad 0-1,4-5,11-14","field_hockey_stick_and_ball 13-14,19-22,24-25"]}
+{"id":"emoji_name/197","in":"iden","want":["identification_card 0-4","trident 2-6","ideograph_advantage 0-3,14-15"]}
+{"id":"emoji_name/198","in":"u5","want":["u5272 0-2","u5408 0-2","u55b6 0-2","u7533 0-1,2-3"]}
+{"id":"emoji_name/199","in":"person","want":["person_bald 0-6","person_fencing 0-6","person_climbing 0-6","person_frowning 0-6","person_red_hair 0-6","person_in_tuxedo 0-6","person_with_ball 0-6","person_with_veil 0-6","person_curly_hair 0-6","person_white_hair 0-6","person_with_crown 0-6","person_with_turban 0-6"]}
+{"id":"emoji_name/200","in":"grinn","want":["grinning 0-5","grinning_face_with_star_eyes 0-5","grinning_face_with_one_large_and_one_small_eye 0-5","grin ","smile_cat ","man-gesturing-no 4-5,9-12,14-15","woman-gesturing-no 6-7,11-14,16-17"]}
+{"id":"emoji_name/201","in":"man-wa","want":["man-walking 0-6","woman-walking 2-8","man-woman-boy 0-5,7-8","man-woman-girl 0-5,7-8","man-woman-boy-boy 0-5,7-8","man-wearing-turban 0-5,6-7","man-woman-girl-boy 0-5,7-8","man-woman-girl-girl 0-5,7-8","man-playing-water-polo 0-4,12-14","man-with-bunny-ears-partying 0-5,16-17","man-rowing-boat 0-4,6-7,13-14"]}
+{"id":"emoji_name/202","in":"flag-g","want":["flag-ga 0-6","flag-gb 0-6","flag-gd 0-6","flag-ge 0-6","flag-gf 0-6","flag-gg 0-6","flag-gh 0-6","flag-gi 0-6","flag-gl 0-6","flag-gm 0-6","flag-gn 0-6","flag-gp 0-6"]}
+{"id":"emoji_name/203","in":"grey_","want":["grey_heart 0-5","grey_question 0-5","grey_exclamation 0-5"]}
+{"id":"emoji_name/204","in":"burrit","want":["burrito 0-6"]}
+{"id":"emoji_name/205","in":"om","want":["om 0-2","oman 0-2","bomb 1-3","boom 2-4","broom 3-5","comet 1-3","woman 1-3","tomato 1-3","womens 1-3","zombie 1-3","blossom 5-7","comoros 1-3"]}
+{"id":"emoji_name/206","in":"book","want":["book 0-4","books 0-4","bookmark 0-4","bookmark_tabs 0-4","blue_book 5-9","green_book 6-10","closed_book 7-11","orange_book 7-11","notebook 4-8","notebook_with_decorative_cover 4-8"]}
+{"id":"emoji_name/207","in":"fin","want":["finland 0-3","fingerprint 0-3","middle_finger 7-10","crossed_fingers 8-11","pinched_fingers 8-11","raised_hand_with_fingers_splayed 17-20","face_with_finger_covering_closed_lips 10-13","hand_with_index_finger_and_thumb_crossed 16-19","coffin 3-6","golfing 3-6","infinity 2-5","man-golfing 7-10"]}
+{"id":"emoji_name/208","in":"wheel","want":["wheel 0-5","wheelchair 0-5","wheel_of_dharma 0-5","ferris_wheel 7-12","manual_wheelchair 7-12","motorized_wheelchair 10-15","man_in_manual_wheelchair 14-19","woman_in_manual_wheelchair 16-21","man_in_motorized_wheelchair 17-22","person_in_manual_wheelchair 17-22","woman_in_motorized_wheelchair 19-24","person_in_motorized_wheelchair 20-25"]}
+{"id":"emoji_name/209","in":"two_me","want":["two_men_holding_hands 0-6","two_women_holding_hands 0-4,6-8"]}
+{"id":"emoji_name/210","in":"bow","want":["bow 0-3","bowling 0-3","bowing_man 0-3","bowing_woman 0-3","bow_and_arrow 0-3","bowl_with_spoon 0-3","rainbow 4-7","rainbow-flag 4-7","ramen ","blowfish 0-1,2-4","botswana 0-2,4-5","brown_heart 0-1,2-4"]}
+{"id":"emoji_name/211","in":"flag-c","want":["flag-ca 0-6","flag-cc 0-6","flag-cd 0-6","flag-cf 0-6","flag-cg 0-6","flag-ch 0-6","flag-ci 0-6","flag-ck 0-6","flag-cl 0-6","flag-cm 0-6","flag-cn 0-6","flag-co 0-6"]}
+{"id":"emoji_name/212","in":"llo","want":["balloon 2-5","yellow_heart 2-5","speech_balloon 9-12","thought_balloon 10-13","large_yellow_circle 8-11","large_yellow_square 8-11","shallow_pan_of_food 3-6","ballot_box_with_check 2-5","ballot_box_with_ballot 2-5","lightning_cloud 0-1,11-13","four_leaf_clover 5-6,11-13","sun_behind_large_cloud 11-12,18-20"]}
+{"id":"emoji_name/213","in":"sungla","want":["sunglasses 0-6","dark_sunglasses 5-11"]}

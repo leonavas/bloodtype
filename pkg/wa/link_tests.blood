@@ -1,0 +1,162 @@
+namespace wa
+
+const T: i64 = 1800000000000000
+const ANA: str = "5511988887777@s.whatsapp.net"
+
+struct Bench { l: Link, log: Vec<model.Envelope> = [], next: u64 = 1 }
+
+fn bench() -> Bench {
+    let b = Bench { l: Link.new(model.AccountId { n: 3 }, "/d/wa/k", "/c/wa/k") }
+    b.l.down = false
+    b.hear("{\"t\":\"state\",\"state\":\"ready\",\"me\":{\"jid\":\"5511900000000@s.whatsapp.net\",\"phone\":\"5511900000000\",\"name\":\"Eu\"}}")
+    b
+}
+
+fn Bench.hear(mut b: Bench, line: str) { b.l.hear(line, T); b.l.flush_people(); b.log.append_move(std.mem.replace(mut b.l.out, [])) }
+
+fn Bench.ask(mut b: Bench, c: model.Command) -> model.RequestId {
+    let id = model.RequestId { n: b.next }
+    b.next += 1
+    b.l.ask(model.Request { id, account: b.l.id, command: c.clone() }, T)
+    b.log.append_move(std.mem.replace(mut b.l.out, []))
+    id
+}
+
+fn Bench.tick(mut b: Bench, secs: i64) { b.l.tick(T + secs * model.SECOND); b.log.append_move(std.mem.replace(mut b.l.out, [])) }
+
+fn Bench.wire(mut b: Bench) -> str {
+    let out = ""
+    for x in std.mem.replace(mut b.l.wire, []) { out.push(x); out.push("\n") }
+    out
+}
+
+/// What a request got: "" while it waits.
+fn Bench.end(b: Bench, id: model.RequestId) -> str {
+    let out = ""
+    for e in b.log {
+        if e.request != id { continue }
+        match e.event { .Done => out.push("done "), .Problem(p) => out.push("${p.code} "), .Reply(_) => out.push("reply "), .Sent { local, id: real, .. } => out.push("$local=$real "), _ => {} }
+    }
+    out.trim()
+}
+
+fn Bench.message(b: Bench, id: str) -> Option<model.Message> {
+    for e in b.log { match e.event { .Message { msg, .. } => if msg.key.id == id { return .Some(msg.clone()) }, .Page(p) => for m in p.msgs { if m.key.id == id { return .Some(m.clone()) } }, _ => {} } }
+    .None
+}
+
+fn row(id: str, ts: i64, rest: str) -> str { "{\"chat\":\"$ANA\",\"id\":\"$id\",\"sender\":\"$ANA\",\"name\":\"Ana\",\"ts\":$ts$rest}" }
+fn mine(id: str, status: i64, words: str) -> str { "{\"t\":\"message\",\"msg\":{\"chat\":\"$ANA\",\"id\":\"$id\",\"sender\":\"5511900000000@s.whatsapp.net\",\"from_me\":true,\"ts\":1800000000,\"kind\":\"text\",\"text\":\"$words\",\"status\":$status}}" }
+
+fn say(words: str, local: str) -> model.Command {
+    .Send { out: model.Outgoing { place: model.ChatKey.new(model.AccountId { n: 3 }, ANA).place(), text: model.Rich.plain(words) }, local: local.clone() }
+}
+
+fn chat() -> model.ChatKey { model.ChatKey.new(model.AccountId { n: 3 }, ANA) }
+
+test "sends of one chat go one at a time, and each finds its own echo" {
+    let b = bench()
+    let r1 = b.ask(say("oi", "L1"))
+    let r2 = b.ask(say("oi", "L2"))
+    std.test.assert_eq("one line", b.wire().lines().len(), 1u64)
+    b.hear(mine("A", 0, "oi"))
+    b.hear("{\"t\":\"status\",\"chat\":\"$ANA\",\"ids\":[\"A\"],\"status\":1}")
+    std.test.assert_eq("first", b.end(r1), "L1=A done")
+    std.test.assert_eq("second goes now", b.wire().contains("\"text\":\"oi\""), true)
+    b.hear(mine("A", 1, "oi"))
+    b.hear(mine("B", 0, "oi"))
+    b.hear("{\"t\":\"status\",\"chat\":\"$ANA\",\"ids\":[\"B\"],\"status\":-1}")
+    b.hear("{\"t\":\"error\",\"code\":\"send\",\"text\":\"x\"}")
+    std.test.assert_eq("second", b.end(r2), "send")
+    assert !(b.log.any { e => e.event is .Notice(_) })
+    let again = b.ask(.Retry { msg: chat().msg("B") })
+    let _ = b.wire()
+    b.hear(mine("C", 0, "oi"))
+    b.hear("{\"t\":\"status\",\"chat\":\"$ANA\",\"ids\":[\"C\"],\"status\":2}")
+    std.test.assert_eq("retry", b.end(again), "B=C done")
+    std.test.assert_eq("the failed one goes", b.wire().contains("delete_msgs"), true)
+}
+
+test "a send waits without a network, and a dead process leaves it unsure" {
+    let b = bench()
+    b.hear("{\"t\":\"state\",\"state\":\"offline\"}")
+    let r = b.ask(say("a", "L1"))
+    std.test.assert_eq("held", b.wire(), "")
+    b.tick(61)
+    std.test.assert_eq("gave up", b.end(r), "timeout")
+    b.hear("{\"t\":\"state\",\"state\":\"ready\"}")
+    let r2 = b.ask(say("b", "L2"))
+    assert b.wire().contains("\"b\"")
+    b.l.died()
+    b.log.append_move(std.mem.replace(mut b.l.out, []))
+    std.test.assert_eq("unknown", b.end(r2), "process")
+    let r3 = b.ask(.Star { chat: chat(), ids: ["x"], on: true })
+    b.tick(20)
+    std.test.assert_eq("silence is fine for a star", b.end(r3), "done")
+    let r4 = b.ask(.Edit { msg: chat().msg("x"), text: model.Rich.plain("y") })
+    b.hear("{\"t\":\"error\",\"code\":\"edit\",\"text\":\"\"}")
+    std.test.assert_eq("an error finds its command", b.end(r4), "edit")
+    let r5 = b.ask(.CreateSection { name: "a", emoji: "" })
+    std.test.assert_eq("not here", b.end(r5), "unsupported")
+}
+
+test "history: before, after in steps, and a message never seen" {
+    let b = bench()
+    let r = b.ask(.Open(chat().place()))
+    b.hear("{\"t\":\"history\",\"chat\":\"$ANA\",\"more\":true,\"page\":false,\"msgs\":[${row("m5", 1700000500, ",\"kind\":\"text\",\"text\":\"5\"")},${row("m6", 1700000600, ",\"kind\":\"text\",\"text\":\"6\"")}]}")
+    std.test.assert_eq("open", b.end(r), "done")
+    let _ = b.wire()
+    let far = b.ask(.Load { place: chat().place(), range: .Around("m2") })
+    let _ = b.wire()
+    b.hear("{\"t\":\"history\",\"chat\":\"$ANA\",\"more\":true,\"page\":false,\"msgs\":[${row("m5", 1700000500, "")}]}")
+    assert b.wire().contains("\"before_id\":\"m5\"")
+    b.hear("{\"t\":\"history\",\"chat\":\"$ANA\",\"more\":false,\"page\":true,\"msgs\":[${row("m1", 1700000100, "")},${row("m2", 1700000200, "")},${row("m3", 1700000300, "")}]}")
+    assert b.wire().contains("\"before_id\":\"m2~\"")
+    b.hear("{\"t\":\"history\",\"chat\":\"$ANA\",\"more\":false,\"page\":true,\"msgs\":[${row("m1", 1700000100, "")},${row("m2", 1700000200, "")}]}")
+    let _ = b.wire()
+    b.hear("{\"t\":\"history\",\"chat\":\"$ANA\",\"more\":false,\"page\":true,\"msgs\":[${row("m1", 1700000100, "")},${row("m2", 1700000200, "")},${row("m3", 1700000300, "")}]}")
+    std.test.assert_eq("around", b.end(far), "done")
+    let got = ""
+    for e in b.log { if e.event is .Page(p) { if p.range is .Around(_) { got = "${[m.key.id.clone() for m in p.msgs]} ${p.older} ${p.newer}" } } }
+    std.test.assert_eq("both sides", got, "[m1, m2, m3] false true")
+    let lost = b.ask(.FindMessage(chat().msg("nope")))
+    b.hear("{\"t\":\"history\",\"chat\":\"$ANA\",\"more\":false,\"page\":false,\"msgs\":[]}")
+    std.test.assert_eq("not found", b.end(lost), "not_found")
+}
+
+test "nothing from the network leaves its box" {
+    let b = bench()
+    let deep = ""
+    for _ in 0..5000 { deep.push("[") }
+    for bad in ["", "x", "[]", "null", "{}", "{\"t\":5}", "{\"t\":\"message\"}", "{\"t\":\"message\",\"msg\":7}", "{\"t\":\"chats\",\"chats\":{\"a\":1}}", "{\"t\":\"history\",\"msgs\":[null,3]}", "{\"t\":\"player\"}", "{\"t\":\"nova\"}", "{\"t\":\"message\",\"msg\":$deep"] { b.hear(bad) }
+    b.hear("{\"t\":\"message\",\"new\":true,\"msg\":${row("e", 99999999999999, ",\"kind\":\"image\",\"text\":\"x\",\"media\":{\"kind\":\"image\",\"file\":\"/etc/passwd\",\"thumb\":\"/c/wa/k/../../x\",\"w\":-5,\"h\":1e300,\"secs\":-1,\"wave\":[900,-3]},\"card\":{\"title\":\"t\",\"buttons\":[{\"text\":\"b\",\"url\":\"javascript:alert(1)\",\"kind\":\"url\"}]}")}}")
+    let m = b.message("e") ?? model.Message { key: chat().msg(""), at: 0, kind: .Text, author: model.Author { id: "", name: "" } }
+    std.test.assert_eq("time out of range", m.at, 0)
+    for x in m.body {
+        if x is .File(f) { std.test.assert_eq("paths and sizes", "${f.thumb} ${f.w} ${f.h} ${f.millis} ${f.wave}", "Pic.None 0 ${f.h} 0 [100, 0]") }
+        if x is .Card(c) { std.test.assert_eq("no script", c.buttons[0].url, "") }
+    }
+    assert !(b.log.any { e => if e.event is .Fetch { state: .Ready(_), .. } { true } else { false } })
+}
+
+test "an avatar without a picture, a file that is there, and a track after another" {
+    let b = bench()
+    let r = b.ask(.Fetch { id: "avatar:$ANA", msg: "", chat: "", by_hand: false })
+    b.hear("{\"t\":\"avatar\",\"jid\":\"$ANA\",\"path\":\"\"}")
+    std.test.assert_eq("no picture", b.end(r), "done")
+    b.hear("{\"t\":\"message\",\"msg\":${row("v1", 1700000100, ",\"kind\":\"ptt\",\"media\":{\"kind\":\"audio\",\"file\":\"/c/wa/k/media/v1.ogg\"}")}}")
+    b.hear("{\"t\":\"message\",\"msg\":${row("v2", 1700000200, ",\"kind\":\"ptt\",\"media\":{\"kind\":\"audio\"}")}}")
+    let _ = b.wire()
+    let p1 = b.ask(.Play { msg: chat().msg("v1"), millis: 1500, percent: 150 })
+    std.test.assert_eq("play", b.wire(), "{\"c\":\"play\",\"chat\":\"$ANA\",\"id\":\"v1\",\"path\":\"/c/wa/k/media/v1.ogg\",\"pos\":1.500,\"speed\":1.500}\n")
+    b.hear("{\"t\":\"player\",\"chat\":\"$ANA\",\"id\":\"v1\",\"pos\":1.5,\"dur\":3,\"playing\":true}")
+    std.test.assert_eq("plays", b.end(p1), "done")
+    let p2 = b.ask(.Play { msg: chat().msg("v2"), millis: 0, percent: 100 })
+    assert b.wire().contains("\"download\"")
+    b.hear("{\"t\":\"media\",\"chat\":\"$ANA\",\"id\":\"v2\",\"path\":\"/c/wa/k/media/v2.ogg\"}")
+    std.test.assert_eq("the first one ends first", b.wire(), "{\"c\":\"stop\"}\n")
+    b.hear("{\"t\":\"player\",\"chat\":\"$ANA\",\"id\":\"v1\",\"pos\":0,\"dur\":3,\"playing\":false,\"ended\":false}")
+    assert b.wire().contains("v2.ogg")
+    b.hear("{\"t\":\"player\",\"chat\":\"$ANA\",\"id\":\"v2\",\"error\":\"no mpv\"}")
+    std.test.assert_eq("player says why", b.end(p2), "player")
+}

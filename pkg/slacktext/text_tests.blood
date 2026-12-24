@@ -1,0 +1,20 @@
+namespace slacktext
+test "links" {
+    assert safe_link("https://a.b/c") == "https://a.b/c"
+    assert safe_link("HTTPS://a.b/c") == "https://a.b/c"
+    for bad in ["javascript:alert(1)", "http://", "https:///x", "file:///etc/passwd", "slack://open", "java\nscript:x", "https://a b", "", " ", "data:text/html,x"] { assert safe_link(bad) == "" }
+    assert unescape("&amp;lt; &lt;b&gt; & &amp;") == "&lt; <b> & &"
+}
+test "table" {
+    for i in 0..emoji_total() {
+        let g = Glyph { n: i.to_u32() }
+        let r = emoji_of_glyph(g.text())
+        if r is .Some(x) { assert x.0 == g && x.1 == 0 } else { assert false }
+        if emoji_named(g.name()) is .Some(x) { assert x == g } else { assert false }
+        if g.has_tones() { for t in 2..7u32 { if emoji_of_glyph(g.toned(t)) is .Some(x) { assert x.0 == g && x.1 == t } else { assert false } } }
+        assert count_emoji(g.text()) == 1
+    }
+    assert emoji_named("nope") is .None
+    assert glyph_of_hex("1f44d-1f3fd") == "👍🏽"
+    assert split_tone(":+1::skin-tone-3:").1 == 3
+}

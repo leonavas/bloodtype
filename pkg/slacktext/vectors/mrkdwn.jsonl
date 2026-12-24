@@ -1,0 +1,463 @@
+{"id":"mrkdwn/0","in":"","want":[]}
+{"id":"mrkdwn/1","in":"plain","want":["p 0{}plain"]}
+{"id":"mrkdwn/2","in":"*bold* _italic_ ~strike~ `code`","want":["p 1{}bold0{} 2{}italic0{} 8{}strike0{} 16{}code"]}
+{"id":"mrkdwn/3","in":"*_both_*","want":["p 3{}both"]}
+{"id":"mrkdwn/4","in":"a*b*c","want":["p 0{}a*b*c"]}
+{"id":"mrkdwn/5","in":"* not bold*","want":["p 0{}* not bold*"]}
+{"id":"mrkdwn/6","in":"*a *","want":["p 0{}*a *"]}
+{"id":"mrkdwn/7","in":"*a* *b*","want":["p 1{}a0{} 1{}b"]}
+{"id":"mrkdwn/8","in":"snake_case_name","want":["p 0{}snake_case_name"]}
+{"id":"mrkdwn/9","in":"_a_b_","want":["p 2{}a_b"]}
+{"id":"mrkdwn/10","in":"`a*b*`","want":["p 16{}a*b*"]}
+{"id":"mrkdwn/11","in":"```code\nblock```","want":["c 0{}code","c 0{}block"]}
+{"id":"mrkdwn/12","in":"before ```x``` after","want":["p 0{}before ","c 0{}x","p 0{} after"]}
+{"id":"mrkdwn/13","in":"```open","want":["p 0{}```open"]}
+{"id":"mrkdwn/14","in":"a\n```\nx\n```\nb","want":["p 0{}a","c 0{}x","p 0{}b"]}
+{"id":"mrkdwn/15","in":"&gt; quote\n&gt; more\nend","want":["q 0{}quote","q 0{}more","p 0{}end"]}
+{"id":"mrkdwn/16","in":">q","want":["q 0{}q"]}
+{"id":"mrkdwn/17","in":"&gt;&gt;&gt; x","want":["q 0{}>> x"]}
+{"id":"mrkdwn/18","in":"&lt;b&gt; &amp;amp;","want":["p 0{}<b> &amp;"]}
+{"id":"mrkdwn/19","in":"<https://a.example>","want":["p 0{https://a.example}https://a.example"]}
+{"id":"mrkdwn/20","in":"<https://a.example|label>","want":["p 0{https://a.example}label"]}
+{"id":"mrkdwn/21","in":"<https://a.example?a=1&amp;b=2|x &amp; y>","want":["p 0{https://a.example?a=1&b=2}x & y"]}
+{"id":"mrkdwn/22","in":"<@U1>","want":["p 0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/23","in":"<@U1|ana>","want":["p 0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/24","in":"<@UME> hi","want":["p 0{}[[UME=@Alex]]0{} hi"]}
+{"id":"mrkdwn/25","in":"<@U404>","want":["p 0{}[[U404=@U404]]"]}
+{"id":"mrkdwn/26","in":"<#C1>","want":["p 0{}[[C1=#general]]"]}
+{"id":"mrkdwn/27","in":"<#C1|general>","want":["p 0{}[[C1=#general]]"]}
+{"id":"mrkdwn/28","in":"<#C404>","want":["p 0{}[[C404=#…]]"]}
+{"id":"mrkdwn/29","in":"<!here> <!channel> <!everyone>","want":["p 0{}[[=@here]]0{} 0{}[[=@channel]]0{} 0{}[[=@everyone]]"]}
+{"id":"mrkdwn/30","in":"<!subteam^S1|@team>","want":["p 0{}[[=@team]]"]}
+{"id":"mrkdwn/31","in":"<!date^1700000000^{date_num} {time}|fallback>","want":["p 0{}D(1700000000;{date_num} {time})"]}
+{"id":"mrkdwn/32","in":"<!foo|bar>","want":["p 0{}bar"]}
+{"id":"mrkdwn/33","in":"<!foo^x>","want":["p 0{}@foo"]}
+{"id":"mrkdwn/34","in":"<mailto:a@b.example|mail>","want":["p 0{mailto:a@b.example}mail"]}
+{"id":"mrkdwn/35","in":"<mailto:a@b.example>","want":["p 0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/36","in":"<>","want":["p 0{}<>"]}
+{"id":"mrkdwn/37","in":"<a","want":["p 0{}<a"]}
+{"id":"mrkdwn/38","in":"< b >","want":["p 0{ b } b "]}
+{"id":"mrkdwn/39","in":"x < y > z","want":["p 0{}x 0{ y } y 0{} z"]}
+{"id":"mrkdwn/40","in":":+1:","want":["p 0{}[[👍]]"]}
+{"id":"mrkdwn/41","in":":+1::skin-tone-4:","want":["p 0{}[[👍🏽]]"]}
+{"id":"mrkdwn/42","in":":nope:","want":["p 0{}:nope:"]}
+{"id":"mrkdwn/43","in":"10:30:45","want":["p 0{}10:30:45"]}
+{"id":"mrkdwn/44","in":":parrot:","want":["p 0{}[[🦜]]"]}
+{"id":"mrkdwn/45","in":":shipit:","want":["p 0{}[[🚀]]"]}
+{"id":"mrkdwn/46","in":"👍🏽 👩‍💻 🇧🇷 1️⃣ ©","want":["p 0{}[[👍🏽]]0{} 0{}[[👩‍💻]]0{} 0{}[[🇧🇷]]0{} 0{}[[1️⃣]]0{} 0{}[[©️]]"]}
+{"id":"mrkdwn/47","in":"*<https://a.example|x>*","want":["p 1{https://a.example}x"]}
+{"id":"mrkdwn/48","in":"*a\nb*","want":["p 0{}*a","p 0{}b*"]}
+{"id":"mrkdwn/49","in":"_*x* y_","want":["p 3{}x2{} y"]}
+{"id":"mrkdwn/50","in":"~a~b~","want":["p 8{}a~b"]}
+{"id":"mrkdwn/51","in":"*a**b*","want":["p 1{}ab"]}
+{"id":"mrkdwn/52","in":"é*x*","want":["p 0{}é*x*"]}
+{"id":"mrkdwn/53","in":"*x*é","want":["p 0{}*x*é"]}
+{"id":"mrkdwn/54","in":"\n\na\n\n","want":["p ","p ","p 0{}a","p ","p "]}
+{"id":"mrkdwn/55","in":"• item","want":["p 0{}• item"]}
+{"id":"mrkdwn/56","in":"1. one\n2. two","want":["p 0{}1. one","p 0{}2. two"]}
+{"id":"mrkdwn/57","in":"`` x ``","want":["p 0{}`16{} x 0{}`"]}
+{"id":"mrkdwn/58","in":"`a\nb`","want":["p 0{}`a","p 0{}b`"]}
+{"id":"mrkdwn/59","in":"*`x`*","want":["p 17{}x"]}
+{"id":"mrkdwn/60","in":"<https://a.example|`code`>","want":["p 16{https://a.example}code"]}
+{"id":"mrkdwn/61","in":"hit miss","want":["p 0{}hit miss"]}
+{"id":"mrkdwn/62","in":"a b","want":["p 0{}a b"]}
+{"id":"mrkdwn/63","in":"abc&gt; :wave::skin-tone-3:<@U2|jo>:wave::skin-tone-3::parrot:**<https://a.example/x|*la* bel>bc,:nope:","want":["p 0{}abc> 0{}[[👋🏼]]0{}[[U2=@João]]0{}[[👋🏼]]0{}[[🦜]]0{}*1{}<https://a.example/x|*la0{} bel>bc,:nope:"]}
+{"id":"mrkdwn/64","in":":wave::skin-tone-3:* &lt;- <#C9|x>:wave::skin-tone-3:\n~word\n :parrot:","want":["p 0{}[[👋🏼]]0{}* <- 0{}[[C9=#x]]0{}[[👋🏼]]","p 0{}~word","p 0{} 0{}[[🦜]]"]}
+{"id":"mrkdwn/65","in":"(👍<mailto:a@b.example>é:+1:<#C1>:+1:,1. <@U2|jo><https://a.example/x|*la* bel>word","want":["p 0{}(0{}[[👍]]0{mailto:a@b.example}a@b.example0{}é0{}[[👍]]0{}[[C1=#general]]0{}[[👍]]0{},1. 0{}[[U2=@João]]1{https://a.example/x}la0{https://a.example/x} bel0{}word"]}
+{"id":"mrkdwn/66","in":"<mailto:a@b.example>:wave::skin-tone-3:)<#C1> <mailto:a@b.example>**<#C1><@U2|jo><!here>:+1:<#C9|x>","want":["p 0{mailto:a@b.example}a@b.example0{}[[👋🏼]]0{})0{}[[C1=#general]]0{} 0{mailto:a@b.example}a@b.example0{}**0{}[[C1=#general]]0{}[[U2=@João]]0{}[[=@here]]0{}[[👍]]0{}[[C9=#x]]"]}
+{"id":"mrkdwn/67","in":"> )> bc*","want":["q 0{})> bc*"]}
+{"id":"mrkdwn/68","in":"a\n\n👍&gt; > ","want":["p 0{}a","p ","p 0{}[[👍]]0{}> > "]}
+{"id":"mrkdwn/69","in":"```<https://a.example/?a=1&amp;b=2>&lt;~<!here>","want":["p 0{}```0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}<~0{}[[=@here]]"]}
+{"id":"mrkdwn/70","in":"&amp;:wave::skin-tone-3:``` <!here>&lt;","want":["p 0{}&0{}[[👋🏼]]","p 0{}``` 0{}[[=@here]]0{}<"]}
+{"id":"mrkdwn/71","in":":+1:<https://a.example/x|*la* bel>**<@U1>> \n\n:parrot:","want":["p 0{}[[👍]]1{https://a.example/x}la0{https://a.example/x} bel0{}**0{}[[U1=@Ana Lima]]0{}> ","p ","p 0{}[[🦜]]"]}
+{"id":"mrkdwn/72","in":"<https://a.example/x|*la* bel><https://a.example/?a=1&amp;b=2>(&amp;_<https://a.example/x|*la* bel>`","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}(&_1{https://a.example/x}la0{https://a.example/x} bel0{}`"]}
+{"id":"mrkdwn/73","in":"(:wave::skin-tone-3:<https://a.example/?a=1&amp;b=2>```1. ~<!here>:parrot:","want":["p 0{}(0{}[[👋🏼]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2","p 0{}```1. ~0{}[[=@here]]0{}[[🦜]]"]}
+{"id":"mrkdwn/74","in":" &gt; 1. ","want":["p 0{} > 1. "]}
+{"id":"mrkdwn/75","in":"<#C1><@U2|jo>&gt; a","want":["p 0{}[[C1=#general]]0{}[[U2=@João]]0{}> a"]}
+{"id":"mrkdwn/76","in":"word~,\n\n<#C9|x>wordword<#C1>,","want":["p 0{}word~,","p ","p 0{}[[C9=#x]]0{}wordword0{}[[C1=#general]]0{},"]}
+{"id":"mrkdwn/77","in":"👍<https://a.example/x|*la* bel>\n<mailto:a@b.example>&gt; ","want":["p 0{}[[👍]]1{https://a.example/x}la0{https://a.example/x} bel","p 0{mailto:a@b.example}a@b.example0{}> "]}
+{"id":"mrkdwn/78","in":"<mailto:a@b.example><@U1>, 1. :wave::skin-tone-3:~) <#C9|x>a","want":["p 0{mailto:a@b.example}a@b.example0{}[[U1=@Ana Lima]]0{}, 1. 0{}[[👋🏼]]0{}~) 0{}[[C9=#x]]0{}a"]}
+{"id":"mrkdwn/79","in":":parrot:<https://a.example/x|*la* bel>&amp;~é","want":["p 0{}[[🦜]]1{https://a.example/x}la0{https://a.example/x} bel0{}&~é"]}
+{"id":"mrkdwn/80","in":" :+1::wave::skin-tone-3:<#C1>~:+1:","want":["p 0{} 0{}[[👍]]0{}[[👋🏼]]0{}[[C1=#general]]0{}~0{}[[👍]]"]}
+{"id":"mrkdwn/81","in":"&gt; aé\n","want":["q 0{}aé","p "]}
+{"id":"mrkdwn/82","in":",> &gt; <https://a.example/?a=1&amp;b=2>_<!here>a&gt; \né\n\n`<mailto:a@b.example>","want":["p 0{},> > 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}_0{}[[=@here]]0{}a> ","p 0{}é","p ","p 0{}`0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/83","in":"&lt;<#C9|x>*<https://a.example/x|*la* bel>\n`bc:wave::skin-tone-3:)","want":["p 0{}<0{}[[C9=#x]]1{}<https://a.example/x|*la0{} bel>","p 0{}`bc0{}[[👋🏼]]0{})"]}
+{"id":"mrkdwn/84","in":"<#C1>👍```&lt;~\n","want":["p 0{}[[C1=#general]]0{}[[👍]]","p 0{}```<~","p "]}
+{"id":"mrkdwn/85","in":"\n<#C1>> - :+1:","want":["p ","p 0{}[[C1=#general]]0{}> - 0{}[[👍]]"]}
+{"id":"mrkdwn/86","in":":nope:**word&gt; ","want":["p 0{}:nope:**word> "]}
+{"id":"mrkdwn/87","in":"_ <@U2|jo>**)**.:nope:```:nope:`.<#C9|x><@U1>","want":["p 0{}_ 0{}[[U2=@João]]1{}*)0{}*.:nope:","p 0{}``16{}:nope:0{}.0{}[[C9=#x]]0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/88","in":"> bc**<@U1>,\n\n\n\n","want":["q 0{}bc**0{}[[U1=@Ana Lima]]0{},","p ","p ","p ","p "]}
+{"id":"mrkdwn/89","in":":wave::skin-tone-3:<#C1>:wave::skin-tone-3:<https://a.example/x|*la* bel>  <#C1>_","want":["p 0{}[[👋🏼]]0{}[[C1=#general]]0{}[[👋🏼]]1{https://a.example/x}la0{https://a.example/x} bel0{}  0{}[[C1=#general]]0{}_"]}
+{"id":"mrkdwn/90","in":"<https://a.example/x|*la* bel> &amp;<#C9|x>","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{} &0{}[[C9=#x]]"]}
+{"id":"mrkdwn/91","in":"):wave::skin-tone-3: <@U2|jo>éword","want":["p 0{})0{}[[👋🏼]]0{} 0{}[[U2=@João]]0{}éword"]}
+{"id":"mrkdwn/92","in":"&gt; 1. .*```:nope:<@U1>- ","want":["q 0{}1. .*","p 0{}```:nope:0{}[[U1=@Ana Lima]]0{}- "]}
+{"id":"mrkdwn/93","in":")&gt; é&amp;bc<@U2|jo>`*<mailto:a@b.example>","want":["p 0{})> é&bc0{}[[U2=@João]]0{}`*0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/94","in":" - _bc<#C1>\n<#C1><@U1><@U1><https://a.example/x|*la* bel>","want":["p 0{} - _bc0{}[[C1=#general]]","p 0{}[[C1=#general]]0{}[[U1=@Ana Lima]]0{}[[U1=@Ana Lima]]1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/95","in":"&gt; _```a<@U2|jo>)<https://a.example/x|*la* bel> &gt; 1. ","want":["q 0{}_","p 0{}```a0{}[[U2=@João]]0{})1{https://a.example/x}la0{https://a.example/x} bel0{} > 1. "]}
+{"id":"mrkdwn/96","in":"```.:wave::skin-tone-3:é> <@U1>&amp;.é```","want":["c 0{}.:wave::skin-tone-3:é> <@U1>&.é"]}
+{"id":"mrkdwn/97","in":"bc).:wave::skin-tone-3:,:+1: :nope:","want":["p 0{}bc).0{}[[👋🏼]]0{},0{}[[👍]]0{} :nope:"]}
+{"id":"mrkdwn/98","in":"<mailto:a@b.example>:wave::skin-tone-3: <https://a.example/?a=1&amp;b=2><mailto:a@b.example><#C1>&gt; <!here>","want":["p 0{mailto:a@b.example}a@b.example0{}[[👋🏼]]0{} 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{mailto:a@b.example}a@b.example0{}[[C1=#general]]0{}> 0{}[[=@here]]"]}
+{"id":"mrkdwn/99","in":"é<https://a.example/x|*la* bel>:nope:*<#C9|x>**bc","want":["p 0{}é1{https://a.example/x}la0{https://a.example/x} bel0{}:nope:1{}[[C9=#x]]0{}*bc"]}
+{"id":"mrkdwn/100","in":"1. * a> ","want":["p 0{}1. * a> "]}
+{"id":"mrkdwn/101","in":"bc_:wave::skin-tone-3:1. ```<@U1>,- <@U1>","want":["p 0{}bc_0{}[[👋🏼]]0{}1. ","p 0{}```0{}[[U1=@Ana Lima]]0{},- 0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/102","in":"bc<@U1><mailto:a@b.example>_ <!here> ):wave::skin-tone-3:):wave::skin-tone-3:","want":["p 0{}bc0{}[[U1=@Ana Lima]]0{mailto:a@b.example}a@b.example0{}_ 0{}[[=@here]]0{} )0{}[[👋🏼]]0{})0{}[[👋🏼]]"]}
+{"id":"mrkdwn/103","in":"word:wave::skin-tone-3:👍*>  <!here>word<#C1>bc\n\n<https://a.example/x|*la* bel>&amp;1. ","want":["p 0{}word0{}[[👋🏼]]0{}[[👍]]0{}*>  0{}[[=@here]]0{}word0{}[[C1=#general]]0{}bc","p ","p 1{https://a.example/x}la0{https://a.example/x} bel0{}&1. "]}
+{"id":"mrkdwn/104","in":"(<@U2|jo>","want":["p 0{}(0{}[[U2=@João]]"]}
+{"id":"mrkdwn/105","in":"<#C1><https://a.example/?a=1&amp;b=2>,","want":["p 0{}[[C1=#general]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{},"]}
+{"id":"mrkdwn/106","in":"<#C1>word&gt; :+1:```,1. bc\n\n","want":["p 0{}[[C1=#general]]0{}word> 0{}[[👍]]","p 0{}```,1. bc","p ","p "]}
+{"id":"mrkdwn/107","in":"é<https://a.example/x|*la* bel><#C1>word:parrot:1. :+1:&amp;\n","want":["p 0{}é1{https://a.example/x}la0{https://a.example/x} bel0{}[[C1=#general]]0{}word0{}[[🦜]]0{}1. 0{}[[👍]]0{}&","p "]}
+{"id":"mrkdwn/108","in":"<@U1>~- - &amp;","want":["p 0{}[[U1=@Ana Lima]]0{}~- - &"]}
+{"id":"mrkdwn/109","in":"bc:wave::skin-tone-3:<https://a.example/?a=1&amp;b=2>~","want":["p 0{}bc0{}[[👋🏼]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}~"]}
+{"id":"mrkdwn/110","in":"<#C1>(<@U2|jo>(:nope:  <mailto:a@b.example>1. ","want":["p 0{}[[C1=#general]]0{}(0{}[[U2=@João]]0{}(:nope:  0{mailto:a@b.example}a@b.example0{}1. "]}
+{"id":"mrkdwn/111","in":",:+1:&amp;<@U2|jo>a&amp;.","want":["p 0{},0{}[[👍]]0{}&0{}[[U2=@João]]0{}a&."]}
+{"id":"mrkdwn/112","in":":+1:&amp;(:nope:<#C9|x>bc(1. _<@U1>1. ~()","want":["p 0{}[[👍]]0{}&(:nope:0{}[[C9=#x]]0{}bc(1. _0{}[[U1=@Ana Lima]]0{}1. ~()"]}
+{"id":"mrkdwn/113","in":"&lt; :nope:<mailto:a@b.example>","want":["p 0{}< :nope:0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/114","in":"éword> *:nope:<!here>`","want":["p 0{}éword> *:nope:0{}[[=@here]]0{}`"]}
+{"id":"mrkdwn/115","in":"bc```,```&lt;> :+1:_<https://a.example/?a=1&amp;b=2>_ (","want":["p 0{}bc","c 0{},","p 0{}<> 0{}[[👍]]2{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{} ("]}
+{"id":"mrkdwn/116","in":"> <#C1> - é\n<@U2|jo>👍<mailto:a@b.example>\n","want":["q 0{}[[C1=#general]]0{} - é","p 0{}[[U2=@João]]0{}[[👍]]0{mailto:a@b.example}a@b.example","p "]}
+{"id":"mrkdwn/117","in":")&amp;,é```<https://a.example/x|*la* bel>,<!here>a).`","want":["p 0{})&,é","p 0{}``16{}<https://a.example/x|*la* bel>,<!here>a)."]}
+{"id":"mrkdwn/118","in":"``` :wave::skin-tone-3:👍_```👍bc_\n\nword,","want":["c 0{} :wave::skin-tone-3:👍_","p 0{}[[👍]]0{}bc_","p ","p 0{}word,"]}
+{"id":"mrkdwn/119","in":"&amp;a~):+1:","want":["p 0{}&a~)0{}[[👍]]"]}
+{"id":"mrkdwn/120","in":"<#C1>word1. ~aé:wave::skin-tone-3:<mailto:a@b.example><https://a.example/?a=1&amp;b=2>","want":["p 0{}[[C1=#general]]0{}word1. ~aé0{}[[👋🏼]]0{mailto:a@b.example}a@b.example0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/121","in":" &gt; <mailto:a@b.example>(*<#C9|x> )<@U1>.<@U2|jo>","want":["p 0{} > 0{mailto:a@b.example}a@b.example0{}(*0{}[[C9=#x]]0{} )0{}[[U1=@Ana Lima]]0{}.0{}[[U2=@João]]"]}
+{"id":"mrkdwn/122","in":".a","want":["p 0{}.a"]}
+{"id":"mrkdwn/123","in":"<@U1>&lt;<https://a.example/?a=1&amp;b=2>:parrot:<#C9|x><!here><mailto:a@b.example>:parrot:<https://a.example/?a=1&amp;b=2> bc<#C9|x>- ","want":["p 0{}[[U1=@Ana Lima]]0{}<0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[🦜]]0{}[[C9=#x]]0{}[[=@here]]0{mailto:a@b.example}a@b.example0{}[[🦜]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{} bc0{}[[C9=#x]]0{}- "]}
+{"id":"mrkdwn/124","in":"1. _- ```.éa","want":["p 0{}1. _- ","p 0{}```.éa"]}
+{"id":"mrkdwn/125","in":"word👍<#C9|x>\n :parrot:<!here><https://a.example/?a=1&amp;b=2>","want":["p 0{}word0{}[[👍]]0{}[[C9=#x]]","p 0{} 0{}[[🦜]]0{}[[=@here]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/126","in":"word**","want":["p 0{}word**"]}
+{"id":"mrkdwn/127","in":"```<#C1><!here><@U1>,,- é","want":["p 0{}```0{}[[C1=#general]]0{}[[=@here]]0{}[[U1=@Ana Lima]]0{},,- é"]}
+{"id":"mrkdwn/128","in":"*(<https://a.example/x|*la* bel>~wordbc```)","want":["p 0{}*(1{https://a.example/x}la0{https://a.example/x} bel0{}~wordbc","p 0{}```)"]}
+{"id":"mrkdwn/129","in":"> <https://a.example/x|*la* bel>.- \n\n,:nope::nope:,<mailto:a@b.example>word)","want":["q 1{https://a.example/x}la0{https://a.example/x} bel0{}.- ","p ","p 0{},:nope::nope:,0{mailto:a@b.example}a@b.example0{}word)"]}
+{"id":"mrkdwn/130","in":":+1:word> \n(<@U2|jo>a<@U1>👍<#C9|x>*","want":["p 0{}[[👍]]0{}word> ","p 0{}(0{}[[U2=@João]]0{}a0{}[[U1=@Ana Lima]]0{}[[👍]]0{}[[C9=#x]]0{}*"]}
+{"id":"mrkdwn/131","in":"`<https://a.example/?a=1&amp;b=2>👍<!here>1. )&lt;<#C1><!here>&gt; _é","want":["p 0{}`0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]0{}[[=@here]]0{}1. )<0{}[[C1=#general]]0{}[[=@here]]0{}> _é"]}
+{"id":"mrkdwn/132","in":":+1:```<mailto:a@b.example>1. <https://a.example/x|*la* bel>**<https://a.example/x|*la* bel>\n.1. **<mailto:a@b.example>.<https://a.example/?a=1&amp;b=2>","want":["p 0{}[[👍]]","p 0{}```0{mailto:a@b.example}a@b.example0{}1. 1{https://a.example/x}la0{https://a.example/x} bel0{}*1{}<https://a.example/x|*la0{} bel>","p 0{}.1. **0{mailto:a@b.example}a@b.example0{}.0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/133","in":"👍:+1:`<@U2|jo>**","want":["p 0{}[[👍]]0{}[[👍]]0{}`0{}[[U2=@João]]0{}**"]}
+{"id":"mrkdwn/134","in":" <@U1>~`,","want":["p 0{} 0{}[[U1=@Ana Lima]]0{}~`,"]}
+{"id":"mrkdwn/135","in":"👍ébc:nope: <https://a.example/?a=1&amp;b=2><@U1>word","want":["p 0{}[[👍]]0{}ébc:nope: 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[U1=@Ana Lima]]0{}word"]}
+{"id":"mrkdwn/136","in":"_&amp;- <https://a.example/x|*la* bel>(<#C9|x>aa","want":["p 0{}_&- 1{https://a.example/x}la0{https://a.example/x} bel0{}(0{}[[C9=#x]]0{}aa"]}
+{"id":"mrkdwn/137","in":"\n\n<#C1>_:+1::nope: ,:parrot:1. 1. ","want":["p ","p ","p 0{}[[C1=#general]]0{}_0{}[[👍]]0{}:nope: ,0{}[[🦜]]0{}1. 1. "]}
+{"id":"mrkdwn/138","in":"👍- *:nope:),\n\nbcé<https://a.example/x|*la* bel>> wordéé","want":["p 0{}[[👍]]0{}- *:nope:),","p ","p 0{}bcé1{https://a.example/x}la0{https://a.example/x} bel0{}> wordéé"]}
+{"id":"mrkdwn/139","in":":wave::skin-tone-3:<mailto:a@b.example>:parrot:<https://a.example/?a=1&amp;b=2>:parrot:<!here>:parrot:*&amp;<#C1>","want":["p 0{}[[👋🏼]]0{mailto:a@b.example}a@b.example0{}[[🦜]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[🦜]]0{}[[=@here]]0{}[[🦜]]0{}*&0{}[[C1=#general]]"]}
+{"id":"mrkdwn/140","in":"<https://a.example/x|*la* bel>bc:+1::parrot:","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}bc0{}[[👍]]0{}[[🦜]]"]}
+{"id":"mrkdwn/141","in":":parrot:````","want":["p 0{}[[🦜]]","p 0{}````"]}
+{"id":"mrkdwn/142","in":":+1:- ) \n","want":["p 0{}[[👍]]0{}- ) ","p "]}
+{"id":"mrkdwn/143","in":".\n`:wave::skin-tone-3::parrot::+1:bc","want":["p 0{}.","p 0{}`0{}[[👋🏼]]0{}[[🦜]]0{}[[👍]]0{}bc"]}
+{"id":"mrkdwn/144","in":":parrot::+1:bca<mailto:a@b.example>\n:wave::skin-tone-3:> `<#C1>:parrot:","want":["p 0{}[[🦜]]0{}[[👍]]0{}bca0{mailto:a@b.example}a@b.example","p 0{}[[👋🏼]]0{}> `0{}[[C1=#general]]0{}[[🦜]]"]}
+{"id":"mrkdwn/145","in":"<!here><@U1>):nope:- ","want":["p 0{}[[=@here]]0{}[[U1=@Ana Lima]]0{}):nope:- "]}
+{"id":"mrkdwn/146","in":":nope:👍","want":["p 0{}:nope:0{}[[👍]]"]}
+{"id":"mrkdwn/147","in":"👍wordbc<#C1>","want":["p 0{}[[👍]]0{}wordbc0{}[[C1=#general]]"]}
+{"id":"mrkdwn/148","in":":parrot:<#C1><mailto:a@b.example>```:wave::skin-tone-3:","want":["p 0{}[[🦜]]0{}[[C1=#general]]0{mailto:a@b.example}a@b.example","p 0{}```0{}[[👋🏼]]"]}
+{"id":"mrkdwn/149","in":"\n\n&amp;) \n word<@U2|jo>","want":["p ","p ","p 0{}&) ","p 0{} word0{}[[U2=@João]]"]}
+{"id":"mrkdwn/150","in":"<@U1>(<@U2|jo>&amp;(`\n\n**a<@U2|jo>:wave::skin-tone-3::+1:a","want":["p 0{}[[U1=@Ana Lima]]0{}(0{}[[U2=@João]]0{}&(`","p ","p 0{}**a0{}[[U2=@João]]0{}[[👋🏼]]0{}[[👍]]0{}a"]}
+{"id":"mrkdwn/151","in":"***<#C1>>  __<mailto:a@b.example>","want":["p 1{}*0{}[[C1=#general]]0{}>  __0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/152","in":"<mailto:a@b.example>_<#C1>1. .- \n","want":["p 0{mailto:a@b.example}a@b.example0{}_0{}[[C1=#general]]0{}1. .- ","p "]}
+{"id":"mrkdwn/153","in":",word\n(> <#C9|x>bcword&lt;\n\n(","want":["p 0{},word","p 0{}(> 0{}[[C9=#x]]0{}bcword<","p ","p 0{}("]}
+{"id":"mrkdwn/154","in":"<#C9|x>a**```<#C1> :wave::skin-tone-3:<@U2|jo>","want":["p 0{}[[C9=#x]]0{}a**","p 0{}```0{}[[C1=#general]]0{} 0{}[[👋🏼]]0{}[[U2=@João]]"]}
+{"id":"mrkdwn/155","in":" :parrot:*<#C9|x>~**&amp;~\n\n(<https://a.example/?a=1&amp;b=2>:+1:a`","want":["p 0{} 0{}[[🦜]]1{}[[C9=#x]]1{}~0{}*&~","p ","p 0{}(0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]0{}a`"]}
+{"id":"mrkdwn/156","in":"<@U1><https://a.example/?a=1&amp;b=2>- <@U2|jo>&amp;\n","want":["p 0{}[[U1=@Ana Lima]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}- 0{}[[U2=@João]]0{}&","p "]}
+{"id":"mrkdwn/157","in":"*<https://a.example/?a=1&amp;b=2><!here>*1. .> <#C9|x>.```,1. ","want":["p 0{}*0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[=@here]]0{}*1. .> 0{}[[C9=#x]]0{}.","p 0{}```,1. "]}
+{"id":"mrkdwn/158","in":")<https://a.example/x|*la* bel><mailto:a@b.example>\n<https://a.example/?a=1&amp;b=2>* 1. :parrot:\n","want":["p 0{})1{https://a.example/x}la0{https://a.example/x} bel0{mailto:a@b.example}a@b.example","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}* 1. 0{}[[🦜]]","p "]}
+{"id":"mrkdwn/159","in":"(<https://a.example/?a=1&amp;b=2>👍)word&gt; ~.","want":["p 0{}(0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]0{})word> ~."]}
+{"id":"mrkdwn/160","in":"<https://a.example/?a=1&amp;b=2><@U2|jo> ~<#C1><@U2|jo>(<!here>_a> ,","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[U2=@João]]0{} ~0{}[[C1=#general]]0{}[[U2=@João]]0{}(0{}[[=@here]]0{}_a> ,"]}
+{"id":"mrkdwn/161","in":" <mailto:a@b.example>:wave::skin-tone-3::nope:**","want":["p 0{} 0{mailto:a@b.example}a@b.example0{}[[👋🏼]]0{}:nope:**"]}
+{"id":"mrkdwn/162","in":"_(&lt; **_\n\n**","want":["p 2{}(< **","p ","p 0{}**"]}
+{"id":"mrkdwn/163","in":"<https://a.example/x|*la* bel>👍<!here><https://a.example/?a=1&amp;b=2><#C9|x>word","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}[[👍]]0{}[[=@here]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[C9=#x]]0{}word"]}
+{"id":"mrkdwn/164","in":"1. \n<https://a.example/?a=1&amp;b=2> <mailto:a@b.example>~,- \n\n:nope:👍<https://a.example/x|*la* bel>","want":["p 0{}1. ","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{} 0{mailto:a@b.example}a@b.example0{}~,- ","p ","p 0{}:nope:0{}[[👍]]1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/165","in":"é<https://a.example/x|*la* bel>\n\n<#C9|x>&gt;  word<#C1>&lt;\né1. ","want":["p 0{}é1{https://a.example/x}la0{https://a.example/x} bel","p ","p 0{}[[C9=#x]]0{}>  word0{}[[C1=#general]]0{}<","p 0{}é1. "]}
+{"id":"mrkdwn/166","in":"`*)<@U2|jo>","want":["p 0{}`*)0{}[[U2=@João]]"]}
+{"id":"mrkdwn/167","in":"<#C9|x>word","want":["p 0{}[[C9=#x]]0{}word"]}
+{"id":"mrkdwn/168","in":"  ~<https://a.example/x|*la* bel>","want":["p 0{}  ~1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/169","in":"<https://a.example/?a=1&amp;b=2>:nope:<https://a.example/?a=1&amp;b=2>\né- ","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}:nope:0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2","p 0{}é- "]}
+{"id":"mrkdwn/170","in":"**```:+1:bc<!here>👍aword_:nope:<#C1>,","want":["p 0{}**","p 0{}```0{}[[👍]]0{}bc0{}[[=@here]]0{}[[👍]]0{}aword_:nope:0{}[[C1=#general]]0{},"]}
+{"id":"mrkdwn/171","in":"~<https://a.example/?a=1&amp;b=2><https://a.example/?a=1&amp;b=2>~<@U1>","want":["p 8{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2https://a.example/?a=1&b=20{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/172","in":"&amp;<https://a.example/?a=1&amp;b=2>bc)a<mailto:a@b.example><https://a.example/?a=1&amp;b=2><#C1>&amp;:nope:é<#C9|x>","want":["p 0{}&0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}bc)a0{mailto:a@b.example}a@b.example0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[C1=#general]]0{}&:nope:é0{}[[C9=#x]]"]}
+{"id":"mrkdwn/173","in":"**)👍<!here>","want":["p 0{}**)0{}[[👍]]0{}[[=@here]]"]}
+{"id":"mrkdwn/174","in":":nope:word<https://a.example/?a=1&amp;b=2>&lt;","want":["p 0{}:nope:word0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}<"]}
+{"id":"mrkdwn/175","in":"👍bc<mailto:a@b.example>word1. bc:parrot:> **```","want":["p 0{}[[👍]]0{}bc0{mailto:a@b.example}a@b.example0{}word1. bc0{}[[🦜]]0{}> **","p 0{}```"]}
+{"id":"mrkdwn/176","in":")- &amp;:parrot:","want":["p 0{})- &0{}[[🦜]]"]}
+{"id":"mrkdwn/177","in":"- &gt; é👍  > :nope::+1:<mailto:a@b.example>\n<#C1>&lt;\n\n","want":["p 0{}- > é0{}[[👍]]0{}  > :nope:0{}[[👍]]0{mailto:a@b.example}a@b.example","p 0{}[[C1=#general]]0{}<","p ","p "]}
+{"id":"mrkdwn/178","in":"(&amp;<https://a.example/?a=1&amp;b=2>&gt; ~)\n<mailto:a@b.example><https://a.example/x|*la* bel> word*a","want":["p 0{}(&0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}> ~)","p 0{mailto:a@b.example}a@b.example1{https://a.example/x}la0{https://a.example/x} bel0{} word*a"]}
+{"id":"mrkdwn/179","in":",, :nope:<@U2|jo>```","want":["p 0{},, :nope:0{}[[U2=@João]]","p 0{}```"]}
+{"id":"mrkdwn/180","in":":+1:`<@U2|jo>bc<https://a.example/?a=1&amp;b=2>\n &lt;,- )```<!here>&amp;","want":["p 0{}[[👍]]0{}`0{}[[U2=@João]]0{}bc0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2","p 0{} <,- )","p 0{}```0{}[[=@here]]0{}&"]}
+{"id":"mrkdwn/181","in":"word>  :nope:bc","want":["p 0{}word>  :nope:bc"]}
+{"id":"mrkdwn/182","in":":nope:_`<#C9|x><@U1>```:+1:1. :+1:- > <@U2|jo><mailto:a@b.example>","want":["p 0{}:nope:_`0{}[[C9=#x]]0{}[[U1=@Ana Lima]]","p 0{}```0{}[[👍]]0{}1. 0{}[[👍]]0{}- > 0{}[[U2=@João]]0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/183","in":"\n\n&gt; (> <#C1>&amp;<#C9|x>> \n<@U1>:wave::skin-tone-3:","want":["p ","p ","q 0{}(> 0{}[[C1=#general]]0{}&0{}[[C9=#x]]0{}> ","p 0{}[[U1=@Ana Lima]]0{}[[👋🏼]]"]}
+{"id":"mrkdwn/184","in":"\n_:parrot:&amp;","want":["p ","p 0{}_0{}[[🦜]]0{}&"]}
+{"id":"mrkdwn/185","in":"&lt;:parrot:a<https://a.example/x|*la* bel><https://a.example/x|*la* bel>)<@U2|jo>","want":["p 0{}<0{}[[🦜]]0{}a1{https://a.example/x}la0{https://a.example/x} bel1{https://a.example/x}la0{https://a.example/x} bel0{})0{}[[U2=@João]]"]}
+{"id":"mrkdwn/186","in":"\n<#C1>&gt; \n. )<!here><#C9|x>\n\n:nope:1. ,:wave::skin-tone-3:","want":["p ","p 0{}[[C1=#general]]0{}> ","p 0{}. )0{}[[=@here]]0{}[[C9=#x]]","p ","p 0{}:nope:1. ,0{}[[👋🏼]]"]}
+{"id":"mrkdwn/187","in":"- **<@U2|jo>word\n\n( &lt;👍","want":["p 0{}- **0{}[[U2=@João]]0{}word","p ","p 0{}( <0{}[[👍]]"]}
+{"id":"mrkdwn/188","in":"~_<@U1>word**> 1. ","want":["p 0{}~_0{}[[U1=@Ana Lima]]0{}word**> 1. "]}
+{"id":"mrkdwn/189","in":")<https://a.example/?a=1&amp;b=2><#C9|x>","want":["p 0{})0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[C9=#x]]"]}
+{"id":"mrkdwn/190","in":"1. é<mailto:a@b.example> ","want":["p 0{}1. é0{mailto:a@b.example}a@b.example0{} "]}
+{"id":"mrkdwn/191","in":"<@U1>\n<https://a.example/?a=1&amp;b=2>~```é:wave::skin-tone-3::+1:,~:+1:","want":["p 0{}[[U1=@Ana Lima]]","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}~","p 0{}```é0{}[[👋🏼]]0{}[[👍]]0{},~0{}[[👍]]"]}
+{"id":"mrkdwn/192","in":"> <!here>","want":["q 0{}[[=@here]]"]}
+{"id":"mrkdwn/193","in":"a\nworda👍","want":["p 0{}a","p 0{}worda0{}[[👍]]"]}
+{"id":"mrkdwn/194","in":" <@U2|jo>👍<#C9|x>é <!here>,,:parrot:bc","want":["p 0{} 0{}[[U2=@João]]0{}[[👍]]0{}[[C9=#x]]0{}é 0{}[[=@here]]0{},,0{}[[🦜]]0{}bc"]}
+{"id":"mrkdwn/195","in":"1. \n:nope:<https://a.example/x|*la* bel><mailto:a@b.example><https://a.example/?a=1&amp;b=2>","want":["p 0{}1. ","p 0{}:nope:1{https://a.example/x}la0{https://a.example/x} bel0{mailto:a@b.example}a@b.example0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/196","in":"<#C1>1. .&gt; ","want":["p 0{}[[C1=#general]]0{}1. .> "]}
+{"id":"mrkdwn/197","in":"&gt; <@U2|jo>> > (","want":["q 0{}[[U2=@João]]0{}> > ("]}
+{"id":"mrkdwn/198","in":"word\n\n)","want":["p 0{}word","p ","p 0{})"]}
+{"id":"mrkdwn/199","in":"<@U2|jo>a`&lt;) <#C9|x>\n\n`:nope:\n\n:+1:&gt; <#C1>","want":["p 0{}[[U2=@João]]0{}a`<) 0{}[[C9=#x]]","p ","p 0{}`:nope:","p ","p 0{}[[👍]]0{}> 0{}[[C1=#general]]"]}
+{"id":"mrkdwn/200","in":"<https://a.example/x|*la* bel>&amp;","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}&"]}
+{"id":"mrkdwn/201","in":"<#C9|x>é<!here>","want":["p 0{}[[C9=#x]]0{}é0{}[[=@here]]"]}
+{"id":"mrkdwn/202","in":"`<#C1>\n\n:+1:\n\n\n\n:wave::skin-tone-3:*","want":["p 0{}`0{}[[C1=#general]]","p ","p 0{}[[👍]]","p ","p ","p ","p 0{}[[👋🏼]]0{}*"]}
+{"id":"mrkdwn/203","in":"<@U2|jo>bc","want":["p 0{}[[U2=@João]]0{}bc"]}
+{"id":"mrkdwn/204","in":"<@U2|jo><https://a.example/x|*la* bel>\n\n1. &gt; word_&lt;*`word","want":["p 0{}[[U2=@João]]1{https://a.example/x}la0{https://a.example/x} bel","p ","p 0{}1. > word_<*`word"]}
+{"id":"mrkdwn/205","in":"é:+1:<https://a.example/x|*la* bel>- *é:parrot:","want":["p 0{}é0{}[[👍]]1{https://a.example/x}la0{https://a.example/x} bel0{}- *é0{}[[🦜]]"]}
+{"id":"mrkdwn/206","in":"_\n\n:parrot:","want":["p 0{}_","p ","p 0{}[[🦜]]"]}
+{"id":"mrkdwn/207","in":"<@U2|jo>~<#C1>> `<@U1>``` \n\n*bc","want":["p 0{}[[U2=@João]]0{}~0{}[[C1=#general]]0{}> `0{}[[U1=@Ana Lima]]","p 0{}``` ","p ","p 0{}*bc"]}
+{"id":"mrkdwn/208","in":":+1:`:nope:&lt;","want":["p 0{}[[👍]]0{}`:nope:<"]}
+{"id":"mrkdwn/209","in":"<@U1>**<mailto:a@b.example>- \n\n~&amp;```> :wave::skin-tone-3:<#C9|x>","want":["p 0{}[[U1=@Ana Lima]]0{}**0{mailto:a@b.example}a@b.example0{}- ","p ","p 0{}~&","p 0{}```> 0{}[[👋🏼]]0{}[[C9=#x]]"]}
+{"id":"mrkdwn/210","in":")```\n<@U1>\n\n","want":["p 0{})","p 0{}```","p 0{}[[U1=@Ana Lima]]","p ","p "]}
+{"id":"mrkdwn/211","in":"word**","want":["p 0{}word**"]}
+{"id":"mrkdwn/212","in":"<mailto:a@b.example>👍wordword","want":["p 0{mailto:a@b.example}a@b.example0{}[[👍]]0{}wordword"]}
+{"id":"mrkdwn/213","in":"word**<@U2|jo>:wave::skin-tone-3:<https://a.example/x|*la* bel>- bcbc<https://a.example/x|*la* bel>👍\n(word","want":["p 0{}word**0{}[[U2=@João]]0{}[[👋🏼]]1{https://a.example/x}la0{https://a.example/x} bel0{}- bcbc1{https://a.example/x}la0{https://a.example/x} bel0{}[[👍]]","p 0{}(word"]}
+{"id":"mrkdwn/214","in":"👍&lt;:+1:<https://a.example/x|*la* bel>_<mailto:a@b.example>,<#C9|x><@U2|jo>\n<https://a.example/x|*la* bel>:wave::skin-tone-3:","want":["p 0{}[[👍]]0{}<0{}[[👍]]1{https://a.example/x}la0{https://a.example/x} bel0{}_0{mailto:a@b.example}a@b.example0{},0{}[[C9=#x]]0{}[[U2=@João]]","p 1{https://a.example/x}la0{https://a.example/x} bel0{}[[👋🏼]]"]}
+{"id":"mrkdwn/215","in":"`````` .:wave::skin-tone-3:\n\n<!here>)bc> ","want":["c ","p 0{} .0{}[[👋🏼]]","p ","p 0{}[[=@here]]0{})bc> "]}
+{"id":"mrkdwn/216","in":"<mailto:a@b.example>wordword:+1:\n1. ","want":["p 0{mailto:a@b.example}a@b.example0{}wordword0{}[[👍]]","p 0{}1. "]}
+{"id":"mrkdwn/217","in":"é&amp;```bcé:wave::skin-tone-3:word\n~1. a<mailto:a@b.example>~é","want":["p 0{}é&","p 0{}```bcé0{}[[👋🏼]]0{}word","p 0{}~1. a0{mailto:a@b.example}a@b.example0{}~é"]}
+{"id":"mrkdwn/218","in":" <mailto:a@b.example><mailto:a@b.example>:wave::skin-tone-3:bc`&amp; bc&lt;_(_<#C1>","want":["p 0{} 0{mailto:a@b.example}a@b.examplea@b.example0{}[[👋🏼]]0{}bc`& bc<2{}(0{}[[C1=#general]]"]}
+{"id":"mrkdwn/219","in":"👍ééword:nope:<#C1>👍((`(~`","want":["p 0{}[[👍]]0{}ééword:nope:0{}[[C1=#general]]0{}[[👍]]0{}((16{}(~"]}
+{"id":"mrkdwn/220","in":"_)","want":["p 0{}_)"]}
+{"id":"mrkdwn/221","in":"&gt; <@U1>&lt;:parrot:<@U1><@U1><@U1>> ","want":["q 0{}[[U1=@Ana Lima]]0{}<0{}[[🦜]]0{}[[U1=@Ana Lima]]0{}[[U1=@Ana Lima]]0{}[[U1=@Ana Lima]]0{}> "]}
+{"id":"mrkdwn/222","in":"&amp;&lt;","want":["p 0{}&<"]}
+{"id":"mrkdwn/223","in":".:parrot:","want":["p 0{}.0{}[[🦜]]"]}
+{"id":"mrkdwn/224","in":"..\n","want":["p 0{}..","p "]}
+{"id":"mrkdwn/225","in":" :nope:\n\n&gt; 1. <https://a.example/?a=1&amp;b=2>- - a **~","want":["p 0{} :nope:","p ","q 0{}1. 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}- - a **~"]}
+{"id":"mrkdwn/226","in":"<https://a.example/?a=1&amp;b=2>)\n)","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{})","p 0{})"]}
+{"id":"mrkdwn/227","in":"(:nope:<mailto:a@b.example>:wave::skin-tone-3:","want":["p 0{}(:nope:0{mailto:a@b.example}a@b.example0{}[[👋🏼]]"]}
+{"id":"mrkdwn/228","in":"*- word<https://a.example/?a=1&amp;b=2>👍<https://a.example/x|*la* bel>:+1:*a)","want":["p 0{}*- word0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]1{https://a.example/x}la0{https://a.example/x} bel0{}[[👍]]0{}*a)"]}
+{"id":"mrkdwn/229","in":"<#C9|x>:+1:<https://a.example/?a=1&amp;b=2>:nope:`1. 1. &amp;&amp;<mailto:a@b.example>```","want":["p 0{}[[C9=#x]]0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}:nope:`1. 1. &&0{mailto:a@b.example}a@b.example","p 0{}```"]}
+{"id":"mrkdwn/230","in":"&lt;👍:wave::skin-tone-3:> ","want":["p 0{}<0{}[[👍]]0{}[[👋🏼]]0{}> "]}
+{"id":"mrkdwn/231","in":"<mailto:a@b.example><!here>`","want":["p 0{mailto:a@b.example}a@b.example0{}[[=@here]]0{}`"]}
+{"id":"mrkdwn/232","in":"<https://a.example/x|*la* bel>> <#C9|x>","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}> 0{}[[C9=#x]]"]}
+{"id":"mrkdwn/233","in":"👍*```é```","want":["p 0{}[[👍]]0{}*","c 0{}é"]}
+{"id":"mrkdwn/234","in":"&amp; bc> :parrot:👍` ","want":["p 0{}& bc> 0{}[[🦜]]0{}[[👍]]0{}` "]}
+{"id":"mrkdwn/235","in":"&lt;_<@U1> :+1:","want":["p 0{}<_0{}[[U1=@Ana Lima]]0{} 0{}[[👍]]"]}
+{"id":"mrkdwn/236","in":",&gt; (&amp;~`> aa<#C1>```","want":["p 0{},> (&~`> aa0{}[[C1=#general]]","p 0{}```"]}
+{"id":"mrkdwn/237","in":"wordé👍> 👍<!here>&gt; é&lt;- :wave::skin-tone-3:1. \n\n ","want":["p 0{}wordé0{}[[👍]]0{}> 0{}[[👍]]0{}[[=@here]]0{}> é<- 0{}[[👋🏼]]0{}1. ","p ","p 0{} "]}
+{"id":"mrkdwn/238","in":"**word:parrot:(word👍<https://a.example/?a=1&amp;b=2>`~👍👍<#C1><@U2|jo><@U1>","want":["p 0{}**word0{}[[🦜]]0{}(word0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}`~0{}[[👍]]0{}[[👍]]0{}[[C1=#general]]0{}[[U2=@João]]0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/239","in":"\n\néword - ","want":["p ","p ","p 0{}éword - "]}
+{"id":"mrkdwn/240","in":"- <mailto:a@b.example>&amp;","want":["p 0{}- 0{mailto:a@b.example}a@b.example0{}&"]}
+{"id":"mrkdwn/241","in":" > <https://a.example/x|*la* bel><@U1>> é<@U2|jo>~","want":["p 0{} > 1{https://a.example/x}la0{https://a.example/x} bel0{}[[U1=@Ana Lima]]0{}> é0{}[[U2=@João]]0{}~"]}
+{"id":"mrkdwn/242","in":"(```,,, <mailto:a@b.example> `-  a👍","want":["p 0{}(","p 0{}``16{},,, <mailto:a@b.example> 0{}-  a0{}[[👍]]"]}
+{"id":"mrkdwn/243","in":"&lt;<https://a.example/x|*la* bel>)<https://a.example/x|*la* bel> ","want":["p 0{}<1{https://a.example/x}la0{https://a.example/x} bel0{})1{https://a.example/x}la0{https://a.example/x} bel0{} "]}
+{"id":"mrkdwn/244","in":"*👍<https://a.example/?a=1&amp;b=2>**``` .(.(","want":["p 1{}[[👍]]1{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}*","p 0{}``` .(.("]}
+{"id":"mrkdwn/245","in":"> )**<https://a.example/?a=1&amp;b=2>~<!here>*((_<#C9|x><mailto:a@b.example>é<#C9|x>","want":["q 0{})1{}*1{https://a.example/?a=1&b=2}https://a.example/?a=1&b=21{}~1{}[[=@here]]0{}((_0{}[[C9=#x]]0{mailto:a@b.example}a@b.example0{}é0{}[[C9=#x]]"]}
+{"id":"mrkdwn/246","in":"\n**<@U1>👍<@U1>> word","want":["p ","p 0{}**0{}[[U1=@Ana Lima]]0{}[[👍]]0{}[[U1=@Ana Lima]]0{}> word"]}
+{"id":"mrkdwn/247","in":"<https://a.example/x|*la* bel>_<mailto:a@b.example>\n\n👍~\n ,<mailto:a@b.example>","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}_0{mailto:a@b.example}a@b.example","p ","p 0{}[[👍]]0{}~","p 0{} ,0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/248","in":"\n&gt; bc<mailto:a@b.example>1. <#C1>","want":["p ","q 0{}bc0{mailto:a@b.example}a@b.example0{}1. 0{}[[C1=#general]]"]}
+{"id":"mrkdwn/249","in":"&amp; 1. <@U2|jo>**:wave::skin-tone-3:👍<@U2|jo>👍👍:parrot:worda&lt;","want":["p 0{}& 1. 0{}[[U2=@João]]0{}**0{}[[👋🏼]]0{}[[👍]]0{}[[U2=@João]]0{}[[👍]]0{}[[👍]]0{}[[🦜]]0{}worda<"]}
+{"id":"mrkdwn/250","in":"- <!here>é&lt;<#C9|x>&lt;a.👍a<mailto:a@b.example>:nope:`\n\n","want":["p 0{}- 0{}[[=@here]]0{}é<0{}[[C9=#x]]0{}<a.0{}[[👍]]0{}a0{mailto:a@b.example}a@b.example0{}:nope:`","p ","p "]}
+{"id":"mrkdwn/251","in":"\n ```","want":["p ","p 0{} ","p 0{}```"]}
+{"id":"mrkdwn/252","in":"<#C1><@U2|jo>**a<@U2|jo><#C9|x><#C9|x>:nope:&lt;- > ","want":["p 0{}[[C1=#general]]0{}[[U2=@João]]0{}**a0{}[[U2=@João]]0{}[[C9=#x]]0{}[[C9=#x]]0{}:nope:<- > "]}
+{"id":"mrkdwn/253","in":"<#C1>\n\n,\n\n`(:nope:<https://a.example/x|*la* bel>word:nope:(~:+1:- ","want":["p 0{}[[C1=#general]]","p ","p 0{},","p ","p 0{}`(:nope:1{https://a.example/x}la0{https://a.example/x} bel0{}word:nope:(~0{}[[👍]]0{}- "]}
+{"id":"mrkdwn/254","in":" word<#C1><https://a.example/x|*la* bel><!here> ~`","want":["p 0{} word0{}[[C1=#general]]1{https://a.example/x}la0{https://a.example/x} bel0{}[[=@here]]0{} ~`"]}
+{"id":"mrkdwn/255","in":":parrot:a<@U1>1.  *","want":["p 0{}[[🦜]]0{}a0{}[[U1=@Ana Lima]]0{}1.  *"]}
+{"id":"mrkdwn/256","in":"<@U2|jo>)*<@U2|jo>","want":["p 0{}[[U2=@João]]0{})*0{}[[U2=@João]]"]}
+{"id":"mrkdwn/257","in":"<#C1>,<#C1>> bc_:nope:bc&amp; \n:+1:_:wave::skin-tone-3:","want":["p 0{}[[C1=#general]]0{},0{}[[C1=#general]]0{}> bc_:nope:bc& ","p 0{}[[👍]]0{}_0{}[[👋🏼]]"]}
+{"id":"mrkdwn/258","in":" > <@U1>`<@U1> &lt;","want":["p 0{} > 0{}[[U1=@Ana Lima]]0{}`0{}[[U1=@Ana Lima]]0{} <"]}
+{"id":"mrkdwn/259","in":"_1. ,👍","want":["p 0{}_1. ,0{}[[👍]]"]}
+{"id":"mrkdwn/260","in":"*~","want":["p 0{}*~"]}
+{"id":"mrkdwn/261","in":"<!here><https://a.example/?a=1&amp;b=2>*&amp;(<@U1>a(word :wave::skin-tone-3:","want":["p 0{}[[=@here]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}*&(0{}[[U1=@Ana Lima]]0{}a(word 0{}[[👋🏼]]"]}
+{"id":"mrkdwn/262","in":".:wave::skin-tone-3:&gt; > <#C1><@U1>word- <@U2|jo><https://a.example/?a=1&amp;b=2>","want":["p 0{}.0{}[[👋🏼]]0{}> > 0{}[[C1=#general]]0{}[[U1=@Ana Lima]]0{}word- 0{}[[U2=@João]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/263","in":".&amp;<#C1><https://a.example/?a=1&amp;b=2>\n\n&lt; a&gt; word<@U1>","want":["p 0{}.&0{}[[C1=#general]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2","p ","p 0{}< a> word0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/264","in":"**1. \n\n<!here>.","want":["p 0{}**1. ","p ","p 0{}[[=@here]]0{}."]}
+{"id":"mrkdwn/265","in":"<@U1><!here>1. <!here>👍 &gt;  .,","want":["p 0{}[[U1=@Ana Lima]]0{}[[=@here]]0{}1. 0{}[[=@here]]0{}[[👍]]0{} >  .,"]}
+{"id":"mrkdwn/266","in":"<https://a.example/x|*la* bel>:parrot:_,&amp;```1. _","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}[[🦜]]0{}_,&","p 0{}```1. _"]}
+{"id":"mrkdwn/267","in":":wave::skin-tone-3:_`<https://a.example/?a=1&amp;b=2>:+1:\n","want":["p 0{}[[👋🏼]]0{}_`0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]","p "]}
+{"id":"mrkdwn/268","in":"👍<@U2|jo><https://a.example/x|*la* bel>é<@U2|jo><#C9|x>```> 1. ","want":["p 0{}[[👍]]0{}[[U2=@João]]1{https://a.example/x}la0{https://a.example/x} bel0{}é0{}[[U2=@João]]0{}[[C9=#x]]","p 0{}```> 1. "]}
+{"id":"mrkdwn/269","in":"bc:parrot:<@U2|jo>:parrot:&amp;a<#C1>&gt; &gt; a","want":["p 0{}bc0{}[[🦜]]0{}[[U2=@João]]0{}[[🦜]]0{}&a0{}[[C1=#general]]0{}> > a"]}
+{"id":"mrkdwn/270","in":"\n<https://a.example/?a=1&amp;b=2>**<#C9|x> > <#C1> )` ","want":["p ","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}**0{}[[C9=#x]]0{} > 0{}[[C1=#general]]0{} )` "]}
+{"id":"mrkdwn/271","in":"a<mailto:a@b.example>éa<@U1>a<!here>> <https://a.example/?a=1&amp;b=2>1. <@U1>:parrot:.","want":["p 0{}a0{mailto:a@b.example}a@b.example0{}éa0{}[[U1=@Ana Lima]]0{}a0{}[[=@here]]0{}> 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}1. 0{}[[U1=@Ana Lima]]0{}[[🦜]]0{}."]}
+{"id":"mrkdwn/272","in":"bc:+1:word","want":["p 0{}bc0{}[[👍]]0{}word"]}
+{"id":"mrkdwn/273","in":".a","want":["p 0{}.a"]}
+{"id":"mrkdwn/274","in":"👍<!here>)> &lt;&gt; <!here>,&amp;é<https://a.example/?a=1&amp;b=2>```<#C1>","want":["p 0{}[[👍]]0{}[[=@here]]0{})> <> 0{}[[=@here]]0{},&é0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2","p 0{}```0{}[[C1=#general]]"]}
+{"id":"mrkdwn/275","in":"**`):parrot:*<https://a.example/x|*la* bel>👍`","want":["p 1{}*`)1{}[[🦜]]1{https://a.example/x}la0{https://a.example/x} bel0{}[[👍]]0{}`"]}
+{"id":"mrkdwn/276","in":"<https://a.example/x|*la* bel>bc👍<https://a.example/?a=1&amp;b=2>_<mailto:a@b.example><@U1>```.:parrot:","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}bc0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}_0{mailto:a@b.example}a@b.example0{}[[U1=@Ana Lima]]","p 0{}```.0{}[[🦜]]"]}
+{"id":"mrkdwn/277","in":".~","want":["p 0{}.~"]}
+{"id":"mrkdwn/278","in":"<https://a.example/x|*la* bel><!here>\n&lt;**\n\n","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}[[=@here]]","p 0{}<**","p ","p "]}
+{"id":"mrkdwn/279","in":"~&gt; ,:+1:<@U2|jo>","want":["p 0{}~> ,0{}[[👍]]0{}[[U2=@João]]"]}
+{"id":"mrkdwn/280","in":"word <mailto:a@b.example><@U1>- &lt;<#C1>&lt;\n:+1:","want":["p 0{}word 0{mailto:a@b.example}a@b.example0{}[[U1=@Ana Lima]]0{}- <0{}[[C1=#general]]0{}<","p 0{}[[👍]]"]}
+{"id":"mrkdwn/281","in":"👍:parrot::nope:","want":["p 0{}[[👍]]0{}[[🦜]]0{}:nope:"]}
+{"id":"mrkdwn/282","in":",&amp;&gt; <mailto:a@b.example><https://a.example/x|*la* bel>:nope:``` ~<!here>  ","want":["p 0{},&> 0{mailto:a@b.example}a@b.example1{https://a.example/x}la0{https://a.example/x} bel0{}:nope:","p 0{}``` ~0{}[[=@here]]0{}  "]}
+{"id":"mrkdwn/283","in":"`(```~:nope::parrot:```word&lt;word\n\n1. ","want":["p 0{}`(","c 0{}~:nope::parrot:","p 0{}word<word","p ","p 0{}1. "]}
+{"id":"mrkdwn/284","in":"&amp;1. :+1:<#C1> ","want":["p 0{}&1. 0{}[[👍]]0{}[[C1=#general]]0{} "]}
+{"id":"mrkdwn/285","in":":+1:<#C9|x>\n\n<#C9|x>1. .,:parrot:1. <mailto:a@b.example>_","want":["p 0{}[[👍]]0{}[[C9=#x]]","p ","p 0{}[[C9=#x]]0{}1. .,0{}[[🦜]]0{}1. 0{mailto:a@b.example}a@b.example0{}_"]}
+{"id":"mrkdwn/286","in":"<mailto:a@b.example>```1. ~👍&amp;&lt;:wave::skin-tone-3:<https://a.example/x|*la* bel>- <mailto:a@b.example>","want":["p 0{mailto:a@b.example}a@b.example","p 0{}```1. ~0{}[[👍]]0{}&<0{}[[👋🏼]]1{https://a.example/x}la0{https://a.example/x} bel0{}- 0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/287","in":",<https://a.example/?a=1&amp;b=2>é&lt;\n- <@U1>:wave::skin-tone-3:- <@U2|jo>(é1.  ","want":["p 0{},0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}é<","p 0{}- 0{}[[U1=@Ana Lima]]0{}[[👋🏼]]0{}- 0{}[[U2=@João]]0{}(é1.  "]}
+{"id":"mrkdwn/288","in":"&gt; .:+1:<https://a.example/?a=1&amp;b=2><#C9|x>&amp;<!here><@U1><#C9|x>","want":["q 0{}.0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[C9=#x]]0{}&0{}[[=@here]]0{}[[U1=@Ana Lima]]0{}[[C9=#x]]"]}
+{"id":"mrkdwn/289","in":"<https://a.example/x|*la* bel><#C1>word\n\n<https://a.example/x|*la* bel>_","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}[[C1=#general]]0{}word","p ","p 1{https://a.example/x}la0{https://a.example/x} bel0{}_"]}
+{"id":"mrkdwn/290","in":"<mailto:a@b.example>a","want":["p 0{mailto:a@b.example}a@b.example0{}a"]}
+{"id":"mrkdwn/291","in":"<mailto:a@b.example>`:parrot:word~&gt; :wave::skin-tone-3::wave::skin-tone-3:> a","want":["p 0{mailto:a@b.example}a@b.example0{}`0{}[[🦜]]0{}word~> 0{}[[👋🏼]]0{}[[👋🏼]]0{}> a"]}
+{"id":"mrkdwn/292","in":"bcword1. <#C1>:nope:\n:nope:a<@U1>","want":["p 0{}bcword1. 0{}[[C1=#general]]0{}:nope:","p 0{}:nope:a0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/293","in":"\n<@U2|jo><https://a.example/?a=1&amp;b=2>**)1. .&amp;","want":["p ","p 0{}[[U2=@João]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}**)1. .&"]}
+{"id":"mrkdwn/294","in":" \n\n","want":["p 0{} ","p ","p "]}
+{"id":"mrkdwn/295","in":"<https://a.example/?a=1&amp;b=2><https://a.example/?a=1&amp;b=2>\n:nope:","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2https://a.example/?a=1&b=2","p 0{}:nope:"]}
+{"id":"mrkdwn/296","in":"\n.:wave::skin-tone-3:1. ","want":["p ","p 0{}.0{}[[👋🏼]]0{}1. "]}
+{"id":"mrkdwn/297","in":"<https://a.example/?a=1&amp;b=2>*,","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}*,"]}
+{"id":"mrkdwn/298","in":"1. <@U2|jo>","want":["p 0{}1. 0{}[[U2=@João]]"]}
+{"id":"mrkdwn/299","in":"<@U2|jo>\nbcword- \n\n``` ","want":["p 0{}[[U2=@João]]","p 0{}bcword- ","p ","p 0{}``` "]}
+{"id":"mrkdwn/300","in":"<#C1>```.<#C1><#C1><@U2|jo>","want":["p 0{}[[C1=#general]]","p 0{}```.0{}[[C1=#general]]0{}[[C1=#general]]0{}[[U2=@João]]"]}
+{"id":"mrkdwn/301","in":"\n\n👍","want":["p ","p ","p 0{}[[👍]]"]}
+{"id":"mrkdwn/302","in":"a\n\n&gt; <https://a.example/?a=1&amp;b=2> <@U2|jo>.:wave::skin-tone-3:","want":["p 0{}a","p ","q 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{} 0{}[[U2=@João]]0{}.0{}[[👋🏼]]"]}
+{"id":"mrkdwn/303","in":"<mailto:a@b.example><@U1>:wave::skin-tone-3:```&amp;word👍<mailto:a@b.example><@U2|jo><#C9|x>","want":["p 0{mailto:a@b.example}a@b.example0{}[[U1=@Ana Lima]]0{}[[👋🏼]]","p 0{}```&word0{}[[👍]]0{mailto:a@b.example}a@b.example0{}[[U2=@João]]0{}[[C9=#x]]"]}
+{"id":"mrkdwn/304","in":"<@U2|jo> <#C1><https://a.example/x|*la* bel>","want":["p 0{}[[U2=@João]]0{} 0{}[[C1=#general]]1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/305","in":"é1. <#C1>1. - bcé.<https://a.example/x|*la* bel>`bc","want":["p 0{}é1. 0{}[[C1=#general]]0{}1. - bcé.1{https://a.example/x}la0{https://a.example/x} bel0{}`bc"]}
+{"id":"mrkdwn/306","in":"1. :+1:<!here>\n <mailto:a@b.example>:nope::parrot::nope:&amp;","want":["p 0{}1. 0{}[[👍]]0{}[[=@here]]","p 0{} 0{mailto:a@b.example}a@b.example0{}:nope:0{}[[🦜]]0{}:nope:&"]}
+{"id":"mrkdwn/307","in":"_&gt; a.\n\n:+1:1. &amp;\n,:nope::parrot:","want":["p 0{}_> a.","p ","p 0{}[[👍]]0{}1. &","p 0{},:nope:0{}[[🦜]]"]}
+{"id":"mrkdwn/308","in":"<https://a.example/?a=1&amp;b=2>~&lt;<!here>&amp;_&lt;&gt; _","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}~<0{}[[=@here]]0{}&_<> _"]}
+{"id":"mrkdwn/309","in":"<mailto:a@b.example><https://a.example/x|*la* bel>- *<#C1>","want":["p 0{mailto:a@b.example}a@b.example1{https://a.example/x}la0{https://a.example/x} bel0{}- *0{}[[C1=#general]]"]}
+{"id":"mrkdwn/310","in":"~a:+1:","want":["p 0{}~a0{}[[👍]]"]}
+{"id":"mrkdwn/311","in":"_- ","want":["p 0{}_- "]}
+{"id":"mrkdwn/312","in":":+1:bc`&amp;<mailto:a@b.example>word &lt;<#C1>,,-  <@U2|jo>","want":["p 0{}[[👍]]0{}bc`&0{mailto:a@b.example}a@b.example0{}word <0{}[[C1=#general]]0{},,-  0{}[[U2=@João]]"]}
+{"id":"mrkdwn/313","in":"~&gt; &lt;<@U2|jo>","want":["p 0{}~> <0{}[[U2=@João]]"]}
+{"id":"mrkdwn/314","in":"<#C1>é<#C9|x>> <mailto:a@b.example>\n\n)<#C1>","want":["p 0{}[[C1=#general]]0{}é0{}[[C9=#x]]0{}> 0{mailto:a@b.example}a@b.example","p ","p 0{})0{}[[C1=#general]]"]}
+{"id":"mrkdwn/315","in":"**👍- .a<#C9|x>","want":["p 0{}**0{}[[👍]]0{}- .a0{}[[C9=#x]]"]}
+{"id":"mrkdwn/316","in":"<#C9|x>`\nword<#C9|x>&lt;","want":["p 0{}[[C9=#x]]0{}`","p 0{}word0{}[[C9=#x]]0{}<"]}
+{"id":"mrkdwn/317","in":"&gt; .> <@U1>","want":["q 0{}.> 0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/318","in":"~:parrot:***1. :nope:~a )<!here>","want":["p 0{}~0{}[[🦜]]0{}***1. :nope:~a )0{}[[=@here]]"]}
+{"id":"mrkdwn/319","in":" (a:parrot:<#C1><@U2|jo>","want":["p 0{} (a0{}[[🦜]]0{}[[C1=#general]]0{}[[U2=@João]]"]}
+{"id":"mrkdwn/320","in":"<@U2|jo>:nope:bcbc","want":["p 0{}[[U2=@João]]0{}:nope:bcbc"]}
+{"id":"mrkdwn/321","in":"**a<@U2|jo><https://a.example/x|*la* bel>","want":["p 0{}**a0{}[[U2=@João]]1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/322","in":"<@U2|jo>```<@U1>a","want":["p 0{}[[U2=@João]]","p 0{}```0{}[[U1=@Ana Lima]]0{}a"]}
+{"id":"mrkdwn/323","in":"~&lt;bc,&gt; (&gt; <https://a.example/?a=1&amp;b=2>","want":["p 0{}~<bc,> (> 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/324","in":"<@U2|jo>&lt;:parrot:word","want":["p 0{}[[U2=@João]]0{}<0{}[[🦜]]0{}word"]}
+{"id":"mrkdwn/325","in":"_** :wave::skin-tone-3:👍:parrot:<mailto:a@b.example>~&lt; .","want":["p 0{}_** 0{}[[👋🏼]]0{}[[👍]]0{}[[🦜]]0{mailto:a@b.example}a@b.example0{}~< ."]}
+{"id":"mrkdwn/326","in":":parrot:`<#C9|x>é:nope:&gt; <https://a.example/x|*la* bel>","want":["p 0{}[[🦜]]0{}`0{}[[C9=#x]]0{}é:nope:> 1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/327","in":"> `👍:nope:","want":["q 0{}`0{}[[👍]]0{}:nope:"]}
+{"id":"mrkdwn/328","in":"**👍bc)👍","want":["p 0{}**0{}[[👍]]0{}bc)0{}[[👍]]"]}
+{"id":"mrkdwn/329","in":",worda1.  word<@U1>a(&gt; .) \n","want":["p 0{},worda1.  word0{}[[U1=@Ana Lima]]0{}a(> .) ","p "]}
+{"id":"mrkdwn/330","in":"<@U1>\n_bc:nope:***","want":["p 0{}[[U1=@Ana Lima]]","p 0{}_bc:nope:1{}*"]}
+{"id":"mrkdwn/331","in":"(1. ","want":["p 0{}(1. "]}
+{"id":"mrkdwn/332","in":"`&amp;(<#C1>","want":["p 0{}`&(0{}[[C1=#general]]"]}
+{"id":"mrkdwn/333","in":"(_> :nope:<#C1>é","want":["p 0{}(_> :nope:0{}[[C1=#general]]0{}é"]}
+{"id":"mrkdwn/334","in":"**~`<https://a.example/?a=1&amp;b=2>`- :wave::skin-tone-3:1. .","want":["p 0{}**~16{}<https://a.example/?a=1&b=2>0{}- 0{}[[👋🏼]]0{}1. ."]}
+{"id":"mrkdwn/335","in":", word<@U2|jo>*\n\nword.&lt;(<@U1>:wave::skin-tone-3::parrot:","want":["p 0{}, word0{}[[U2=@João]]0{}*","p ","p 0{}word.<(0{}[[U1=@Ana Lima]]0{}[[👋🏼]]0{}[[🦜]]"]}
+{"id":"mrkdwn/336","in":"1. > ( :+1:- > ","want":["p 0{}1. > ( 0{}[[👍]]0{}- > "]}
+{"id":"mrkdwn/337","in":"&lt;:+1: ","want":["p 0{}<0{}[[👍]]0{} "]}
+{"id":"mrkdwn/338","in":"a:wave::skin-tone-3:<https://a.example/?a=1&amp;b=2><mailto:a@b.example><#C1>word- <#C1>*, ,&gt; ","want":["p 0{}a0{}[[👋🏼]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{mailto:a@b.example}a@b.example0{}[[C1=#general]]0{}word- 0{}[[C1=#general]]0{}*, ,> "]}
+{"id":"mrkdwn/339","in":":+1:(:+1::+1::wave::skin-tone-3:bc:nope:<@U2|jo>) \n\n&gt; ```.","want":["p 0{}[[👍]]0{}(0{}[[👍]]0{}[[👍]]0{}[[👋🏼]]0{}bc:nope:0{}[[U2=@João]]0{}) ","p ","q ","p 0{}```."]}
+{"id":"mrkdwn/340","in":":wave::skin-tone-3:__\n> ``:wave::skin-tone-3:👍<#C1>,","want":["p 0{}[[👋🏼]]0{}__","q 0{}``0{}[[👋🏼]]0{}[[👍]]0{}[[C1=#general]]0{},"]}
+{"id":"mrkdwn/341","in":"```<@U2|jo>&amp;*)<!here>","want":["p 0{}```0{}[[U2=@João]]0{}&*)0{}[[=@here]]"]}
+{"id":"mrkdwn/342","in":"```<https://a.example/?a=1&amp;b=2>:wave::skin-tone-3:. )bc(","want":["p 0{}```0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👋🏼]]0{}. )bc("]}
+{"id":"mrkdwn/343","in":"<https://a.example/x|*la* bel>&gt; > (word:wave::skin-tone-3:**- :wave::skin-tone-3:word","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}> > (word0{}[[👋🏼]]0{}**- 0{}[[👋🏼]]0{}word"]}
+{"id":"mrkdwn/344","in":"&gt;  &lt;a:nope:> `é","want":["q 0{} <a:nope:> `é"]}
+{"id":"mrkdwn/345","in":")👍👍","want":["p 0{})0{}[[👍]]0{}[[👍]]"]}
+{"id":"mrkdwn/346","in":")word`bc<@U1>&gt; a&gt; .**","want":["p 0{})word`bc0{}[[U1=@Ana Lima]]0{}> a> .**"]}
+{"id":"mrkdwn/347","in":",.<https://a.example/x|*la* bel>👍*:wave::skin-tone-3::wave::skin-tone-3:`<!here> word<https://a.example/x|*la* bel>&gt; ","want":["p 0{},.1{https://a.example/x}la0{https://a.example/x} bel0{}[[👍]]0{}*0{}[[👋🏼]]0{}[[👋🏼]]0{}`0{}[[=@here]]0{} word1{https://a.example/x}la0{https://a.example/x} bel0{}> "]}
+{"id":"mrkdwn/348","in":":nope:)word","want":["p 0{}:nope:)word"]}
+{"id":"mrkdwn/349","in":"<mailto:a@b.example>&lt; , word","want":["p 0{mailto:a@b.example}a@b.example0{}< , word"]}
+{"id":"mrkdwn/350","in":"&lt;(~<mailto:a@b.example><!here><mailto:a@b.example>word\n\n<@U2|jo>. &amp;","want":["p 0{}<(~0{mailto:a@b.example}a@b.example0{}[[=@here]]0{mailto:a@b.example}a@b.example0{}word","p ","p 0{}[[U2=@João]]0{}. &"]}
+{"id":"mrkdwn/351","in":"- :+1:<https://a.example/?a=1&amp;b=2>&amp;(,<!here>:parrot:<!here>é&lt;*<https://a.example/x|*la* bel>","want":["p 0{}- 0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}&(,0{}[[=@here]]0{}[[🦜]]0{}[[=@here]]0{}é<1{}<https://a.example/x|*la0{} bel>"]}
+{"id":"mrkdwn/352","in":"<https://a.example/x|*la* bel>&amp;<https://a.example/?a=1&amp;b=2>_<mailto:a@b.example> )~.\n*(","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}&0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}_0{mailto:a@b.example}a@b.example0{} )~.","p 0{}*("]}
+{"id":"mrkdwn/353","in":"```:wave::skin-tone-3:```\n 1. <@U1><#C9|x>é&lt;<@U2|jo>:nope:","want":["c 0{}:wave::skin-tone-3:","p 0{} 1. 0{}[[U1=@Ana Lima]]0{}[[C9=#x]]0{}é<0{}[[U2=@João]]0{}:nope:"]}
+{"id":"mrkdwn/354","in":"~<https://a.example/x|*la* bel>\n**","want":["p 0{}~1{https://a.example/x}la0{https://a.example/x} bel","p 0{}**"]}
+{"id":"mrkdwn/355","in":"&amp;`&lt;:wave::skin-tone-3:&gt; ~,é<https://a.example/?a=1&amp;b=2>:+1:👍:parrot:","want":["p 0{}&`<0{}[[👋🏼]]0{}> ~,é0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]0{}[[👍]]0{}[[🦜]]"]}
+{"id":"mrkdwn/356","in":"> <https://a.example/x|*la* bel>","want":["q 1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/357","in":"** :+1:<#C1>word","want":["p 0{}** 0{}[[👍]]0{}[[C1=#general]]0{}word"]}
+{"id":"mrkdwn/358","in":"~é<#C9|x>:wave::skin-tone-3:```<https://a.example/x|*la* bel>","want":["p 0{}~é0{}[[C9=#x]]0{}[[👋🏼]]","p 0{}```1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/359","in":"*bc<mailto:a@b.example>\n\n.(- :+1:\n\n1. a```<!here>","want":["p 0{}*bc0{mailto:a@b.example}a@b.example","p ","p 0{}.(- 0{}[[👍]]","p ","p 0{}1. a","p 0{}```0{}[[=@here]]"]}
+{"id":"mrkdwn/360","in":"(```<#C9|x><!here>1. (```bc","want":["p 0{}(","c 0{}<#C9|x><!here>1. (","p 0{}bc"]}
+{"id":"mrkdwn/361","in":"👍<#C1> )\n\n\n> <!here>:parrot:a~(> ","want":["p 0{}[[👍]]0{}[[C1=#general]]0{} )","p ","p ","q 0{}[[=@here]]0{}[[🦜]]0{}a~(> "]}
+{"id":"mrkdwn/362","in":"é<https://a.example/?a=1&amp;b=2>> &gt; ","want":["p 0{}é0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}> > "]}
+{"id":"mrkdwn/363","in":".:+1: 👍<@U1>&amp; <@U2|jo>","want":["p 0{}.0{}[[👍]]0{} 0{}[[👍]]0{}[[U1=@Ana Lima]]0{}& 0{}[[U2=@João]]"]}
+{"id":"mrkdwn/364","in":":+1::nope:<@U2|jo><@U1>&amp;","want":["p 0{}[[👍]]0{}:nope:0{}[[U2=@João]]0{}[[U1=@Ana Lima]]0{}&"]}
+{"id":"mrkdwn/365","in":"- 👍\n\n<https://a.example/?a=1&amp;b=2>:parrot:<mailto:a@b.example>\n\n<!here>~ - <@U1>","want":["p 0{}- 0{}[[👍]]","p ","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[🦜]]0{mailto:a@b.example}a@b.example","p ","p 0{}[[=@here]]0{}~ - 0{}[[U1=@Ana Lima]]"]}
+{"id":"mrkdwn/366","in":"bc:wave::skin-tone-3:<mailto:a@b.example> **,<@U2|jo>bc","want":["p 0{}bc0{}[[👋🏼]]0{mailto:a@b.example}a@b.example0{} **,0{}[[U2=@João]]0{}bc"]}
+{"id":"mrkdwn/367","in":"é\n\n","want":["p 0{}é","p ","p "]}
+{"id":"mrkdwn/368","in":"<!here><mailto:a@b.example>(<!here>é,&amp;<mailto:a@b.example>:parrot:","want":["p 0{}[[=@here]]0{mailto:a@b.example}a@b.example0{}(0{}[[=@here]]0{}é,&0{mailto:a@b.example}a@b.example0{}[[🦜]]"]}
+{"id":"mrkdwn/369","in":"word<@U2|jo>_word<#C1>```","want":["p 0{}word0{}[[U2=@João]]0{}_word0{}[[C1=#general]]","p 0{}```"]}
+{"id":"mrkdwn/370","in":"<#C9|x>éaa)<!here>~&amp;<mailto:a@b.example>:+1:","want":["p 0{}[[C9=#x]]0{}éaa)0{}[[=@here]]0{}~&0{mailto:a@b.example}a@b.example0{}[[👍]]"]}
+{"id":"mrkdwn/371","in":":nope::wave::skin-tone-3:) ","want":["p 0{}:nope:0{}[[👋🏼]]0{}) "]}
+{"id":"mrkdwn/372","in":"<@U1>1. <@U2|jo><#C1><https://a.example/?a=1&amp;b=2>&lt;","want":["p 0{}[[U1=@Ana Lima]]0{}1. 0{}[[U2=@João]]0{}[[C1=#general]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}<"]}
+{"id":"mrkdwn/373","in":"<mailto:a@b.example>&lt;<https://a.example/x|*la* bel>:parrot:`)<@U2|jo>a&lt;<#C9|x><https://a.example/?a=1&amp;b=2><mailto:a@b.example>","want":["p 0{mailto:a@b.example}a@b.example0{}<1{https://a.example/x}la0{https://a.example/x} bel0{}[[🦜]]0{}`)0{}[[U2=@João]]0{}a<0{}[[C9=#x]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/374","in":"a> ~- <https://a.example/x|*la* bel>é<https://a.example/?a=1&amp;b=2>","want":["p 0{}a> ~- 1{https://a.example/x}la0{https://a.example/x} bel0{}é0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/375","in":"<#C1>:wave::skin-tone-3::+1:<mailto:a@b.example>:+1:(","want":["p 0{}[[C1=#general]]0{}[[👋🏼]]0{}[[👍]]0{mailto:a@b.example}a@b.example0{}[[👍]]0{}("]}
+{"id":"mrkdwn/376","in":"a- <https://a.example/x|*la* bel><https://a.example/?a=1&amp;b=2><https://a.example/x|*la* bel>~é👍(:nope:","want":["p 0{}a- 1{https://a.example/x}la0{https://a.example/x} bel0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=21{https://a.example/x}la0{https://a.example/x} bel0{}~é0{}[[👍]]0{}(:nope:"]}
+{"id":"mrkdwn/377","in":"<@U1><#C1>:parrot::parrot:```","want":["p 0{}[[U1=@Ana Lima]]0{}[[C1=#general]]0{}[[🦜]]0{}[[🦜]]","p 0{}```"]}
+{"id":"mrkdwn/378","in":"_- _a<mailto:a@b.example>(\n<@U2|jo><https://a.example/?a=1&amp;b=2>&gt; :nope:<@U2|jo>","want":["p 0{}_- _a0{mailto:a@b.example}a@b.example0{}(","p 0{}[[U2=@João]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}> :nope:0{}[[U2=@João]]"]}
+{"id":"mrkdwn/379","in":")&amp;&amp;<!here>\n\n\n\nbc.<@U2|jo>","want":["p 0{})&&0{}[[=@here]]","p ","p ","p ","p 0{}bc.0{}[[U2=@João]]"]}
+{"id":"mrkdwn/380","in":"1. \n\n.<#C1>.:wave::skin-tone-3:**~","want":["p 0{}1. ","p ","p 0{}.0{}[[C1=#general]]0{}.0{}[[👋🏼]]0{}**~"]}
+{"id":"mrkdwn/381","in":"`word👍,aworda<@U1>~:+1:.<#C1>~<mailto:a@b.example>","want":["p 0{}`word0{}[[👍]]0{},aworda0{}[[U1=@Ana Lima]]8{}[[👍]]8{}.8{}[[C1=#general]]0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/382","in":"👍a- *- ","want":["p 0{}[[👍]]0{}a- *- "]}
+{"id":"mrkdwn/383","in":"é:parrot:<https://a.example/?a=1&amp;b=2>~<https://a.example/x|*la* bel>&amp;","want":["p 0{}é0{}[[🦜]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}~1{https://a.example/x}la0{https://a.example/x} bel0{}&"]}
+{"id":"mrkdwn/384","in":".bc&amp;:parrot:é&amp;👍a:+1::+1:`word","want":["p 0{}.bc&0{}[[🦜]]0{}é&0{}[[👍]]0{}a0{}[[👍]]0{}[[👍]]0{}`word"]}
+{"id":"mrkdwn/385","in":"_<https://a.example/x|*la* bel>.<@U1>**1. :parrot:👍&amp;`- > \n\n\n","want":["p 0{}_1{https://a.example/x}la0{https://a.example/x} bel0{}.0{}[[U1=@Ana Lima]]0{}**1. 0{}[[🦜]]0{}[[👍]]0{}&`- > ","p ","p ","p "]}
+{"id":"mrkdwn/386","in":"**&amp;&gt; &gt; > \n<https://a.example/?a=1&amp;b=2>,- <#C1>:nope:","want":["p 0{}**&> > > ","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{},- 0{}[[C1=#general]]0{}:nope:"]}
+{"id":"mrkdwn/387","in":"é,:parrot:**<#C1>```é:wave::skin-tone-3::+1:_,","want":["p 0{}é,0{}[[🦜]]0{}**0{}[[C1=#general]]","p 0{}```é0{}[[👋🏼]]0{}[[👍]]0{}_,"]}
+{"id":"mrkdwn/388","in":"> .> ~(> _<@U1><!here>\n\nbc&lt;","want":["q 0{}.> ~(> _0{}[[U1=@Ana Lima]]0{}[[=@here]]","p ","p 0{}bc<"]}
+{"id":"mrkdwn/389","in":"a*<#C9|x>👍<mailto:a@b.example>bcbc:nope:","want":["p 0{}a*0{}[[C9=#x]]0{}[[👍]]0{mailto:a@b.example}a@b.example0{}bcbc:nope:"]}
+{"id":"mrkdwn/390","in":"&gt; <@U2|jo>a:parrot:bc,word","want":["q 0{}[[U2=@João]]0{}a0{}[[🦜]]0{}bc,word"]}
+{"id":"mrkdwn/391","in":"\n) `<!here>**&amp;","want":["p ","p 0{}) `0{}[[=@here]]0{}**&"]}
+{"id":"mrkdwn/392","in":"bc _👍~**<!here>:parrot:","want":["p 0{}bc _0{}[[👍]]0{}~**0{}[[=@here]]0{}[[🦜]]"]}
+{"id":"mrkdwn/393","in":"_:+1:,~<#C9|x>> .> ","want":["p 0{}_0{}[[👍]]0{},~0{}[[C9=#x]]0{}> .> "]}
+{"id":"mrkdwn/394","in":"- > <!here>:wave::skin-tone-3:*> ","want":["p 0{}- > 0{}[[=@here]]0{}[[👋🏼]]0{}*> "]}
+{"id":"mrkdwn/395","in":"):nope:👍, \n<@U2|jo><@U2|jo>> ``` :parrot:(- ","want":["p 0{}):nope:0{}[[👍]]0{}, ","p 0{}[[U2=@João]]0{}[[U2=@João]]0{}> ","p 0{}``` 0{}[[🦜]]0{}(- "]}
+{"id":"mrkdwn/396","in":":nope::wave::skin-tone-3:","want":["p 0{}:nope:0{}[[👋🏼]]"]}
+{"id":"mrkdwn/397","in":".a1.   <#C1>.👍```word*","want":["p 0{}.a1.   0{}[[C1=#general]]0{}.0{}[[👍]]","p 0{}```word*"]}
+{"id":"mrkdwn/398","in":"<mailto:a@b.example>_```é&gt; ","want":["p 0{mailto:a@b.example}a@b.example0{}_","p 0{}```é> "]}
+{"id":"mrkdwn/399","in":"&lt;&amp;<https://a.example/?a=1&amp;b=2>word<mailto:a@b.example>   \n```<mailto:a@b.example>","want":["p 0{}<&0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}word0{mailto:a@b.example}a@b.example0{}   ","p 0{}```0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/400","in":"a) \n","want":["p 0{}a) ","p "]}
+{"id":"mrkdwn/401","in":"1. :parrot:_``<#C9|x>","want":["p 0{}1. 0{}[[🦜]]0{}_``0{}[[C9=#x]]"]}
+{"id":"mrkdwn/402","in":"> `👍<!here>:+1:&lt;`1. *👍<mailto:a@b.example>1. 👍1. ","want":["q 16{}👍<!here>:+1:<0{}1. *0{}[[👍]]0{mailto:a@b.example}a@b.example0{}1. 0{}[[👍]]0{}1. "]}
+{"id":"mrkdwn/403","in":"<@U2|jo>)","want":["p 0{}[[U2=@João]]0{})"]}
+{"id":"mrkdwn/404","in":">  ","want":["q 0{} "]}
+{"id":"mrkdwn/405","in":")<@U2|jo>bc","want":["p 0{})0{}[[U2=@João]]0{}bc"]}
+{"id":"mrkdwn/406","in":"\n\n```~\n_,","want":["p ","p ","p 0{}```~","p 0{}_,"]}
+{"id":"mrkdwn/407","in":":+1:<!here><@U1>~<https://a.example/x|*la* bel>\n**:wave::skin-tone-3::wave::skin-tone-3::wave::skin-tone-3:word`","want":["p 0{}[[👍]]0{}[[=@here]]0{}[[U1=@Ana Lima]]0{}~1{https://a.example/x}la0{https://a.example/x} bel","p 0{}**0{}[[👋🏼]]0{}[[👋🏼]]0{}[[👋🏼]]0{}word`"]}
+{"id":"mrkdwn/408","in":")_\n\n<https://a.example/?a=1&amp;b=2>","want":["p 0{})_","p ","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/409","in":"👍bc:wave::skin-tone-3:*):nope:<https://a.example/?a=1&amp;b=2>- ````a<https://a.example/?a=1&amp;b=2>","want":["p 0{}[[👍]]0{}bc0{}[[👋🏼]]0{}*):nope:0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}- ","p 0{}````a0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/410","in":",:wave::skin-tone-3:<mailto:a@b.example> <mailto:a@b.example>> ``` *<mailto:a@b.example>é> :+1:","want":["p 0{},0{}[[👋🏼]]0{mailto:a@b.example}a@b.example0{} 0{mailto:a@b.example}a@b.example0{}> ","p 0{}``` *0{mailto:a@b.example}a@b.example0{}é> 0{}[[👍]]"]}
+{"id":"mrkdwn/411","in":"(word:parrot:<#C9|x>","want":["p 0{}(word0{}[[🦜]]0{}[[C9=#x]]"]}
+{"id":"mrkdwn/412","in":"\n\n<https://a.example/?a=1&amp;b=2> ","want":["p ","p ","p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{} "]}
+{"id":"mrkdwn/413","in":"&amp;<@U1>.<#C9|x>```- ,**&amp;**wordwordbc`","want":["p 0{}&0{}[[U1=@Ana Lima]]0{}.0{}[[C9=#x]]","p 0{}``16{}- ,**&**wordwordbc"]}
+{"id":"mrkdwn/414","in":"~é","want":["p 0{}~é"]}
+{"id":"mrkdwn/415","in":" <@U2|jo> *:+1:**,> ","want":["p 0{} 0{}[[U2=@João]]0{} 1{}[[👍]]0{}*,> "]}
+{"id":"mrkdwn/416","in":"<!here>~<!here>\n`- 👍_\n\n1. :nope:*:nope:","want":["p 0{}[[=@here]]0{}~0{}[[=@here]]","p 0{}`- 0{}[[👍]]0{}_","p ","p 0{}1. :nope:*:nope:"]}
+{"id":"mrkdwn/417","in":"<mailto:a@b.example>> <!here><#C1>1. ","want":["p 0{mailto:a@b.example}a@b.example0{}> 0{}[[=@here]]0{}[[C1=#general]]0{}1. "]}
+{"id":"mrkdwn/418","in":"*&lt;*:nope::parrot:<https://a.example/?a=1&amp;b=2><https://a.example/?a=1&amp;b=2>.","want":["p 1{}<0{}:nope:0{}[[🦜]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2https://a.example/?a=1&b=20{}."]}
+{"id":"mrkdwn/419","in":"a`(- *.&amp;a<mailto:a@b.example> ````<mailto:a@b.example>","want":["p 0{}a`(- *.&a0{mailto:a@b.example}a@b.example0{} ","p 0{}````0{mailto:a@b.example}a@b.example"]}
+{"id":"mrkdwn/420","in":"<@U1>👍👍 \n.```<#C9|x>**","want":["p 0{}[[U1=@Ana Lima]]0{}[[👍]]0{}[[👍]]0{} ","p 0{}.","p 0{}```0{}[[C9=#x]]0{}**"]}
+{"id":"mrkdwn/421","in":"_&gt; bcbcbc(word:wave::skin-tone-3::+1:.é- ","want":["p 0{}_> bcbcbc(word0{}[[👋🏼]]0{}[[👍]]0{}.é- "]}
+{"id":"mrkdwn/422","in":":nope:> :+1:<#C1>~<@U2|jo>\n\n:wave::skin-tone-3:<https://a.example/x|*la* bel>._:+1:<#C9|x>```","want":["p 0{}:nope:> 0{}[[👍]]0{}[[C1=#general]]0{}~0{}[[U2=@João]]","p ","p 0{}[[👋🏼]]1{https://a.example/x}la0{https://a.example/x} bel0{}._0{}[[👍]]0{}[[C9=#x]]","p 0{}```"]}
+{"id":"mrkdwn/423","in":"a> :+1:é\nbc","want":["p 0{}a> 0{}[[👍]]0{}é","p 0{}bc"]}
+{"id":"mrkdwn/424","in":"_1. ","want":["p 0{}_1. "]}
+{"id":"mrkdwn/425","in":"<#C9|x>\n<#C9|x>)<@U1><@U1>_<@U1>```<#C1><@U2|jo>","want":["p 0{}[[C9=#x]]","p 0{}[[C9=#x]]0{})0{}[[U1=@Ana Lima]]0{}[[U1=@Ana Lima]]0{}_0{}[[U1=@Ana Lima]]","p 0{}```0{}[[C1=#general]]0{}[[U2=@João]]"]}
+{"id":"mrkdwn/426","in":"<!here>)- ","want":["p 0{}[[=@here]]0{})- "]}
+{"id":"mrkdwn/427","in":"- :+1:`**- 👍**.- :parrot:)**:nope:","want":["p 0{}- 0{}[[👍]]0{}`1{}*- 1{}[[👍]]1{}.- 1{}[[🦜]]1{})0{}*:nope:"]}
+{"id":"mrkdwn/428","in":" 👍`<@U1>word~👍<!here>:+1:&gt; \n","want":["p 0{} 0{}[[👍]]0{}`0{}[[U1=@Ana Lima]]0{}word~0{}[[👍]]0{}[[=@here]]0{}[[👍]]0{}> ","p "]}
+{"id":"mrkdwn/429","in":"<https://a.example/x|*la* bel>`bc````1. <!here>((:+1:<!here>éa","want":["p 1{https://a.example/x}la0{https://a.example/x} bel0{}`bc","p 0{}````1. 0{}[[=@here]]0{}((0{}[[👍]]0{}[[=@here]]0{}éa"]}
+{"id":"mrkdwn/430","in":":wave::skin-tone-3: <#C9|x><#C1> ","want":["p 0{}[[👋🏼]]0{} 0{}[[C9=#x]]0{}[[C1=#general]]0{} "]}
+{"id":"mrkdwn/431","in":"<#C1>\na","want":["p 0{}[[C1=#general]]","p 0{}a"]}
+{"id":"mrkdwn/432","in":"*&gt; ):wave::skin-tone-3:&amp; &amp;*","want":["p 1{}> )1{}[[👋🏼]]1{}& &"]}
+{"id":"mrkdwn/433","in":"<https://a.example/x|*la* bel>``` ~)~:wave::skin-tone-3:> <@U1><!here>```","want":["p 1{https://a.example/x}la0{https://a.example/x} bel","c 0{} ~)~:wave::skin-tone-3:> <@U1><!here>"]}
+{"id":"mrkdwn/434","in":"- - 1. 1. ,~\n<@U2|jo>é.:wave::skin-tone-3:<#C1>","want":["p 0{}- - 1. 1. ,~","p 0{}[[U2=@João]]0{}é.0{}[[👋🏼]]0{}[[C1=#general]]"]}
+{"id":"mrkdwn/435","in":"&gt;   ","want":["q 0{}  "]}
+{"id":"mrkdwn/436","in":"<@U1>bc\n <#C1>&lt;)`abc","want":["p 0{}[[U1=@Ana Lima]]0{}bc","p 0{} 0{}[[C1=#general]]0{}<)`abc"]}
+{"id":"mrkdwn/437","in":"- :+1:","want":["p 0{}- 0{}[[👍]]"]}
+{"id":"mrkdwn/438","in":"<#C1><#C9|x>```- ","want":["p 0{}[[C1=#general]]0{}[[C9=#x]]","p 0{}```- "]}
+{"id":"mrkdwn/439","in":"` <https://a.example/x|*la* bel>:nope:*1. <https://a.example/?a=1&amp;b=2>.&gt; &gt; <https://a.example/x|*la* bel>","want":["p 0{}` 1{https://a.example/x}la0{https://a.example/x} bel0{}:nope:*1. 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}.> > 1{https://a.example/x}la0{https://a.example/x} bel"]}
+{"id":"mrkdwn/440","in":" _~```a","want":["p 0{} _~","p 0{}```a"]}
+{"id":"mrkdwn/441","in":"<https://a.example/?a=1&amp;b=2>é1. &amp;word~word<mailto:a@b.example>.","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}é1. &word~word0{mailto:a@b.example}a@b.example0{}."]}
+{"id":"mrkdwn/442","in":"bc<@U1>&amp;","want":["p 0{}bc0{}[[U1=@Ana Lima]]0{}&"]}
+{"id":"mrkdwn/443","in":"\n``````_```*&gt; bc","want":["c ","p 0{}_","p 0{}```*> bc"]}
+{"id":"mrkdwn/444","in":"<@U2|jo>&amp;","want":["p 0{}[[U2=@João]]0{}&"]}
+{"id":"mrkdwn/445","in":"<https://a.example/?a=1&amp;b=2>é- &gt; <#C9|x>é<#C9|x>a> ```- ````","want":["p 0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}é- > 0{}[[C9=#x]]0{}é0{}[[C9=#x]]0{}a> ","c 0{}- ","p 0{}`"]}
+{"id":"mrkdwn/446","in":"*~(_ - > ","want":["p 0{}*~(_ - > "]}
+{"id":"mrkdwn/447","in":":parrot:<mailto:a@b.example>é.<#C9|x>","want":["p 0{}[[🦜]]0{mailto:a@b.example}a@b.example0{}é.0{}[[C9=#x]]"]}
+{"id":"mrkdwn/448","in":"👍<https://a.example/?a=1&amp;b=2>👍<@U1><https://a.example/?a=1&amp;b=2>é","want":["p 0{}[[👍]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}[[👍]]0{}[[U1=@Ana Lima]]0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}é"]}
+{"id":"mrkdwn/449","in":"\n\n<!here>","want":["p ","p ","p 0{}[[=@here]]"]}
+{"id":"mrkdwn/450","in":".<https://a.example/?a=1&amp;b=2>> <https://a.example/x|*la* bel><!here>```<!here><!here><#C1>a:parrot: ","want":["p 0{}.0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{}> 1{https://a.example/x}la0{https://a.example/x} bel0{}[[=@here]]","p 0{}```0{}[[=@here]]0{}[[=@here]]0{}[[C1=#general]]0{}a0{}[[🦜]]0{} "]}
+{"id":"mrkdwn/451","in":"&amp;.~- &amp;<!here>**","want":["p 0{}&.~- &0{}[[=@here]]0{}**"]}
+{"id":"mrkdwn/452","in":"\n&lt;<mailto:a@b.example>```<!here> bc,<@U1>abc","want":["p ","p 0{}<0{mailto:a@b.example}a@b.example","p 0{}```0{}[[=@here]]0{} bc,0{}[[U1=@Ana Lima]]0{}abc"]}
+{"id":"mrkdwn/453","in":" bc- :+1:word:+1:","want":["p 0{} bc- 0{}[[👍]]0{}word0{}[[👍]]"]}
+{"id":"mrkdwn/454","in":" `<@U1>,<!here><https://a.example/x|*la* bel><@U2|jo>**_:parrot:","want":["p 0{} `0{}[[U1=@Ana Lima]]0{},0{}[[=@here]]1{https://a.example/x}la0{https://a.example/x} bel0{}[[U2=@João]]0{}**_0{}[[🦜]]"]}
+{"id":"mrkdwn/455","in":"`)&amp;a<https://a.example/?a=1&amp;b=2> - > **\n\n:parrot:(* ","want":["p 0{}`)&a0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=20{} - > **","p ","p 0{}[[🦜]]0{}(* "]}
+{"id":"mrkdwn/456","in":",:nope:_<@U2|jo><#C9|x>1. :+1:👍)- )1. ","want":["p 0{},:nope:_0{}[[U2=@João]]0{}[[C9=#x]]0{}1. 0{}[[👍]]0{}[[👍]]0{})- )1. "]}
+{"id":"mrkdwn/457","in":"a<mailto:a@b.example>\n\n<mailto:a@b.example>:nope:\n\n<!here>(<!here><@U1>_","want":["p 0{}a0{mailto:a@b.example}a@b.example","p ","p 0{mailto:a@b.example}a@b.example0{}:nope:","p ","p 0{}[[=@here]]0{}(0{}[[=@here]]0{}[[U1=@Ana Lima]]0{}_"]}
+{"id":"mrkdwn/458","in":":+1: ","want":["p 0{}[[👍]]0{} "]}
+{"id":"mrkdwn/459","in":":parrot:)1. _bc:+1:~<https://a.example/?a=1&amp;b=2>","want":["p 0{}[[🦜]]0{})1. _bc0{}[[👍]]0{}~0{https://a.example/?a=1&b=2}https://a.example/?a=1&b=2"]}
+{"id":"mrkdwn/460","in":"é,<#C1><#C9|x>(((:parrot:<#C1>:parrot:~ ","want":["p 0{}é,0{}[[C1=#general]]0{}[[C9=#x]]0{}(((0{}[[🦜]]0{}[[C1=#general]]0{}[[🦜]]0{}~ "]}
+{"id":"mrkdwn/461","in":"- 1. - \n:parrot:<https://a.example/x|*la* bel>1. ```*:nope:<@U1>*:+1:1. ","want":["p 0{}- 1. - ","p 0{}[[🦜]]1{https://a.example/x}la0{https://a.example/x} bel0{}1. ","p 0{}```1{}:nope:1{}[[U1=@Ana Lima]]0{}[[👍]]0{}1. "]}
+{"id":"mrkdwn/462","in":":nope:&gt; <#C1>","want":["p 0{}:nope:> 0{}[[C1=#general]]"]}

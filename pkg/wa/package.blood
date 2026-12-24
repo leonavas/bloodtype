@@ -1,0 +1,13 @@
+Package {
+    name: "wa"
+    caps: []
+    deps: [
+        Dep { name: "model" }
+        Dep { name: "slacktext" }
+        Dep { name: "native", allow_ffi: true }
+    ]
+    batches: [
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/wa/*_tests.blood"] }
+        Batch { name: "source", include: ["pkg/wa/*.blood"] }
+    ]
+}

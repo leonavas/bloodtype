@@ -1,0 +1,256 @@
+/// The emoji of both networks: lookup by name and by glyph, skin tones, groups and search.
+/// The table is constant data, so nothing is built at start.
+namespace slacktext
+
+@derive(Copy, Eq, Show) pub enum EmojiGroup { Smileys, People, Nature, Food, Travel, Activities, Objects, Symbols, Flags }
+
+pub const EMOJI_GROUP_LIST: [EmojiGroup; 9] = [.Smileys, .People, .Nature, .Food, .Travel, .Activities, .Objects, .Symbols, .Flags]
+
+/// A standard emoji: its place in the table, in the order of the picker.
+@derive(Copy, Eq, Show) pub struct Glyph { priv n: u32 }
+
+@derive(Copy) struct Cut { from: u64, to: u64 }
+
+pub fn emoji_total() -> u64 { EMOJI_COUNT }
+/// The emoji at a place of the table, for a grid.
+pub fn emoji_nth(n: u64) -> Option<Glyph> { if n < EMOJI_COUNT { .Some(Glyph { n: n.to_u32() }) } else { .None } }
+
+/// First and one past the last place of a group.
+pub fn EmojiGroup.range(g: EmojiGroup) -> (u64, u64) {
+    for i in 0..9u64 {
+        if EMOJI_GROUP_LIST[i] == g { return (EMOJI_GROUPS[i].to_u64(), if i == 8 { EMOJI_COUNT } else { EMOJI_GROUPS[i + 1].to_u64() }) }
+    }
+    (0, 0)
+}
+
+fn row_at(n: u64) -> u64 { (EMOJI_AT[n] / 4).to_u64() }
+
+fn cut_of(n: u64, field: u64) -> Cut {
+    let from = row_at(n)
+    let k: u64 = 0
+    while k < field { from = std.text.find_byte_in(EMOJI, from, EMOJI.len(), 9) + 1; k += 1 }
+    Cut { from, to: std.text.find_byte_in(EMOJI, from, EMOJI.len(), if field == 4 { 10 } else { 9 }) }
+}
+
+fn Cut.text(c: Cut) -> str { EMOJI[c.from..c.to].clone() }
+
+pub fn Glyph.place(g: Glyph) -> u64 { g.n.to_u64() }
+pub fn Glyph.text(g: Glyph) -> str { cut_of(g.n.to_u64(), 0).text() }
+/// Without colons.
+pub fn Glyph.names(g: Glyph) -> Vec<str> { cut_of(g.n.to_u64(), 1).text().split(" ") }
+pub fn Glyph.name(g: Glyph) -> str {
+    let c = cut_of(g.n.to_u64(), 1)
+    let end = std.text.find_byte_in(EMOJI, c.from, c.to, 32)
+    EMOJI[c.from..end].clone()
+}
+/// What it is, in words. English where there is no Portuguese.
+pub fn Glyph.about(g: Glyph, portuguese: bool) -> str {
+    if portuguese { let p = cut_of(g.n.to_u64(), 3).text(); if !p.is_empty() { return p } }
+    cut_of(g.n.to_u64(), 2).text()
+}
+pub fn Glyph.has_tones(g: Glyph) -> bool { EMOJI_AT[g.n.to_u64()] & 1 == 1 }
+/// Newer than Slack's own set: it cannot be a reaction there.
+pub fn Glyph.in_slack(g: Glyph) -> bool { EMOJI_AT[g.n.to_u64()] & 2 == 0 }
+pub fn Glyph.group(g: Glyph) -> EmojiGroup {
+    let i: u64 = 8
+    while i > 0 && EMOJI_GROUPS[i] > g.n { i -= 1 }
+    EMOJI_GROUP_LIST[i]
+}
+
+fn takes_tone(c: u32) -> bool {
+    let lo: u64 = 0
+    let hi = TONE_BASES.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if TONE_BASES[mid] < c { lo = mid + 1 } else { hi = mid }
+    }
+    lo < TONE_BASES.len() && TONE_BASES[lo] == c
+}
+
+/// `tone` as Slack counts it, 2 (light) to 6 (dark). Any other is the plain one.
+pub fn Glyph.toned(g: Glyph, tone: u32) -> str {
+    let base = g.text()
+    if tone < 2 || tone > 6 || !g.has_tones() { return base }
+    let out = ""
+    let after = false
+    for c in base.chars() {
+        if after && c == 65039 { after = false; continue }
+        std.text.push_scalar(mut out, c)
+        after = takes_tone(c)
+        if after { std.text.push_scalar(mut out, 127993 + tone) }
+    }
+    out
+}
+
+pub fn Glyph.emoji(g: Glyph, tone: u32) -> model.Emoji {
+    let name = g.name()
+    if tone >= 2 && tone <= 6 && g.has_tones() { name.push("::skin-tone-$tone") }
+    model.Emoji { name: move name, glyph: g.toned(tone) }
+}
+
+fn cmp_name(at: u64, name: str) -> i32 {
+    let i: u64 = 0
+    loop {
+        let b = EMOJI.byte(at + i)
+        let end = b == 32 || b == 9
+        if i == name.len() { return if end { 0 } else { 1 } }
+        if end { return -1 }
+        let c = name.byte(i)
+        if b != c { return if b < c { -1 } else { 1 } }
+        i += 1
+    }
+}
+
+fn entry_of_offset(at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = EMOJI_COUNT
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if row_at(mid) <= at { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+/// By Slack name, without colons and tone.
+pub fn emoji_named(name: str) -> Option<Glyph> {
+    if name.is_empty() || name.len() > 100 { return .None }
+    let lo: u64 = 0
+    let hi = EMOJI_NAMES.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let c = cmp_name(EMOJI_NAMES[mid].to_u64(), name)
+        if c == 0 { return .Some(Glyph { n: entry_of_offset(EMOJI_NAMES[mid].to_u64()).to_u32() }) }
+        if c < 0 { lo = mid + 1 } else { hi = mid }
+    }
+    match name {
+        "simple_smile" => emoji_named("slightly_smiling_face")
+        "white_frowning_face" => emoji_named("frowning_face")
+        _ => .None
+    }
+}
+
+/// Compares the glyph of an entry with one that has no U+FE0F.
+fn cmp_glyph(n: u64, seq: str) -> i32 {
+    let i = row_at(n)
+    let j: u64 = 0
+    loop {
+        if EMOJI.byte(i) == 239 && EMOJI.byte(i + 1) == 184 && EMOJI.byte(i + 2) == 143 { i += 3; continue }
+        let b = EMOJI.byte(i)
+        if j == seq.len() { return if b == 9 { 0 } else { 1 } }
+        if b == 9 { return -1 }
+        let c = seq.byte(j)
+        if b != c { return if b < c { -1 } else { 1 } }
+        i += 1
+        j += 1
+    }
+}
+
+fn entry_of_glyph(seq: str) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = EMOJI_GLYPHS.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let n = EMOJI_GLYPHS[mid].to_u64()
+        let c = cmp_glyph(n, seq)
+        if c == 0 { return .Some(n) }
+        if c < 0 { lo = mid + 1 } else { hi = mid }
+    }
+    .None
+}
+
+/// The emoji a character sequence is, with its skin tone, or 0.
+pub fn emoji_of_glyph(seq: str) -> Option<(Glyph, u32)> {
+    if seq.is_empty() || seq.len() > 64 { return .None }
+    let bare = ""
+    let tone: u32 = 0
+    let mixed = false
+    for c in seq.chars() {
+        if c == 65039 { continue }
+        if c >= 127995 && c <= 127999 {
+            let t = c - 127993
+            if tone != 0 && tone != t { mixed = true }
+            tone = t
+            continue
+        }
+        std.text.push_scalar(mut bare, c)
+    }
+    if mixed || bare.is_empty() { return .None }
+    let .Some(n) = entry_of_glyph(bare) else { return .None }
+    let g = Glyph { n: n.to_u32() }
+    if tone != 0 {
+        if !g.has_tones() { return .None }
+        if g.toned(tone).replace("\u{fe0f}", "") != seq.replace("\u{fe0f}", "") { return .None }
+    }
+    .Some((g, tone))
+}
+
+/// "+1", ":+1:" and "+1::skin-tone-3" to the name and the tone, 0 for none.
+pub fn split_tone(name: str) -> (str, u32) {
+    let s = name.clone()
+    if s.starts_with(":") { s = s[1..s.len()].clone() }
+    if s.ends_with(":") { s = s[0..s.len() - 1].clone() }
+    let cut = s.find("::") ?? s.len()
+    if cut == s.len() { return (move s, 0) }
+    let t = s[cut + 2..s.len()].clone()
+    let tone: u32 = if t.len() == 11 && t.starts_with("skin-tone-") && t.byte(10) >= 50 && t.byte(10) <= 54 { (t.byte(10) - 48).to_u32() } else { 0 }
+    (s[0..cut].clone(), tone)
+}
+
+/// "1f44d-1f3fd" to the characters; empty when it is not that.
+fn glyph_of_hex(hex: str) -> str {
+    if hex.is_empty() || hex.len() > 100 { return "" }
+    let out = ""
+    for part in hex.split("-") {
+        if part.is_empty() || part.len() > 6 { return "" }
+        let n: u32 = 0
+        for i in 0..part.len() {
+            let b = std.text.ascii_lower(part.byte(i))
+            let d: u32 = if b >= 48 && b <= 57 { b.to_u32() - 48 } else if b >= 97 && b <= 102 { b.to_u32() - 87 } else { return "" }
+            n = n * 16 + d
+        }
+        if n < 32 || n > 1114111 || (n >= 55296 && n <= 57343) { return "" }
+        std.text.push_scalar(mut out, n)
+    }
+    out
+}
+
+fn starts_emoji(c: u32) -> bool {
+    if c < 169 { return false }
+    (c >= 126976 && c <= 129791) || (c >= 9728 && c <= 10175) || (c >= 8960 && c <= 9215) || (c >= 11008 && c <= 11263) || (c >= 8592 && c <= 8703) || c == 12336 || c == 12349 || c == 12951 || c == 12953 || c == 169 || c == 174 || c == 8252 || c == 8265 || c == 8482 || c == 8505 || c == 9410 || (c >= 9642 && c <= 9726) || c == 10548 || c == 10549
+}
+
+/// End of the emoji sequence that starts at `i`, or `i` when none does.
+fn emoji_end(s: str, i: u64) -> u64 {
+    let c = cp_at(s, i)
+    if c < 169 {
+        if (c == 35 || c == 42 || is_digit(c)) && std.text.matches_at(s, i + 1, "\u{fe0f}\u{20e3}") { return i + 7 }
+        return i
+    }
+    if !starts_emoji(c) { return i }
+    let first = i + std.text.scalar_len(s.byte(i))
+    let j = first
+    while j < s.len() {
+        let x = cp_at(s, j)
+        let n = std.text.scalar_len(s.byte(j))
+        if x == 65039 || x == 8419 || (x >= 127995 && x <= 127999) || (x >= 917536 && x <= 917631) { j += n; continue }
+        if x == 8205 && j + n < s.len() { j += n; j += std.text.scalar_len(s.byte(j)); continue }
+        if j == first && c >= 127462 && c <= 127487 && x >= 127462 && x <= 127487 { j += n; continue }
+        break
+    }
+    j
+}
+
+/// How many emoji the text is made of, 0 when there is anything else. White space does not count.
+pub fn count_emoji(text: str) -> u32 {
+    if text.len() > 1000 { return 0 }
+    let n: u32 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if is_space(cp_at(text, i)) { i += std.text.scalar_len(text.byte(i)); continue }
+        let j = emoji_end(text, i)
+        if j == i { return 0 }
+        n += 1
+        i = j
+    }
+    n
+}

@@ -1,0 +1,96 @@
+/// Slack JSON to `model` blocks, the document of the composer for both networks, and the emoji table.
+/// Pure: no IO, no clock. Bad or hostile input gives less output, never a trap.
+///
+/// Reading (adapter of Slack), nodes come from `std.json.Doc`:
+///   Names                        custom emoji, people, chats and groups of one account, for labels
+///   message(node, names)         -> Body { kind, body, plain }: text, blocks, files, attachments, notices
+///   mrkdwn(text, names)          -> model.Rich, for topics and purposes
+///   plain_text(text, names)      -> model.Rich, only `:emoji:` is read
+///   blocks(node, names)          -> Vec<model.Block>
+///   markdown(text, names)        -> Vec<model.Block>
+///   read(bytes)                  -> Option<std.json.Doc>, with limits of size and depth
+///   file_block(node)             -> model.Block, a File or a Snippet
+///   file(node), file_links(node) -> model.File, FileLinks (addresses to download)
+///   preview(body, max)           -> one line for lists and notifications
+///   mention_of(body, who)        -> model.Mention; who is Reader { me, groups, keywords }
+///   emoji(name, names)           -> Option<model.Emoji>, for reactions and statuses
+///
+/// Writing (adapter of Slack):
+///   to_blocks(rich)              -> JSON of the `blocks` parameter
+///   to_text(rich)                -> the `text` parameter, escaped
+///   to_markup, from_markup       -> the text of a slash command, and back
+///   link_refs(rich, find)        -> typed @here and #channel become references
+///   action_json, state_json, legacy_json -> parts of `blocks.actions` and `chat.attachmentAction`
+///                                   state_json is empty when the message has no control with an answer
+///   install_request(control)     -> Option<InstallRequest>
+///
+/// WhatsApp (adapter of WhatsApp):
+///   from_whatsapp(text, people)  -> model.Rich; people are Mentioned { user, id, name }
+///   to_whatsapp(rich)            -> WhatsAppText { text, people, everyone }
+///
+/// Composer (UI): `Editor`, in editor.blood. Its document is a `model.Rich`; `spot_of`, `place_of`,
+///   `shown_of` and `col_of` turn places into what is on the screen. `now` is in microseconds.
+///   Editor.new(dialect), load, clear, insert_text, insert_atom, insert_emoji, newline, delete, move_caret,
+///   select, toggle_mark, toggle_kind, indent, set_link, look, paste, selected_clip, undo_step, redo_step
+///   token() is what is being typed after "@", "#", ":" or "/"; choose_atom and choose_text replace it.
+/// Emoji: `emoji_search` for the picker, `emoji_by_name` as Slack, `emoji_by_words` as WhatsApp,
+///   `emoji_named`, `emoji_of_glyph`, `Glyph`, `EmojiGroup`.
+///
+/// Conventions in `model.Rich`: one `Para` of kind Code for each line of code, neighbours are one block.
+/// The text of a list item can have "\n". `Heading` level 0 is Slack's header block, 1 to 6 are Markdown.
+namespace slacktext
+
+pub struct Names {
+    people: Map<str, str>
+    chats: Map<str, str>
+    groups: Map<str, str>
+    custom: Map<str, model.CustomEmoji>
+}
+
+pub fn Names.new() -> Names { Names { people: Map.new(), chats: Map.new(), groups: Map.new(), custom: Map.new() } }
+/// Names without "@" and "#".
+pub fn Names.set_person(mut n: Names, id: str, name: str) { n.people.insert(id.clone(), name.clone()) }
+pub fn Names.set_chat(mut n: Names, id: str, name: str) { n.chats.insert(id.clone(), name.clone()) }
+pub fn Names.set_group(mut n: Names, id: str, handle: str) { n.groups.insert(id.clone(), handle.clone()) }
+pub fn Names.drop_emoji(mut n: Names, name: str) { let _ = n.custom.remove(name) }
+pub fn Names.clear_emoji(mut n: Names) { n.custom = Map.new() }
+
+/// `value` is as `emoji.list` has it: an address, or "alias:name".
+pub fn Names.set_emoji(mut n: Names, name: str, value: str) {
+    if name.is_empty() || name.len() > 100 { return }
+    let e = model.CustomEmoji { name: name.clone() }
+    if value.starts_with("alias:") { e.alias = cap(value[6..value.len()], 100) } else {
+        e.pic = safe_pic(value)
+        if e.pic is .None { return }
+        e.animated = is_gif(value)
+    }
+    n.custom.insert(name.clone(), move e)
+}
+
+/// For `model.Event.Emoji`.
+pub fn Names.custom_emoji(n: Names) -> Vec<model.CustomEmoji> { n.custom.values() }
+
+fn is_gif(url: str) -> bool {
+    let end = std.num.min(url.find("?") ?? url.len(), url.find("#") ?? url.len())
+    end >= 4 && std.text.eq_ignore_ascii_case(url[end - 4..end], ".gif")
+}
+
+fn known(m: Map<str, str>, id: str, or: str) -> str {
+    if m.get_view(id) is .Some(x) { if !x.is_empty() { return x.to_owned() } }
+    or.clone()
+}
+
+/// A standard name wins over a custom one. Takes "+1", ":+1:" and "+1::skin-tone-3".
+pub fn emoji(name: str, names: Names) -> Option<model.Emoji> {
+    if name.is_empty() || name.len() > 130 { return .None }
+    let (base, tone) = split_tone(name)
+    if emoji_named(base) is .Some(g) { return .Some(g.emoji(tone)) }
+    let at = base.clone()
+    for _ in 0..4 {
+        let .Some(c) = names.custom.get_view(at) else { return .None }
+        if c.alias.is_empty() { return .Some(model.Emoji { name: move base, pic: c.pic.clone(), animated: c.animated }) }
+        if emoji_named(c.alias) is .Some(g) { return .Some(model.Emoji { name: move base, glyph: g.toned(tone) }) }
+        at = c.alias.clone()
+    }
+    .None
+}

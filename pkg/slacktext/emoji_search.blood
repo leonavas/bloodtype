@@ -1,0 +1,349 @@
+namespace slacktext
+
+/// A result: `name` is the one that matched, and `found` its parts to draw stronger.
+@derive(Eq, Show) pub struct EmojiHit { pub name: str, pub emoji: model.Emoji, pub glyph: Option<Glyph> = .None, pub found: Vec<(u64, u64)> = [] }
+
+const USUAL: [str; 12] = ["+1", "heart", "joy", "tada", "eyes", "white_check_mark", "raised_hands", "pray", "fire", "100", "rocket", "slightly_smiling_face"]
+const NO_TIER: u64 = 9
+
+/// `at`: place of the name in the table, or of the custom emoji in its list.
+@derive(Copy) struct Cand { tier: u64, rank: u64, n: u64, at: u64, len: u64, custom: bool, hl: u64 }
+
+fn name_end(at: u64) -> u64 { let i = at; while EMOJI.byte(i) != 32 && EMOJI.byte(i) != 9 { i += 1 }; i }
+
+fn name_place(name: str) -> u64 {
+    let lo: u64 = 0
+    let hi = EMOJI_NAMES.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let c = cmp_name(EMOJI_NAMES[mid].to_u64(), name)
+        if c == 0 { return EMOJI_NAMES[mid].to_u64() }
+        if c < 0 { lo = mid + 1 } else { hi = mid }
+    }
+    NONE
+}
+
+fn is_joint(b: u8) -> bool { b == 95 || b == 45 || b == 43 }
+
+/// How a name in s[a..b) has the query: the name itself 0, its start 1, a word's start 2, inside 3. And where.
+fn name_tier(s: str, a: u64, b: u64, q: str) -> (u64, u64) {
+    let n = q.len()
+    if b - a < n { return (NO_TIER, 0) }
+    let first = q.byte(0)
+    let inside = NONE
+    let i = a
+    while i + n <= b {
+        if s.byte(i) == first && std.text.matches_at(s, i, q) {
+            if i == a { return (if b - a == n { 0 } else { 1 }, 0) }
+            if is_joint(s.byte(i - 1)) { return (2, i - a) }
+            if inside == NONE { inside = i - a }
+        }
+        i += 1
+    }
+    if inside == NONE { (NO_TIER, 0) } else { (3, inside) }
+}
+
+/// The letters of `q` in order with gaps, from the start of a word. Lower is tighter; NONE when not.
+fn fuzzy_score(s: str, a: u64, b: u64, q: str) -> u64 {
+    let runs: u64 = 0
+    let j: u64 = 0
+    let last = NONE
+    let first: u64 = 0
+    for i in a..b {
+        if j == q.len() { break }
+        if s.byte(i) != q.byte(j) { continue }
+        if last == NONE || last + 1 != i { runs += 1 }
+        if j == 0 { first = i }
+        last = i
+        j += 1
+    }
+    if q.len() < 2 || j < q.len() || runs > std.num.max(2, (q.len() + 1) / 2) { return NONE }
+    if first > a && !is_joint(s.byte(first - 1)) { return NONE }
+    runs * 100 + (first - a) * 4 + (b - a)
+}
+
+fn fuzzy_parts(name: str, q: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let j: u64 = 0
+    for i in 0..name.len() {
+        if j == q.len() { break }
+        if name.byte(i) != q.byte(j) { continue }
+        let n = out.len()
+        if n > 0 && out[n - 1].1 == i { out[n - 1] = (out[n - 1].0, i + 1) } else { out.push((i, i + 1)) }
+        j += 1
+    }
+    out
+}
+
+fn query_of(query: str) -> str {
+    let q = std.text.lower(cap(query, 100)).trim()
+    if q.starts_with(":") { q = q[1..q.len()].clone() }
+    if q.ends_with(":") { q = q[0..q.len() - 1].clone() }
+    q
+}
+
+fn custom_pic(e: model.CustomEmoji, all: Vec<model.CustomEmoji>) -> Option<model.Emoji> {
+    if e.alias.is_empty() { return .Some(model.Emoji { name: e.name.clone(), pic: e.pic.clone(), animated: e.animated }) }
+    if emoji_named(e.alias) is .Some(g) { return .Some(model.Emoji { name: e.name.clone(), glyph: g.text() }) }
+    for x in all { if x.name == e.alias && x.alias.is_empty() { return .Some(model.Emoji { name: e.name.clone(), pic: x.pic.clone(), animated: x.animated }) } }
+    .None
+}
+
+/// Slack's search, for the `:` of the composer and for reactions: by name, then by English word, then with
+/// gaps. `frequent` are the names the person uses, most first.
+pub fn emoji_by_name(query: str, custom: Vec<model.CustomEmoji>, frequent: Vec<str>, max: u64) -> Vec<EmojiHit> { by_name(query_of(query), custom, frequent, max, true) }
+
+fn by_name(q: str, custom: Vec<model.CustomEmoji>, frequent: Vec<str>, max: u64, all: bool) -> Vec<EmojiHit> {
+    if q.is_empty() || max == 0 { return [] }
+    let uses: Vec<(u64, u64)> = []
+    for i in 0..std.num.min(frequent.len(), 64) { let p = name_place(frequent[i]); if p != NONE { uses.push((p, i)) } }
+    for i in 0..12u64 { let p = name_place(USUAL[i]); if p != NONE { uses.push((p, 100 + i)) } }
+    let hits: Vec<Cand> = []
+    let missed: Vec<bool> = [false for _ in 0..EMOJI_COUNT]
+    for n in 0..EMOJI_COUNT {
+        let i = row_at(n)
+        while EMOJI.byte(i) != 9 { i += 1 }
+        i += 1
+        let best = Cand { tier: NO_TIER, rank: 999, n, at: 0, len: 0, custom: false, hl: 0 }
+        loop {
+            let e = name_end(i)
+            let (t, at) = name_tier(EMOJI, i, e, q)
+            if t < best.tier { best.tier = t; best.at = i; best.len = e - i; best.hl = at }
+            i = e + 1
+            if EMOJI.byte(e) == 9 { break }
+        }
+        if best.tier == NO_TIER {
+            missed[n] = true
+            continue
+        }
+        for u in uses { if u.0 == best.at { best.rank = u.1; break } }
+        hits.push(best)
+    }
+    for n in 0..custom.len() {
+        let name = custom[n].name
+        if name.is_empty() || name.len() > 100 { continue }
+        let (t, at) = name_tier(name, 0, name.len(), q)
+        if t == NO_TIER || emoji_named(name) is .Some(_) { continue }
+        let c = Cand { tier: t, rank: 999, n, at: 0, len: name.len(), custom: true, hl: at }
+        for i in 0..std.num.min(frequent.len(), 64) { if frequent[i] == name { c.rank = i; break } }
+        hits.push(c)
+    }
+    if all && hits.len() < max && q.len() > 2 {
+        for n in 0..EMOJI_COUNT {
+            if !missed[n] { continue }
+            let c = cut_of(n, 1)
+            if std.text.find_sub_in(EMOJI, c.to + 1, std.text.find_byte_in(EMOJI, c.to + 1, EMOJI.len(), 9), q) is .None { continue }
+            missed[n] = false
+            hits.push(Cand { tier: 4, rank: 999, n, at: c.from, len: name_end(c.from) - c.from, custom: false, hl: 0 })
+            for u in uses { if u.0 == c.from { hits[hits.len() - 1].rank = u.1; break } }
+        }
+    }
+    if all && hits.len() < max && q.len() > 1 {
+        for n in 0..EMOJI_COUNT {
+            if !missed[n] { continue }
+            let i = cut_of(n, 1).from
+            loop {
+                let e = name_end(i)
+                let s = fuzzy_score(EMOJI, i, e, q)
+                if s != NONE { hits.push(Cand { tier: 5, rank: s, n, at: i, len: e - i, custom: false, hl: 0 }); break }
+                if EMOJI.byte(e) == 9 { break }
+                i = e + 1
+            }
+        }
+        for n in 0..custom.len() {
+            let name = custom[n].name
+            if name.is_empty() || name.len() > 100 || name_tier(name, 0, name.len(), q).0 != NO_TIER { continue }
+            let s = fuzzy_score(name, 0, name.len(), q)
+            if s != NONE && emoji_named(name) is .None { hits.push(Cand { tier: 5, rank: s, n, at: 0, len: name.len(), custom: true, hl: 0 }) }
+        }
+    }
+    hits.sort_by { (a: Cand, b: Cand) -> std.Ordering => if a.tier != b.tier { a.tier.cmp(b.tier) } else if a.rank != b.rank { a.rank.cmp(b.rank) } else if a.tier == 5 { if a.custom != b.custom { if b.custom { .Less } else { .Greater } } else { a.n.cmp(b.n) } } else if a.len != b.len { a.len.cmp(b.len) } else { cand_name(a, custom).cmp(cand_name(b, custom)) } }
+    let out: Vec<EmojiHit> = []
+    for h in hits {
+        if out.len() == max { break }
+        let name = cand_name(h, custom)
+        if !h.custom && name_place(name) != h.at { continue }
+        let found: Vec<(u64, u64)> = if h.tier == 4 { [] } else if h.tier == 5 { fuzzy_parts(name, q) } else { [(h.hl, h.hl + q.len())] }
+        if h.custom { if custom_pic(custom[h.n], custom) is .Some(e) { out.push(EmojiHit { name: move name, emoji: e.clone(), found: move found }) } } else {
+            let g = Glyph { n: h.n.to_u32() }
+            out.push(EmojiHit { name: move name, emoji: g.emoji(0), glyph: .Some(g), found: move found })
+        }
+    }
+    out
+}
+
+fn cand_name(c: Cand, custom: Vec<model.CustomEmoji>) -> str { if c.custom { custom[c.n].name.clone() } else { EMOJI[c.at..c.at + c.len].clone() } }
+
+/// U+00E0 to U+017F without their accents.
+const BARE: str = "aaaaaa.ceeeeiiii.nooooo..uuuuy.yaaaaaaccccccccdd..eeeeeeeeeegggggggghh..iiiiiiiii...jjkk.llllll....nnnnnn...oooooo..rrrrrrsssssssstttt..uuuuuuuuuuuuwwyyyzzzzzz."
+
+fn bare_letter(c: u32) -> u32 {
+    if c < 224 || c > 383 || BARE.byte((c - 224).to_u64()) == 46 { return c }
+    BARE.byte((c - 224).to_u64()).to_u32()
+}
+
+/// Lowercase words of a to z and 0 to 9, without accents.
+fn query_words(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = ""
+    for x in std.text.lower(cap(query, 100)).chars() {
+        let c = bare_letter(x)
+        if c >= 768 && c <= 879 { continue }
+        if (c >= 97 && c <= 122) || is_digit(c) { std.text.push_scalar(mut cur, c); continue }
+        if !cur.is_empty() { out.push(std.mem.take(mut cur)) }
+    }
+    if !cur.is_empty() { out.push(move cur) }
+    if out.len() > 8 { out.truncate(8) }
+    out
+}
+
+fn is_key(b: u8) -> bool { (b >= 97 && b <= 122) || (b >= 48 && b <= 57) }
+
+/// The query run together against the letters of EMOJI[a..b): 3 the same, 2 its start, 1 inside.
+fn joined_at(a: u64, b: u64, qj: str) -> u64 {
+    let start = a
+    let first = true
+    while start < b {
+        if !is_key(EMOJI.byte(start)) { start += 1; continue }
+        if EMOJI.byte(start) == qj.byte(0) {
+            let i = start
+            let j: u64 = 0
+            while i < b && j < qj.len() {
+                let c = EMOJI.byte(i)
+                if is_key(c) { if c != qj.byte(j) { break }; j += 1 }
+                i += 1
+            }
+            if j == qj.len() {
+                if !first { return 1 }
+                while i < b && !is_key(EMOJI.byte(i)) { i += 1 }
+                return if i == b { 3 } else { 2 }
+            }
+        }
+        if first && qj.len() < 3 { return 0 }
+        first = false
+        start += 1
+    }
+    0
+}
+
+/// Points of one phrase, and in `seen` the bits of the words of the query it has.
+fn phrase_score(a: u64, b: u64, qw: Vec<str>, qj: str, main: bool, mut seen: u64) -> u64 {
+    let hits: u64 = 0
+    let exact: u64 = 0
+    let words: u64 = 0
+    let lead = false
+    let i = a
+    while i < b {
+        if !is_key(EMOJI.byte(i)) { i += 1; continue }
+        let e = i
+        while e < b && is_key(EMOJI.byte(e)) { e += 1 }
+        for k in 0..qw.len() {
+            if EMOJI.byte(i) != qw[k].byte(0) || e - i < qw[k].len() || !std.text.matches_at(EMOJI, i, qw[k]) { continue }
+            if k == 0 && words == 0 { lead = true }
+            let bit = 1u64 << k
+            if hits & bit == 0 { hits = hits | bit; if e - i == qw[k].len() { exact += 1 } }
+        }
+        words += 1
+        i = e
+    }
+    if words == 0 { return 0 }
+    seen = seen | hits
+    let plus: u64 = if main { 40 } else { 0 }
+    let n = qw.len()
+    if hits == (1u64 << n) - 1 {
+        if joined_at(a, b, qj) == 3 { return 1000 + plus }
+        let extra = if words > n + 1 { std.num.min(words - n - 1, 5) } else { 0 }
+        return 600 + plus + (if lead { 30 } else { 0 }) + exact * 10 - extra * 5
+    }
+    match joined_at(a, b, qj) { 3 => 1000 + plus, 2 => 400, 1 => 100, _ => 0 }
+}
+
+fn words_score(n: u64, qw: Vec<str>, qj: str, portuguese: bool) -> u64 {
+    let names = cut_of(n, 1)
+    let english_end = std.text.find_byte_in(EMOJI, names.to + 1, EMOJI.len(), 9)
+    let seen: u64 = 0
+    let best: u64 = 0
+    let main = true
+    if portuguese {
+        let i = std.text.find_byte_in(EMOJI, english_end + 1, EMOJI.len(), 9) + 1
+        loop {
+            let e = i
+            while EMOJI.byte(e) != 124 && EMOJI.byte(e) != 10 { e += 1 }
+            if e > i { best = std.num.max(best, phrase_score(i, e, qw, qj, main, mut seen)); main = false }
+            if EMOJI.byte(e) == 10 { break }
+            i = e + 1
+        }
+    }
+    best = std.num.max(best, phrase_score(names.from, names.to, qw, qj, main, mut seen))
+    best = std.num.max(best, phrase_score(names.to + 1, english_end, qw, qj, false, mut seen))
+    if best < 450 && qw.len() > 1 && seen == (1u64 << qw.len()) - 1 { return 450 }
+    best
+}
+
+fn by_words(query: str, portuguese: bool, recent: Vec<str>) -> Vec<(u64, u64)> {
+    let qw = query_words(query)
+    let out: Vec<(u64, u64)> = []
+    if qw.is_empty() { return out }
+    let qj = std.text.join(qw, "")
+    let lately: Vec<(u64, u64)> = []
+    for i in 0..std.num.min(recent.len(), 64) { if emoji_of_glyph(recent[i]) is .Some(g) { lately.push((g.0.place(), i)) } }
+    let keys: Vec<u64> = []
+    for n in 0..EMOJI_COUNT {
+        let s = words_score(n, qw, qj, portuguese)
+        if s == 0 { continue }
+        let r: u64 = if EMOJI_POPULAR[n] == 255 { 5000 } else { 1000 + EMOJI_POPULAR[n].to_u64() }
+        for x in lately { if x.0 == n { r = x.1; break } }
+        keys.push((2000 - s) * 100000000 + r * 10000 + n)
+    }
+    keys.sort()
+    for k in keys { out.push((k % 10000, 2000 - k / 100000000)) }
+    out
+}
+
+/// WhatsApp's search, for the picker: every word of the query starts a word of the emoji, in Portuguese and
+/// English or only English. Then `recent` (as characters), the popular ones and the table's order.
+pub fn emoji_by_words(query: str, portuguese: bool, recent: Vec<str>, max: u64) -> Vec<Glyph> {
+    let out: Vec<Glyph> = []
+    for x in by_words(query, portuguese, recent) { if out.len() == max { break }; out.push(Glyph { n: x.0.to_u32() }) }
+    out
+}
+
+/// Both searches as one list, for a picker of the two networks.
+pub fn emoji_search(query: str, custom: Vec<model.CustomEmoji>, frequent: Vec<str>, portuguese: bool, max: u64) -> Vec<EmojiHit> {
+    let q = query_of(query)
+    let names = by_name(q.replace(" ", "_"), custom, frequent, max, !q.contains(" "))
+    let recent: Vec<str> = []
+    for f in frequent { if emoji_named(f) is .Some(g) { recent.push(g.text()) } }
+    let words = by_words(q, portuguese, recent)
+    let out: Vec<EmojiHit> = []
+    let seen = [false for _ in 0..EMOJI_COUNT]
+    for round in 0..5u64 {
+        if round % 2 == 0 {
+            for h in names {
+                if out.len() >= max { return out }
+                if h.found.len() != 1 { continue }
+                let whole = h.found[0].0 == 0 && h.name.len() == h.found[0].1
+                let start = h.found[0].0 == 0 || is_joint(h.name.byte(h.found[0].0 - 1))
+                if round != if whole { 0 } else if start { 2 } else { 4 } { continue }
+                if h.glyph is .Some(g) { if seen[g.place()] { continue }; seen[g.place()] = true }
+                out.push(h.clone())
+            }
+            continue
+        }
+        for w in words {
+            if out.len() >= max { return out }
+            if (w.1 >= 1000) != (round == 1) || seen[w.0] { continue }
+            seen[w.0] = true
+            let g = Glyph { n: w.0.to_u32() }
+            out.push(EmojiHit { name: g.name(), emoji: g.emoji(0), glyph: .Some(g) })
+        }
+    }
+    if out.len() < max {
+        for h in if q.contains(" ") { by_name(q, custom, frequent, max, true) } else { names } {
+            if out.len() >= max { return out }
+            if h.glyph is .Some(g) { if seen[g.place()] { continue } } else if out.any({ x => x.name == h.name }) { continue }
+            out.push(h.clone())
+        }
+    }
+    out
+}

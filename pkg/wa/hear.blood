@@ -1,0 +1,579 @@
+namespace wa
+
+/// One line of the bridge.
+fn Link.hear(mut l: Link, line: str, now: i64) {
+    let doc = try { std.json.Doc.parse_with(line, std.json.ParseOptions { max_depth: 24 })? } catch { _ => return }
+    let n = doc.root()
+    let t = text(n, "t", 32)
+    let chat = text(n, "chat", NAME_MAX)
+    let id = text(n, "id", NAME_MAX)
+    if t == "message" { l.hear_message(n, now) }
+    else if t == "status" { l.hear_status(n, chat, now) }
+    else if t == "chats" { l.hear_chats(n) }
+    else if t == "history" { l.hear_history(n, chat, now) }
+    else if t == "typing" {
+        let who = text(n, "jid", NAME_MAX)
+        let state = text(n, "state", 16)
+        l.note(who, text(n, "who", NAME_MAX))
+        l.up(.Typing { chat, root: "", person: who, name: tidy(text(n, "who", NAME_MAX)), state: if state == "composing" { .Writing } else if state == "recording" { .Recording } else { .Stopped } })
+    }
+    else if t == "presence" {
+        l.up(.Presence { person: text(n, "jid", NAME_MAX), presence: if yes(n, "online") { .Active } else { .Away }, last_seen: micros(int(n, "last_seen")) })
+    }
+    else if t == "player" { l.hear_player(n, chat, id) }
+    else if t == "avatar" { l.hear_avatar(n) }
+    else if t == "photo" {
+        let key = "photo:$chat"
+        let path = l.path(n, "path")
+        if path.is_empty() {
+            let _ = l.files.remove(key)
+            l.up(.Fetch { id: key, state: .Failed(if text(n, "error", 64).is_empty() { "none" } else { "network" }) })
+        } else { l.have(key, path) }
+        l.settle({ w => if w is .Photo(j) { j == chat } else { false } }, .Done)
+    }
+    else if t == "media" { l.hear_media(n, chat, id, now) }
+    else if t == "thumb" {
+        let path = l.path(n, "path")
+        if !path.is_empty() { l.have("poster:${key_of(chat, id)}", path) }
+    }
+    else if t == "removed" {
+        let ids = strings(n, "ids", 5000)
+        l.settle({ w => if w is .Gone { chat: c, ids: want } { c == chat && meets(want, ids) } else { false } }, .Done)
+        l.up(.Removed { chat, ids, why: if yes(n, "expired") { .Expired } else { .DeletedForMe } })
+    }
+    else if t == "cleared" {
+        l.settle({ w => if w is .Row { chat: c, .. } { c == chat } else { false } }, .Done)
+        let _ = l.floors.remove(chat)
+        l.up(.Cleared { chat, gone: yes(n, "deleted") })
+    }
+    else if t == "reaction" {
+        l.up(.ReactedToMe { chat, id, root: "", emoji: glyph(text(n, "emoji", 64)), person: l.called(text(n, "who", NAME_MAX)), text: "", at: micros(int(n, "ts")) })
+    }
+    else if t == "refresh" {
+        if yes(n, "older") {
+            let from = l.floors.lookup(chat) ?? ""
+            if from.is_empty() { l.newest(model.RequestId {}, chat) } else { l.before(model.RequestId {}, chat, from) }
+        } else { l.newest(model.RequestId {}, chat) }
+    }
+    else if t == "older" { l.settle({ w => if w is .Older(c) { c == chat } else { false } }, .Reply(.Asked(yes(n, "asked")))) }
+    else if t == "state" { l.hear_state(n, now) }
+    else if t == "qr" {
+        l.qr = .Pairing(.Qr { rows: strings(n, "rows", 200), text: text(n, "code", 4000), until: now + std.num.clamp(int(n, "timeout"), 1, 600) * model.SECOND })
+        if !l.code_shown { l.set_conn(l.qr.clone()) }
+    }
+    else if t == "pair_code" {
+        l.code_shown = true
+        l.set_conn(.Pairing(.Code { code: text(n, "code", 32), phone: phone(text(n, "phone", 40)) }))
+        l.settle({ w => w is .PairCode }, .Done)
+    }
+    else if t == "sync" {
+        let p = std.num.min(small(n, "progress"), 100)
+        if l.live { l.set_conn(if p < 100 { .Syncing { percent: p } } else { .Ready }) }
+    }
+    else if t == "build" {
+        let state = text(n, "state", 16)
+        if state == "start" { l.set_conn(.Preparing) } else if state == "failed" { l.set_conn(.Failed { code: text(n, "error", 32) }) }
+    }
+    else if t == "me" {
+        l.my_name = text(n, "name", NAME_MAX)
+        l.read_me(n)
+        l.settle({ w => if w is .Me(c) { c == "set_name" } else { false } }, .Done)
+    }
+    else if t == "about" { l.settle({ w => if w is .Me(c) { c == "set_about" } else { false } }, .Done) }
+    else if t == "photo_set" { l.settle({ w => if w is .Me(c) { c == "set_photo" } else { false } }, .Done) }
+    else if t == "profile" { l.hear_profile(n, chat) }
+    else if t == "search" { l.hear_search(n, chat) }
+    else if t == "media_list" {
+        let kind = text(n, "kind", 16)
+        let tab: model.MediaTab = if kind == "docs" { .Docs } else if kind == "links" { .Links } else { .Media }
+        l.feed(.Media { chat, tab }, messages(l.read_msgs(n, "msgs", 1000)))
+    }
+    else if t == "starred" { l.feed(.Starred, messages(l.read_msgs(n, "msgs", 1000))) }
+    else if t == "contacts" {
+        let items: Vec<model.FeedItem> = []
+        for j in l.read_contacts(n, "contacts") { if l.people.lookup(j) is .Some(p) { items.push(model.FeedItem { id: j.clone(), at: 0, entry: .Person(p) }) } }
+        l.feed(.Contacts, items)
+    }
+    else if t == "stickers" { l.hear_stickers(n) }
+    else if t == "sticker_fav" { l.settle({ w => if w is .StickerFav(k) { k == key_of(chat, id) } else { false } }, .Reply(.StickerFavorite(yes(n, "fav")))) }
+    else if t == "msg_info" { l.hear_info(n, chat, id) }
+    else if t == "chat_subs" {
+        let lines: Vec<(str, str)> = []
+        if n.get("subs") is .Some(subs) {
+            let it = subs.fields()
+            while it.next(subs) is .Some(f) {
+                if lines.len() >= 5000 { break }
+                lines.push((cut(f.key_str(), NAME_MAX), cut(f.value.as_str() ?? "", 2000).replace("\u{0}you", l.you)))
+            }
+        }
+        l.settle({ w => w is .Lines }, .Reply(.ChatLines(lines)))
+    }
+    else if t == "link_preview" {
+        let url = text(n, "url", PATH_MAX)
+        let card: Option<model.LinkCard> = .None
+        if n.get("preview") is .Some(p) {
+            let to = slacktext.safe_link(text(p, "url", PATH_MAX))
+            if !to.is_empty() {
+                let site = after(to, "://")
+                site = site[0..std.text.find(site, "/") ?? site.len()].clone()
+                card = .Some(model.LinkCard { url: to, title: text(p, "title", 1000), text: text(p, "desc", 4000), site, pic: pic(l.path(p, "image")), large: pic(l.path(p, "image")), w: small(p, "w"), h: small(p, "h") })
+            }
+        }
+        l.settle({ w => if w is .Preview(u) { u == url } else { false } }, .Reply(.LinkPreview(card)))
+    }
+    else if t == "unread" {
+        let msgs = l.read_msgs(n, "msgs", 200)
+        l.settle({ w => if w is .Peek(c) { c == chat } else { false } }, .Reply(.Messages(msgs)))
+    }
+    else if t == "error" { l.hear_error(n, now) }
+    // "read" repeats what "chats" says, and "offline_sync" has no end that is sure to come.
+    l.flush_people()
+    l.pump(now)
+}
+
+fn Want.is_media(w: Want, key: str) -> bool { if w is .Media { key: k, .. } { k == key } else { false } }
+fn Want.is_profile(w: Want, jid: str) -> bool { if w is .Profile { jid: j, .. } { j == jid } else { false } }
+
+fn glyph(s: str) -> model.Emoji { model.Emoji { name: s.clone(), glyph: s.clone() } }
+
+/// The id of a person from the name the bridge shows, or the name itself.
+fn Link.called(l: Link, shown: str) -> str {
+    let push = if shown.starts_with("~") { shown[1..shown.len()].clone() } else { "" }
+    let number = tidy(shown)
+    for j in l.people.keys() {
+        if l.people.get_view(j) is .Some(p) { if (push.is_empty() && p.name == shown) || (!push.is_empty() && p.push_name == push) || p.phone == number { return j.clone() } }
+    }
+    number
+}
+
+fn strings(n: std.json.DocNode, key: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(list) = n.get(key) else { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(x) { if out.len() < most { if x.as_str() is .Some(s) { out.push(cut(s, NAME_MAX)) } } }
+    out
+}
+
+fn meets(a: Vec<str>, b: Vec<str>) -> bool { for x in a { if b.contains(x) { return true } }; false }
+
+fn messages(list: Vec<model.Message>) -> Vec<model.FeedItem> {
+    [model.FeedItem { id: key_of(m.key.chat.id, m.key.id), at: m.at, entry: .Message { msg: m.clone(), by: "", gone: false } } for m in list]
+}
+
+fn Link.feed(mut l: Link, kind: model.FeedKind, items: Vec<model.FeedItem>) {
+    l.up(.Feed { kind: kind.clone(), items: items.clone(), append: false, next: "" })
+    l.settle({ w => if w is .Feed(k) { k == kind } else { false } }, .Done)
+}
+
+fn Link.read_contacts(mut l: Link, n: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(list) = n.get(key) else { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(c) {
+        if out.len() >= 20000 { break }
+        let jid = text(c, "jid", NAME_MAX)
+        if jid.is_empty() { continue }
+        l.note(jid, text(c, "name", NAME_MAX))
+        let push = text(c, "push", NAME_MAX)
+        if !push.is_empty() { l.note(jid, "~$push") }
+        out.push(move jid)
+    }
+    out
+}
+
+fn Link.read_me(mut l: Link, n: std.json.DocNode) {
+    if n.get("me") is .Some(m) {
+        if m.is_object() {
+            let jid = text(m, "jid", NAME_MAX)
+            if !jid.is_empty() { l.me = jid }
+            l.my_phone = text(m, "phone", 40)
+            let name = text(m, "name", NAME_MAX)
+            if !name.is_empty() { l.my_name = name }
+            l.business = yes(m, "business")
+        }
+    }
+    if l.me.is_empty() { return }
+    let me = l.me.clone()
+    let p = l.people.lookup(me) ?? model.Person { id: me.clone(), pic: .Remote("avatar:$me"), photo: .Remote("photo:$me") }
+    p.name = l.my_name.clone()
+    p.phone = phone(l.my_phone)
+    p.saved = false
+    p.business = l.business
+    l.store_person(move p, false)
+    l.me_rev += 1
+    l.up(.AccountInfo { name: l.my_name.clone(), detail: phone(l.my_phone), pic: .Remote("avatar:$me"), me, url: "", paid: false, admin: false, business: l.business })
+}
+
+fn Link.hear_state(mut l: Link, n: std.json.DocNode, now: i64) {
+    let s = text(n, "state", 32)
+    if s == "ready" {
+        l.read_me(n)
+        let again = l.was_live
+        l.live = true
+        l.was_live = true
+        l.logged_out = false
+        l.code_shown = false
+        l.set_conn(.Ready)
+        if again && !l.open.is_empty() { l.newest(model.RequestId {}, l.open.clone()) }
+        return
+    }
+    if s == "logged_out" {
+        l.live = false
+        l.was_live = false
+        l.logged_out = true
+        l.settle({ w => w is .SignOut }, .Done)
+        l.me = ""
+        l.me_rev += 1
+        l.rows.clear()
+        l.made = []
+        l.files.clear()
+        l.floors.clear()
+        l.failed.clear()
+        l.up(.Chats { chats: [], full: true })
+        l.set_conn(.LoggedOut)
+        return
+    }
+    if s == "starting" { l.set_conn(.Starting) }
+    else if s == "pairing" { l.code_shown = false; l.live = false; l.qr = .Pairing(.Waiting); l.set_conn(.Pairing(.Waiting)) }
+    else if s == "qr_timeout" { l.code_shown = false; l.set_conn(.Pairing(.TimedOut)) }
+    else if s == "paired" || s == "connecting" { l.read_me(n); l.set_conn(.Connecting) }
+    else if s == "offline" { l.live = false; l.set_conn(.Offline) }
+    else if s == "replaced" { l.live = false; l.set_conn(.Replaced) }
+}
+
+fn Link.hear_message(mut l: Link, n: std.json.DocNode, now: i64) {
+    let .Some(x) = n.get("msg") else { return }
+    let seen = l.times.contains(key_of(text(x, "chat", NAME_MAX), text(x, "id", NAME_MAX)))
+    let .Some(m) = l.read_msg(x) else { return }
+    let chat = m.key.chat.id.clone()
+    let id = m.key.id.clone()
+    let fwd = m.forwarded > 0
+    let fresh = yes(n, "new") || !m.local.is_empty() || (m.mine && !seen && m.at > now - 120 * model.SECOND && !(m.kind is .System | .Call | .Deleted))
+    let gone = m.kind == .Deleted
+    l.up(.Message { msg: move m, fresh })
+    let k: u64 = 0
+    while k < l.waits.len() {
+        let ends = false
+        let counts = false
+        let need: u64 = 0
+        match l.waits[k].want {
+            .Echo { chat: c, ids, .. } => ends = c == chat && ids.contains(id)
+            .Revoke { chat: c, ids } => { counts = gone && c == chat && ids.contains(id); need = ids.len() }
+            .Forward { to } => { counts = fwd && !seen && to.contains(chat); need = to.len() }
+            _ => {}
+        }
+        if counts { l.waits[k].count += 1; ends = l.waits[k].count.to_u64() >= need }
+        if !ends { k += 1; continue }
+        let .Some(w) = l.waits.try_remove(k) else { break }
+        if w.some { l.up(.Notice(model.Problem { code: "forward_some" })) }
+        l.answer(w.req, .Done)
+    }
+}
+
+fn Link.hear_status(mut l: Link, n: std.json.DocNode, chat: str, now: i64) {
+    let ids = strings(n, "ids", 5000)
+    let s = int(n, "status")
+    l.up(.Delivery { chat: chat.clone(), ids: ids.clone(), state: delivery_of(s) })
+    let k = l.sends.find_index { o => o.chat == chat && !o.steps[o.at].id.is_empty() && ids.contains(o.steps[o.at].id) } ?? NONE
+    if s == 0 { return }
+    let code = if s > 0 { "" } else if k != NONE && l.sends[k].steps[l.sends[k].at].kind != "text" && l.sends[k].steps[l.sends[k].at].kind != "sticker_ref" { "send_file" } else { "send" }
+    if s < 0 && k != NONE { l.swallow = code.clone(); l.swallow_until = now + 5 * model.SECOND }
+    if k != NONE { l.step_done(k, code, "", .Refused) }
+}
+
+fn Link.hear_chats(mut l: Link, n: std.json.DocNode) {
+    let full = yes(n, "full")
+    if full { l.rows.clear() }
+    let chats: Vec<model.Chat> = []
+    if n.get("chats") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(c) { if chats.len() < 50000 { if l.read_chat(c) is .Some(x) { chats.push(move x) } } }
+    }
+    let ids = [c.key.id.clone() for c in chats]
+    let made = std.mem.replace(mut l.made, [])
+    for c in made {
+        if l.rows.contains(c.key.id) { continue }
+        if full { chats.push(c.clone()) }
+        l.made.push(c.clone())
+    }
+    let gone = strings(n, "gone", 50000)
+    for g in gone { let _ = l.rows.remove(g) }
+    if full || !chats.is_empty() { l.up(.Chats { chats, full }) }
+    if !gone.is_empty() { l.up(.ChatsGone(gone)) }
+    if full { l.settle({ w => w is .Chats }, .Done) }
+    l.settle({ w => if w is .Row { chat, .. } { ids.contains(chat) } else { false } }, .Done)
+}
+
+fn Link.hear_player(mut l: Link, n: std.json.DocNode, chat: str, id: str) {
+    let key = key_of(chat, id)
+    let bad = text(n, "error", NAME_MAX)
+    let ended = yes(n, "ended")
+    let playing = yes(n, "playing")
+    if playing { l.playing = key.clone() } else if ended || !bad.is_empty() { if l.playing == key { l.playing = "" } }
+    if !l.next_play.is_empty() {
+        if playing { return }
+        l.start_next()
+        return
+    }
+    l.up(.Player(model.Player { chat: chat.clone(), msg: id.clone(), at: seconds_to_millis(n, "pos"), total: seconds_to_millis(n, "dur"), playing, ended, problem: bad.clone() }))
+    let end: model.Event = if bad.is_empty() { .Done } else { .Problem(model.Problem { code: "player", text: bad }) }
+    if playing || !(end is .Done) { l.settle({ w => if w is .Play(k) { k == key } else { false } }, end) }
+}
+
+fn Link.hear_avatar(mut l: Link, n: std.json.DocNode) {
+    let jid = text(n, "jid", NAME_MAX)
+    let path = l.path(n, "path")
+    let key = "avatar:$jid"
+    if path.is_empty() {
+        let _ = l.files.remove(key)
+        l.up(.Fetch { id: key, state: .Failed("none") })
+    } else { l.have(key, path) }
+    l.settle({ w => if w is .Avatar(j) { j == jid } else { false } }, .Done)
+}
+
+fn Link.hear_media(mut l: Link, n: std.json.DocNode, chat: str, id: str, now: i64) {
+    let key = key_of(chat, id)
+    let path = l.path(n, "path")
+    let bad = text(n, "error", 64)
+    let skipped = yes(n, "skipped") || !text(n, "skipped", 64).is_empty()
+    if path.is_empty() { l.up(.Fetch { id: key.clone(), state: if skipped { .Refused } else { .Failed(if bad.is_empty() { "unavailable" } else { bad.clone() }) } }) } else { l.have(key, path) }
+    let k: u64 = 0
+    while k < l.waits.len() {
+        if !l.waits[k].want.is_media(key) { k += 1; continue }
+        let .Some(w) = l.waits.try_remove(k) else { break }
+        let .Media { then, .. } = w.want else { continue }
+        if path.is_empty() {
+            // An automatic download was on its way and gave up; the bridge ignored the click meanwhile.
+            if skipped && w.some && w.count == 0 {
+                let c = cmd("download")
+                c.s("chat", chat)
+                c.s("id", id)
+                c.b("auto", false)
+                l.put(c.end())
+                w.count = 1
+                l.waits.insert(k, move w) ?? ()
+                k += 1
+                continue
+            }
+            if skipped && then is .Nothing { l.answer(w.req, .Done) } else { l.refuse(w.req, .Refused, "unavailable") }
+            continue
+        }
+        match then {
+            .Nothing => l.answer(w.req, .Done)
+            .Play { millis, percent } => l.play(w.req, chat, id, path, millis, percent, now)
+            .Save { to } => l.copies.push(Copy { req: w.req, from: path.clone(), to: to.clone() })
+        }
+    }
+}
+
+fn Link.hear_profile(mut l: Link, n: std.json.DocNode, jid: str) {
+    let p = l.read_profile(n)
+    let k: u64 = 0
+    let any = false
+    while k < l.waits.len() {
+        if !l.waits[k].want.is_profile(jid) { k += 1; continue }
+        let .Some(w) = l.waits.try_remove(k) else { break }
+        let .Profile { person, chat, .. } = w.want else { continue }
+        let mine = p.clone()
+        mine.person = person.clone()
+        mine.chat = chat.clone()
+        any = true
+        l.up(.Profile(move mine))
+        l.answer(w.req, .Done)
+    }
+    if any { return }
+    let group = jid.ends_with("@g.us")
+    p.person = if group { "" } else { jid.clone() }
+    p.chat = jid.clone()
+    l.up(.Profile(move p))
+}
+
+fn Link.hear_search(mut l: Link, n: std.json.DocNode, chat: str) {
+    let query = text(n, "query", 4000)
+    let page = model.SearchPage { query: query.clone(), chat: chat.clone(), messages: l.read_msgs(n, "messages", 1000) }
+    for m in mut page.messages { mark_found(mut m, query.trim()) }
+    for j in l.read_contacts(n, "contacts") { if l.people.lookup(j) is .Some(p) { page.people.push(p) } }
+    if n.get("number") is .Some(x) {
+        if x.is_object() {
+            let jid = text(x, "jid", NAME_MAX)
+            let exists = yes(x, "exists")
+            if exists { l.note(jid, "") }
+            page.number = .Some(model.NumberCheck { person: jid, phone: phone(text(x, "phone", 40)), exists })
+        }
+    }
+    page.total = page.messages.len().to_u32()
+    l.settle({ w => if w is .Search { query: q, chat: c } { q == query && c == chat } else { false } }, .Reply(.Search(page)))
+}
+
+fn Link.hear_stickers(mut l: Link, n: std.json.DocNode) {
+    let items: Vec<model.FeedItem> = []
+    if n.get("stickers") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(s) {
+            if items.len() >= 2000 { break }
+            let path = l.path(s, "path")
+            if path.is_empty() { continue }
+            let x = model.Sticker { hash: text(s, "hash", 128), chat: text(s, "chat", NAME_MAX), msg: text(s, "id", NAME_MAX), pic: .Path(path), favorite: yes(s, "fav") }
+            items.push(model.FeedItem { id: if x.hash.is_empty() { key_of(x.chat, x.msg) } else { x.hash.clone() }, at: 0, entry: .Sticker(move x) })
+        }
+    }
+    l.feed(.Stickers, items)
+}
+
+fn Link.hear_info(mut l: Link, n: std.json.DocNode, chat: str, id: str) {
+    let list: Vec<model.Receipt> = []
+    if n.get("receipts") is .Some(rs) {
+        let it = rs.elems()
+        while it.next(rs) is .Some(r) {
+            if list.len() >= 4096 { break }
+            let who = text(r, "jid", NAME_MAX)
+            l.note(who, text(r, "name", NAME_MAX))
+            list.push(model.Receipt { person: who, name: tidy(text(r, "name", NAME_MAX)), delivered: micros(int(r, "delivered")), read: micros(int(r, "read")), played: micros(int(r, "played")) })
+        }
+    }
+    l.settle({ w => if w is .Info { chat: c, id: i } { c == chat && i == id } else { false } }, .Reply(.MessageInfo { receipts: list, others: small(n, "others") }))
+}
+
+fn Link.hear_error(mut l: Link, n: std.json.DocNode, now: i64) {
+    let code = text(n, "code", 64)
+    let why = text(n, "text", 1000)
+    if code.is_empty() { return }
+    if code == l.swallow && now < l.swallow_until { l.swallow = ""; return }
+    if code == "connect" { l.restart = true; l.live = false; l.set_conn(.Offline); return }
+    let kind: model.ProblemKind = if code == "pin_limit" { .Limited } else if code.starts_with("read_only_") { .NotAllowed } else if why.contains("not connected") || why.contains("websocket") { .Offline } else { .Refused }
+    let k = l.sends.find_index { o => o.steps[o.at].sent && o.steps[o.at].id.is_empty() && l.blames(o, code) } ?? NONE
+    if k != NONE { l.step_done(k, code, why, kind); return }
+    let at: u64 = 0
+    while at < l.waits.len() {
+        let mine = false
+        let part = false
+        match l.waits[at].want {
+            .Echo { code: c, .. } => mine = c == code
+            .Revoke { .. } => mine = code == "revoke"
+            .Gone { .. } => mine = code == "delete_for_me"
+            .Row { code: c, .. } => mine = c == code || (code == "pin_limit" && c == "pin")
+            .Forward { .. } => { mine = code.starts_with("forward") || code.starts_with("read_only_"); part = code == "forward_some" }
+            .SignOut => mine = code == "logout"
+            .PairCode => mine = code.starts_with("pair_phone")
+            .Me(c) => mine = c == code
+            .StickerFav(_) => mine = code == "sticker_fav"
+            _ => {}
+        }
+        if part { l.waits[at].some = true; return }
+        if !mine { at += 1; continue }
+        let .Some(w) = l.waits.try_remove(at) else { return }
+        l.answer(w.req, .Problem(model.Problem { kind, code, text: why }))
+        return
+    }
+    l.up(.Notice(model.Problem { kind, code, text: why }))
+}
+
+/// Whether this error can be about that send. Errors name no chat.
+fn Link.blames(l: Link, o: Out, code: str) -> bool {
+    let kind = o.steps[o.at].kind.clone()
+    if code.starts_with("read_only_") {
+        return if l.rows.get_view(o.chat) is .Some(r) { r.ro == after(code, "read_only_") || code == "read_only_cant" } else { code == "read_only_cant" }
+    }
+    if code == "send_file" { return kind != "text" && kind != "sticker_ref" }
+    if code == "sticker" { return kind == "sticker_ref" }
+    false
+}
+
+fn Link.newest(mut l: Link, req: model.RequestId, chat: str) {
+    if !req.is_some() && (l.asks.any { a => !a.sent && a.chat == chat && a.goal is .Newest }) { return }
+    l.asks.push(Ask { req, chat: chat.clone(), goal: .Newest })
+}
+
+fn Link.before(mut l: Link, req: model.RequestId, chat: str, id: str) {
+    let ts = l.times.lookup(key_of(chat, id)) ?? 0
+    if ts == 0 { l.refuse(req, .Refused, "not_found"); return }
+    l.asks.push(Ask { req, chat: chat.clone(), goal: .Before(id.clone()), before: ts, before_id: id.clone() })
+}
+
+fn Link.hear_history(mut l: Link, n: std.json.DocNode, chat: str, now: i64) {
+    let paged = yes(n, "page")
+    let k = l.asks.find_index { a => a.sent && a.chat == chat && (a.before > 0) == paged } ?? NONE
+    let msgs = l.read_msgs(n, "msgs", 2000)
+    if k == NONE { return }
+    let .Some(a) = l.asks.try_remove(k) else { return }
+    a.sent = false
+    let more = yes(n, "more")
+    let place = model.ChatKey.new(l.id, chat).place()
+    let goal = std.mem.replace(mut a.goal, .Newest)
+    match goal {
+        .Newest => {
+            l.lower(chat, msgs, true)
+            l.up(.Page(model.Page { place, range: .Newest, msgs, older: more }))
+            l.answer(a.req, .Done)
+        }
+        .Before(id) => {
+            l.lower(chat, msgs, false)
+            l.up(.Page(model.Page { place, range: .Before(id.clone()), msgs, older: more }))
+            l.answer(a.req, .Done)
+        }
+        .Hunt { id } => {
+            if msgs.any({ m => m.key.id == id }) { l.around(a.req, chat, id, a.only); return }
+            if !more || msgs.is_empty() || a.tries >= 25 { l.refuse(a.req, .Refused, "not_found"); return }
+            a.tries += 1
+            a.goal = .Hunt { id: id.clone() }
+            a.before = msgs[0].at / model.SECOND
+            a.before_id = msgs[0].key.id.clone()
+            l.asks.insert(0, move a) ?? ()
+        }
+        .Upto { id, at } => {
+            let found = msgs.find_index { m => m.key.id == id } ?? NONE
+            if a.only || found == NONE {
+                if found == NONE { l.refuse(a.req, .Refused, "not_found") } else { l.answer(a.req, .Reply(.Message(msgs[found].clone()))) }
+                return
+            }
+            a.goal = .After { id: id.clone(), at, span: 6 * 3600 }
+            a.around = id.clone()
+            a.older = more
+            a.kept = msgs
+            a.window(at, 6 * 3600)
+            l.asks.insert(0, move a) ?? ()
+        }
+        .After { id, at, span } => {
+            let from = msgs.find_index { m => m.key.id == id } ?? NONE
+            let reaches = from != NONE || !more || (!msgs.is_empty() && msgs[0].at / model.SECOND < at)
+            let next = if from != NONE { msgs.slice(from + 1, msgs.len()) } else { [m.clone() for m in msgs if m.at / model.SECOND > at] }
+            let now_there = at + span > now / model.SECOND
+            let step: i64 = 0
+            if !reaches && span > 1 { step = std.num.max(span / 6, 1) } else if next.is_empty() && !now_there { step = span * 8 }
+            if step > 0 && a.tries < 40 {
+                a.tries += 1
+                a.goal = .After { id: id.clone(), at, span: step }
+                a.window(at, step)
+                l.asks.insert(0, move a) ?? ()
+                return
+            }
+            let newer = !now_there
+            if next.len() > PAGE.to_u64() { next = next.slice(0, PAGE.to_u64()); newer = true }
+            if a.around.is_empty() {
+                l.up(.Page(model.Page { place, range: .After(id.clone()), msgs: next, newer }))
+            } else {
+                let all = a.kept.clone()
+                all.append_move(move next)
+                l.up(.Page(model.Page { place, range: .Around(id.clone()), msgs: all, older: a.older, newer }))
+            }
+            l.answer(a.req, .Done)
+        }
+    }
+}
+
+/// Remembers the oldest message shown without a hole.
+fn Link.lower(mut l: Link, chat: str, msgs: Vec<model.Message>, reset: bool) {
+    if msgs.is_empty() { return }
+    let have = l.floors.lookup(chat) ?? ""
+    let old = l.times.lookup(key_of(chat, have)) ?? 0
+    if have.is_empty() || (reset && old == 0) || msgs[0].at / model.SECOND <= old { l.floors.insert(chat.clone(), msgs[0].key.id.clone()) }
+}
+
+fn Ask.window(mut a: Ask, at: i64, span: i64) { a.before = at + span; a.before_id = ""; a.limit = 200 }
+
+fn Link.around(mut l: Link, req: model.RequestId, chat: str, id: str, only: bool) {
+    let ts = l.times.lookup(key_of(chat, id)) ?? 0
+    // "~" sorts after every character of an id, so the message itself is in the answer.
+    if ts > 0 { l.asks.push(Ask { req, chat: chat.clone(), goal: .Upto { id: id.clone(), at: ts }, before: ts, before_id: "$id~", limit: if only { 1 } else { PAGE / 2 }, only }) }
+    else { l.asks.push(Ask { req, chat: chat.clone(), goal: .Hunt { id: id.clone() }, limit: 200, only }) }
+}

@@ -1,0 +1,407 @@
+namespace wa
+
+const NOW: i64 = 1000000
+
+fn file_kind(path: str) -> str {
+    let low = std.text.ascii_lower_str(path)
+    let dot = low.len()
+    while dot > 0 && low.byte(dot - 1) != 46 && low.byte(dot - 1) != 47 { dot -= 1 }
+    let e = " ${low[dot..low.len()]} "
+    if " jpg jpeg png webp bmp ".contains(e) { "image" } else if " mp4 mov m4v 3gp webm mkv gif ".contains(e) { "video" }
+    else if " mp3 m4a aac ogg opus wav flac amr ".contains(e) { "audio" } else { "document" }
+}
+
+fn upload_kind(f: model.Upload) -> str {
+    match f.kind { .Auto => file_kind(if f.name.is_empty() { f.path } else { f.name }), .Image => "image", .Video => "video", .Audio => "audio", .Voice => "ptt", .Document => "document", .Sticker => "sticker" }
+}
+
+fn Link.act(mut l: Link, req: model.RequestId, chat: str, action: str, code: str, now: i64) {
+    let c = cmd("chat_action")
+    c.s("chat", chat)
+    c.s("action", action)
+    l.put(c.end())
+    l.hope(req, .Row { chat: chat.clone(), code: code.clone() }, now + 6 * NOW)
+}
+
+fn Link.profile(mut l: Link, jid: str) {
+    let c = cmd("profile")
+    c.s("chat", jid)
+    l.put(c.end())
+}
+
+fn Link.push_send(mut l: Link, req: model.RequestId, chat: str, local: str, move steps: Vec<Step>, old: str, now: i64) {
+    if steps.is_empty() { l.refuse(req, .Refused, "empty"); return }
+    l.sends.push(Out { req, chat: chat.clone(), local: local.clone(), steps: move steps, until: now + 60 * NOW, old: old.clone() })
+}
+
+fn Link.play(mut l: Link, req: model.RequestId, chat: str, id: str, path: str, millis: u64, percent: u32, now: i64) {
+    let c = cmd("play")
+    c.s("chat", chat)
+    c.s("id", id)
+    c.s("path", path)
+    c.milli("pos", millis)
+    c.milli("speed", (if percent == 0 { 100u32 } else { percent }).to_u64() * 10)
+    let line = c.end()
+    let busy = !l.playing.is_empty()
+    if busy {
+        // The end of the old track must come before the start of the new one, or the bridge mixes them.
+        l.put(cmd("stop").end())
+        l.playing = ""
+        l.next_play = line
+        l.next_play_at = now + 400000
+    } else { l.put(line) }
+    l.hope(req, .Play(key_of(chat, id)), now + 15 * NOW)
+}
+
+fn Link.download(mut l: Link, req: model.RequestId, key: str, by_hand: bool, move then: Then, now: i64) {
+    let bar = std.text.find(key, "|") ?? NONE
+    if bar == NONE { l.refuse(req, .Refused, "unavailable"); return }
+    let asked = l.waits.any { w => if w.want is .Media { key: k, .. } { k == key } else { false } }
+    l.waits.push(Wait { req, want: .Media { key: key.clone(), then: move then }, until: now + 200 * NOW, some: by_hand })
+    if asked && !by_hand { return }
+    let c = cmd("download")
+    c.s("chat", key[0..bar].clone())
+    c.s("id", key[bar + 1..key.len()].clone())
+    c.b("auto", !by_hand)
+    l.put(c.end())
+}
+
+fn Link.no(mut l: Link, req: model.RequestId) { l.refuse(req, .Unsupported, "unsupported") }
+
+/// One request of the app.
+fn Link.ask(mut l: Link, r: model.Request, now: i64) {
+    let q = r.id
+    if l.down { l.refuse(q, .Offline, "offline"); return }
+    match r.command {
+        .Connect => { l.code_shown = false; if l.conn is .Pairing(_) { l.set_conn(l.qr.clone()) }; l.answer(q, .Done) }
+        .Reload => { l.put(cmd("chats").end()); l.wait(q, .Chats, now + 20 * NOW) }
+        .PairByPhone(p) => {
+            let c = cmd("pair_phone")
+            c.s("phone", p)
+            l.put(c.end())
+            l.wait(q, .PairCode, now + 40 * NOW)
+        }
+        .SignOut => { l.put(cmd("logout").end()); l.wait(q, .SignOut, now + 30 * NOW) }
+
+        .Open(p) => { l.open = p.chat.id.clone(); l.newest(q, p.chat.id) }
+        .Load { place, range } => match range {
+            .Newest => l.newest(q, place.chat.id)
+            .Before(id) => l.before(q, place.chat.id, id)
+            .Around(id) => l.around(q, place.chat.id, id, false)
+            .After(id) => {
+                let at = l.times.lookup(key_of(place.chat.id, id)) ?? 0
+                if at == 0 { l.refuse(q, .Refused, "not_found") } else {
+                    let a = Ask { req: q, chat: place.chat.id.clone(), goal: .After { id: id.clone(), at, span: 6 * 3600 } }
+                    a.window(at, 6 * 3600)
+                    l.asks.push(move a)
+                }
+            }
+        }
+        .AskOlder(k) => {
+            let c = cmd("older")
+            c.s("chat", k.id)
+            l.put(c.end())
+            l.wait(q, .Older(k.id.clone()), now + 30 * NOW)
+        }
+        .Watch(k) => {
+            if !k.id.ends_with("@g.us") { let c = cmd("subscribe"); c.s("chat", k.id); l.put(c.end()) }
+            l.answer(q, .Done)
+        }
+        .Read { place, how, .. } => {
+            let c = cmd("read")
+            c.s("chat", place.chat.id)
+            c.b("quiet", how == .Quiet)
+            l.put(c.end())
+            l.answer(q, .Done)
+        }
+        .ReadAll => {
+            for jid in l.rows.keys() {
+                let waits = if l.rows.get_view(jid) is .Some(row) { row.unread } else { false }
+                if !waits { continue }
+                let c = cmd("chat_action")
+                c.s("chat", jid)
+                c.s("action", "read")
+                l.wire.push(c.end())
+            }
+            l.answer(q, .Done)
+        }
+        .MarkUnread(k) => l.act(q, k.id, "unread", "unread", now)
+        .Typing { place, state } => {
+            let c = cmd("typing")
+            c.s("chat", place.chat.id)
+            c.s("state", match state { .Writing => "composing", .Recording => "recording", .Stopped => "paused" })
+            l.put(c.end())
+            l.answer(q, .Done)
+        }
+
+        .Send { out, local } => {
+            let chat = out.place.chat.id.clone()
+            let steps: Vec<Step> = []
+            let words = slacktext.to_whatsapp(out.text).text
+            let kinds = [upload_kind(f) for f in out.files]
+            let holder = kinds.find_index { k => k == "image" || k == "video" || k == "document" } ?? NONE
+            if holder != NONE { if !out.files[holder].caption.is_empty() { holder = NONE } }
+            for i in 0..out.files.len() {
+                let f = out.files[i]
+                let c = cmd("send_file")
+                c.s("chat", chat)
+                c.s("path", f.path)
+                c.s("kind", kinds[i])
+                if !f.name.is_empty() { c.s("name", f.name) }
+                c.s("caption", if i == holder { words } else { f.caption })
+                if i == 0 && !out.reply.is_empty() { c.s("reply", out.reply) }
+                c.b("temp", f.temp)
+                steps.push(Step { line: c.end(), kind: kinds[i].clone() })
+            }
+            if !words.is_empty() && holder == NONE {
+                let c = cmd("send")
+                c.s("chat", chat)
+                c.s("text", words)
+                if steps.is_empty() && !out.reply.is_empty() { c.s("reply", out.reply) }
+                if out.preview is .Some(p) {
+                    c.key("preview")
+                    let o = Cmd { b: std.bytes.Bytes.new() }
+                    o.b.push_str("{\"url\":")
+                    std.json.push_str(mut o.b, p.url)
+                    o.s("title", p.title)
+                    o.s("desc", p.text)
+                    if p.large is .Path(x) { o.s("image", x); o.i("w", p.w.to_i64()); o.i("h", p.h.to_i64()) }
+                    c.b.push_str(o.end())
+                }
+                steps.push(Step { line: c.end(), kind: "text", text: words.clone() })
+            }
+            l.push_send(q, chat, local, move steps, "", now)
+        }
+        .SendSticker { place, reply, sticker, local } => {
+            let c = cmd("send_sticker")
+            c.s("chat", place.chat.id)
+            match sticker { .Favorite { hash } => c.s("name", hash), .Recent { chat, msg } => { c.s("from", chat); c.s("id", msg) } }
+            if !reply.is_empty() { c.s("reply", reply) }
+            l.push_send(q, place.chat.id, local, [Step { line: c.end(), kind: "sticker_ref" }], "", now)
+        }
+        .Retry { msg } => {
+            let key = key_of(msg.chat.id, msg.id)
+            let .Some(steps) = l.failed.remove(key) else { l.refuse(q, .Refused, "cannot_retry"); return }
+            l.push_send(q, msg.chat.id, msg.id, move steps, if l.times.contains(key) { msg.id } else { "" }, now)
+        }
+        .Discard { msg } => {
+            let key = key_of(msg.chat.id, msg.id)
+            let _ = l.failed.remove(key)
+            if l.times.contains(key) { l.drop_msgs(q, msg.chat.id, [msg.id.clone()], false, now) } else { l.answer(q, .Done) }
+        }
+        .PreviewLink(url) => {
+            if slacktext.safe_link(url).is_empty() { l.answer(q, .Reply(.LinkPreview(.None))); return }
+            let c = cmd("link_preview")
+            c.s("text", url)
+            l.put(c.end())
+            l.wait(q, .Preview(url.clone()), now + 35 * NOW)
+        }
+
+        .React { msg, emoji, on } => {
+            let c = cmd("react")
+            c.s("chat", msg.chat.id)
+            c.s("id", msg.id)
+            c.s("text", if on { emoji.glyph } else { "" })
+            l.put(c.end())
+            l.echo(q, msg, "react", now)
+        }
+        .Vote { msg, options } => {
+            let names = l.polls.lookup(key_of(msg.chat.id, msg.id)) ?? []
+            let picked: Vec<str> = []
+            for i in options { if i.to_u64() < names.len() { picked.push(names[i.to_u64()].clone()) } else { l.refuse(q, .Refused, "not_found"); return } }
+            let c = cmd("vote")
+            c.s("chat", msg.chat.id)
+            c.s("id", msg.id)
+            c.list("options", picked)
+            l.put(c.end())
+            l.echo(q, msg, "vote", now)
+        }
+        .Edit { msg, text } => {
+            let c = cmd("edit")
+            c.s("chat", msg.chat.id)
+            c.s("id", msg.id)
+            c.s("text", slacktext.to_whatsapp(text).text)
+            l.put(c.end())
+            l.echo(q, msg, "edit", now)
+        }
+        .Delete { chat, ids, for_all } => l.drop_msgs(q, chat.id, ids, for_all, now)
+        .Star { chat, ids, on } => {
+            let c = cmd("star")
+            c.s("chat", chat.id)
+            c.list("ids", ids)
+            c.s("action", if on { "star" } else { "unstar" })
+            l.put(c.end())
+            l.hope(q, .Echo { chat: chat.id.clone(), ids: ids.clone(), code: "star" }, now + 15 * NOW)
+        }
+        .Forward { chat, ids, to, .. } => {
+            let where = [k.id.clone() for k in to]
+            let c = cmd("forward")
+            c.s("chat", chat.id)
+            c.list("ids", ids)
+            c.list("to", where)
+            l.put(c.end())
+            l.wait(q, .Forward { to: where }, now + 20 * NOW)
+        }
+        .MessageInfo(k) => {
+            let c = cmd("msg_info")
+            c.s("chat", k.chat.id)
+            c.s("id", k.id)
+            l.put(c.end())
+            l.wait(q, .Info { chat: k.chat.id.clone(), id: k.id.clone() }, now + 15 * NOW)
+        }
+        .FindMessage(k) => l.around(q, k.chat.id, k.id, true)
+        .Peek { chat, limit } => {
+            let c = cmd("unread")
+            c.s("chat", chat.id)
+            c.i("limit", std.num.max(limit, 1).to_i64())
+            l.put(c.end())
+            l.wait(q, .Peek(chat.id.clone()), now + 15 * NOW)
+        }
+
+        .ShelveChat { chat, on } => l.act(q, chat.id, if on { "archive" } else { "unarchive" }, "archive", now)
+        .PinChat { chat, on } => l.act(q, chat.id, if on { "pin" } else { "unpin" }, "pin", now)
+        .FavoriteChat { chat, on } => l.act(q, chat.id, if on { "favorite" } else { "unfavorite" }, "favorite", now)
+        .MuteChat { chat, until } => {
+            let c = cmd("chat_action")
+            c.s("chat", chat.id)
+            c.s("action", if until == 0 { "unmute" } else { "mute" })
+            if until != 0 { c.i("secs", if until < 0 { 0 } else { std.num.max((until - now) / NOW, 1) }) }
+            l.put(c.end())
+            l.hope(q, .Row { chat: chat.id.clone(), code: "mute" }, now + 6 * NOW)
+        }
+        .ClearChat(k) => l.act(q, k.id, "clear", "clear", now)
+        .DeleteChat(k) => {
+            let at = l.made.find_index { c => c.key.id == k.id } ?? NONE
+            if at != NONE {
+                let _ = l.made.try_remove(at)
+                l.up(.ChatsGone([k.id.clone()]))
+                l.answer(q, .Done)
+            } else { l.act(q, k.id, "delete", "delete_chat", now) }
+        }
+        .OpenWith { people } => {
+            if people.len() != 1 { l.no(q); return }
+            let jid = people[0].clone()
+            if !l.rows.contains(jid) && !(l.made.any { c => c.key.id == jid }) {
+                l.note(jid, "")
+                let p = l.people.lookup(jid) ?? model.Person { id: jid.clone() }
+                let chat = model.Chat { key: model.ChatKey.new(l.id, jid), kind: if jid == l.me { .Myself } else { .Direct }, name: p.name.clone(), person: jid.clone(), phone: p.phone.clone(), pic: .Remote("avatar:$jid"), open: false }
+                l.made.push(chat.clone())
+                l.up(.Chats { chats: [chat], full: false })
+            }
+            l.answer(q, .Reply(.Chat(jid)))
+        }
+        .ChatInfo(k) => {
+            l.profile(k.id)
+            l.wait(q, .Profile { jid: k.id.clone(), person: if k.id.ends_with("@g.us") { "" } else { k.id.clone() }, chat: k.id.clone() }, now + 40 * NOW)
+        }
+        .Profile { person, chat } => {
+            let jid = if person.is_empty() { chat.clone() } else { person.clone() }
+            l.profile(jid)
+            l.wait(q, .Profile { jid, person: person.clone(), chat: chat.clone() }, now + 40 * NOW)
+        }
+        .SetMe(f) => {
+            let (name, value) = match f {
+                .Name(x) | .DisplayName(x) => ("set_name", x.clone())
+                .About(x) => ("set_about", x.clone())
+                .Photo(x) => ("set_photo", x.clone())
+                .NoPhoto => ("set_photo", "")
+                _ => ("", "")
+            }
+            if name.is_empty() { l.no(q); return }
+            let c = cmd(name)
+            c.s("text", value)
+            l.put(c.end())
+            l.wait(q, .Me(name.clone()), now + 60 * NOW)
+        }
+        .SetPresence { away } => { l.online = !away; l.tell_presence(); l.answer(q, .Done) }
+
+        .Feed { kind, .. } => {
+            match kind {
+                .Media { chat, tab } => {
+                    let c = cmd("media_list")
+                    c.s("chat", chat)
+                    c.s("kind", match tab { .Media => "media", .Docs => "docs", .Links => "links" })
+                    l.put(c.end())
+                }
+                .Starred => l.put(cmd("starred").end())
+                .Contacts => l.put(cmd("contacts").end())
+                .Stickers => l.put(cmd("stickers").end())
+                _ => { l.no(q); return }
+            }
+            l.wait(q, .Feed(kind.clone()), now + (if kind is .Stickers { 180 } else { 30 }) * NOW)
+        }
+        .FavoriteSticker { msg, on } => l.sticker_fav(q, msg, if on { "favorite" } else { "unfavorite" }, now)
+        .StickerState(k) => l.sticker_fav(q, k, "", now)
+        .Search { text, chat, .. } => {
+            let c = cmd("search")
+            c.s("text", text)
+            if !chat.is_empty() { c.s("chat", chat) }
+            l.put(c.end())
+            l.wait(q, .Search { query: text.trim(), chat: chat.clone() }, now + 30 * NOW)
+        }
+        .ChatLines => { l.put(cmd("chat_subs").end()); l.wait(q, .Lines, now + 30 * NOW) }
+
+        .Fetch { id, by_hand, .. } => {
+            if id.starts_with("avatar:") {
+                let jid = after(id, "avatar:")
+                let c = cmd("avatar")
+                c.s("chat", jid)
+                l.put(c.end())
+                l.hope(q, .Avatar(jid), now + 60 * NOW)
+            } else if id.starts_with("photo:") {
+                let jid = after(id, "photo:")
+                l.profile(jid)
+                l.hope(q, .Photo(jid), now + 60 * NOW)
+            } else if l.files.lookup(id) is .Some(path) { l.have(id, path); l.answer(q, .Done) }
+            else if id.starts_with("poster:") { l.up(.Fetch { id: id.clone(), state: .Refused }); l.answer(q, .Done) }
+            else { l.download(q, id, by_hand, .Nothing, now) }
+        }
+        .SaveFile { id, to } => {
+            if l.files.lookup(id) is .Some(path) { l.copies.push(Copy { req: q, from: path, to: to.clone() }) } else { l.download(q, id, true, .Save { to: to.clone() }, now) }
+        }
+        .Play { msg, millis, percent } => {
+            let key = key_of(msg.chat.id, msg.id)
+            if l.files.lookup(key) is .Some(path) { l.play(q, msg.chat.id, msg.id, path, millis, percent, now) } else { l.download(q, key, true, .Play { millis, percent }, now) }
+        }
+        .Player(what) => {
+            match what {
+                .Pause => l.put(cmd("pause").end())
+                .Resume => l.put(cmd("resume").end())
+                .Stop => { l.next_play = ""; l.playing = ""; l.put(cmd("stop").end()) }
+                .Seek { millis } => { let c = cmd("seek"); c.milli("pos", millis); l.put(c.end()) }
+                .Speed { percent } => { let c = cmd("speed"); c.milli("speed", percent.to_u64() * 10); l.put(c.end()) }
+            }
+            l.answer(q, .Done)
+        }
+        _ => l.no(q)
+    }
+    l.pump(now)
+}
+
+fn Link.tell_presence(mut l: Link) {
+    let c = cmd("presence")
+    c.s("state", if l.online { "available" } else { "unavailable" })
+    l.put(c.end())
+}
+
+fn Link.echo(mut l: Link, req: model.RequestId, msg: model.MsgKey, code: str, now: i64) {
+    l.wait(req, .Echo { chat: msg.chat.id.clone(), ids: [msg.id.clone()], code: code.clone() }, now + 30 * NOW)
+}
+
+fn Link.sticker_fav(mut l: Link, req: model.RequestId, msg: model.MsgKey, action: str, now: i64) {
+    let c = cmd("sticker_fav")
+    c.s("chat", msg.chat.id)
+    c.s("id", msg.id)
+    if !action.is_empty() { c.s("action", action) }
+    l.put(c.end())
+    l.wait(req, .StickerFav(key_of(msg.chat.id, msg.id)), now + 20 * NOW)
+}
+
+fn Link.drop_msgs(mut l: Link, req: model.RequestId, chat: str, ids: Vec<str>, for_all: bool, now: i64) {
+    let c = cmd("delete_msgs")
+    c.s("chat", chat)
+    c.list("ids", ids)
+    c.b("everyone", for_all)
+    l.put(c.end())
+    if for_all { l.wait(req, .Revoke { chat: chat.clone(), ids: ids.clone() }, now + (20 + ids.len().to_i64() * 3) * NOW) } else { l.wait(req, .Gone { chat: chat.clone(), ids: ids.clone() }, now + 20 * NOW) }
+}

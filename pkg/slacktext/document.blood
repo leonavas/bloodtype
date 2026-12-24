@@ -1,0 +1,215 @@
+/// The document of the composer: a `model.Rich` in a normal form.
+/// Always one paragraph or more, no line end inside a span, neighbours with the same look are one span,
+/// numbers of lists counted. A place is a count of bytes: paragraphs are joined by one, and an atom is
+/// `ATOM` bytes whatever its label, so nothing can stop inside it.
+namespace slacktext
+
+pub const ATOM: u64 = 3
+const ATOM_TEXT: str = "\u{fffc}"
+
+@derive(Copy, Eq, Show) pub enum Dialect { Slack, WhatsApp }
+@derive(Copy, Eq, Show) pub enum LineKind { Plain, Quote, Bullet, Numbered, Code }
+
+/// A paragraph and a place in it.
+@derive(Copy, Eq, Show) pub struct Spot { pub line: u64, pub col: u64 }
+
+fn wide(s: model.Span) -> u64 { if s.atom is .None { s.text.len() } else { ATOM } }
+
+pub fn line_len(p: model.Para) -> u64 { let n: u64 = 0; for s in p.spans { n += wide(s) }; n }
+
+pub fn line_kind(p: model.Para) -> LineKind {
+    match p.kind {
+        .Bullet | .Task(_) => .Bullet
+        .Numbered(_) => .Numbered
+        .Code(_) => .Code
+        .Plain | .Heading(_) => if p.quote { .Quote } else { .Plain }
+    }
+}
+
+fn LineKind.is_list(k: LineKind) -> bool { k is .Bullet | .Numbered }
+
+fn para_of(k: LineKind, indent: u32, move spans: Vec<model.Span>) -> model.Para {
+    model.Para { kind: match k { .Bullet => .Bullet, .Numbered => .Numbered { n: 1 }, .Code => .Code { lang: "" }, _ => .Plain }, indent: if k.is_list() { indent } else { 0 }, quote: k == .Quote, spans: move spans }
+}
+
+/// The line with each atom as one U+FFFC.
+pub fn line_text(p: model.Para) -> str {
+    let out = ""
+    for s in p.spans { if s.atom is .None { out.push(s.text) } else { out.push(ATOM_TEXT) } }
+    out
+}
+
+pub fn doc_len(r: model.Rich) -> u64 { let n: u64 = 0; for p in r.paras { n += line_len(p) + 1 }; if n > 0 { n - 1 } else { 0 } }
+
+pub fn spot_of(r: model.Rich, at: u64) -> Spot {
+    let left = at
+    for i in 0..r.paras.len() {
+        let n = line_len(r.paras[i])
+        if left <= n { return Spot { line: i, col: left } }
+        left -= n + 1
+    }
+    if r.paras.is_empty() { return Spot { line: 0, col: 0 } }
+    Spot { line: r.paras.len() - 1, col: line_len(r.paras[r.paras.len() - 1]) }
+}
+
+pub fn place_of(r: model.Rich, s: Spot) -> u64 {
+    let n: u64 = 0
+    for i in 0..std.num.min(s.line, r.paras.len()) { n += line_len(r.paras[i]) + 1 }
+    n + s.col
+}
+
+/// Offset in the text as it is drawn, where an atom has its label. For the layout.
+pub fn shown_of(p: model.Para, col: u64) -> u64 {
+    let left = col
+    let out: u64 = 0
+    for s in p.spans {
+        let n = wide(s)
+        if left < n { return out + if s.atom is .None { left } else { 0 } }
+        left -= n
+        out += s.text.len()
+    }
+    out
+}
+
+/// The other way. Inside a label it gives the nearer edge.
+pub fn col_of(p: model.Para, shown: u64) -> u64 {
+    let left = shown
+    let out: u64 = 0
+    for s in p.spans {
+        let n = s.text.len()
+        if left < n { return out + if s.atom is .None { s.text.floor_char_boundary(left) } else if left * 2 > n { ATOM } else { 0 } }
+        left -= n
+        out += wide(s)
+    }
+    out
+}
+
+fn same_look(a: model.Span, b: model.Span) -> bool { a.atom is .None && b.atom is .None && a.marks == b.marks && a.link == b.link }
+
+fn add_span(mut out: Vec<model.Span>, move s: model.Span) {
+    if s.atom is .None && s.text.is_empty() { return }
+    let n = out.len()
+    if n > 0 && same_look(out[n - 1], s) { out[n - 1].text.push(s.text); return }
+    out.push(move s)
+}
+
+fn add_spans(mut out: Vec<model.Span>, move more: Vec<model.Span>) { for s in move more { add_span(mut out, move s) } }
+
+/// The spans of [a, b) of a line. An atom that is only touched in part comes whole.
+fn part(spans: Vec<model.Span>, a: u64, b: u64) -> Vec<model.Span> {
+    let out: Vec<model.Span> = []
+    let at: u64 = 0
+    for s in spans {
+        let n = wide(s)
+        let from = std.num.max(a, at)
+        let to = std.num.min(b, at + n)
+        if from < to {
+            if s.atom is .None {
+                let x = s.text.floor_char_boundary(from - at)
+                let y = s.text.floor_char_boundary(to - at)
+                add_span(mut out, model.Span { text: s.text[x..y].clone(), marks: s.marks, link: s.link.clone() })
+            } else { out.push(s.clone()) }
+        }
+        at += n
+    }
+    out
+}
+
+fn renumber(mut paras: Vec<model.Para>) {
+    let counts = [0u32 for _ in 0..9u64]
+    for i in 0..paras.len() {
+        let k = line_kind(paras[i])
+        if !k.is_list() { for c in 0..9u64 { counts[c] = 0 }; continue }
+        let d = std.num.min(paras[i].indent, 8).to_u64()
+        for c in d + 1..9 { counts[c] = 0 }
+        if k == .Numbered { counts[d] += 1; let n = counts[d]; paras[i].kind = .Numbered { n } } else { counts[d] = 0 }
+    }
+}
+
+fn no_atom_char(s: str) -> str { if s.contains(ATOM_TEXT) { s.replace(ATOM_TEXT, "") } else { s[0..s.len()].clone() } }
+
+fn load_span(mut lines: Vec<Vec<model.Span>>, s: model.Span, list: bool, code: bool, bold: bool, dialect: Dialect) {
+    let bits = if code { 0u8 } else { (s.marks.bits & (model.FOUND ^ 255u8)) | if bold { model.BOLD } else { 0u8 } }
+    if dialect == .WhatsApp { bits = bits & (model.UNDERLINE ^ 255u8) }
+    let keep = match s.atom {
+        .Person(_) | .Chat(_) | .Group(_) | .Broadcast(_) => true
+        .Emoji(e) => dialect == .Slack && (!e.name.is_empty())
+        _ => false
+    }
+    if keep { let last = lines.len() - 1; lines[last].push(model.Span { text: if s.text.is_empty() { atom_label(s.atom) } else { s.text.clone() }, marks: model.Marks { bits }, atom: s.atom.clone() }); return }
+    let text = if s.text.is_empty() && !(s.atom is .None) { atom_label(s.atom) } else { s.text.clone() }
+    text = no_atom_char(text)
+    if dialect == .WhatsApp { text = with_address(s, text) }
+    if list { text = text.replace("\n", " ") }
+    let first = true
+    for t in text.split("\n") {
+        if !first { lines.push([]) }
+        first = false
+        let last = lines.len() - 1
+        add_span(mut lines[last], model.Span { text: t.clone(), marks: model.Marks { bits }, link: if dialect == .Slack { s.link.clone() } else { "" } })
+    }
+}
+
+/// WhatsApp has no links with words of their own.
+fn with_address(s: model.Span, text: str) -> str {
+    if s.link.is_empty() || s.link.ends_with(text) { return text[0..text.len()].clone() }
+    "$text (${if s.link.starts_with("mailto:") { s.link[7..s.link.len()].clone() } else { s.link.clone() }})"
+}
+
+/// A bare address is text: the link is found again when it is sent, so it cannot keep an old address.
+fn loosen(mut spans: Vec<model.Span>) {
+    for i in 0..spans.len() {
+        if spans[i].link.is_empty() || spans[i].link != spans[i].text || !(spans[i].atom is .None) || spans[i].marks.has(model.CODE) { continue }
+        if url_end(spans[i].text, 0) != spans[i].text.len() { continue }
+        if i > 0 && spans[i - 1].atom is .None && is_alnum(cp_before(spans[i - 1].text, spans[i - 1].text.len())) { continue }
+        if i + 1 < spans.len() && spans[i + 1].atom is .None && spans[i + 1].link.is_empty() && !is_space(cp_at(spans[i + 1].text, 0)) { continue }
+        spans[i].link = ""
+    }
+    let out: Vec<model.Span> = []
+    add_spans(mut out, std.mem.take(mut spans))
+    spans = move out
+}
+
+fn atom_label(a: model.Atom) -> str { if a is .Emoji(e) { emoji_label(e) } else { "" } }
+
+/// Any text in the normal form, as the composer can edit it. Dates and colors become text.
+pub fn editable(r: model.Rich, dialect: Dialect) -> model.Rich {
+    let out: Vec<model.Para> = []
+    let size: u64 = 0
+    for p in r.paras {
+        if size > MAX_DOC { break }
+        let k = line_kind(p)
+        let lines: Vec<Vec<model.Span>> = [[]]
+        if p.kind is .Task(t) { add_span(mut lines[0], model.Span.plain(if t { "☑ " } else { "☐ " })) }
+        let bold = p.kind is .Heading(_)
+        for s in p.spans { load_span(mut lines, s, k.is_list(), k == .Code, bold, dialect); size += s.text.len() }
+        for spans in move lines {
+            let some = move spans
+            if k != .Code { loosen(mut some) }
+            let x = para_of(k, if dialect == .Slack { std.num.min(p.indent, 8) } else { 0 }, move some)
+            if k.is_list() { x.quote = p.quote }
+            out.push(move x)
+        }
+    }
+    if out.is_empty() { out.push(model.Para {}) }
+    renumber(mut out)
+    model.Rich { paras: move out }
+}
+
+/// What a person copied out of the document: pills by their label, emoji as characters or `:name:`.
+pub fn copy_text(r: model.Rich) -> str { r.to_plain() }
+
+/// No text but white space, and no atom.
+fn blank_line(p: model.Para) -> bool {
+    for s in p.spans { if !(s.atom is .None) || !blank(s.text) { return false } }
+    true
+}
+
+/// First line and one past the last one that have something.
+fn trimmed(paras: Vec<model.Para>) -> (u64, u64) {
+    let a: u64 = 0
+    let b = paras.len()
+    while a < b && blank_line(paras[a]) { a += 1 }
+    while b > a && blank_line(paras[b - 1]) { b -= 1 }
+    (a, b)
+}

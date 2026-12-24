@@ -86,7 +86,8 @@ pub fn Store.message_actions(s: Store, slot: u64, in_thread: bool) -> MessageAct
     let st = s.chats[cell.chat]
     let caps = s.accounts[st.account].info.caps
     let sent = !cell.local
-    if !sent { let bad = m.delivery is .Failed(_) | .Unsure; return MessageActions { retry: bad, discard: bad, copy: !m.plain.is_empty() } }
+    let bad = m.delivery is .Failed(_) | .Unsure
+    if !sent || bad { return MessageActions { retry: bad, discard: bad, copy: !m.plain.is_empty() } }
     let gone = m.kind == .Deleted
     let notice = m.kind.is_notice()
     let whole = !gone && !notice && !m.ephemeral

@@ -1,0 +1,283 @@
+namespace slacktext
+
+/// Standard Markdown, as in the `markdown` block that AI apps send.
+pub fn markdown(text: str, names: Names) -> Vec<model.Block> {
+    let m = Meter {}
+    let out: Vec<model.Block> = []
+    markdown_into(mut out, text, names, mut m)
+    out
+}
+
+fn is_escapable(b: u8) -> bool { "\\`*_{}[]()#+-.!~|>".contains(std.text.from_scalar(b.to_u32())) }
+
+/// `[label](address "title")` at `i`: end of the label, end of the address, end of all. Zeros when it is not one.
+fn md_link(s: str, i: u64) -> (u64, u64, u64) {
+    let none = (0u64, 0u64, 0u64)
+    let top = std.num.min(s.len(), i + 6000)
+    let a = i + 1
+    while a < top && s.byte(a) != 93 { a += 1 }
+    if a + 2 >= top || s.byte(a + 1) != 40 { return none }
+    let b = a + 2
+    while b < top && s.byte(b) != 41 && !is_space(s.byte(b).to_u32()) { b += 1 }
+    if b >= top || b == a + 2 { return none }
+    let e = b
+    if s.byte(e) != 41 {
+        while e < top && is_space(s.byte(e).to_u32()) { e += 1 }
+        if e >= top || s.byte(e) != 34 { return none }
+        e += 1
+        while e < top && s.byte(e) != 34 { e += 1 }
+        e += 1
+        if e >= top || s.byte(e) != 41 { return none }
+    }
+    (a, b, e + 1)
+}
+
+fn md_plain(mut f: Flow, s: str, marks: u8, link: str, names: Names, mut m: Meter) { shortcodes(mut f, unescape(s), marks, link, names, mut m) }
+
+fn md_inline(mut f: Flow, s: str, marks: u8, link: str, names: Names, mut m: Meter, depth: u64) {
+    let plain = ""
+    let i: u64 = 0
+    let dead: u8 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 92 && i + 1 < s.len() && s.byte(i + 1) < 128 && is_escapable(s.byte(i + 1)) { plain.push(s[i + 1..i + 2]); i += 2; continue }
+        if c == 96 && dead & model.CODE == 0 {
+            let k = find_in(s, "`", i + 1, s.len())
+            if k == NONE { dead = dead | model.CODE } else if k > i + 1 {
+                md_plain(mut f, plain, marks, link, names, mut m)
+                plain = ""
+                f.put(s[i + 1..k], marks | model.CODE, link, mut m)
+                i = k + 1
+                continue
+            }
+        }
+        if depth < DEPTH && i + 2 < s.len() && s.byte(i + 1) == c && (c == 42 || c == 95 || c == 126) {
+            let seen: u8 = if c == 42 { 1 } else if c == 95 { 2 } else { 4 }
+            let e = if dead & seen != 0 { NONE } else { find_in(s, s[i..i + 2], i + 2, s.len()) }
+            if e == NONE { dead = dead | seen } else if e > i + 2 && m.spend(e - i) {
+                md_plain(mut f, plain, marks, link, names, mut m)
+                plain = ""
+                md_inline(mut f, s[i + 2..e], marks | if c == 126 { model.STRIKE } else { model.BOLD }, link, names, mut m, depth + 1)
+                i = e + 2
+                continue
+            }
+        }
+        if depth < DEPTH && (c == 42 || c == 95) && !is_space(cp_at(s, i + 1)) && !is_alnum(cp_before(s, i)) {
+            let seen: u8 = if c == 42 { 32 } else { 64 }
+            let e = if dead & seen != 0 { NONE } else { find_in(s, s[i..i + 1], i + 1, s.len()) }
+            if e == NONE { dead = dead | seen } else if e > i + 1 && !is_space(cp_before(s, e)) && m.spend(e - i) {
+                md_plain(mut f, plain, marks, link, names, mut m)
+                plain = ""
+                md_inline(mut f, s[i + 1..e], marks | model.ITALIC, link, names, mut m, depth + 1)
+                i = e + 1
+                continue
+            }
+        }
+        if c == 91 && depth < DEPTH && m.work > 6000 {
+            let (a, b, e) = md_link(s, i)
+            let _ = m.spend(if e == 0 { 200 } else { e - i })
+            if e != 0 {
+                md_plain(mut f, plain, marks, link, names, mut m)
+                plain = ""
+                let url = s[a + 2..b].clone()
+                md_inline(mut f, if a == i + 1 { url } else { s[i + 1..a].clone() }, marks, safe_link(url), names, mut m, depth + 1)
+                i = e
+                continue
+            }
+        }
+        if c == 60 && dead & 128 == 0 {
+            let k = find_in(s, ">", i + 1, s.len())
+            if k == NONE { dead = dead | 128 } else if k > i + 1 {
+                let inner = s[i + 1..k].clone()
+                let x = inner.byte(0)
+                if x == 64 || x == 35 || x == 33 {
+                    md_plain(mut f, plain, marks, link, names, mut m)
+                    plain = ""
+                    token(mut f, inner, marks, link, names, mut m, depth)
+                    i = k + 1
+                    continue
+                }
+                let to = safe_link(inner)
+                if !to.is_empty() && !to.starts_with("tel:") {
+                    md_plain(mut f, plain, marks, link, names, mut m)
+                    plain = ""
+                    f.put(if inner.starts_with("mailto:") { inner[7..inner.len()].clone() } else { inner }, marks, to, mut m)
+                    i = k + 1
+                    continue
+                }
+            }
+        }
+        let n = std.text.scalar_len(c)
+        plain.push(s[i..i + n])
+        i += n
+    }
+    md_plain(mut f, plain, marks, link, names, mut m)
+}
+
+fn md_cells(line: str) -> Vec<str> {
+    let l = line.trim()
+    let a: u64 = if l.starts_with("|") { 1 } else { 0 }
+    let b = if l.len() > a && l.ends_with("|") { l.len() - 1 } else { l.len() }
+    let out: Vec<str> = []
+    let cur = ""
+    let i = a
+    while i < b {
+        if l.byte(i) == 92 && i + 1 < b && l.byte(i + 1) == 124 { cur.push("|"); i += 2; continue }
+        if l.byte(i) == 124 { out.push(cur.trim()); cur = ""; i += 1; continue }
+        let n = std.text.scalar_len(l.byte(i))
+        cur.push(l[i..i + n])
+        i += n
+    }
+    out.push(cur.trim())
+    out
+}
+
+fn is_table_rule(line: str) -> bool {
+    if !line.contains("--") { return false }
+    for c in line.chars() { if !(c == 45 || c == 58 || c == 124 || is_space(c)) { return false } }
+    for cell in md_cells(line) {
+        let dashes = cell[if cell.starts_with(":") { 1 } else { 0 }..cell.len()].clone()
+        if dashes.ends_with(":") { dashes = dashes[0..dashes.len() - 1].clone() }
+        if dashes.len() < 2 || dashes.contains(":") || dashes.contains(" ") { return false }
+    }
+    true
+}
+
+fn is_rule(line: str) -> bool {
+    let mark: u8 = 0
+    let n: u64 = 0
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if is_space(c.to_u32()) { continue }
+        if !(c == 45 || c == 42 || c == 95) || (mark != 0 && mark != c) { return false }
+        mark = c
+        n += 1
+    }
+    n >= 3
+}
+
+fn md_heading(line: str) -> Option<(u32, str)> {
+    let n: u64 = 0
+    while n < line.len() && line.byte(n) == 35 { n += 1 }
+    if n == 0 || n > 6 || n >= line.len() || !is_space(cp_at(line, n)) { return .None }
+    let t = line[n..line.len()].trim()
+    let e = t.len()
+    while e > 0 && t.byte(e - 1) == 35 { e -= 1 }
+    .Some((n.to_u32(), t[0..e].trim()))
+}
+
+struct Item { depth: u32, text: str, ordered: bool, n: u32, task: bool, done: bool }
+
+fn md_item(line: str) -> Option<Item> {
+    let i: u64 = 0
+    let pad: u64 = 0
+    while i < line.len() && is_space(cp_at(line, i)) { pad += if line.byte(i) == 9 { 4 } else { 1 }; i += std.text.scalar_len(line.byte(i)) }
+    if i >= line.len() { return .None }
+    let item = Item { depth: std.num.min(pad / 2, 8).to_u32(), text: "", ordered: false, n: 0, task: false, done: false }
+    let b = line.byte(i)
+    if b == 45 || b == 42 || b == 43 { i += 1 } else {
+        let from = i
+        while i < line.len() && is_digit(line.byte(i).to_u32()) { i += 1 }
+        if i == from || i >= line.len() || (line.byte(i) != 46 && line.byte(i) != 41) { return .None }
+        item.ordered = true
+        item.n = std.num.min(std.num.parse_u64(cap(line[from..i], 9)) ?? 0, 999999999).to_u32()
+        i += 1
+    }
+    if i >= line.len() || !is_space(cp_at(line, i)) { return .None }
+    let t = std.text.trim_start(line[i..line.len()])
+    if t.len() > 3 && t.byte(0) == 91 && t.byte(2) == 93 && is_space(cp_at(t, 3)) && (t.byte(1) == 32 || t.byte(1) == 120 || t.byte(1) == 88) {
+        item.task = true
+        item.done = t.byte(1) != 32
+        t = std.text.trim_start(t[3..t.len()])
+    }
+    item.text = move t
+    .Some(move item)
+}
+
+fn md_flush(mut out: Vec<model.Block>, mut f: Flow) {
+    while f.paras.len() > 0 && f.paras[f.paras.len() - 1].spans.is_empty() && f.paras[f.paras.len() - 1].kind is .Plain && !f.paras[f.paras.len() - 1].quote { let _ = f.paras.try_pop() }
+    if f.paras.is_empty() { return }
+    let paras = std.mem.take(mut f.paras)
+    out.push(.Text(model.Rich { paras: move paras }))
+}
+
+fn md_rich(s: str, names: Names, mut m: Meter) -> model.Rich {
+    let f = Flow {}
+    md_inline(mut f, s, 0, "", names, mut m, 0)
+    f.line_end()
+    f.finish()
+}
+
+fn markdown_into(mut out: Vec<model.Block>, text: str, names: Names, mut m: Meter) {
+    let lines = cap(text, m.bytes).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    let f = Flow {}
+    let i: u64 = 0
+    while i < lines.len() && m.spans > 0 && m.blocks > 0 {
+        let line = lines[i].clone()
+        let t = line.trim()
+        let fence = if t.starts_with("```") { "```" } else if t.starts_with("~~~") { "~~~" } else { "" }
+        if !fence.is_empty() {
+            let lang = t[3..t.len()].trim()
+            if lang.contains("`") || lang.contains(" ") { lang = "" }
+            i += 1
+            let some = false
+            while i < lines.len() && !lines[i].trim().starts_with(fence) { code_lines(mut f, lines[i], false, cap(lang, 40), mut m); some = true; i += 1 }
+            if !some { code_lines(mut f, "", false, "", mut m) }
+            i += 1
+            continue
+        }
+        if line.contains("|") && i + 1 < lines.len() && is_table_rule(lines[i + 1]) {
+            md_flush(mut out, mut f)
+            let align: Vec<model.Align> = [if x.starts_with(":") && x.ends_with(":") { .Center } else if x.ends_with(":") { .Right } else { .Left } for x in md_cells(lines[i + 1])]
+            let rows: Vec<Vec<model.Rich>> = []
+            let at = i
+            while at == i || (at < lines.len() && lines[at].contains("|")) {
+                if rows.len() < 200 {
+                    let row: Vec<model.Rich> = []
+                    for c in md_cells(lines[at]) { if row.len() < 40 { row.push(md_rich(c, names, mut m)) } }
+                    rows.push(move row)
+                }
+                at += if at == i { 2 } else { 1 }
+            }
+            out.push(.Table(model.Table { rows: move rows, align: move align }))
+            m.blocks -= 1
+            i = at
+            continue
+        }
+        if is_rule(line) { md_flush(mut out, mut f); out.push(.Divider); m.blocks -= 1; i += 1; continue }
+        if md_heading(line) is .Some(h) {
+            md_flush(mut out, mut f)
+            out.push(.Heading { level: h.0, text: md_rich(h.1, names, mut m) })
+            m.blocks -= 1
+            i += 1
+            continue
+        }
+        if t.starts_with(">") {
+            let t = std.text.trim_start(line)
+            f.start(.Plain, 0, true)
+            md_inline(mut f, t[if t.len() > 1 && is_space(cp_at(t, 1)) { 1 + std.text.scalar_len(t.byte(1)) } else { 1 }..t.len()], 0, "", names, mut m, 0)
+            f.line_end()
+            f.start(.Plain, 0, false)
+            i += 1
+            continue
+        }
+        if md_item(line) is .Some(it) {
+            f.start(if it.task { .Task { done: it.done } } else if it.ordered { .Numbered { n: it.n } } else { .Bullet }, it.depth, false)
+            md_inline(mut f, it.text, 0, "", names, mut m, 0)
+            f.line_end()
+            f.start(.Plain, 0, false)
+            i += 1
+            continue
+        }
+        if t.is_empty() {
+            let n = f.paras.len()
+            if n > 0 && !f.paras[n - 1].quote && !(f.paras[n - 1].kind is .Code(_)) && !f.paras[n - 1].spans.is_empty() { f.line_end() }
+            i += 1
+            continue
+        }
+        md_inline(mut f, line, 0, "", names, mut m, 0)
+        f.line_end()
+        i += 1
+    }
+    md_flush(mut out, mut f)
+}

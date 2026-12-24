@@ -1,0 +1,90 @@
+namespace slacktext
+
+/// Parses bytes from the network with a limit of depth. `.None` for anything that is not JSON.
+pub fn read(bytes: [u8]) -> Option<std.json.Doc> {
+    if bytes.len() > 33554432 { return .None }
+    try { .Some(std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { max_depth: 64 })?) } catch { std.json.Bad { .. } => .None }
+}
+
+fn txt(n: std.json.DocNode, key: str) -> str {
+    let .Some(x) = n.get(key) else { return "" }
+    x.as_str() ?? ""
+}
+
+/// Numbers and booleans as text too, as the source does.
+fn loose(n: std.json.DocNode, key: str) -> str {
+    let .Some(x) = n.get(key) else { return "" }
+    if x.as_str() is .Some(s) { return s }
+    if x.is_number() || x.is_bool() { return cap(std.text.from_utf8_lossy(x.raw_bytes()), 64) }
+    ""
+}
+
+fn flag(n: std.json.DocNode, key: str) -> bool {
+    let .Some(x) = n.get(key) else { return false }
+    x.as_bool() ?? false
+}
+
+fn real(n: std.json.DocNode, key: str) -> f64 {
+    let .Some(x) = n.get(key) else { return 0.0 }
+    if x.as_f64() is .Some(f) { return if f > -9.0e15 && f < 9.0e15 { f } else { 0.0 } }
+    if x.as_str() is .Some(s) { if s.len() < 40 { let f = std.num.parse_f64(s) ?? 0.0; return if f > -9.0e15 && f < 9.0e15 { f } else { 0.0 } } }
+    0.0
+}
+
+fn count(n: std.json.DocNode, key: str) -> u32 { std.num.clamp(real(n, key), 0.0, 4000000000.0).to_u32() }
+fn size_of(n: std.json.DocNode, key: str) -> u64 { std.num.max(real(n, key), 0.0).to_u64() }
+
+/// Seconds, or milliseconds as some lists have them, to microseconds. Whole seconds.
+fn seconds(n: std.json.DocNode, key: str) -> i64 {
+    let v = std.num.max(real(n, key), 0.0)
+    let s = if v > 1.0e12 { (v / 1000.0).to_i64() } else { v.to_i64() }
+    std.num.clamp(s, 0, 253402300799) * model.SECOND
+}
+
+/// Slack's "seconds.micros" as microseconds.
+fn stamp_of(ts: str) -> i64 {
+    let dot = ts.find(".") ?? ts.len()
+    if dot == 0 || dot > 12 { return 0 }
+    let secs = std.num.clamp(std.num.parse_i64(ts[0..dot]) ?? 0, 0, 253402300799)
+    if dot + 1 >= ts.len() { return secs * model.SECOND }
+    let frac = ts[dot + 1..ts.len()].clone()
+    while frac.len() < 6 { frac.push("0") }
+    secs * model.SECOND + std.num.clamp(std.num.parse_i64(cap(frac, 6)) ?? 0, 0, 999999)
+}
+
+/// The elements of a list, at most `max`. Nothing for any other value.
+fn els(a: std.json.DocNode, max: u64) -> Vec<std.json.DocNode> from { a } {
+    let out: Vec<std.json.DocNode> = []
+    if !a.is_array() { return out }
+    let it = a.elems()
+    while out.len() < max {
+        let .Some(x) = it.next(a) else { break }
+        out.push(x)
+    }
+    out
+}
+
+fn raw_of(n: std.json.DocNode) -> str { std.text.from_utf8_lossy(n.raw_bytes()) }
+
+/// Writes one JSON object, in the order of the calls.
+struct Args { out: std.bytes.Bytes }
+
+fn Args.new() -> Args { Args { out: std.bytes.Bytes.new() } }
+fn Args.key(mut a: Args, k: str) {
+    a.out.push_byte(if a.out.is_empty() { 123 } else { 44 })
+    std.json.push_str(mut a.out, k)
+    a.out.push_byte(58)
+}
+fn Args.put(mut a: Args, k: str, v: str) { a.key(k); std.json.push_str(mut a.out, v) }
+fn Args.opt(mut a: Args, k: str, v: str) { if !v.is_empty() { a.put(k, v) } }
+fn Args.int(mut a: Args, k: str, v: i64) { a.key(k); a.out.push_i64(v) }
+fn Args.yes(mut a: Args, k: str, v: bool) { a.key(k); a.out.push_str(if v { "true" } else { "false" }) }
+fn Args.raw(mut a: Args, k: str, v: str) { a.key(k); a.out.push_str(v) }
+fn Args.done(move a: Args) -> str {
+    if a.out.is_empty() { return "{}" }
+    a.out.push_byte(125)
+    a.out.to_str() ?? "{}"
+}
+
+fn json_list(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+fn quoted(s: str) -> str { let b = std.bytes.Bytes.new(); std.json.push_str(mut b, s); b.to_str() ?? "\"\"" }

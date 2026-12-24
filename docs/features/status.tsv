@@ -1,31 +1,31 @@
 id	fatia	estado	nota
 W-001	F01-contas	todo	
 W-002	F01-contas	todo	
-W-003	F01-contas	todo	
-W-004	F01-contas	todo	
-W-005	F01-contas	todo	
-W-006	F01-contas	todo	
-W-007	F01-contas	todo	
-W-008	F01-contas	todo	
+W-003	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-004	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-005	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-006	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-007	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-008	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-009	F01-contas	todo	
-W-010	F01-contas	todo	
+W-010	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-011	F01-contas	todo	
 W-012	F01-contas	todo	
-W-013	F01-contas	todo	
-W-014	F01-contas	todo	
-W-015	F01-contas	todo	
-W-016	F01-contas	todo	
+W-013	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-014	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-015	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-016	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-017	F01-contas	todo	
-W-018	F01-contas	todo	
+W-018	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-019	F01-contas	todo	
-W-020	F01-contas	todo	
-W-021	F01-contas	todo	
-W-022	F01-contas	todo	
-W-023	F01-contas	todo	
-W-024	F01-contas	todo	
-W-025	F01-contas	todo	
-W-026	F01-contas	todo	
-W-027	F01-contas	todo	
+W-020	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-021	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-022	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-023	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-024	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-025	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-026	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-027	F01-contas	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-028	F00-base	done	
 W-029	F00-base	done	
 W-030	F00-base	done	
@@ -99,33 +99,33 @@ W-097	F02-inbox	todo
 W-098	F02-inbox	todo	
 W-099	F02-inbox	todo	
 W-100	F02-inbox	todo	
-W-101	F02-inbox	todo	
+W-101	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-102	F02-inbox	todo	
-W-103	F02-inbox	todo	
-W-104	F02-inbox	todo	
-W-105	F02-inbox	todo	
-W-106	F02-inbox	todo	
-W-107	F02-inbox	todo	
-W-108	F02-inbox	todo	
-W-109	F02-inbox	todo	
-W-110	F02-inbox	todo	
-W-111	F02-inbox	todo	
-W-112	F02-inbox	todo	
-W-113	F02-inbox	todo	
-W-114	F02-inbox	todo	
-W-115	F02-inbox	todo	
-W-116	F02-inbox	todo	
-W-117	F02-inbox	todo	
-W-118	F02-inbox	todo	
+W-103	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-104	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-105	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-106	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-107	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-108	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-109	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-110	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-111	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-112	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-113	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-114	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-115	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-116	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-117	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-118	F02-inbox	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-119	F07-ctrlk	todo	
 W-120	F07-ctrlk	todo	
 W-121	F07-ctrlk	todo	
 W-122	F07-ctrlk	todo	
 W-123	F07-ctrlk	todo	
 W-124	F07-ctrlk	todo	
-W-125	F07-ctrlk	todo	
+W-125	F07-ctrlk	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-126	F07-ctrlk	todo	
-W-127	F07-ctrlk	todo	
+W-127	F07-ctrlk	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-128	F07-ctrlk	todo	
 W-129	F07-ctrlk	todo	
 W-130	F07-ctrlk	todo	
@@ -134,14 +134,14 @@ W-132	F07-ctrlk	todo
 W-133	F07-ctrlk	todo	
 W-134	F07-ctrlk	todo	
 W-135	F07-ctrlk	todo	
-W-136	F07-ctrlk	todo	
+W-136	F07-ctrlk	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-137	F07-ctrlk	todo	
-W-138	F07-ctrlk	todo	
+W-138	F07-ctrlk	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-139	F07-ctrlk	todo	
 W-140	F07-ctrlk	todo	
 W-141	F07-ctrlk	todo	
 W-142	F07-ctrlk	todo	
-W-143	F06-threads-views	todo	
+W-143	F06-threads-views	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-144	F06-threads-views	todo	
 W-145	F06-threads-views	todo	
 W-146	F02-inbox	todo	
@@ -175,9 +175,9 @@ W-173	F03-conversa	todo
 W-174	F03-conversa	todo	
 W-175	F03-conversa	todo	
 W-176	F03-conversa	todo	
-W-177	F03-conversa	todo	
-W-178	F03-conversa	todo	
-W-179	F03-conversa	todo	
+W-177	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-178	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-179	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-180	F03-conversa	todo	
 W-181	F03-conversa	todo	
 W-182	F03-conversa	todo	
@@ -188,14 +188,14 @@ W-186	F03-conversa	todo
 W-187	F03-conversa	todo	
 W-188	F03-conversa	todo	
 W-189	F03-conversa	todo	
-W-190	F03-conversa	todo	
+W-190	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-191	F03-conversa	todo	
 W-192	F03-conversa	todo	
 W-193	F03-conversa	todo	
 W-194	F03-conversa	todo	
 W-195	F03-conversa	todo	
-W-196	F03-conversa	todo	
-W-197	F03-conversa	todo	
+W-196	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-197	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-198	F03-conversa	todo	
 W-199	F03-conversa	todo	
 W-200	F03-conversa	todo	
@@ -215,7 +215,7 @@ W-213	F03-conversa	todo
 W-214	F03-conversa	todo	
 W-215	F03-conversa	todo	
 W-216	F03-conversa	todo	
-W-217	F03-conversa	todo	
+W-217	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-218	F03-conversa	todo	
 W-219	F03-conversa	todo	
 W-220	F03-conversa	todo	
@@ -225,32 +225,32 @@ W-223	F03-conversa	todo
 W-224	F03-conversa	todo	
 W-225	F03-conversa	todo	
 W-226	F03-conversa	todo	
-W-227	F03-conversa	todo	
+W-227	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-228	F03-conversa	todo	
 W-229	F03-conversa	todo	
-W-230	F03-conversa	todo	
+W-230	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-231	F03-conversa	todo	
 W-232	F03-conversa	todo	
 W-233	F03-conversa	todo	
 W-234	F03-conversa	todo	
-W-235	F03-conversa	todo	
-W-236	F03-conversa	todo	
-W-237	F03-conversa	todo	
-W-238	F03-conversa	todo	
-W-239	F03-conversa	todo	
+W-235	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-236	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-237	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-238	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-239	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-240	F03-conversa	todo	
 W-241	F03-conversa	todo	
 W-242	F03-conversa	todo	
 W-243	F03-conversa	todo	
 W-244	F03-conversa	todo	
-W-245	F03-conversa	todo	
+W-245	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-246	F03-conversa	todo	
 W-247	F04-conteudo	todo	
 W-248	F04-conteudo	todo	
-W-249	F04-conteudo	todo	
-W-250	F04-conteudo	todo	
-W-251	F04-conteudo	todo	
-W-252	F04-conteudo	todo	
+W-249	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-250	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-251	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-252	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-253	F04-conteudo	todo	
 W-254	F04-conteudo	todo	
 W-255	F04-conteudo	todo	
@@ -259,7 +259,7 @@ W-257	F04-conteudo	todo
 W-258	F04-conteudo	todo	
 W-259	F04-conteudo	todo	
 W-260	F04-conteudo	todo	
-W-261	F04-conteudo	todo	
+W-261	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-262	F04-conteudo	todo	
 W-263	F04-conteudo	todo	
 W-264	F04-conteudo	todo	
@@ -276,75 +276,75 @@ W-274	F04-conteudo	todo
 W-275	F04-conteudo	todo	
 W-276	F04-conteudo	todo	
 W-277	F04-conteudo	todo	
-W-278	F04-conteudo	todo	
-W-279	F04-conteudo	todo	
+W-278	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-279	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-280	F04-conteudo	todo	
-W-281	F04-conteudo	todo	
+W-281	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-282	F04-conteudo	todo	
-W-283	F04-conteudo	todo	
+W-283	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-284	F04-conteudo	todo	
 W-285	F04-conteudo	todo	
 W-286	F04-conteudo	todo	
 W-287	F04-conteudo	todo	
 W-288	F04-conteudo	todo	
 W-289	F04-conteudo	todo	
-W-290	F04-conteudo	todo	
+W-290	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-291	F04-conteudo	todo	
-W-292	F04-conteudo	todo	
-W-293	F04-conteudo	todo	
-W-294	F04-conteudo	todo	
-W-295	F04-conteudo	todo	
-W-296	F04-conteudo	todo	
-W-297	F04-conteudo	todo	
-W-298	F04-conteudo	todo	
-W-299	F04-conteudo	todo	
+W-292	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-293	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-294	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-295	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-296	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-297	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-298	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-299	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-300	F04-conteudo	todo	
-W-301	F04-conteudo	todo	
-W-302	F04-conteudo	todo	
-W-303	F04-conteudo	todo	
-W-304	F04-conteudo	todo	
-W-305	F04-conteudo	todo	
-W-306	F04-conteudo	todo	
-W-307	F04-conteudo	todo	
+W-301	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-302	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-303	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-304	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-305	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-306	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-307	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-308	F04-conteudo	todo	
 W-309	F04-conteudo	todo	
-W-310	F04-conteudo	todo	
-W-311	F04-conteudo	todo	
+W-310	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-311	F04-conteudo	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-312	F04-conteudo	todo	
 W-313	F04-conteudo	todo	
 W-314	F04-conteudo	todo	
 W-315	F04-conteudo	todo	
 W-316	F03-conversa	todo	
-W-317	F03-conversa	todo	
-W-318	F03-conversa	todo	
-W-319	F03-conversa	todo	
-W-320	F03-conversa	todo	
-W-321	F03-conversa	todo	
-W-322	F03-conversa	todo	
-W-323	F03-conversa	todo	
-W-324	F03-conversa	todo	
-W-325	F03-conversa	todo	
-W-326	F03-conversa	todo	
-W-327	F03-conversa	todo	
-W-328	F03-conversa	todo	
-W-329	F03-conversa	todo	
-W-330	F03-conversa	todo	
-W-331	F03-conversa	todo	
-W-332	F03-conversa	todo	
-W-333	F03-conversa	todo	
+W-317	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-318	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-319	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-320	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-321	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-322	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-323	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-324	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-325	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-326	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-327	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-328	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-329	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-330	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-331	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-332	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-333	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-334	F03-conversa	todo	
 W-335	F03-conversa	todo	
-W-336	F03-conversa	todo	
+W-336	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-337	F03-conversa	todo	
 W-338	F03-conversa	todo	
 W-339	F03-conversa	todo	
-W-340	F03-conversa	todo	
-W-341	F03-conversa	todo	
+W-340	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-341	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-342	F03-conversa	todo	
-W-343	F03-conversa	todo	
-W-344	F03-conversa	todo	
+W-343	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-344	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-345	F03-conversa	todo	
-W-346	F03-conversa	todo	
+W-346	F03-conversa	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-347	F03-conversa	todo	
 W-348	F05-composer	todo	
 W-349	F05-composer	todo	
@@ -357,7 +357,7 @@ W-355	F05-composer	todo
 W-356	F05-composer	todo	
 W-357	F05-composer	todo	
 W-358	F05-composer	todo	
-W-359	F05-composer	todo	
+W-359	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-360	F05-composer	todo	
 W-361	F05-composer	todo	
 W-362	F05-composer	todo	
@@ -368,12 +368,12 @@ W-366	F05-composer	todo
 W-367	F05-composer	todo	
 W-368	F05-composer	todo	
 W-369	F05-composer	todo	
-W-370	F05-composer	todo	
+W-370	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-371	F05-composer	todo	
 W-372	F05-composer	todo	
 W-373	F05-composer	todo	
-W-374	F05-composer	todo	
-W-375	F05-composer	todo	
+W-374	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-375	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-376	F05-composer	todo	
 W-377	F05-composer	todo	
 W-378	F05-composer	todo	
@@ -390,12 +390,12 @@ W-388	F05-composer	todo
 W-389	F05-composer	todo	
 W-390	F05-composer	todo	
 W-391	F05-composer	todo	
-W-392	F05-composer	todo	
-W-393	F05-composer	todo	
-W-394	F05-composer	todo	
+W-392	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-393	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-394	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-395	F05-composer	todo	
 W-396	F05-composer	todo	
-W-397	F05-composer	todo	
+W-397	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-398	F05-composer	todo	
 W-399	F05-composer	todo	
 W-400	F05-composer	todo	
@@ -407,8 +407,8 @@ W-405	F05-composer	todo
 W-406	F05-composer	todo	
 W-407	F05-composer	todo	
 W-408	F05-composer	todo	
-W-409	F05-composer	todo	
-W-410	F05-composer	todo	
+W-409	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-410	F05-composer	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-411	F05-composer	todo	
 W-412	F09-midia-arquivos	todo	
 W-413	F09-midia-arquivos	todo	
@@ -424,15 +424,15 @@ W-422	F09-midia-arquivos	todo
 W-423	F09-midia-arquivos	todo	
 W-424	F09-midia-arquivos	todo	
 W-425	F08-perfil	todo	
-W-426	F08-perfil	todo	
+W-426	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-427	F08-perfil	todo	
 W-428	F08-perfil	todo	
 W-429	F08-perfil	todo	
 W-430	F08-perfil	todo	
 W-431	F08-perfil	todo	
-W-432	F08-perfil	todo	
-W-433	F08-perfil	todo	
-W-434	F08-perfil	todo	
+W-432	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-433	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-434	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-435	F08-perfil	todo	
 W-436	F08-perfil	todo	
 W-437	F08-perfil	todo	
@@ -440,34 +440,34 @@ W-438	F08-perfil	todo
 W-439	F08-perfil	todo	
 W-440	F08-perfil	todo	
 W-441	F08-perfil	todo	
-W-442	F08-perfil	todo	
+W-442	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-443	F08-perfil	todo	
-W-444	F08-perfil	todo	
+W-444	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-445	F08-perfil	todo	
 W-446	F08-perfil	todo	
 W-447	F08-perfil	todo	
-W-448	F08-perfil	todo	
+W-448	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-449	F08-perfil	todo	
-W-450	F08-perfil	todo	
-W-451	F08-perfil	todo	
-W-452	F08-perfil	todo	
-W-453	F08-perfil	todo	
-W-454	F08-perfil	todo	
+W-450	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-451	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-452	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-453	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-454	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-455	F08-perfil	todo	
 W-456	F08-perfil	todo	
 W-457	F08-perfil	todo	
 W-458	F08-perfil	todo	
 W-459	F08-perfil	todo	
-W-460	F08-perfil	todo	
-W-461	F08-perfil	todo	
-W-462	F08-perfil	todo	
+W-460	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-461	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-462	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-463	F08-perfil	todo	
 W-464	F08-perfil	todo	
 W-465	F08-perfil	todo	
 W-466	F08-perfil	todo	
-W-467	F08-perfil	todo	
-W-468	F08-perfil	todo	
-W-469	F08-perfil	todo	
+W-467	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-468	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-469	F08-perfil	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-470	F08-perfil	todo	
 W-471	F10-dialogos-conta	todo	
 W-472	F10-dialogos-conta	todo	
@@ -488,12 +488,12 @@ W-486	F10-dialogos-conta	todo
 W-487	F10-dialogos-conta	todo	
 W-488	F10-dialogos-conta	todo	
 W-489	F10-dialogos-conta	todo	
-W-490	F10-dialogos-conta	todo	
-W-491	F10-dialogos-conta	todo	
-W-492	F10-dialogos-conta	todo	
+W-490	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-491	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
+W-492	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-493	F10-dialogos-conta	todo	
 W-494	F10-dialogos-conta	todo	
-W-495	F10-dialogos-conta	todo	
+W-495	F10-dialogos-conta	todo	pkg/wa: dados e comandos prontos e testados no modo demo; falta a UI
 W-496	F10-dialogos-conta	todo	
 W-497	F10-dialogos-conta	todo	
 W-498	F10-dialogos-conta	todo	

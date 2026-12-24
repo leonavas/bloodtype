@@ -1,0 +1,266 @@
+namespace slacktext
+
+/// What a Slack message says. The adapter adds who, when and the rest.
+@derive(Eq, Show) pub struct Body {
+    pub kind: model.Kind = .Text
+    pub body: Vec<model.Block> = []
+    /// One line for lists and notifications.
+    pub plain: str = ""
+}
+
+/// Only fields of the message are read: `subtype`, `text`, `blocks`, `attachments`, `files` and those of notices.
+pub fn message(msg: std.json.DocNode, names: Names) -> Body {
+    let m = Meter {}
+    let out = Body {}
+    let sub = txt(msg, "subtype")
+    let ghost = flag(msg, "hidden") && txt(msg, "user") == "USLACKBOT" && txt(msg, "text") == "This message was deleted." && (count(msg, "reply_count") > 0 || (!txt(msg, "ts").is_empty() && txt(msg, "thread_ts") == txt(msg, "ts")))
+    if sub == "tombstone" || ghost { out.kind = .Deleted; out.body.push(.Deleted); return out }
+    if sub == "huddle_thread" { out.kind = .Huddle; out.body.push(.Huddle); return out }
+    if notice_of(msg, sub, names) is .Some(s) {
+        out.kind = match s.kind { .Joined => .Join, .Added => .Join, .Left => .Leave, _ => .System }
+        out.plain = one_line(s.text, 1000)
+        out.body.push(.System(s.clone()))
+        return out
+    }
+    let text = txt(msg, "text")
+    if msg.get("blocks") is .Some(list) { blocks_into(mut out.body, list, names, mut m, 0) }
+    if !shows_text(out.body) { out.body = []; if !text.is_empty() { out.body.push(.Text(rich_text_of(text, names, mut m))) } }
+    let alone = true
+    if msg.get("files") is .Some(f) { alone = f.len() == 0 }
+    if alone && jumbo_of(out.body) && out.body[0] is .Text(r) {
+        let big = r.clone()
+        big.jumbo = true
+        out.body = [.Text(move big)]
+    }
+    files_into(mut out.body, msg)
+    attachments_into(mut out.body, msg, text, names, mut m)
+    if sub == "me_message" { out.kind = .Me } else { out.kind = kind_of(out.body) }
+    if flag(msg, "is_ephemeral") || sub == "ephemeral" { mute(mut out.body) }
+    let said = ""
+    preview_text(out.body, mut said)
+    out.plain = if blank(said) && !blank(text) { one_line(mrkdwn(text, names).to_plain(), 1000) } else { preview(out.body, 1000) }
+    out
+}
+
+fn mute(mut body: Vec<model.Block>) {
+    let next: Vec<model.Block> = []
+    for b in move std.mem.take(mut body) {
+        match move b {
+            .Text(r) => { r.muted = true; next.push(.Text(move r)) }
+            x => next.push(move x)
+        }
+    }
+    body = move next
+}
+
+fn kind_of(body: Vec<model.Block>) -> model.Kind {
+    for b in body {
+        match b {
+            .Text(r) => if !r.is_blank() { return .Text }
+            .File(f) => return match f.kind { .Image => .Image, .Video => .Video, .Audio => .Audio, .Voice => .Voice, _ => .Document }
+            .Snippet(_) => return .Document
+            _ => return .Text
+        }
+    }
+    .Text
+}
+
+/// Something besides blank text.
+fn shows_text(body: Vec<model.Block>) -> bool { body.any { b => if b is .Text(r) { !r.is_blank() } else { true } } }
+
+/// Up to 23 emoji and nothing else.
+fn jumbo_of(body: Vec<model.Block>) -> bool {
+    if body.len() != 1 { return false }
+    let .Text(r) = body[0] else { return false }
+    let n: u64 = 0
+    for p in r.paras {
+        if !(p.kind is .Plain) || p.quote { return false }
+        for s in p.spans { if s.atom is .Emoji(_) { n += 1 } else if !(s.atom is .None) || !blank(s.text) { return false } }
+    }
+    n > 0 && n <= 23
+}
+
+fn notice(kind: model.SystemKind, who: str, text: str) -> Option<model.System> { .Some(model.System { kind, who: cap(who, 64), text: cap(text, 4000) }) }
+
+fn notice_of(msg: std.json.DocNode, sub: str, names: Names) -> Option<model.System> {
+    let who = txt(msg, "user")
+    let name = if sub.starts_with("group_") { sub[6..sub.len()].clone() } else if sub.starts_with("channel_") { sub[8..sub.len()].clone() } else { sub.clone() }
+    if name == sub && sub != "pinned_item" { return .None }
+    match name {
+        "topic" => notice(.Topic, who, mrkdwn(txt(msg, "topic").trim(), names).to_plain())
+        "purpose" => notice(.Purpose, who, mrkdwn(txt(msg, "purpose").trim(), names).to_plain())
+        "name" => {
+            let to = txt(msg, "name").trim()
+            if to.is_empty() { return .None }
+            .Some(model.System { kind: .Renamed, who: cap(who, 64), text: cap(to, 300), old: cap(txt(msg, "old_name").trim(), 300) })
+        }
+        "join" => {
+            let by = txt(msg, "inviter").trim()
+            if by.is_empty() { notice(.Joined, who, "") } else { .Some(model.System { kind: .Added, who: cap(by, 64), people: [cap(who, 64)] }) }
+        }
+        "leave" => notice(.Left, who, "")
+        "archive" => notice(.Archived, who, "")
+        "unarchive" => notice(.Unarchived, who, "")
+        "convert_to_private" => notice(.MadePrivate, who, "")
+        "convert_to_public" => notice(.MadePublic, who, "")
+        "pinned_item" => notice(.Pinned, who, "")
+        _ => .None
+    }
+}
+
+/// The address without its scheme and last slashes, to compare.
+fn bare_url(u: str) -> str {
+    let low = std.text.ascii_lower_str(cap(u, 8))
+    let from: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { 0 }
+    let to = u.len()
+    while to > from && u.byte(to - 1) == 47 { to -= 1 }
+    u[from..to].clone()
+}
+
+/// The message's own text and blocks but the context ones, to look for a link in.
+fn haystack(msg: std.json.DocNode, text: str) -> str {
+    let out = std.text.from_utf8_lossy(std.bytes.of_str(text))
+    if msg.get("blocks") is .Some(list) {
+        for b in els(list, 400) { if txt(b, "type") != "context" && out.len() < 2000000 { out.push(raw_of(b)) } }
+    }
+    out.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+}
+
+/// Slack draws a preview only for a link of the message itself, not of its context blocks.
+fn attachments_into(mut out: Vec<model.Block>, msg: std.json.DocNode, text: str, names: Names, mut m: Meter) {
+    let .Some(list) = msg.get("attachments") else { return }
+    let check = false
+    if msg.get("blocks") is .Some(b) { check = b.len() > 0 && b.is_array() }
+    let hay = if check { haystack(msg, text) } else { "" }
+    for a in els(list, 100) {
+        if m.blocks == 0 { return }
+        if !a.is_object() { continue }
+        m.blocks -= 1
+        if check && !flag(a, "is_share") && !flag(a, "is_msg_unfurl") {
+            let some = false
+            let hit = false
+            for key in ["original_url", "from_url", "app_unfurl_url"] {
+                let u = bare_url(txt(a, key))
+                if !u.is_empty() { some = true; hit = hit || hay.contains(u) }
+            }
+            if some && !hit { continue }
+        }
+        out.push(attachment_of(a, names, mut m, 0))
+    }
+}
+
+/// White space as single spaces, and at most `max` characters.
+fn one_line(s: str, max: u64) -> str {
+    let out = ""
+    let gap = false
+    let n: u64 = 0
+    for c in s.chars() {
+        if is_space(c) { gap = !out.is_empty(); continue }
+        if n + 2 > max { out.push("…"); return out }
+        if gap { out.push(" "); gap = false; n += 1 }
+        std.text.push_scalar(mut out, c)
+        n += 1
+    }
+    out
+}
+
+fn preview_text(body: Vec<model.Block>, mut out: str) {
+    for b in body {
+        if out.len() > 8000 { return }
+        match b {
+            .Text(r) => { r.push_plain(mut out, " "); out.push(" ") }
+            .Section(s) => { s.text.push_plain(mut out, " "); out.push(" ") }
+            .Heading { text, .. } => { text.push_plain(mut out, " "); out.push(" ") }
+            .Context(bits) => { for x in bits { if x is .Text(r) { r.push_plain(mut out, " "); out.push(" ") } } }
+            .Table(t) => { for row in t.rows { for c in row { c.push_plain(mut out, " "); out.push(" ") } } }
+            _ => {}
+        }
+    }
+}
+
+/// One line of the body: its text, else the first attachment, else the names of the files.
+pub fn preview(body: Vec<model.Block>, max: u64) -> str {
+    let s = ""
+    preview_text(body, mut s)
+    if blank(s) {
+        for b in body {
+            match b {
+                .Attachment(a) => {
+                    a.pretext.push_plain(mut s, " ")
+                    if blank(s) { s = a.title.clone() }
+                    if blank(s) { preview_text(a.body, mut s) }
+                    break
+                }
+                .Shared(x) => { preview_text(x.body, mut s); break }
+                .Work(w) => { s = w.title.clone(); break }
+                _ => {}
+            }
+        }
+    }
+    if blank(s) {
+        for b in body {
+            match b {
+                .File(f) => s.push("📎 ${f.name}  ")
+                .Snippet(f) => s.push("📎 ${f.file.name}  ")
+                .Image(i) => s.push("${if i.title.is_empty() { i.alt } else { i.title }} ")
+                _ => {}
+            }
+        }
+    }
+    one_line(s, max)
+}
+
+/// Whose mentions count.
+pub struct Reader { pub me: str = "", pub groups: Vec<str> = [], pub keywords: Vec<str> = [] }
+
+fn has_word(s: str, word: str) -> bool {
+    if word.is_empty() { return false }
+    let at: u64 = 0
+    while at < s.len() {
+        let k = find_in(s, word, at, s.len())
+        if k == NONE { return false }
+        if !is_alnum(cp_before(s, k)) && !is_alnum(cp_at(s, k + word.len())) { return true }
+        at = k + word.len()
+    }
+    false
+}
+
+fn stronger(a: model.Mention, b: model.Mention) -> model.Mention {
+    let rank = [a, b]
+    let n = [0u32, 0u32]
+    for i in 0..2u64 { n[i] = match rank[i] { .None => 0, .Broadcast => 1, .Group => 2, .Keyword => 3, .Direct => 4 } }
+    if n[1] > n[0] { b } else { a }
+}
+
+fn mention_in(r: model.Rich, who: Reader) -> model.Mention {
+    let best: model.Mention = .None
+    for p in r.paras {
+        for s in p.spans {
+            match s.atom {
+                .Person(id) => if id == who.me { return .Direct }
+                .Group(id) => if who.groups.contains(id) { best = stronger(best, .Group) }
+                .Broadcast(_) => best = stronger(best, .Broadcast)
+                _ => {}
+            }
+        }
+    }
+    if !(best is .Keyword) && !who.keywords.is_empty() {
+        let low = std.text.lower(r.to_plain())
+        for w in who.keywords { if has_word(low, std.text.lower(w.trim())) { return stronger(best, .Keyword) } }
+    }
+    best
+}
+
+/// How a message calls the reader. Quoted messages and previews do not call.
+pub fn mention_of(body: Vec<model.Block>, who: Reader) -> model.Mention {
+    let best: model.Mention = .None
+    for b in body {
+        match b {
+            .Text(r) => best = stronger(best, mention_in(r, who))
+            .Section(s) => best = stronger(best, mention_in(s.text, who))
+            .Heading { text, .. } => best = stronger(best, mention_in(text, who))
+            _ => {}
+        }
+    }
+    best
+}

@@ -1,0 +1,223 @@
+namespace slacktext
+
+fn color_of(c: str) -> str {
+    match c {
+        "good" => return "2eb886"
+        "warning" => return "daa038"
+        "danger" => return "a30200"
+        _ => {}
+    }
+    let hex = if c.starts_with("#") { c[1..c.len()].clone() } else { c[0..c.len()].clone() }
+    if hex.len() == 6 && is_color("#$hex") { std.text.ascii_lower_str(hex) } else { "" }
+}
+
+fn rich_text_of(s: str, names: Names, mut m: Meter) -> model.Rich {
+    if s.is_empty() { return model.Rich {} }
+    let f = Flow {}
+    mrkdwn_into(mut f, s, names, mut m)
+    f.finish()
+}
+
+fn flat_of(s: str, names: Names, mut m: Meter) -> str { let r = rich_text_of(s, names, mut m); let out = ""; r.push_plain(mut out, " "); cap(out, 3000) }
+
+fn body_into(mut out: Vec<model.Block>, a: std.json.DocNode, names: Names, mut m: Meter, depth: u64) {
+    if a.get("blocks") is .Some(list) { blocks_into(mut out, list, names, mut m, depth + 1) }
+    if !out.is_empty() { return }
+    let text = txt(a, "text")
+    if !text.is_empty() { out.push(.Text(rich_text_of(text, names, mut m))); return }
+    if a.get("message_blocks") is .Some(list) {
+        for x in els(list, 20) {
+            if x.get("message") is .Some(msg) { if msg.get("blocks") is .Some(inner) { blocks_into(mut out, inner, names, mut m, depth + 1) } }
+        }
+    }
+}
+
+fn image_at(a: std.json.DocNode) -> Option<model.ImageBlock> {
+    let pic = safe_pic(txt(a, "image_url"))
+    if pic is .None { return .None }
+    .Some(model.ImageBlock { pic: move pic, w: count(a, "image_width"), h: count(a, "image_height"), size: size_of(a, "image_bytes") })
+}
+
+fn legacy_buttons(a: std.json.DocNode, id: str, names: Names, mut m: Meter) -> Vec<model.Control> {
+    let out: Vec<model.Control> = []
+    let .Some(list) = a.get("actions") else { return out }
+    for x in els(list, 40) {
+        let label = txt(x, "text")
+        if label.is_empty() { label = txt(x, "name") }
+        let url = txt(x, "url")
+        let c = model.Control { kind: .Legacy, block: id.clone(), action: cap(txt(x, "name"), 255), text: cap(plain_label(label, names, mut m), 1000), tone: tone_of(txt(x, "style")), url: safe_link(url), value: cap(loose(x, "value"), 8192) }
+        c.outside = !url.is_empty() && c.url.is_empty()
+        if x.get("confirm") is .Some(q) { if q.is_object() { c.confirm = .Some(model.Confirm { title: words(cap(txt(q, "title"), 300)), text: words(cap(txt(q, "text"), 1000)), yes: cap(txt(q, "ok_text"), 100), no: cap(txt(q, "dismiss_text"), 100) }) } }
+        let raw = Args.new()
+        raw.put("id", loose(x, "id"))
+        raw.put("name", txt(x, "name"))
+        raw.put("value", cap(loose(x, "value"), 8192))
+        raw.put("type", if txt(x, "type").is_empty() { "button" } else { txt(x, "type") })
+        raw.put("attachment_id", id)
+        raw.put("callback_id", cap(txt(a, "callback_id"), 2000))
+        c.raw = raw.done()
+        out.push(move c)
+    }
+    out
+}
+
+fn plain_label(s: str, names: Names, mut m: Meter) -> str {
+    let f = Flow {}
+    shortcodes(mut f, s, 0, "", names, mut m)
+    f.line_end()
+    f.finish().to_plain()
+}
+
+fn query(url: str, key: str) -> str {
+    let u = url[0..url.find("#") ?? url.len()].clone()
+    let q = u.find("?") ?? u.len()
+    if q == u.len() { return "" }
+    let rest = u[q + 1..u.len()].clone()
+    for part in rest.split("&") {
+        if part.starts_with("$key=") { return part[key.len() + 1..part.len()].clone() }
+    }
+    ""
+}
+
+fn shared_of(a: std.json.DocNode, names: Names, mut m: Meter, depth: u64) -> model.Block {
+    let ts = loose(a, "ts")
+    let from = safe_link(txt(a, "from_url"))
+    let footer = flat_of(txt(a, "footer"), names, mut m)
+    let low = std.text.ascii_lower_str(footer)
+    let s = model.Shared {
+        chat: cap(txt(a, "channel_id"), 64), id: cap(ts, 40), place: cap(txt(a, "channel_name"), 200), at: stamp_of(ts), footer: footer.clone()
+        author: model.Author { id: cap(txt(a, "author_id"), 64), name: cap(txt(a, "author_name"), 300), pic: safe_pic(txt(a, "author_icon")) }
+    }
+    if s.author.name.is_empty() { s.author.name = cap(txt(a, "author_subname"), 300) }
+    let root = txt(a, "thread_ts")
+    if root.is_empty() { root = query(from, "thread_ts") }
+    if flag(a, "is_reply_unfurl") || low.starts_with("thread") || low.starts_with("conversa") { s.root = if root.is_empty() { s.id.clone() } else { cap(root, 40) } }
+    if s.chat.is_empty() { s.id = "" }
+    s.url = move from
+    body_into(mut s.body, a, names, mut m, depth)
+    if image_at(a) is .Some(i) { s.body.push(.Image(i.clone())) }
+    files_into(mut s.body, a)
+    if s.body.is_empty() && !txt(a, "fallback").is_empty() { s.body.push(.Text(rich_text_of(txt(a, "fallback"), names, mut m))) }
+    .Shared(move s)
+}
+
+fn words_at(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { cap(loose(x, "text"), 1000) } else { "" } }
+
+fn work_controls(list: std.json.DocNode, a: std.json.DocNode, names: Names, mut m: Meter) -> Vec<model.Control> {
+    let out: Vec<model.Control> = []
+    for x in els(list, 40) {
+        let .Some(c) = control(x, txt(x, "block_id"), false, names, mut m) else { continue }
+        let c = c.clone()
+        if c.url.is_empty() && a.get("blocks") is .Some(blocks) {
+            for b in els(blocks, 100) {
+                if txt(b, "type") != "actions" { continue }
+                if b.get("elements") is .Some(items) {
+                    for y in els(items, 60) { if txt(y, "type") == txt(x, "type") && txt(y, "action_id") == txt(x, "action_id") { c.block = cap(txt(b, "block_id"), 255); c.raw = raw_control(y) } }
+                }
+            }
+        }
+        out.push(move c)
+    }
+    out
+}
+
+fn one_of(a: str, b: str, c: str) -> str {
+    for x in [a[0..a.len()].clone(), b[0..b.len()].clone(), c[0..c.len()].clone()] { let u = safe_link(x); if !u.is_empty() { return u } }
+    ""
+}
+
+/// The card an app draws for its link, or `.None` when the attachment has no such card.
+fn work_of(a: std.json.DocNode, id: str, names: Names, mut m: Meter) -> Option<model.Block> {
+    let .Some(e) = a.get("work_object_entity") else { return .None }
+    let .Some(lays) = e.get("layouts") else { return .None }
+    let .Some(l) = lays.get("expanded") else { return .None }
+    let title = words_at(l, "title")
+    if title.is_empty() { return .None }
+    let w = model.WorkObject { id: cap(txt(e, "entity_id"), 500), attachment: id.clone(), title: move title, subtitle: words_at(l, "subtitle"), app: words_at(l, "header_title"), app_id: cap(txt(e, "app_id"), 64) }
+    if w.app.is_empty() { w.app = cap(txt(e, "app_name"), 300) }
+    if w.app.is_empty() { w.app = cap(txt(e, "product_name"), 300) }
+    let (own, unfurl, from) = (txt(e, "external_url"), txt(a, "app_unfurl_url"), txt(a, "from_url"))
+    w.url = one_of(own, unfurl, from)
+    w.link = one_of(from, unfurl, own)
+    if l.get("product_icon") is .Some(x) { w.pic = safe_pic(txt(x, "image_url")) }
+    if e.get("app_icons") is .Some(x) { if x.get("image_36") is .Some(y) { w.app_pic = safe_pic(if y.as_str() is .Some(s) { s } else { txt(y, "image_url") }) } }
+    if l.get("fields") is .Some(x) {
+        if x.get("elements") is .Some(list) {
+            for f in els(list, 60) {
+                let one = model.WorkField { label: cap(txt(f, "label"), 300) }
+                if f.get("tag") is .Some(tags) { for g in els(tags, 40) { one.tags.push(model.WorkTag { text: cap(loose(g, "text"), 500), color: cap(txt(g, "color"), 30), pic: safe_pic(txt(g, "icon_url")) }) } }
+                if one.tags.is_empty() {
+                    let s = loose(f, "text")
+                    if s.is_empty() { s = loose(f, "value") }
+                    if s.is_empty() { continue }
+                    one.text = model.Rich.plain(cap(s, 3000))
+                }
+                w.fields.push(move one)
+            }
+        }
+    }
+    w.updated = seconds(l, "updated_at")
+    if w.updated == 0 { w.updated = date_of(txt(l, "updated_at")) }
+    if l.get("actions") is .Some(acts) {
+        if acts.get("primary_actions") is .Some(list) { w.primary = work_controls(list, a, names, mut m) }
+        if acts.get("overflow_actions") is .Some(o) { if o.get("app_actions") is .Some(list) { w.more = work_controls(list, a, names, mut m) } }
+    }
+    w.can_refresh = !w.id.is_empty()
+    .Some(.Work(move w))
+}
+
+fn digits_in(s: str, a: u64, b: u64) -> i64 {
+    if b > s.len() || !s.is_char_boundary(a) || !s.is_char_boundary(b) { return -1 }
+    for i in a..b { if !is_digit(s.byte(i).to_u32()) { return -1 } }
+    std.num.parse_i64(s[a..b]) ?? -1
+}
+
+/// "2026-01-02T03:04:05Z", with an offset or without, to microseconds. 0 for anything else.
+fn date_of(s: str) -> i64 {
+    if s.len() < 10 || s.len() > 40 { return 0 }
+    let (y, mo, d) = (digits_in(s, 0, 4), digits_in(s, 5, 7), digits_in(s, 8, 10))
+    if y < 1970 || y > 9999 || mo < 1 || mo > 12 || d < 1 || d > 31 { return 0 }
+    let yy = if mo <= 2 { y - 1 } else { y }
+    let era = yy / 400
+    let yoe = yy - era * 400
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+    let secs = days * 86400
+    if s.len() >= 19 {
+        let (h, mi, se) = (digits_in(s, 11, 13), digits_in(s, 14, 16), digits_in(s, 17, 19))
+        if h < 0 || h > 24 || mi < 0 || mi > 59 || se < 0 || se > 60 { return 0 }
+        secs += h * 3600 + mi * 60 + se
+        let sign = s.len()
+        for i in 19..s.len() { if s.byte(i) == 43 || s.byte(i) == 45 { sign = i } }
+        if sign + 3 <= s.len() {
+            let oh = digits_in(s, sign + 1, sign + 3)
+            let om = if sign + 6 <= s.len() { digits_in(s, sign + 4, sign + 6) } else if sign + 5 <= s.len() { digits_in(s, sign + 3, sign + 5) } else { 0 }
+            if oh >= 0 && om >= 0 { let off = oh * 3600 + om * 60; secs += if s.byte(sign) == 43 { 0 - off } else { off } }
+        }
+    }
+    std.num.max(secs, 0) * model.SECOND
+}
+
+fn attachment_of(a: std.json.DocNode, names: Names, mut m: Meter, depth: u64) -> model.Block {
+    let id = cap(loose(a, "id"), 64)
+    if flag(a, "is_msg_unfurl") || flag(a, "is_share") { return shared_of(a, names, mut m, depth) }
+    if work_of(a, id, names, mut m) is .Some(w) { return w.clone() }
+    let x = model.Attachment {
+        id: id.clone(), color: color_of(txt(a, "color")), pretext: rich_text_of(txt(a, "pretext"), names, mut m)
+        site: cap(txt(a, "service_name"), 300), site_pic: safe_pic(txt(a, "service_icon"))
+        author: cap(txt(a, "author_name"), 300), author_pic: safe_pic(txt(a, "author_icon")), author_url: safe_link(txt(a, "author_link"))
+        title: flat_of(unmark(txt(a, "title")), names, mut m), url: safe_link(txt(a, "title_link"))
+        image: image_at(a), thumb: safe_pic(txt(a, "thumb_url")), footer: flat_of(txt(a, "footer"), names, mut m), footer_pic: safe_pic(txt(a, "footer_icon"))
+        at: stamp_of(loose(a, "ts")), controls: legacy_buttons(a, id, names, mut m)
+    }
+    let from = safe_link(txt(a, "from_url"))
+    if x.url.is_empty() { x.url = from.clone() }
+    x.removable = !from.is_empty() || !txt(a, "original_url").is_empty()
+    body_into(mut x.body, a, names, mut m, depth)
+    if a.get("fields") is .Some(list) {
+        for f in els(list, 100) { x.fields.push(model.Field { title: flat_of(txt(f, "title"), names, mut m), text: rich_text_of(loose(f, "value"), names, mut m), short: flag(f, "short") }) }
+    }
+    let bare = x.body.is_empty() && x.title.is_empty() && x.fields.is_empty() && x.image is .None && x.pretext.paras.is_empty() && x.author.is_empty()
+    if bare && !txt(a, "fallback").is_empty() { x.body.push(.Text(rich_text_of(txt(a, "fallback"), names, mut m))) }
+    .Attachment(move x)
+}

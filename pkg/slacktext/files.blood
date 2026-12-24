@@ -1,0 +1,107 @@
+namespace slacktext
+
+/// Where the bytes of a file are. Only https; empty when there is none.
+@derive(Eq, Show) pub struct FileLinks { pub full: str = "", pub download: str = "", pub thumb: str = "", pub poster: str = "" }
+
+fn web(n: std.json.DocNode, key: str) -> str { let u = safe_link(txt(n, key)); if u.starts_with("https://") { u } else { "" } }
+
+fn best_thumb(f: std.json.DocNode) -> (str, u32, u32) {
+    for key in ["thumb_720", "thumb_480", "thumb_360"] {
+        let u = web(f, key)
+        if !txt(f, key).is_empty() { return (move u, count(f, "${key}_w"), count(f, "${key}_h")) }
+    }
+    ("", 0, 0)
+}
+
+pub fn file_links(f: std.json.DocNode) -> FileLinks {
+    let full = web(f, "url_private")
+    let down = web(f, "url_private_download")
+    FileLinks { download: if flag(f, "is_external") { "" } else if down.is_empty() { full.clone() } else { move down }, full: move full, thumb: best_thumb(f).0, poster: web(f, "thumb_video") }
+}
+
+fn any_of(s: str, list: str) -> bool { !s.is_empty() && !s.contains(" ") && list.contains(" $s ") }
+
+fn file_kind(kind: str, pretty: str, mime: str) -> model.FileKind {
+    let t = std.text.ascii_lower_str(kind)
+    let p = std.text.ascii_lower_str(pretty)
+    let m = std.text.ascii_lower_str(mime)
+    if any_of(t, " quip canvas ") || p == "canvas" { return .Canvas }
+    if t == "list" || p == "list" { return .List }
+    if t == "pdf" || m == "application/pdf" { return .Pdf }
+    if any_of(t, " gsheet xls xlsx xlsm csv tsv ods ") || p.starts_with("google sheet") || m.contains("spreadsheet") { return .Sheet }
+    if any_of(t, " gpres ppt pptx key odp ") || p.starts_with("google slide") || m.contains("presentation") { return .Slides }
+    if any_of(t, " gdoc doc docx odt rtf ") || p.starts_with("google doc") || m.contains("wordprocessing") { return .Document }
+    if m.starts_with("image/") || any_of(t, " png jpg jpeg gif webp heic svg ") { return .Image }
+    if m.starts_with("video/") || any_of(t, " mp4 mov webm mkv ") { return .Video }
+    if m.starts_with("audio/") || any_of(t, " mp3 m4a wav ogg flac ") { return .Audio }
+    if any_of(t, " zip tar gz rar 7z ") { return .Archive }
+    if any_of(t, " python javascript rust go c cpp java shell text markdown json yaml html css snippet post space ") { return .Code }
+    .Document
+}
+
+/// The volume of a voice clip in 64 steps of 0 to 100.
+fn wave_of(f: std.json.DocNode) -> Vec<u8> {
+    let .Some(a) = f.get("audio_wave_samples") else { return [] }
+    let v: Vec<u8> = [std.num.clamp(x.as_f64() ?? 0.0, 0.0, 100.0).to_u8() for x in els(a, 2000)]
+    if v.is_empty() { return [] }
+    [v[i * v.len() / 64] for i in 0..64u64]
+}
+
+pub fn file(f: std.json.DocNode) -> model.File {
+    let external = flag(f, "is_external")
+    let mode = txt(f, "mode")
+    let mime = cap(txt(f, "mimetype"), 200)
+    let kind = txt(f, "filetype")
+    let pretty = cap(txt(f, "pretty_type"), 200)
+    let links = file_links(f)
+    let is_image = mime.starts_with("image/")
+    let x = model.File { id: cap(txt(f, "id"), 128), kind: file_kind(kind, pretty, mime), name: cap(txt(f, "name"), 500), title: cap(txt(f, "title"), 1000) }
+    if x.name.is_empty() { x.name = if x.title.is_empty() { "file" } else { x.title.clone() } }
+    if txt(f, "subtype") == "slack_audio" { x.kind = .Voice; x.wave = wave_of(f) }
+    let (thumb, w, h) = best_thumb(f)
+    if is_image {
+        x.thumb = safe_pic(if thumb.is_empty() { links.full.clone() } else { thumb })
+        x.w = w
+        x.h = h
+    }
+    x.poster = safe_pic(links.poster)
+    if x.kind is .Video && x.w == 0 { x.w = count(f, "thumb_video_w"); x.h = count(f, "thumb_video_h") }
+    if x.w == 0 || x.h == 0 { x.w = count(f, "original_w"); x.h = count(f, "original_h") }
+    x.animated = kind == "gif" || mime == "image/gif"
+    x.type_label = move pretty
+    x.size = size_of(f, "size")
+    x.millis = size_of(f, "duration_ms")
+    x.link = safe_link(txt(f, "permalink"))
+    if external { let u = web(f, "external_url"); x.link = if u.is_empty() { links.full.clone() } else { move u } }
+    x.external = external
+    x.can_download = !links.download.is_empty()
+    x.partial = txt(f, "file_access") == "check_file_info" || (!external && mode != "snippet" && mode != "post" && mime.is_empty() && kind.is_empty())
+    x.mime = move mime
+    x.owner = cap(txt(f, "user"), 128)
+    x.created = seconds(f, "created")
+    if x.created == 0 { x.created = seconds(f, "timestamp") }
+    x.updated = seconds(f, "updated")
+    if x.updated == 0 { x.updated = seconds(f, "edit_timestamp") }
+    if x.updated == 0 { x.updated = x.created }
+    x.viewed = seconds(f, "last_read")
+    if x.viewed == 0 { x.viewed = seconds(f, "last_viewed") }
+    x.read_minutes = count(f, "canvas_readtime")
+    x
+}
+
+fn is_snippet(f: std.json.DocNode) -> bool {
+    if flag(f, "is_external") || txt(f, "mimetype").starts_with("image/") { return false }
+    let mode = txt(f, "mode")
+    if mode == "snippet" { return true }
+    mode != "post" && mode != "space" && txt(f, "mimetype") == "text/plain" && !txt(f, "preview").is_empty()
+}
+
+pub fn file_block(f: std.json.DocNode) -> model.Block {
+    if !is_snippet(f) { return .File(file(f)) }
+    .Snippet(model.Snippet { file: file(f), lang: cap(txt(f, "filetype"), 60), preview: cap(txt(f, "preview"), 65536), lines: count(f, "lines"), more_lines: count(f, "lines_more") })
+}
+
+fn files_into(mut out: Vec<model.Block>, n: std.json.DocNode) {
+    let .Some(list) = n.get("files") else { return }
+    for f in els(list, 100) { if f.is_object() && txt(f, "mode") != "tombstone" { out.push(file_block(f)) } }
+}

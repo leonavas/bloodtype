@@ -1,0 +1,554 @@
+{"id":"whatsapp/0","in":"*b* _i_ ~s~ `c`","want":["1{}b0{} 2{}i0{} 8{}s0{} 16{}c"]}
+{"id":"whatsapp/1","in":"*b*c","want":["0{}*b*c"]}
+{"id":"whatsapp/2","in":"a*b*","want":["0{}a*b*"]}
+{"id":"whatsapp/3","in":"* a*","want":["0{}  •  a*"]}
+{"id":"whatsapp/4","in":"*a *","want":["0{}*a *"]}
+{"id":"whatsapp/5","in":"*_x_*","want":["3{}x"]}
+{"id":"whatsapp/6","in":"_*x*_","want":["3{}x"]}
+{"id":"whatsapp/7","in":"*a* *b*","want":["1{}a0{} 1{}b"]}
+{"id":"whatsapp/8","in":"(*a*)","want":["0{}(1{}a0{})"]}
+{"id":"whatsapp/9","in":"*a_b*","want":["1{}a_b"]}
+{"id":"whatsapp/10","in":"```mono```","want":["16{}mono"]}
+{"id":"whatsapp/11","in":"```a\nb```","want":["16{}a","16{}b"]}
+{"id":"whatsapp/12","in":"x ```y``` z","want":["0{}x 16{}y0{} z"]}
+{"id":"whatsapp/13","in":"> quote *b*","want":["0{}▎quote 1{}b"]}
+{"id":"whatsapp/14","in":"- item","want":["0{}  •  item"]}
+{"id":"whatsapp/15","in":"* item","want":["0{}  •  item"]}
+{"id":"whatsapp/16","in":"• item","want":["0{}  •  item"]}
+{"id":"whatsapp/17","in":"3. three","want":["0{}  3. three"]}
+{"id":"whatsapp/18","in":"1234. no","want":["0{}1234. no"]}
+{"id":"whatsapp/19","in":"see www.a.com.","want":["0{}see 0{https://www.a.com}www.a.com0{}."]}
+{"id":"whatsapp/20","in":"https://a.example/x_y_z","want":["0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/21","in":"*https://a.example*","want":["1{https://a.example}https://a.example"]}
+{"id":"whatsapp/22","in":"a.com/x?y=1","want":["0{https://a.com/x?y=1}a.com/x?y=1"]}
+{"id":"whatsapp/23","in":"mail jo@a.com.br now","want":["0{}mail 0{mailto:jo@a.com.br}jo@a.com.br0{} now"]}
+{"id":"whatsapp/24","in":"a.example","want":["0{}a.example"]}
+{"id":"whatsapp/25","in":"@5511999 hi","want":["0{mention:5511999@s.whatsapp.net}@Ana0{} hi"]}
+{"id":"whatsapp/26","in":"x@5511999","want":["0{}x@5511999"]}
+{"id":"whatsapp/27","in":"@5511999*","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}*"]}
+{"id":"whatsapp/28","in":"@123","want":["0{}@123"]}
+{"id":"whatsapp/29","in":"@all","want":["0{}@all"]}
+{"id":"whatsapp/30","in":"@allan","want":["0{}@allan"]}
+{"id":"whatsapp/31","in":"*@5511999*","want":["1{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/32","in":"`@5511999`","want":["16{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/33","in":"~~x~~","want":["0{}~~x~~"]}
+{"id":"whatsapp/34","in":"**x**","want":["0{}**x**"]}
+{"id":"whatsapp/35","in":"*a*b*","want":["0{}*a*b*"]}
+{"id":"whatsapp/36","in":"`a*b*`","want":["16{}a*b*"]}
+{"id":"whatsapp/37","in":"*a`b*c`","want":["0{}*a`b*c`"]}
+{"id":"whatsapp/38","in":"a  b","want":["0{}a  b"]}
+{"id":"whatsapp/39","in":"\n","want":["",""]}
+{"id":"whatsapp/40","in":"x\n\ny","want":["0{}x","","0{}y"]}
+{"id":"whatsapp/41","in":"👍","want":["0{}👍"]}
+{"id":"whatsapp/42","in":"1. *a*\n2. b","want":["0{}  1. 1{}a","0{}  2. b"]}
+{"id":"whatsapp/43","in":">no space","want":["0{}▎no space"]}
+{"id":"whatsapp/44","in":"\"*a*\"","want":["0{}\"*a*\""]}
+{"id":"whatsapp/45","in":"*a*!","want":["1{}a0{}!"]}
+{"id":"whatsapp/46","in":"_a_b_ c_","want":["0{}_a_b_ c_"]}
+{"id":"whatsapp/47","in":"-no","want":["0{}-no"]}
+{"id":"whatsapp/48","in":"x.y.z.com","want":["0{https://x.y.z.com}x.y.z.com"]}
+{"id":"whatsapp/49","in":"file.sh","want":["0{https://file.sh}file.sh"]}
+{"id":"whatsapp/50","in":"http://","want":["0{}http://"]}
+{"id":"whatsapp/51","in":"www.","want":["0{}www."]}
+{"id":"whatsapp/52","in":"3.14.br","want":["0{https://3.14.br}3.14.br"]}
+{"id":"whatsapp/53","in":"A.COM","want":["0{}A.COM"]}
+{"id":"whatsapp/54","in":"~@5500000word. word```","want":["0{}~@5500000word. word16{}`"]}
+{"id":"whatsapp/55","in":"- https://a.example/x_y_z\n👍a (- @all@5511999@5511999","want":["0{}  •  0{https://a.example/x_y_z}https://a.example/x_y_z","0{}👍a (- @all@5511999@5511999"]}
+{"id":"whatsapp/56","in":"\n> (jo@a.com","want":["","0{}▎(0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/57","in":"https://a.example/x_y_z, ","want":["0{https://a.example/x_y_z}https://a.example/x_y_z0{}, "]}
+{"id":"whatsapp/58","in":"@all_a.com.br","want":["0{}@all_0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/59","in":" 👍https://a.example/x_y_z_. www.a.com_","want":["0{} 👍0{https://a.example/x_y_z}https://a.example/x_y_z2{}. 2{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/60","in":"www.a.com`","want":["0{https://www.a.com`}www.a.com`"]}
+{"id":"whatsapp/61","in":"a.com.br👍bcwww.a.com👍","want":["0{https://a.com.br}a.com.br0{}👍0{https://bcwww.a.com}bcwww.a.com0{}👍"]}
+{"id":"whatsapp/62","in":"a.com.br( ~https://a.example/x_y_z, 👍a.com.br1.  (jo@a.com\n","want":["0{https://a.com.br}a.com.br0{}( ~0{https://a.example/x_y_z}https://a.example/x_y_z0{}, 👍0{https://a.com}a.com0{}.br1.  (0{mailto:jo@a.com}jo@a.com",""]}
+{"id":"whatsapp/63","in":"é```_@all","want":["0{}é```_@all"]}
+{"id":"whatsapp/64","in":"```)a.com.brhttps://a.example/x_y_z**. ","want":["16{}`0{})0{https://a.com}a.com0{}.br0{https://a.example/x_y_z}https://a.example/x_y_z0{}**. "]}
+{"id":"whatsapp/65","in":"*https://a.example/x_y_zword* @all 12. ","want":["1{https://a.example/x_y_zword}https://a.example/x_y_zword0{} @all 12. "]}
+{"id":"whatsapp/66","in":"wordhttps://a.example/x_y_zhttps://a.example/x_y_z(word> jo@a.com`> @alljo@a.com. ","want":["0{}word0{https://a.example/x_y_zhttps://a.example/x_y_z(word}https://a.example/x_y_zhttps://a.example/x_y_z(word0{}> 0{mailto:jo@a.com}jo@a.com0{}`> @0{mailto:alljo@a.com}alljo@a.com0{}. "]}
+{"id":"whatsapp/67","in":"``` @5511999_12. ```12. bca.com.br","want":["16{} @5511999_12. 0{}  12. 0{https://bca.com.br}bca.com.br"]}
+{"id":"whatsapp/68","in":")_","want":["0{})_"]}
+{"id":"whatsapp/69","in":"@all (`~- ","want":["0{}@all (`~- "]}
+{"id":"whatsapp/70","in":"* @all","want":["0{}  •  @all"]}
+{"id":"whatsapp/71","in":"word> ","want":["0{}word> "]}
+{"id":"whatsapp/72","in":"bcjo@a.com1. \njo@a.com","want":["0{mailto:bcjo@a.com}bcjo@a.com0{}1. ","0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/73","in":". https://a.example/x_y_z) > a.com.br12. , é1. \na.com.br, (","want":["0{}. 0{https://a.example/x_y_z}https://a.example/x_y_z0{}) > 0{https://a.com}a.com0{}.br12. , é1. ","0{https://a.com.br}a.com.br0{}, ("]}
+{"id":"whatsapp/74","in":"(- \n * https://a.example/x_y_z👍@all. ","want":["0{}(- ","0{}  •  0{https://a.example/x_y_z👍@all}https://a.example/x_y_z👍@all0{}. "]}
+{"id":"whatsapp/75","in":"www.a.comé1. (> _@alla @alla.com.br","want":["0{https://www.a.comé1}www.a.comé10{}. (> _@alla @0{https://alla.com.br}alla.com.br"]}
+{"id":"whatsapp/76","in":". * *a.com.bra.com.bré12. jo@a.com👍 _wordé","want":["0{}. * *0{https://a.com.bra.com.br}a.com.bra.com.br0{}é12. 0{mailto:jo@a.com}jo@a.com0{}👍 _wordé"]}
+{"id":"whatsapp/77","in":"- ","want":["0{}  •  "]}
+{"id":"whatsapp/78","in":"@allword```word www.a.com)``` ~1. a.com.br","want":["0{}@allword16{}word www.a.com)0{} ~1. 0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/79","in":"> www.a.com)","want":["0{}▎0{https://www.a.com}www.a.com0{})"]}
+{"id":"whatsapp/80","in":"www.a.comé1. bcawww.a.com. word_@alléword👍","want":["0{https://www.a.comé1}www.a.comé10{}. 0{https://bcawww.a.com}bcawww.a.com0{}. word_@alléword👍"]}
+{"id":"whatsapp/81","in":"www.a.com@all","want":["0{https://www.a.com@all}www.a.com@all"]}
+{"id":"whatsapp/82","in":"1. a.com.br - _```","want":["0{}  1. 0{https://a.com.br}a.com.br0{} - _16{}`"]}
+{"id":"whatsapp/83","in":"a.com.br","want":["0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/84","in":"é> a.com.bréhttps://a.example/x_y_zé  . ","want":["0{}é> 0{https://a.com.br}a.com.br0{}é0{https://a.example/x_y_zé}https://a.example/x_y_zé0{}  . "]}
+{"id":"whatsapp/85","in":"@5511999@all_* - 👍12. ","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}@all_* - 👍12. "]}
+{"id":"whatsapp/86","in":"@5500000é 12. ** www.a.com(a (  ","want":["0{}@5500000é 12. ** 0{https://www.a.com(a}www.a.com(a0{} (  "]}
+{"id":"whatsapp/87","in":". ~@5500000- jo@a.com~","want":["0{}. 8{}@5500000- 8{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/88","in":"> @all* * ~~> ","want":["0{}▎@all* * ~~> "]}
+{"id":"whatsapp/89","in":"jo@a.coma.com.br, , _\na.com.brwordwww.a.com","want":["0{mailto:jo@a.coma.com.br}jo@a.coma.com.br0{}, , _","0{https://a.com.brwordwww.a.com}a.com.brwordwww.a.com"]}
+{"id":"whatsapp/90","in":" éword* , 12. *@all👍jo@a.com","want":["0{} éword* , 12. *@all👍0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/91","in":"a(a*www.a.comword","want":["0{}a(a*0{https://www.a.comword}www.a.comword"]}
+{"id":"whatsapp/92","in":"👍https://a.example/x_y_z","want":["0{}👍0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/93","in":"(@all_12. ","want":["0{}(@all_12. "]}
+{"id":"whatsapp/94","in":"www.a.com","want":["0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/95","in":"www.a.com@all","want":["0{https://www.a.com@all}www.a.com@all"]}
+{"id":"whatsapp/96","in":"bc\n_www.a.coma.com.br https://a.example/x_y_z1. ahttps://a.example/x_y_z","want":["0{}bc","0{}_0{https://www.a.coma.com.br}www.a.coma.com.br0{} 0{https://a.example/x_y_z1}https://a.example/x_y_z10{}. a0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/97","in":" jo@a.com@5511999. ~@5500000www.a.com> 1. *","want":["0{} 0{mailto:jo@a.com}jo@a.com0{}@5511999. ~@0{https://5500000www.a.com}5500000www.a.com0{}> 1. *"]}
+{"id":"whatsapp/98","in":"word@5500000`a@5500000`@5511999)* - @all`jo@a.com","want":["0{}word@5500000`a@5500000`0{mention:5511999@s.whatsapp.net}@Ana0{})* - @all`0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/99","in":"1. www.a.com","want":["0{}  1. 0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/100","in":"👍~@5500000* ```👍*👍","want":["0{}👍~@5500000* ```👍*👍"]}
+{"id":"whatsapp/101","in":"> ````👍~jo@a.com> a.com.br````*\n`*","want":["0{}▎16{}`👍~jo@a.com> a.com.br0{}`*","0{}`*"]}
+{"id":"whatsapp/102","in":", ","want":["0{}, "]}
+{"id":"whatsapp/103","in":"word*jo@a.comwordé*1. @5511999* éhttps://a.example/x_y_z","want":["0{}word*0{mailto:jo@a.comword}jo@a.comword0{}é*1. 0{mention:5511999@s.whatsapp.net}@Ana0{}* é0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/104","in":", _~* (1. @5511999* - )`*","want":["0{}, _~* (1. 0{mention:5511999@s.whatsapp.net}@Ana0{}* - )`*"]}
+{"id":"whatsapp/105","in":")👍@all~","want":["0{})👍@all~"]}
+{"id":"whatsapp/106","in":"*a.com.brbc12. , a.com.br 1. 👍, @all\n","want":["0{}*0{https://a.com}a.com0{}.brbc12. , 0{https://a.com.br}a.com.br0{} 1. 👍, @all",""]}
+{"id":"whatsapp/107","in":"www.a.com1. ","want":["0{https://www.a.com1}www.a.com10{}. "]}
+{"id":"whatsapp/108","in":"_12. . ~www.a.com12. 12. ","want":["0{}_12. . ~0{https://www.a.com12}www.a.com120{}. 12. "]}
+{"id":"whatsapp/109","in":")jo@a.coma.com.br`@5511999a) 👍","want":["0{})0{mailto:jo@a.coma.com.br}jo@a.coma.com.br0{}`0{mention:5511999@s.whatsapp.net}@Ana0{}a) 👍"]}
+{"id":"whatsapp/110","in":"* ","want":["0{}  •  "]}
+{"id":"whatsapp/111","in":"`, ` ~éabc👍\nwww.a.comhttps://a.example/x_y_z*```","want":["0{}`, ` ~éabc👍","0{https://www.a.comhttps://a.example/x_y_z}www.a.comhttps://a.example/x_y_z0{}*16{}`"]}
+{"id":"whatsapp/112","in":"@all, `~a.com.br. _jo@a.com@5511999 ","want":["0{}@all, `~0{https://a.com.br}a.com.br0{}. 0{mailto:_jo@a.com}_jo@a.com0{}@5511999 "]}
+{"id":"whatsapp/113","in":"> ```1. jo@a.com\n12. *1. *. 12. , word","want":["0{}▎```1. 0{mailto:jo@a.com}jo@a.com","0{}  12. *1. *. 12. , word"]}
+{"id":"whatsapp/114","in":"1. - 👍*> _1. éa.com.br@allword)","want":["0{}  1. - 👍*> _1. é0{https://a.com.br}a.com.br0{}@allword)"]}
+{"id":"whatsapp/115","in":"jo@a.com12. _@5500000- (","want":["0{mailto:jo@a.com}jo@a.com0{}12. _@5500000- ("]}
+{"id":"whatsapp/116","in":")@all@5511999","want":["0{})@all@5511999"]}
+{"id":"whatsapp/117","in":"👍``````~","want":["0{}👍~"]}
+{"id":"whatsapp/118","in":"@5500000@5500000()","want":["0{}@5500000@5500000()"]}
+{"id":"whatsapp/119","in":"@5500000(https://a.example/x_y_z@5511999bchttps://a.example/x_y_z*a( 👍(👍12. ","want":["0{}@5500000(0{https://a.example/x_y_z@5511999bchttps://a.example/x_y_z*a(}https://a.example/x_y_z@5511999bchttps://a.example/x_y_z*a(0{} 👍(👍12. "]}
+{"id":"whatsapp/120","in":"~( 1.  é12. *bc","want":["0{}~( 1.  é12. *bc"]}
+{"id":"whatsapp/121","in":" bc1. @5500000* a.com.brawww.a.com1.  * )","want":["0{} bc1. @5500000* 0{https://a.com}a.com0{}.bra0{https://www.a.com1}www.a.com10{}.  * )"]}
+{"id":"whatsapp/122","in":"_. é1.  12. `. . \néa","want":["0{}_. é1.  12. `. . ","0{}éa"]}
+{"id":"whatsapp/123","in":"`@5500000a.com.bra.com.br1. é`(a.com.br@550000012. ","want":["16{}@16{https://5500000a.com.bra.com}5500000a.com.bra.com16{}.br1. é0{}(0{https://a.com.br}a.com.br0{}@550000012. "]}
+{"id":"whatsapp/124","in":"````@55119991. @5500000jo@a.coma","want":["0{}````@55119991. @0{mailto:5500000jo@a.coma}5500000jo@a.coma"]}
+{"id":"whatsapp/125","in":"- > ````a.com.br) a.com.brhttps://a.example/x_y_z","want":["0{}  •  > ````0{https://a.com.br}a.com.br0{}) 0{https://a.com}a.com0{}.br0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/126","in":"```* @5500000","want":["0{}```* @5500000"]}
+{"id":"whatsapp/127","in":"*. a.com.br","want":["0{}*. 0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/128","in":"* \n```_1. (```bc","want":["0{}  •  ","16{}_1. (0{}bc"]}
+{"id":"whatsapp/129","in":"_@5500000a.com.br(a.com.br- \n @5511999","want":["0{mailto:_@5500000a.com.br}_@5500000a.com.br0{}(0{https://a.com.br}a.com.br0{}- ","0{} 0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/130","in":"a.com.br*(aa","want":["0{https://a.com.br}a.com.br0{}*(aa"]}
+{"id":"whatsapp/131","in":"> > - > jo@a.com👍","want":["0{}▎> - > 0{mailto:jo@a.com}jo@a.com0{}👍"]}
+{"id":"whatsapp/132","in":". ","want":["0{}. "]}
+{"id":"whatsapp/133","in":". www.a.com> - 👍www.a.com@all ","want":["0{}. 0{https://www.a.com}www.a.com0{}> - 👍0{https://www.a.com@all}www.a.com@all0{} "]}
+{"id":"whatsapp/134","in":"``` @allwww.a.com","want":["16{}`0{} @0{https://allwww.a.com}allwww.a.com"]}
+{"id":"whatsapp/135","in":"a.com.br,  `https://a.example/x_y_z@551199912. ) a.com.brword- \n~","want":["0{https://a.com.br}a.com.br0{},  `0{https://a.example/x_y_z@551199912}https://a.example/x_y_z@5511999120{}. ) 0{https://a.com}a.com0{}.brword- ","0{}~"]}
+{"id":"whatsapp/136","in":"jo@a.comjo@a.comword ","want":["0{mailto:jo@a.comjo}jo@a.comjo0{}@a.comword "]}
+{"id":"whatsapp/137","in":"👍 *a.com.br👍1. 👍```_","want":["0{}👍 *0{https://a.com.br}a.com.br0{}👍1. 👍```_"]}
+{"id":"whatsapp/138","in":"````_bc_)a@all)* ","want":["0{}````_bc_)a@all)* "]}
+{"id":"whatsapp/139","in":"\n a@5500000~,   . `bc\n","want":["","0{} a@5500000~,   . `bc",""]}
+{"id":"whatsapp/140","in":"\n> ","want":["","0{}▎"]}
+{"id":"whatsapp/141","in":"é*👍jo@a.com_","want":["0{}é*👍0{mailto:jo@a.com}jo@a.com0{}_"]}
+{"id":"whatsapp/142","in":", @5511999_@5511999(jo@a.comword@alla, 👍@5511999@all","want":["0{}, 0{mention:5511999@s.whatsapp.net}@Ana0{}_@5511999(0{mailto:jo@a.comword}jo@a.comword0{}@alla, 👍0{mention:5511999@s.whatsapp.net}@Ana0{}@all"]}
+{"id":"whatsapp/143","in":"* - www.a.com((_(12. ","want":["0{}  •  - 0{https://www.a.com((_(12}www.a.com((_(120{}. "]}
+{"id":"whatsapp/144","in":"```~jo@a.coméa.com.br~)* a@all - ","want":["0{}```~0{mailto:jo@a.com}jo@a.com0{}é0{https://a.com.br}a.com.br0{}~)* a@all - "]}
+{"id":"whatsapp/145","in":"a.com.br* )é","want":["0{https://a.com.br}a.com.br0{}* )é"]}
+{"id":"whatsapp/146","in":"bcword- é@5511999( @5500000- @all","want":["0{}bcword- é0{mention:5511999@s.whatsapp.net}@Ana0{}( @5500000- @all"]}
+{"id":"whatsapp/147","in":"a.com.br```)","want":["0{https://a.com.br}a.com.br16{}`0{})"]}
+{"id":"whatsapp/148","in":"\n@all> 1. (www.a.coméjo@a.com@5500000https://a.example/x_y_z@5500000ébcjo@a.com","want":["","0{}@all> 1. (0{https://www.a.coméjo@a.com@5500000https://a.example/x_y_z@5500000ébcjo@a.com}www.a.coméjo@a.com@5500000https://a.example/x_y_z@5500000ébcjo@a.com"]}
+{"id":"whatsapp/149","in":". word `\n, ","want":["0{}. word `","0{}, "]}
+{"id":"whatsapp/150","in":"_bcbc(https://a.example/x_y_z@all","want":["0{}_bcbc(0{https://a.example/x_y_z@all}https://a.example/x_y_z@all"]}
+{"id":"whatsapp/151","in":", _","want":["0{}, _"]}
+{"id":"whatsapp/152","in":"), @5511999a@allhttps://a.example/x_y_z","want":["0{}), 0{mention:5511999@s.whatsapp.net}@Ana0{}a@all0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/153","in":"https://a.example/x_y_z@5500000`1.  é(@alljo@a.comé(\n","want":["0{https://a.example/x_y_z@5500000`1}https://a.example/x_y_z@5500000`10{}.  é(@0{mailto:alljo@a.com}alljo@a.com0{}é(",""]}
+{"id":"whatsapp/154","in":"@5511999, ","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}, "]}
+{"id":"whatsapp/155","in":"> (👍 é> @5500000a.com.br","want":["0{}▎(👍 é> @0{https://5500000a.com.br}5500000a.com.br"]}
+{"id":"whatsapp/156","in":")jo@a.com* 👍_","want":["0{})0{mailto:jo@a.com}jo@a.com0{}* 👍_"]}
+{"id":"whatsapp/157","in":"https://a.example/x_y_z","want":["0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/158","in":"> > 12. é)\na.com.br_*word","want":["0{}▎> 12. é)","0{https://a.com.br}a.com.br0{}_*word"]}
+{"id":"whatsapp/159","in":"a_- word* 1. bc* * ","want":["0{}a_- word* 1. bc* * "]}
+{"id":"whatsapp/160","in":"_ jo@a.com, ","want":["0{}_ 0{mailto:jo@a.com}jo@a.com0{}, "]}
+{"id":"whatsapp/161","in":"```. * ","want":["16{}`0{}. * "]}
+{"id":"whatsapp/162","in":"a.com.br~","want":["0{https://a.com.br}a.com.br0{}~"]}
+{"id":"whatsapp/163","in":"https://a.example/x_y_z","want":["0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/164","in":"é)*bc\na_","want":["0{}é)*bc","0{}a_"]}
+{"id":"whatsapp/165","in":"www.a.coméa.com.bra.com.br","want":["0{https://www.a.coméa.com.bra.com.br}www.a.coméa.com.bra.com.br"]}
+{"id":"whatsapp/166","in":"@allabc> (@5500000~* > . ","want":["0{}@allabc> (@5500000~* > . "]}
+{"id":"whatsapp/167","in":"- - ~`www.a.com~👍jo@a.coma.com.br1. \n*@5511999. ","want":["0{}  •  - ~`0{https://www.a.com~👍jo@a.coma.com.br1}www.a.com~👍jo@a.coma.com.br10{}. ","0{}*0{mention:5511999@s.whatsapp.net}@Ana0{}. "]}
+{"id":"whatsapp/168","in":"jo@a.com~www.a.comword)@all👍`1. a_ https://a.example/x_y_z","want":["0{mailto:jo@a.com}jo@a.com0{}~0{https://www.a.comword)@all👍`1}www.a.comword)@all👍`10{}. a_ 0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/169","in":"www.a.combc_\nhttps://a.example/x_y_z abc* > ","want":["0{https://www.a.combc}www.a.combc0{}_","0{https://a.example/x_y_z}https://a.example/x_y_z0{} abc* > "]}
+{"id":"whatsapp/170","in":"```","want":["16{}`"]}
+{"id":"whatsapp/171","in":"* ~\n @5511999> * ","want":["0{}  •  ~","0{} 0{mention:5511999@s.whatsapp.net}@Ana0{}> * "]}
+{"id":"whatsapp/172","in":"a~@5511999 \n, ","want":["0{}a~0{mention:5511999@s.whatsapp.net}@Ana0{} ","0{}, "]}
+{"id":"whatsapp/173","in":"`)@all\n@5500000","want":["0{}`)@all","0{}@5500000"]}
+{"id":"whatsapp/174","in":"é@5511999jo@a.com @all@all```","want":["0{}é@0{mailto:5511999jo@a.com}5511999jo@a.com0{} @all@all16{}`"]}
+{"id":"whatsapp/175","in":" a ```, 12. 1. 👍a(é*","want":["0{} a 16{}`0{}, 12. 1. 👍a(é*"]}
+{"id":"whatsapp/176","in":" , @55000001. https://a.example/x_y_z```","want":["0{} , @55000001. 0{https://a.example/x_y_z}https://a.example/x_y_z16{}`"]}
+{"id":"whatsapp/177","in":")\nwww.a.coma","want":["0{})","0{https://www.a.coma}www.a.coma"]}
+{"id":"whatsapp/178","in":"* éwww.a.com@5511999bc> word@5500000","want":["0{}  •  é0{https://www.a.com@5511999bc}www.a.com@5511999bc0{}> word@5500000"]}
+{"id":"whatsapp/179","in":"@5500000 word","want":["0{}@5500000 word"]}
+{"id":"whatsapp/180","in":" * word- 1. ","want":["0{}  •  word- 1. "]}
+{"id":"whatsapp/181","in":")a.com.br  \n@5500000_","want":["0{})0{https://a.com.br}a.com.br0{}  ","0{}@5500000_"]}
+{"id":"whatsapp/182","in":". a.com.br(👍  bc)👍 ```","want":["0{}. 0{https://a.com.br}a.com.br0{}(👍  bc)👍 16{}`"]}
+{"id":"whatsapp/183","in":"> > \n\n(~","want":["0{}▎> ","","0{}(~"]}
+{"id":"whatsapp/184","in":"www.a.com","want":["0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/185","in":")@all* jo@a.com  @5500000*_\n1. @all","want":["0{})@all* 0{mailto:jo@a.com}jo@a.com0{}  @5500000*_","0{}  1. @all"]}
+{"id":"whatsapp/186","in":")*","want":["0{})*"]}
+{"id":"whatsapp/187","in":"https://a.example/x_y_zé~`~_https://a.example/x_y_z, bc*https://a.example/x_y_z~","want":["0{https://a.example/x_y_zé~`~_https://a.example/x_y_z}https://a.example/x_y_zé~`~_https://a.example/x_y_z0{}, bc*0{https://a.example/x_y_z}https://a.example/x_y_z0{}~"]}
+{"id":"whatsapp/188","in":"> . ~, 1. `jo@a.com\n`@5500000@all)","want":["0{}▎. ~, 1. `0{mailto:jo@a.com}jo@a.com","0{}`@5500000@all)"]}
+{"id":"whatsapp/189","in":"(é@alla","want":["0{}(é@alla"]}
+{"id":"whatsapp/190","in":". 1.  ~*ajo@a.com. - 1. - bc, . ","want":["0{}. 1.  ~*0{mailto:ajo@a.com}ajo@a.com0{}. - 1. - bc, . "]}
+{"id":"whatsapp/191","in":"`a- ","want":["0{}`a- "]}
+{"id":"whatsapp/192","in":"@5500000@5500000* *@all> ","want":["0{}@5500000@5500000* *@all> "]}
+{"id":"whatsapp/193","in":"```bc*  1. https://a.example/x_y_z```, `wordahttps://a.example/x_y_zwww.a.com","want":["16{}bc*  1. https://a.example/x_y_z0{}, `worda0{https://a.example/x_y_zwww.a.com}https://a.example/x_y_zwww.a.com"]}
+{"id":"whatsapp/194","in":"bc`www.a.com","want":["0{}bc`0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/195","in":"www.a.com_@all)jo@a.com@all~jo@a.com@5500000jo@a.com```_a.com.br, ","want":["0{https://www.a.com_@all)jo@a.com@all~jo@a.com@5500000jo@a.com}www.a.com_@all)jo@a.com@all~jo@a.com@5500000jo@a.com0{}```_0{https://a.com.br}a.com.br0{}, "]}
+{"id":"whatsapp/196","in":"é. ","want":["0{}é. "]}
+{"id":"whatsapp/197","in":"```a>  . @5500000`👍> . , ","want":["0{}```a>  . @5500000`👍> . , "]}
+{"id":"whatsapp/198","in":"_bca@5500000* @5500000\n","want":["0{}_bca@5500000* @5500000",""]}
+{"id":"whatsapp/199","in":"\né> * @all👍","want":["","0{}é> * @all👍"]}
+{"id":"whatsapp/200","in":"(@5500000* a```* *`","want":["0{}(@5500000* a```* *`"]}
+{"id":"whatsapp/201","in":",  éwww.a.com","want":["0{},  é0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/202","in":"jo@a.com(a)*word`","want":["0{mailto:jo@a.com}jo@a.com0{}(a)*word`"]}
+{"id":"whatsapp/203","in":"bcword)` ). - - \n","want":["0{}bcword)` ). - - ",""]}
+{"id":"whatsapp/204","in":", )@5500000\nwordé* 1. 1. ","want":["0{}, )@5500000","0{}wordé* 1. 1. "]}
+{"id":"whatsapp/205","in":"``` ```@5511999*https://a.example/x_y_za.com.brword@5500000worda\nwww.a.comwww.a.com","want":["16{} 0{mention:5511999@s.whatsapp.net}@Ana0{}*0{https://a.example/x_y_za.com.brword@5500000worda}https://a.example/x_y_za.com.brword@5500000worda","0{https://www.a.comwww.a.com}www.a.comwww.a.com"]}
+{"id":"whatsapp/206","in":"_www.a.comhttps://a.example/x_y_z- www.a.com@5500000_```@5500000👍)* 12. _","want":["2{https://www.a.comhttps://a.example/x_y_z-}www.a.comhttps://a.example/x_y_z-2{} 2{https://www.a.com@5500000}www.a.com@55000000{}```@5500000👍)* 12. _"]}
+{"id":"whatsapp/207","in":"bchttps://a.example/x_y_z https://a.example/x_y_z👍jo@a.com👍https://a.example/x_y_zhttps://a.example/x_y_z","want":["0{}bc0{https://a.example/x_y_z}https://a.example/x_y_z0{} 0{https://a.example/x_y_z👍jo@a.com👍https://a.example/x_y_zhttps://a.example/x_y_z}https://a.example/x_y_z👍jo@a.com👍https://a.example/x_y_zhttps://a.example/x_y_z"]}
+{"id":"whatsapp/208","in":" é","want":["0{} é"]}
+{"id":"whatsapp/209","in":"*``12. bc\né@all\nword. bc, ","want":["0{}*``12. bc","0{}é@all","0{}word. bc, "]}
+{"id":"whatsapp/210","in":"```* * www.a.com","want":["0{}```* * 0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/211","in":"https://a.example/x_y_zé12. é@5500000)@all*https://a.example/x_y_zbc1. @all","want":["0{https://a.example/x_y_zé12}https://a.example/x_y_zé120{}. é@5500000)@all*0{https://a.example/x_y_zbc1}https://a.example/x_y_zbc10{}. @all"]}
+{"id":"whatsapp/212","in":", \nhttps://a.example/x_y_z@5511999_. @all👍@all```a\n@5500000jo@a.com","want":["0{}, ","0{https://a.example/x_y_z@5511999}https://a.example/x_y_z@55119990{}_. @all👍@all```a","0{}@0{mailto:5500000jo@a.com}5500000jo@a.com"]}
+{"id":"whatsapp/213","in":"*(`a","want":["0{}*(`a"]}
+{"id":"whatsapp/214","in":"~@all). * ","want":["0{}~@all). * "]}
+{"id":"whatsapp/215","in":"é```a* \n) www.a.com, 1. _)","want":["0{}é```a* ","0{}) 0{https://www.a.com}www.a.com0{}, 1. _)"]}
+{"id":"whatsapp/216","in":"https://a.example/x_y_z _~, 12. . 1. www.a.com@5500000, ","want":["0{https://a.example/x_y_z}https://a.example/x_y_z0{} _~, 12. . 1. 0{https://www.a.com@5500000}www.a.com@55000000{}, "]}
+{"id":"whatsapp/217","in":"éa\n)a_. a(1. bc- 1.  ","want":["0{}éa","0{})a_. a(1. bc- 1.  "]}
+{"id":"whatsapp/218","in":"(```> _👍*> @5511999*@5500000www.a.com* 👍@5500000","want":["0{}(```> _👍*> 0{mention:5511999@s.whatsapp.net}@Ana1{}@1{https://5500000www.a.com}5500000www.a.com0{} 👍@5500000"]}
+{"id":"whatsapp/219","in":"> > bc1. ","want":["0{}▎> bc1. "]}
+{"id":"whatsapp/220","in":"* ```*www.a.comé","want":["0{}  •  ```*0{https://www.a.comé}www.a.comé"]}
+{"id":"whatsapp/221","in":"~@5500000www.a.com)@5500000\n@5511999* ééwww.a.com","want":["0{}~@0{https://5500000www.a.com}5500000www.a.com0{})@5500000","0{mention:5511999@s.whatsapp.net}@Ana0{}* éé0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/222","in":"wordjo@a.comword. @5511999- ~","want":["0{mailto:wordjo@a.comword}wordjo@a.comword0{}. 0{mention:5511999@s.whatsapp.net}@Ana0{}- ~"]}
+{"id":"whatsapp/223","in":"jo@a.com , é(`www.a.com~12. bcwww.a.com_","want":["0{mailto:jo@a.com}jo@a.com0{} , é(`0{https://www.a.com~12}www.a.com~120{}. 0{https://bcwww.a.com}bcwww.a.com0{}_"]}
+{"id":"whatsapp/224","in":"_www.a.com@all)","want":["0{}_0{https://www.a.com@all}www.a.com@all0{})"]}
+{"id":"whatsapp/225","in":"1. `@5500000)@5500000","want":["0{}  1. `@5500000)@5500000"]}
+{"id":"whatsapp/226","in":"jo@a.com(-  é> @5511999a12. @5500000a.com.br12. `a.com.br","want":["0{mailto:jo@a.com}jo@a.com0{}(-  é> 0{mention:5511999@s.whatsapp.net}@Ana0{}a12. @0{https://5500000a.com}5500000a.com0{}.br12. `0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/227","in":" a*https://a.example/x_y_z1. @all`jo@a.com(*  www.a.com👍","want":["0{} a*0{https://a.example/x_y_z1}https://a.example/x_y_z10{}. @all`0{mailto:jo@a.com}jo@a.com0{}(*  0{https://www.a.com👍}www.a.com👍"]}
+{"id":"whatsapp/228","in":"1. 1. @550000012. * *, _, jo@a.com* @alla","want":["0{}  1. 1. @550000012. * 1{}, _, 1{mailto:jo@a.com}jo@a.com0{} @alla"]}
+{"id":"whatsapp/229","in":"_bc> ~","want":["0{}_bc> ~"]}
+{"id":"whatsapp/230","in":"@5511999* 12. jo@a.com👍\n","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}* 12. 0{mailto:jo@a.com}jo@a.com0{}👍",""]}
+{"id":"whatsapp/231","in":"a.com.br \nbc@5511999https://a.example/x_y_z12. . ","want":["0{https://a.com.br}a.com.br0{} ","0{}bc@55119990{https://a.example/x_y_z12}https://a.example/x_y_z120{}. . "]}
+{"id":"whatsapp/232","in":"~@alla.com.brjo@a.com","want":["0{}~@0{mailto:alla.com.brjo@a.com}alla.com.brjo@a.com"]}
+{"id":"whatsapp/233","in":"(1. \n","want":["0{}(1. ",""]}
+{"id":"whatsapp/234","in":"word.  , _~ )(bca.com.br\n ","want":["0{}word.  , _~ )(0{https://bca.com.br}bca.com.br","0{} "]}
+{"id":"whatsapp/235","in":"- *(. word👍","want":["0{}  •  *(. word👍"]}
+{"id":"whatsapp/236","in":"www.a.com(é* `","want":["0{https://www.a.com(é}www.a.com(é0{}* `"]}
+{"id":"whatsapp/237","in":"* 1. bc","want":["0{}  •  1. bc"]}
+{"id":"whatsapp/238","in":"@5511999* ","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}* "]}
+{"id":"whatsapp/239","in":"- @5500000éwww.a.comwww.a.com@allword ","want":["0{}  •  @5500000é0{https://www.a.comwww.a.com@allword}www.a.comwww.a.com@allword0{} "]}
+{"id":"whatsapp/240","in":"\n@55119991. bc`````*  ","want":["","0{}@55119991. bc`````*  "]}
+{"id":"whatsapp/241","in":" (( ","want":["0{} (( "]}
+{"id":"whatsapp/242","in":"> * a.com.br@all_","want":["0{}▎* 0{https://a.com.br}a.com.br0{}@all_"]}
+{"id":"whatsapp/243","in":"bcbc👍","want":["0{}bcbc👍"]}
+{"id":"whatsapp/244","in":")@5511999a.com.br1. 12. word*(, _*(* @5500000","want":["0{})@0{https://5511999a.com}5511999a.com0{}.br1. 12. word*(, _*(* @5500000"]}
+{"id":"whatsapp/245","in":"- * \nbc`www.a.comwww.a.comjo@a.com👍www.a.com\n1. - . ","want":["0{}  •  * ","0{}bc`0{mailto:www.a.comwww.a.comjo@a.com}www.a.comwww.a.comjo@a.com0{}👍0{https://www.a.com}www.a.com","0{}  1. - . "]}
+{"id":"whatsapp/246","in":"bc@5511999@550000012. https://a.example/x_y_za.com.br","want":["0{}bc@5511999@550000012. 0{https://a.example/x_y_za.com.br}https://a.example/x_y_za.com.br"]}
+{"id":"whatsapp/247","in":"bc@5500000@all> )~aa**@5511999. ","want":["0{}bc@5500000@all> )~aa**0{mention:5511999@s.whatsapp.net}@Ana0{}. "]}
+{"id":"whatsapp/248","in":"a.com.br> *@5511999. * (jo@a.com👍(👍, jo@a.com@5500000","want":["0{https://a.com.br}a.com.br0{}> *0{mention:5511999@s.whatsapp.net}@Ana0{}. * (0{mailto:jo@a.com}jo@a.com0{}👍(👍, 0{mailto:jo@a.com}jo@a.com0{}@5500000"]}
+{"id":"whatsapp/249","in":"```bc)@all* *","want":["0{}```bc)@all* *"]}
+{"id":"whatsapp/250","in":" word@all(@all👍 word_ * é","want":["0{} word@all(@all👍 word_ * é"]}
+{"id":"whatsapp/251","in":"\n```","want":["","16{}`"]}
+{"id":"whatsapp/252","in":"> jo@a.com*)bc1. 12. www.a.com (","want":["0{}▎0{mailto:jo@a.com}jo@a.com0{}*)bc1. 12. 0{https://www.a.com}www.a.com0{} ("]}
+{"id":"whatsapp/253","in":" https://a.example/x_y_z, 12. `, @5500000* \na.com.bra.com.brbc1. ","want":["0{} 0{https://a.example/x_y_z}https://a.example/x_y_z0{}, 12. `, @5500000* ","0{https://a.com.bra.com}a.com.bra.com0{}.brbc1. "]}
+{"id":"whatsapp/254","in":"`@551199912. jo@a.com@5511999wordéé@all@all","want":["0{}`@551199912. 0{mailto:jo@a.com}jo@a.com0{}@5511999wordéé@all@all"]}
+{"id":"whatsapp/255","in":"*  word. 1. @5500000@5500000*> ~","want":["0{}  •   word. 1. @5500000@5500000*> ~"]}
+{"id":"whatsapp/256","in":"> www.a.com_```)","want":["0{}▎0{https://www.a.com}www.a.com0{}_16{}`0{})"]}
+{"id":"whatsapp/257","in":"- `*_","want":["0{}  •  `*_"]}
+{"id":"whatsapp/258","in":"*\nbc1. @alljo@a.com","want":["0{}*","0{}bc1. @0{mailto:alljo@a.com}alljo@a.com"]}
+{"id":"whatsapp/259","in":"www.a.com*word> 1. `@5500000word`https://a.example/x_y_zwww.a.comhttps://a.example/x_y_zwww.a.com","want":["0{https://www.a.com*word}www.a.com*word0{}> 1. 16{}@5500000word0{https://a.example/x_y_zwww.a.comhttps://a.example/x_y_zwww.a.com}https://a.example/x_y_zwww.a.comhttps://a.example/x_y_zwww.a.com"]}
+{"id":"whatsapp/260","in":"- ","want":["0{}  •  "]}
+{"id":"whatsapp/261","in":"word > \n","want":["0{}word > ",""]}
+{"id":"whatsapp/262","in":"* 👍 , , word@all~@5500000www.a.com`","want":["0{}  •  👍 , , word@all~@0{https://5500000www.a.com}5500000www.a.com0{}`"]}
+{"id":"whatsapp/263","in":"a> (","want":["0{}a> ("]}
+{"id":"whatsapp/264","in":"*é1. ","want":["0{}*é1. "]}
+{"id":"whatsapp/265","in":". 12. bc~https://a.example/x_y_z~","want":["0{}. 12. bc~0{https://a.example/x_y_z}https://a.example/x_y_z0{}~"]}
+{"id":"whatsapp/266","in":"``` 12. ","want":["16{}`0{} 12. "]}
+{"id":"whatsapp/267","in":"bc\n(bc. `","want":["0{}bc","0{}(bc. `"]}
+{"id":"whatsapp/268","in":"@allwww.a.com```1. word`1. `@5500000. a.com.br1. jo@a.com@all","want":["0{}@0{https://allwww.a.com}allwww.a.com0{}```1. word`1. `@5500000. 0{https://a.com}a.com0{}.br1. 0{mailto:jo@a.com}jo@a.com0{}@all"]}
+{"id":"whatsapp/269","in":", , >  a@5511999*","want":["0{}, , >  a@5511999*"]}
+{"id":"whatsapp/270","in":"@all*\n```","want":["0{}@all*","16{}`"]}
+{"id":"whatsapp/271","in":"www.a.com","want":["0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/272","in":"a.com.brbc> * @5500000```@all~a.com.br ```","want":["0{https://a.com}a.com0{}.brbc> * @550000016{}@all~a.com.br "]}
+{"id":"whatsapp/273","in":". a@5500000bc1. jo@a.comwww.a.com1. word12. ","want":["0{}. a@5500000bc1. 0{mailto:jo@a.comwww.a.com}jo@a.comwww.a.com0{}1. word12. "]}
+{"id":"whatsapp/274","in":" https://a.example/x_y_z~```👍www.a.com\n(","want":["0{} 0{https://a.example/x_y_z}https://a.example/x_y_z0{}~```👍0{https://www.a.com}www.a.com","0{}("]}
+{"id":"whatsapp/275","in":"jo@a.comwww.a.com word. https://a.example/x_y_z_ bcjo@a.com12. 1.  www.a.com","want":["0{mailto:jo@a.comwww.a.com}jo@a.comwww.a.com0{} word. 0{https://a.example/x_y_z}https://a.example/x_y_z0{}_ 0{mailto:bcjo@a.com}bcjo@a.com0{}12. 1.  0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/276","in":"@allé> _a, . @5500000 , www.a.com```(👍","want":["0{}@allé> _a, . @5500000 , 0{https://www.a.com}www.a.com16{}`0{}(👍"]}
+{"id":"whatsapp/277","in":"> www.a.com \njo@a.comword . 👍abcjo@a.com","want":["0{}▎0{https://www.a.com}www.a.com0{} ","0{mailto:jo@a.comword}jo@a.comword0{} . 👍0{mailto:abcjo@a.com}abcjo@a.com"]}
+{"id":"whatsapp/278","in":". 👍 bc~)","want":["0{}. 👍 bc~)"]}
+{"id":"whatsapp/279","in":"a.com.br(www.a.com, @5511999_@5500000@5511999)","want":["0{https://a.com.br}a.com.br0{}(0{https://www.a.com}www.a.com0{}, 0{mention:5511999@s.whatsapp.net}@Ana0{}_@5500000@5511999)"]}
+{"id":"whatsapp/280","in":"~","want":["0{}~"]}
+{"id":"whatsapp/281","in":"bc-  ","want":["0{}bc-  "]}
+{"id":"whatsapp/282","in":"bc","want":["0{}bc"]}
+{"id":"whatsapp/283","in":")`1. a.com.br@5511999www.a.comjo@a.com>  jo@a.com word","want":["0{})`1. 0{mailto:a.com.br@5511999www.a.comjo}a.com.br@5511999www.a.comjo0{}@0{https://a.com}a.com0{}>  0{mailto:jo@a.com}jo@a.com0{} word"]}
+{"id":"whatsapp/284","in":"é👍1. ","want":["0{}é👍1. "]}
+{"id":"whatsapp/285","in":"\n👍","want":["","0{}👍"]}
+{"id":"whatsapp/286","in":"é(* https://a.example/x_y_z)jo@a.com - word\né@5511999","want":["0{}é(* 0{https://a.example/x_y_z)jo@a.com}https://a.example/x_y_z)jo@a.com0{} - word","0{}é0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/287","in":"*\n)( > bc👍","want":["0{}*","0{})( > bc👍"]}
+{"id":"whatsapp/288","in":"jo@a.com. @5511999","want":["0{mailto:jo@a.com}jo@a.com0{}. 0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/289","in":" @all~_","want":["0{} @all~_"]}
+{"id":"whatsapp/290","in":" > ahttps://a.example/x_y_zjo@a.com`, ","want":["0{} > a0{https://a.example/x_y_zjo@a.com`}https://a.example/x_y_zjo@a.com`0{}, "]}
+{"id":"whatsapp/291","in":"é* bc","want":["0{}é* bc"]}
+{"id":"whatsapp/292","in":"~@all``` www.a.comaa.com.br. a","want":["0{}~@all16{}`0{} 0{https://www.a.comaa.com.br}www.a.comaa.com.br0{}. a"]}
+{"id":"whatsapp/293","in":"~@all```1. _","want":["0{}~@all```1. _"]}
+{"id":"whatsapp/294","in":"@5511999\n@55119991. > - > bchttps://a.example/x_y_z","want":["0{mention:5511999@s.whatsapp.net}@Ana","0{}@55119991. > - > bc0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/295","in":"👍www.a.com- - (jo@a.com> ","want":["0{}👍0{https://www.a.com-}www.a.com-0{} - (0{mailto:jo@a.com}jo@a.com0{}> "]}
+{"id":"whatsapp/296","in":"1. - 12. bc","want":["0{}  1. - 12. bc"]}
+{"id":"whatsapp/297","in":"_- 👍*www.a.com. - bc ébc)12. ","want":["0{}_- 👍*0{https://www.a.com}www.a.com0{}. - bc ébc)12. "]}
+{"id":"whatsapp/298","in":". _\n@5500000www.a.com12. www.a.com> ","want":["0{}. _","0{}@55000000{https://www.a.com12}www.a.com120{}. 0{https://www.a.com}www.a.com0{}> "]}
+{"id":"whatsapp/299","in":"@5511999\n> 1. )","want":["0{mention:5511999@s.whatsapp.net}@Ana","0{}▎1. )"]}
+{"id":"whatsapp/300","in":"`@all\n","want":["0{}`@all",""]}
+{"id":"whatsapp/301","in":"`*~`é👍* ","want":["0{}`*~`é👍* "]}
+{"id":"whatsapp/302","in":", > > \n","want":["0{}, > > ",""]}
+{"id":"whatsapp/303","in":"_12. wordjo@a.com👍@5511999 \n","want":["0{}_12. 0{mailto:wordjo@a.com}wordjo@a.com0{}👍0{mention:5511999@s.whatsapp.net}@Ana0{} ",""]}
+{"id":"whatsapp/304","in":"> `www.a.com","want":["0{}▎`0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/305","in":"@5511999é","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}é"]}
+{"id":"whatsapp/306","in":"jo@a.com","want":["0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/307","in":"é@5511999)(a é. ** _, ","want":["0{}é0{mention:5511999@s.whatsapp.net}@Ana0{})(a é. ** _, "]}
+{"id":"whatsapp/308","in":"* _","want":["0{}  •  _"]}
+{"id":"whatsapp/309","in":"aword```~jo@a.com* . @5500000**bc","want":["0{}aword```~0{mailto:jo@a.com}jo@a.com0{}* . @5500000**bc"]}
+{"id":"whatsapp/310","in":"@5511999 _","want":["0{mention:5511999@s.whatsapp.net}@Ana0{} _"]}
+{"id":"whatsapp/311","in":". ","want":["0{}. "]}
+{"id":"whatsapp/312","in":"@5511999* a@allawww.a.coma.com.br","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}* 0{mailto:a@allawww.a.coma.com.br}a@allawww.a.coma.com.br"]}
+{"id":"whatsapp/313","in":")(bc@5511999@551199912. _\na, ","want":["0{})(bc@5511999@551199912. _","0{}a, "]}
+{"id":"whatsapp/314","in":"@5511999https://a.example/x_y_z```a.com.br1. ","want":["0{mention:5511999@s.whatsapp.net}@Ana0{https://a.example/x_y_z}https://a.example/x_y_z16{}`0{https://a.com}a.com0{}.br1. "]}
+{"id":"whatsapp/315","in":").    ","want":["0{}).    "]}
+{"id":"whatsapp/316","in":"```12. * 1. ééa","want":["0{}```12. * 1. ééa"]}
+{"id":"whatsapp/317","in":"word. ~> ~* , @all","want":["0{}word. ~> ~* , @all"]}
+{"id":"whatsapp/318","in":"> @all(a.com.br1. ```éwww.a.com`ajo@a.com","want":["0{}▎@all(0{https://a.com}a.com0{}.br1. ```é0{https://www.a.com`ajo@a.com}www.a.com`ajo@a.com"]}
+{"id":"whatsapp/319","in":"@5511999. 👍> (bc\nhttps://a.example/x_y_z> bcword","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}. 👍> (bc","0{https://a.example/x_y_z}https://a.example/x_y_z0{}> bcword"]}
+{"id":"whatsapp/320","in":"`https://a.example/x_y_z, - ","want":["0{}`0{https://a.example/x_y_z}https://a.example/x_y_z0{}, - "]}
+{"id":"whatsapp/321","in":"jo@a.comword_, `","want":["0{mailto:jo@a.comword}jo@a.comword0{}_, `"]}
+{"id":"whatsapp/322","in":"jo@a.com@all, aabc@5511999a.com.br~~`","want":["0{mailto:jo@a.com}jo@a.com0{}@all, 0{mailto:aabc@5511999a.com.br}aabc@5511999a.com.br0{}~~`"]}
+{"id":"whatsapp/323","in":"é","want":["0{}é"]}
+{"id":"whatsapp/324","in":"é> _a","want":["0{}é> _a"]}
+{"id":"whatsapp/325","in":"é","want":["0{}é"]}
+{"id":"whatsapp/326","in":"jo@a.com`","want":["0{mailto:jo@a.com}jo@a.com0{}`"]}
+{"id":"whatsapp/327","in":" www.a.com, bc~@all","want":["0{} 0{https://www.a.com}www.a.com0{}, bc~@all"]}
+{"id":"whatsapp/328","in":", `a.com.br> (*12. https://a.example/x_y_zhttps://a.example/x_y_z","want":["0{}, `0{https://a.com.br}a.com.br0{}> (*12. 0{https://a.example/x_y_zhttps://a.example/x_y_z}https://a.example/x_y_zhttps://a.example/x_y_z"]}
+{"id":"whatsapp/329","in":"~","want":["0{}~"]}
+{"id":"whatsapp/330","in":"bc)","want":["0{}bc)"]}
+{"id":"whatsapp/331","in":"\njo@a.comé@5511999\n)@all`jo@a.com@all","want":["","0{mailto:jo@a.com}jo@a.com0{}é0{mention:5511999@s.whatsapp.net}@Ana","0{})@all`0{mailto:jo@a.com}jo@a.com0{}@all"]}
+{"id":"whatsapp/332","in":"jo@a.comjo@a.comwww.a.com*","want":["0{mailto:jo@a.comjo}jo@a.comjo0{}@0{https://a.comwww.a.com}a.comwww.a.com0{}*"]}
+{"id":"whatsapp/333","in":"_","want":["0{}_"]}
+{"id":"whatsapp/334","in":"bcbc - > > \n> ","want":["0{}bcbc - > > ","0{}▎"]}
+{"id":"whatsapp/335","in":"wordé\nbchttps://a.example/x_y_zwordbc - ","want":["0{}wordé","0{}bc0{https://a.example/x_y_zwordbc}https://a.example/x_y_zwordbc0{} - "]}
+{"id":"whatsapp/336","in":"www.a.comjo@a.combc```_`_*  . \n~bc","want":["0{mailto:www.a.comjo@a.combc}www.a.comjo@a.combc0{}```_`_*  . ","0{}~bc"]}
+{"id":"whatsapp/337","in":"@5500000wordwww.a.com(~@5500000bc```","want":["0{}@0{https://5500000wordwww.a.com}5500000wordwww.a.com0{}(~@5500000bc16{}`"]}
+{"id":"whatsapp/338","in":"bca.com.br(*- ```_```_www.a.com~","want":["0{https://bca.com.br}bca.com.br0{}(*- 16{}_0{}_0{https://www.a.com}www.a.com0{}~"]}
+{"id":"whatsapp/339","in":"> *)wordjo@a.com(","want":["0{}▎*)0{mailto:wordjo@a.com}wordjo@a.com0{}("]}
+{"id":"whatsapp/340","in":"www.a.combc)@5500000, ","want":["0{https://www.a.combc)@5500000}www.a.combc)@55000000{}, "]}
+{"id":"whatsapp/341","in":"jo@a.comwww.a.comword","want":["0{mailto:jo@a.comwww.a.comword}jo@a.comwww.a.comword"]}
+{"id":"whatsapp/342","in":"www.a.com>  jo@a.com`* * ((~ @5511999. ","want":["0{https://www.a.com}www.a.com0{}>  0{mailto:jo@a.com}jo@a.com0{}`* * ((~ 0{mention:5511999@s.whatsapp.net}@Ana0{}. "]}
+{"id":"whatsapp/343","in":"  www.a.com@5511999éjo@a.com@550000012. bc","want":["0{}  0{https://www.a.com@5511999éjo@a.com@550000012}www.a.com@5511999éjo@a.com@5500000120{}. bc"]}
+{"id":"whatsapp/344","in":"a.com.br(bc* @5511999```é`","want":["0{https://a.com.br}a.com.br0{}(bc* 0{mention:5511999@s.whatsapp.net}@Ana0{}```é`"]}
+{"id":"whatsapp/345","in":" word  12. ","want":["0{} word  12. "]}
+{"id":"whatsapp/346","in":"~1. https://a.example/x_y_z12. a. ~\n1. ```, 1. ","want":["0{}~1. 0{https://a.example/x_y_z12}https://a.example/x_y_z120{}. a. ~","0{}  1. 16{}`0{}, 1. "]}
+{"id":"whatsapp/347","in":"12. ","want":["0{}  12. "]}
+{"id":"whatsapp/348","in":"a","want":["0{}a"]}
+{"id":"whatsapp/349","in":" jo@a.com(https://a.example/x_y_zbc","want":["0{} 0{mailto:jo@a.com}jo@a.com0{}(0{https://a.example/x_y_zbc}https://a.example/x_y_zbc"]}
+{"id":"whatsapp/350","in":"bc","want":["0{}bc"]}
+{"id":"whatsapp/351","in":")> `","want":["0{})> `"]}
+{"id":"whatsapp/352","in":"> www.a.comwww.a.com👍> * 👍1. @5511999*__```","want":["0{}▎0{https://www.a.comwww.a.com👍}www.a.comwww.a.com👍0{}> * 👍1. 0{mention:5511999@s.whatsapp.net}@Ana0{}*__16{}`"]}
+{"id":"whatsapp/353","in":"~ )a.com.brwordéwww.a.comjo@a.com````- ","want":["0{}~ )0{https://a.com}a.com0{}.brwordé0{mailto:www.a.comjo@a.com}www.a.comjo@a.com0{}````- "]}
+{"id":"whatsapp/354","in":"`_@all","want":["0{}`_@all"]}
+{"id":"whatsapp/355","in":"@5500000 *worda.com.br@5500000word","want":["0{}@5500000 *0{https://worda.com.br}worda.com.br0{}@5500000word"]}
+{"id":"whatsapp/356","in":"bcabc`","want":["0{}bcabc`"]}
+{"id":"whatsapp/357","in":"- @5511999bc`word@5500000, 1. word*👍``~","want":["0{}  •  0{mention:5511999@s.whatsapp.net}@Ana0{}bc`word@5500000, 1. word*👍``~"]}
+{"id":"whatsapp/358","in":"bc","want":["0{}bc"]}
+{"id":"whatsapp/359","in":"(a.com.br1. > , ** 👍* aaéjo@a.com@5511999","want":["0{}(0{https://a.com}a.com0{}.br1. > , ** 👍* aaé0{mailto:jo@a.com}jo@a.com0{}@5511999"]}
+{"id":"whatsapp/360","in":"bc- 👍1. @5500000wordé~","want":["0{}bc- 👍1. @5500000wordé~"]}
+{"id":"whatsapp/361","in":"~\nword`jo@a.com(jo@a.comhttps://a.example/x_y_za.com.br)(word12. *","want":["0{}~","0{}word`0{mailto:jo@a.com}jo@a.com0{}(0{mailto:jo@a.comhttps}jo@a.comhttps0{}://a.example/x_y_0{https://za.com.br}za.com.br0{})(word12. *"]}
+{"id":"whatsapp/362","in":"1. ```~(> _\né- 👍```@5511999 ","want":["0{}  1. 16{}~(> _","16{}é- 👍0{mention:5511999@s.whatsapp.net}@Ana0{} "]}
+{"id":"whatsapp/363","in":"é@55000001. `> -  _ ","want":["0{}é@55000001. `> -  _ "]}
+{"id":"whatsapp/364","in":"jo@a.com@5500000@5511999word~word_> \nwww.a.com","want":["0{mailto:jo@a.com}jo@a.com0{}@5500000@5511999word~word_> ","0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/365","in":"a.com.brjo@a.comworda1.  - www.a.com*","want":["0{mailto:a.com.brjo@a.comworda}a.com.brjo@a.comworda0{}1.  - 0{https://www.a.com}www.a.com0{}*"]}
+{"id":"whatsapp/366","in":"(é. 12. bca","want":["0{}(é. 12. bca"]}
+{"id":"whatsapp/367","in":" ``` 12. - é1. , @all","want":["0{} 16{}`0{} 12. - é1. , @all"]}
+{"id":"whatsapp/368","in":" @5500000","want":["0{} @5500000"]}
+{"id":"whatsapp/369","in":"word*word","want":["0{}word*word"]}
+{"id":"whatsapp/370","in":"12. jo@a.com@5511999*  👍www.a.com@all👍12. ~👍","want":["0{}  12. 0{mailto:jo@a.com}jo@a.com0{}@5511999*  👍0{https://www.a.com@all👍12}www.a.com@all👍120{}. ~👍"]}
+{"id":"whatsapp/371","in":"www.a.com*> jo@a.com>  ","want":["0{https://www.a.com}www.a.com0{}*> 0{mailto:jo@a.com}jo@a.com0{}>  "]}
+{"id":"whatsapp/372","in":"12. ``````)","want":["0{}  12. )"]}
+{"id":"whatsapp/373","in":"https://a.example/x_y_z\n* )ajo@a.com`1. @all @55119991. jo@a.com```","want":["0{https://a.example/x_y_z}https://a.example/x_y_z","0{}  •  )0{mailto:ajo@a.com}ajo@a.com0{}`1. @all @55119991. 0{mailto:jo@a.com}jo@a.com16{}`"]}
+{"id":"whatsapp/374","in":"é ```","want":["0{}é 16{}`"]}
+{"id":"whatsapp/375","in":"12. ``` é","want":["0{}  12. 16{}`0{} é"]}
+{"id":"whatsapp/376","in":"- ~~> *)@all(word** 👍","want":["0{}  •  ~~> 1{})@all(word*0{} 👍"]}
+{"id":"whatsapp/377","in":"@all\n @5511999@5511999bc~* 👍https://a.example/x_y_z","want":["0{}@all","0{} 0{mention:5511999@s.whatsapp.net}@Ana0{}@5511999bc~* 👍0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/378","in":"jo@a.com _ ","want":["0{mailto:jo@a.com}jo@a.com0{} _ "]}
+{"id":"whatsapp/379","in":"  _@5511999a, wordjo@a.comjo@a.com\n","want":["0{}  _@5511999a, 0{mailto:wordjo@a.comjo}wordjo@a.comjo0{}@0{https://a.com}a.com",""]}
+{"id":"whatsapp/380","in":" ~bc* @5500000- , ```> é* @5500000`","want":["0{} ~bc* @5500000- , ```> é* @5500000`"]}
+{"id":"whatsapp/381","in":")12. @all> * - www.a.com_","want":["0{})12. @all> * - 0{https://www.a.com}www.a.com0{}_"]}
+{"id":"whatsapp/382","in":"> 👍https://a.example/x_y_z)@all","want":["0{}▎👍0{https://a.example/x_y_z)@all}https://a.example/x_y_z)@all"]}
+{"id":"whatsapp/383","in":"`","want":["0{}`"]}
+{"id":"whatsapp/384","in":"jo@a.comé- jo@a.com@all\na* ~👍 a> @5500000","want":["0{mailto:jo@a.com}jo@a.com0{}é- 0{mailto:jo@a.com}jo@a.com0{}@all","0{}a* ~👍 a> @5500000"]}
+{"id":"whatsapp/385","in":"*, * ```1. bc``````. -  ","want":["0{}*, * 16{}1. bc`0{}. -  "]}
+{"id":"whatsapp/386","in":"wordwww.a.coma.com.br👍. 1. https://a.example/x_y_z","want":["0{https://wordwww.a.coma.com.br}wordwww.a.coma.com.br0{}👍. 1. 0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/387","in":"> 👍_","want":["0{}▎👍_"]}
+{"id":"whatsapp/388","in":"a.com.br)👍 - é12. * *👍","want":["0{https://a.com.br}a.com.br0{})👍 - é12. * *👍"]}
+{"id":"whatsapp/389","in":"* word_é@5511999a.com.br* > ()","want":["0{}  •  word_é@0{https://5511999a.com.br}5511999a.com.br0{}* > ()"]}
+{"id":"whatsapp/390","in":"( `~(é)```bc","want":["0{}( `~(é)```bc"]}
+{"id":"whatsapp/391","in":"- a* * www.a.comword. )👍@all\n* 12. ~","want":["0{}  •  a* * 0{https://www.a.comword}www.a.comword0{}. )👍@all","0{}  •  12. ~"]}
+{"id":"whatsapp/392","in":"👍\n","want":["0{}👍",""]}
+{"id":"whatsapp/393","in":"`)```12. 1. ","want":["0{}`)```12. 1. "]}
+{"id":"whatsapp/394","in":" a@5511999, * . ","want":["0{} a@5511999, * . "]}
+{"id":"whatsapp/395","in":"bc > )`awww.a.coma (","want":["0{}bc > )`a0{https://www.a.coma}www.a.coma0{} ("]}
+{"id":"whatsapp/396","in":"_ 1. > bc","want":["0{}_ 1. > bc"]}
+{"id":"whatsapp/397","in":"*@5511999👍a.com.br, a- 👍jo@a.comwww.a.com* ","want":["1{mention:5511999@s.whatsapp.net}@Ana1{}👍1{https://a.com.br}a.com.br1{}, a- 👍1{mailto:jo@a.comwww.a.com}jo@a.comwww.a.com0{} "]}
+{"id":"whatsapp/398","in":"~*_@5500000 https://a.example/x_y_zbc@5511999 > ","want":["0{}~*_@5500000 0{https://a.example/x_y_zbc@5511999}https://a.example/x_y_zbc@55119990{} > "]}
+{"id":"whatsapp/399","in":"a.com.br👍@5500000a.com.br@5500000","want":["0{https://a.com.br}a.com.br0{}👍@0{https://5500000a.com.br}5500000a.com.br0{}@5500000"]}
+{"id":"whatsapp/400","in":"@5500000@5511999","want":["0{}@5500000@5511999"]}
+{"id":"whatsapp/401","in":"bc1. @5511999_a)","want":["0{}bc1. 0{mention:5511999@s.whatsapp.net}@Ana0{}_a)"]}
+{"id":"whatsapp/402","in":"* jo@a.combcwww.a.com```@5511999 @5500000 ~","want":["0{}  •  0{mailto:jo@a.combcwww.a.com}jo@a.combcwww.a.com16{}`0{mention:5511999@s.whatsapp.net}@Ana0{} @5500000 ~"]}
+{"id":"whatsapp/403","in":"a.com.br ~a`1. > ","want":["0{https://a.com.br}a.com.br0{} ~a`1. > "]}
+{"id":"whatsapp/404","in":"1. word1. ```- 12. ","want":["0{}  1. word1. 16{}`0{}- 12. "]}
+{"id":"whatsapp/405","in":"1. https://a.example/x_y_z","want":["0{}  1. 0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/406","in":"bc 12. é","want":["0{}bc 12. é"]}
+{"id":"whatsapp/407","in":"` https://a.example/x_y_z(wordhttps://a.example/x_y_zjo@a.com)é, \n","want":["0{}` 0{https://a.example/x_y_z(wordhttps://a.example/x_y_zjo@a.com)é}https://a.example/x_y_z(wordhttps://a.example/x_y_zjo@a.com)é0{}, ",""]}
+{"id":"whatsapp/408","in":"```@all","want":["16{}`0{}@all"]}
+{"id":"whatsapp/409","in":"- 1.  @5511999","want":["0{}  •  1.  0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/410","in":"@allword@5500000\n","want":["0{}@allword@5500000",""]}
+{"id":"whatsapp/411","in":"\n","want":["",""]}
+{"id":"whatsapp/412","in":"> -  ","want":["0{}▎-  "]}
+{"id":"whatsapp/413","in":"1. www.a.com, www.a.com*","want":["0{}  1. 0{https://www.a.com}www.a.com0{}, 0{https://www.a.com}www.a.com0{}*"]}
+{"id":"whatsapp/414","in":" ```\n. *","want":["0{} 16{}`","0{}. *"]}
+{"id":"whatsapp/415","in":"bc  *> www.a.com\n~~> www.a.com_é```","want":["0{}bc  *> 0{https://www.a.com}www.a.com","0{}~~> 0{https://www.a.com_é}www.a.com_é16{}`"]}
+{"id":"whatsapp/416","in":"👍","want":["0{}👍"]}
+{"id":"whatsapp/417","in":"a.com.brjo@a.com\n> @5511999","want":["0{mailto:a.com.brjo@a.com}a.com.brjo@a.com","0{}▎0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/418","in":"https://a.example/x_y_z12. a.com.br`jo@a.com@all","want":["0{https://a.example/x_y_z12}https://a.example/x_y_z120{}. 0{https://a.com.br}a.com.br0{}`0{mailto:jo@a.com}jo@a.com0{}@all"]}
+{"id":"whatsapp/419","in":". www.a.com12. ,  @5511999www.a.com`_","want":["0{}. 0{https://www.a.com12}www.a.com120{}. ,  @0{https://5511999www.a.com}5511999www.a.com0{}`_"]}
+{"id":"whatsapp/420","in":">  *@550000012. ```bc> bchttps://a.example/x_y_z . ","want":["0{}▎ *@550000012. ```bc> bc0{https://a.example/x_y_z}https://a.example/x_y_z0{} . "]}
+{"id":"whatsapp/421","in":"word","want":["0{}word"]}
+{"id":"whatsapp/422","in":") @all_é(, *bc- . bc,  ","want":["0{}) @all_é(, *bc- . bc,  "]}
+{"id":"whatsapp/423","in":"@5511999a https://a.example/x_y_z```é12. `. www.a.comé1. `👍","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}a 0{https://a.example/x_y_z}https://a.example/x_y_z0{}```é12. `. 0{https://www.a.comé1}www.a.comé10{}. `👍"]}
+{"id":"whatsapp/424","in":", jo@a.com~","want":["0{}, 0{mailto:jo@a.com}jo@a.com0{}~"]}
+{"id":"whatsapp/425","in":"https://a.example/x_y_z@5500000www.a.com`","want":["0{https://a.example/x_y_z@5500000www.a.com`}https://a.example/x_y_z@5500000www.a.com`"]}
+{"id":"whatsapp/426","in":"aa","want":["0{}aa"]}
+{"id":"whatsapp/427","in":"@all)@5511999a, 1. https://a.example/x_y_z. - jo@a.com","want":["0{}@all)0{mention:5511999@s.whatsapp.net}@Ana0{}a, 1. 0{https://a.example/x_y_z}https://a.example/x_y_z0{}. - 0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/428","in":"`a`","want":["16{}a"]}
+{"id":"whatsapp/429","in":"~jo@a.com a.com.br12. 👍","want":["0{}~0{mailto:jo@a.com}jo@a.com0{} 0{https://a.com}a.com0{}.br12. 👍"]}
+{"id":"whatsapp/430","in":"\n👍(12. ","want":["","0{}👍(12. "]}
+{"id":"whatsapp/431","in":"> . _a.com.br - bc- 12. ","want":["0{}▎. _0{https://a.com.br}a.com.br0{} - bc- 12. "]}
+{"id":"whatsapp/432","in":"1.  @alla.com.br👍12. . 12. *","want":["0{}  1.  @0{https://alla.com.br}alla.com.br0{}👍12. . 12. *"]}
+{"id":"whatsapp/433","in":"@5511999```wordwww.a.com@all👍https://a.example/x_y_zé(bc> , ","want":["0{mention:5511999@s.whatsapp.net}@Ana16{}`0{https://wordwww.a.com}wordwww.a.com0{}@all👍0{https://a.example/x_y_zé(bc}https://a.example/x_y_zé(bc0{}> , "]}
+{"id":"whatsapp/434","in":". 👍","want":["0{}. 👍"]}
+{"id":"whatsapp/435","in":"www.a.combc @5511999👍 . 👍https://a.example/x_y_zword- ","want":["0{https://www.a.combc}www.a.combc0{} 0{mention:5511999@s.whatsapp.net}@Ana0{}👍 . 👍0{https://a.example/x_y_zword-}https://a.example/x_y_zword-0{} "]}
+{"id":"whatsapp/436","in":"1. ~@5511999@5500000éa.com.br","want":["0{}  1. ~0{mention:5511999@s.whatsapp.net}@Ana0{}@5500000é0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/437","in":"`jo@a.comjo@a.com1. )bc```👍https://a.example/x_y_z","want":["0{}`0{mailto:jo@a.comjo}jo@a.comjo0{}@a.com1. )bc```👍0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/438","in":"jo@a.com* @5500000~","want":["0{mailto:jo@a.com}jo@a.com0{}* @5500000~"]}
+{"id":"whatsapp/439","in":"\n~word~\nwww.a.com, _ ","want":["","8{}word","0{https://www.a.com}www.a.com0{}, _ "]}
+{"id":"whatsapp/440","in":"@551199912. @5500000~","want":["0{}@551199912. @5500000~"]}
+{"id":"whatsapp/441","in":"_)1. ","want":["0{}_)1. "]}
+{"id":"whatsapp/442","in":"_www.a.com","want":["0{}_0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/443","in":"*https://a.example/x_y_zwww.a.com@5511999* 1. @all@all)https://a.example/x_y_z))","want":["1{https://a.example/x_y_zwww.a.com@5511999}https://a.example/x_y_zwww.a.com@55119990{} 1. @all@all)0{https://a.example/x_y_z}https://a.example/x_y_z0{}))"]}
+{"id":"whatsapp/444","in":"a```@all","want":["0{}a16{}`0{}@all"]}
+{"id":"whatsapp/445","in":"- https://a.example/x_y_z@551199912. wordé@55000001. ","want":["0{}  •  0{https://a.example/x_y_z@551199912}https://a.example/x_y_z@5511999120{}. wordé@55000001. "]}
+{"id":"whatsapp/446","in":"12. 1. ```","want":["0{}  12. 1. 16{}`"]}
+{"id":"whatsapp/447","in":"-  ~","want":["0{}  •   ~"]}
+{"id":"whatsapp/448","in":" ","want":["0{} "]}
+{"id":"whatsapp/449","in":"@all*","want":["0{}@all*"]}
+{"id":"whatsapp/450","in":", *1. 1. ","want":["0{}, *1. 1. "]}
+{"id":"whatsapp/451","in":"> ","want":["0{}▎"]}
+{"id":"whatsapp/452","in":"https://a.example/x_y_z12. . > . 12. www.a.com @5511999https://a.example/x_y_z_ ","want":["0{https://a.example/x_y_z12}https://a.example/x_y_z120{}. . > . 12. 0{https://www.a.com}www.a.com0{} 0{mention:5511999@s.whatsapp.net}@Ana0{https://a.example/x_y_z}https://a.example/x_y_z0{}_ "]}
+{"id":"whatsapp/453","in":"@5500000 ~https://a.example/x_y_zjo@a.com~","want":["0{}@5500000 8{https://a.example/x_y_zjo@a.com}https://a.example/x_y_zjo@a.com"]}
+{"id":"whatsapp/454","in":"@alla@all@all👍`~word","want":["0{}@alla@all@all👍`~word"]}
+{"id":"whatsapp/455","in":" ajo@a.com(12.  ~bc(```()* 1. ","want":["0{} 0{mailto:ajo@a.com}ajo@a.com0{}(12.  ~bc(16{}`0{}()* 1. "]}
+{"id":"whatsapp/456","in":", https://a.example/x_y_z👍a12. *> ,  bcjo@a.com1. a. ","want":["0{}, 0{https://a.example/x_y_z👍a12}https://a.example/x_y_z👍a120{}. *> ,  0{mailto:bcjo@a.com}bcjo@a.com0{}1. a. "]}
+{"id":"whatsapp/457","in":"_bc_\n~- @5511999https://a.example/x_y_zjo@a.com. *1. @all","want":["2{}bc","0{}~- 0{mention:5511999@s.whatsapp.net}@Ana0{https://a.example/x_y_zjo@a.com}https://a.example/x_y_zjo@a.com0{}. *1. @all"]}
+{"id":"whatsapp/458","in":"a `)","want":["0{}a `)"]}
+{"id":"whatsapp/459","in":"word@5511999","want":["0{}word@5511999"]}
+{"id":"whatsapp/460","in":"👍a@5511999👍wordé)","want":["0{}👍a@5511999👍wordé)"]}
+{"id":"whatsapp/461","in":", 1. `- www.a.com@5511999((a.com.br_```","want":["0{}, 1. `- 0{https://www.a.com@5511999((a.com.br}www.a.com@5511999((a.com.br0{}_16{}`"]}
+{"id":"whatsapp/462","in":"jo@a.com\n","want":["0{mailto:jo@a.com}jo@a.com",""]}
+{"id":"whatsapp/463","in":"1. a.com.brjo@a.com~a~1. ","want":["0{}  1. 0{mailto:a.com.brjo@a.com}a.com.brjo@a.com0{}~a~1. "]}
+{"id":"whatsapp/464","in":"👍- ","want":["0{}👍- "]}
+{"id":"whatsapp/465","in":"@all- > @all`, > ","want":["0{}@all- > @all`, > "]}
+{"id":"whatsapp/466","in":"word, @all_","want":["0{}word, @all_"]}
+{"id":"whatsapp/467","in":"@5511999 ((12. * \n* @allwww.a.com","want":["0{mention:5511999@s.whatsapp.net}@Ana0{} ((12. * ","0{}  •  @0{https://allwww.a.com}allwww.a.com"]}
+{"id":"whatsapp/468","in":"https://a.example/x_y_z ~a.com.br`))a> _","want":["0{https://a.example/x_y_z}https://a.example/x_y_z0{} ~0{https://a.com.br}a.com.br0{}`))a> _"]}
+{"id":"whatsapp/469","in":"word*_* 👍jo@a.comworda- ","want":["0{}word*_* 👍0{mailto:jo@a.comworda}jo@a.comworda0{}- "]}
+{"id":"whatsapp/470","in":" `👍)(1. , - ","want":["0{} `👍)(1. , - "]}
+{"id":"whatsapp/471","in":". `a.com.br```- 12. \nhttps://a.example/x_y_z> ","want":["0{}. `0{https://a.com.br}a.com.br16{}`0{}- 12. ","0{https://a.example/x_y_z}https://a.example/x_y_z0{}> "]}
+{"id":"whatsapp/472","in":"wordword*\nword* _1. @5511999* \n","want":["0{}wordword*","0{}word* _1. 0{mention:5511999@s.whatsapp.net}@Ana0{}* ",""]}
+{"id":"whatsapp/473","in":"\n```a*a.com.br(```@all(","want":["","16{}a*a.com.br(0{}@all("]}
+{"id":"whatsapp/474","in":"~","want":["0{}~"]}
+{"id":"whatsapp/475","in":"a.com.br\n```- https://a.example/x_y_z*> jo@a.comjo@a.com@5500000 ","want":["0{https://a.com.br}a.com.br","16{}`0{}- 0{https://a.example/x_y_z}https://a.example/x_y_z0{}*> 0{mailto:jo@a.comjo}jo@a.comjo0{}@0{https://a.com}a.com0{}@5500000 "]}
+{"id":"whatsapp/476","in":"word12.  a, _\n@5511999é_, ","want":["0{}word12.  a, _","0{mention:5511999@s.whatsapp.net}@Ana0{}é_, "]}
+{"id":"whatsapp/477","in":"> @all12. * (https://a.example/x_y_zé,  * ","want":["0{}▎@all12. * (0{https://a.example/x_y_zé}https://a.example/x_y_zé0{},  * "]}
+{"id":"whatsapp/478","in":"https://a.example/x_y_z@allé@5500000~12. ( @5511999","want":["0{https://a.example/x_y_z@allé@5500000~12}https://a.example/x_y_z@allé@5500000~120{}. ( 0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/479","in":"~~a.com.br\n(*jo@a.com* @all~","want":["0{}~~0{https://a.com.br}a.com.br","0{}(1{mailto:jo@a.com}jo@a.com0{} @all~"]}
+{"id":"whatsapp/480","in":"\n1. @5500000```","want":["","0{}  1. @550000016{}`"]}
+{"id":"whatsapp/481","in":"``````","want":[""]}
+{"id":"whatsapp/482","in":". a.com.br, \n(*```** \n_","want":["0{}. 0{https://a.com.br}a.com.br0{}, ","0{}(*```** ","0{}_"]}
+{"id":"whatsapp/483","in":" www.a.com","want":["0{} 0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/484","in":"@5511999@5500000word*jo@a.com *","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}@5500000word*0{mailto:jo@a.com}jo@a.com0{} *"]}
+{"id":"whatsapp/485","in":"wordjo@a.com@5500000@all)","want":["0{mailto:wordjo@a.com}wordjo@a.com0{}@5500000@all)"]}
+{"id":"whatsapp/486","in":"https://a.example/x_y_z_- https://a.example/x_y_z> @all```_ * `)","want":["0{https://a.example/x_y_z_-}https://a.example/x_y_z_-0{} 0{https://a.example/x_y_z}https://a.example/x_y_z0{}> @all```_ * `)"]}
+{"id":"whatsapp/487","in":"@5511999@allhttps://a.example/x_y_z* www.a.com👍@5511999a.com.br. bc*12. https://a.example/x_y_zbc","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}@all0{https://a.example/x_y_z}https://a.example/x_y_z0{}* 0{https://www.a.com👍@5511999a.com.br}www.a.com👍@5511999a.com.br0{}. bc*12. 0{https://a.example/x_y_zbc}https://a.example/x_y_zbc"]}
+{"id":"whatsapp/488","in":"www.a.comé_```a. 12. > \n*https://a.example/x_y_z@5511999","want":["0{https://www.a.comé}www.a.comé0{}_```a. 12. > ","0{}*0{https://a.example/x_y_z@5511999}https://a.example/x_y_z@5511999"]}
+{"id":"whatsapp/489","in":"- é👍","want":["0{}  •  é👍"]}
+{"id":"whatsapp/490","in":"- >  )@5511999bchttps://a.example/x_y_z👍é","want":["0{}  •  >  )0{mention:5511999@s.whatsapp.net}@Ana0{}bc0{https://a.example/x_y_z👍é}https://a.example/x_y_z👍é"]}
+{"id":"whatsapp/491","in":"@5511999wordword. @5500000@alljo@a.combc> ```","want":["0{mention:5511999@s.whatsapp.net}@Ana0{}wordword. @5500000@0{mailto:alljo@a.combc}alljo@a.combc0{}> 16{}`"]}
+{"id":"whatsapp/492","in":". *  (","want":["0{}. *  ("]}
+{"id":"whatsapp/493","in":")- ,  12. , word > , (","want":["0{})- ,  12. , word > , ("]}
+{"id":"whatsapp/494","in":"é@5511999","want":["0{}é0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/495","in":"12. . https://a.example/x_y_z","want":["0{}  12. . 0{https://a.example/x_y_z}https://a.example/x_y_z"]}
+{"id":"whatsapp/496","in":"_`👍\n- é www.a.com👍","want":["0{}_`👍","0{}  •  é 0{https://www.a.com👍}www.a.com👍"]}
+{"id":"whatsapp/497","in":"_````www.a.com_@55119991. - 12. ","want":["0{}_````0{https://www.a.com_@55119991}www.a.com_@551199910{}. - 12. "]}
+{"id":"whatsapp/498","in":"bc@all`~@allhttps://a.example/x_y_z12. *","want":["0{}bc@all`~@all0{https://a.example/x_y_z12}https://a.example/x_y_z120{}. *"]}
+{"id":"whatsapp/499","in":"bc@all, www.a.com ","want":["0{}bc@all, 0{https://www.a.com}www.a.com0{} "]}
+{"id":"whatsapp/500","in":"```> https://a.example/x_y_zhttps://a.example/x_y_zwww.a.com(*@5500000```a_wordword~","want":["16{}> https://a.example/x_y_zhttps://a.example/x_y_zwww.a.com(*@55000000{}a_wordword~"]}
+{"id":"whatsapp/501","in":"_```> . @all(\na.com.brhttps://a.example/x_y_z```*a.com.br @5500000","want":["0{}_16{}> . @all(","16{}a.com.brhttps://a.example/x_y_z0{}*0{https://a.com.br}a.com.br0{} @5500000"]}
+{"id":"whatsapp/502","in":"é`)1. @5500000@5511999https://a.example/x_y_z(~","want":["0{}é`)1. @5500000@55119990{https://a.example/x_y_z(}https://a.example/x_y_z(0{}~"]}
+{"id":"whatsapp/503","in":"- https://a.example/x_y_z👍1. ","want":["0{}  •  0{https://a.example/x_y_z👍1}https://a.example/x_y_z👍10{}. "]}
+{"id":"whatsapp/504","in":"bc> 👍1. @5511999* ","want":["0{}bc> 👍1. 0{mention:5511999@s.whatsapp.net}@Ana0{}* "]}
+{"id":"whatsapp/505","in":"@all@551199912. word1. jo@a.com@5511999","want":["0{}@all@551199912. word1. 0{mailto:jo@a.com}jo@a.com0{}@5511999"]}
+{"id":"whatsapp/506","in":"\n1. a.com.br@all, jo@a.comhttps://a.example/x_y_z","want":["","0{}  1. 0{https://a.com.br}a.com.br0{}@all, 0{mailto:jo@a.comhttps}jo@a.comhttps0{}://a.example/x_y_z"]}
+{"id":"whatsapp/507","in":"awww.a.com","want":["0{https://awww.a.com}awww.a.com"]}
+{"id":"whatsapp/508","in":"é👍a* * ","want":["0{}é👍a* * "]}
+{"id":"whatsapp/509","in":"jo@a.com ()jo@a.com) jo@a.com. a.com.br","want":["0{mailto:jo@a.com}jo@a.com0{} ()0{mailto:jo@a.com}jo@a.com0{}) 0{mailto:jo@a.com}jo@a.com0{}. 0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/510","in":"(é👍ééé","want":["0{}(é👍ééé"]}
+{"id":"whatsapp/511","in":" bc* éa.com.braword> ```é, 👍","want":["0{} bc* é0{https://a.com}a.com0{}.braword> ```é, 👍"]}
+{"id":"whatsapp/512","in":"_é","want":["0{}_é"]}
+{"id":"whatsapp/513","in":"(a.com.br\n","want":["0{}(0{https://a.com.br}a.com.br",""]}
+{"id":"whatsapp/514","in":"~👍~12.  jo@a.com```, , *(, ","want":["0{}~👍~12.  0{mailto:jo@a.com}jo@a.com16{}`0{}, , *(, "]}
+{"id":"whatsapp/515","in":"👍*- @5511999@5500000- ajo@a.com*www.a.com12. ","want":["0{}👍*- 0{mention:5511999@s.whatsapp.net}@Ana0{}@5500000- 0{mailto:ajo@a.com}ajo@a.com0{}*0{https://www.a.com12}www.a.com120{}. "]}
+{"id":"whatsapp/516","in":"@alla.com.br`~a.com.br","want":["0{}@0{https://alla.com.br}alla.com.br0{}`~0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/517","in":"- jo@a.com_> (👍 é","want":["0{}  •  0{mailto:jo@a.com}jo@a.com0{}_> (👍 é"]}
+{"id":"whatsapp/518","in":"```````\nbc1. aaword> a.com.br","want":["0{}`","0{}bc1. aaword> 0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/519","in":"````1. \n jo@a.comé👍_\n","want":["0{}````1. ","0{} 0{mailto:jo@a.com}jo@a.com0{}é👍_",""]}
+{"id":"whatsapp/520","in":"~, word. www.a.combc* > ","want":["0{}~, word. 0{https://www.a.combc}www.a.combc0{}* > "]}
+{"id":"whatsapp/521","in":"*é","want":["0{}*é"]}
+{"id":"whatsapp/522","in":"@all).  word```@alla.com.bréjo@a.com","want":["0{}@all).  word```@0{https://alla.com.br}alla.com.br0{}é0{mailto:jo@a.com}jo@a.com"]}
+{"id":"whatsapp/523","in":". - (https://a.example/x_y_z* ","want":["0{}. - (0{https://a.example/x_y_z}https://a.example/x_y_z0{}* "]}
+{"id":"whatsapp/524","in":"- ","want":["0{}  •  "]}
+{"id":"whatsapp/525","in":" )- @all, jo@a.com. jo@a.com```_@5511999@5511999","want":["0{} )- @all, 0{mailto:jo@a.com}jo@a.com0{}. 0{mailto:jo@a.com}jo@a.com0{}```_@5511999@5511999"]}
+{"id":"whatsapp/526","in":"```> ","want":["0{}```> "]}
+{"id":"whatsapp/527","in":"\n@5500000> )👍~, ","want":["","0{}@5500000> )👍~, "]}
+{"id":"whatsapp/528","in":"(@allbc~1. www.a.com*a.com.br","want":["0{}(@allbc~1. 0{https://www.a.com*a.com.br}www.a.com*a.com.br"]}
+{"id":"whatsapp/529","in":"aé. \n\n","want":["0{}aé. ","",""]}
+{"id":"whatsapp/530","in":"www.a.comjo@a.com","want":["0{mailto:www.a.comjo@a.com}www.a.comjo@a.com"]}
+{"id":"whatsapp/531","in":"bc```, , * a.com.br👍, jo@a.coméé)","want":["0{}bc16{}`0{}, , * 0{https://a.com.br}a.com.br0{}👍, 0{mailto:jo@a.com}jo@a.com0{}éé)"]}
+{"id":"whatsapp/532","in":"@all~~_www.a.com> é~)","want":["0{}@all~~_0{https://www.a.com}www.a.com0{}> é~)"]}
+{"id":"whatsapp/533","in":"jo@a.com_👍www.a.com_ , `1.  @allword","want":["0{mailto:jo@a.com}jo@a.com2{}👍2{https://www.a.com}www.a.com0{} , `1.  @allword"]}
+{"id":"whatsapp/534","in":"`,  word \n@5500000\n@all","want":["0{}`,  word ","0{}@5500000","0{}@all"]}
+{"id":"whatsapp/535","in":"_> @5511999*~https://a.example/x_y_z``` www.a.comjo@a.com@all","want":["0{}_> 0{mention:5511999@s.whatsapp.net}@Ana0{}*~0{https://a.example/x_y_z}https://a.example/x_y_z16{}`0{} 0{mailto:www.a.comjo@a.com}www.a.comjo@a.com0{}@all"]}
+{"id":"whatsapp/536","in":"*\n","want":["0{}*",""]}
+{"id":"whatsapp/537","in":"  ````","want":["0{}  ````"]}
+{"id":"whatsapp/538","in":"@all* ","want":["0{}@all* "]}
+{"id":"whatsapp/539","in":">  \n(a``` @5511999@all* ","want":["0{}▎ ","0{}(a16{}`0{} 0{mention:5511999@s.whatsapp.net}@Ana0{}@all* "]}
+{"id":"whatsapp/540","in":"@allwww.a.com> @5511999","want":["0{}@0{https://allwww.a.com}allwww.a.com0{}> 0{mention:5511999@s.whatsapp.net}@Ana"]}
+{"id":"whatsapp/541","in":"*(@all). ","want":["0{}*(@all). "]}
+{"id":"whatsapp/542","in":"wordhttps://a.example/x_y_zjo@a.com`\n* \n``````www.a.com","want":["0{}word0{https://a.example/x_y_zjo@a.com`}https://a.example/x_y_zjo@a.com`","0{}  •  ","0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/543","in":"bcwww.a.com(👍@5500000)@alljo@a.com** > , )","want":["0{https://bcwww.a.com}bcwww.a.com0{}(👍@5500000)@0{mailto:alljo@a.com}alljo@a.com0{}** > , )"]}
+{"id":"whatsapp/544","in":"word)@5500000word\n1. ","want":["0{}word)@5500000word","0{}  1. "]}
+{"id":"whatsapp/545","in":". https://a.example/x_y_z, @5511999\n> bc@5511999jo@a.com1. . éa.com.br","want":["0{}. 0{https://a.example/x_y_z}https://a.example/x_y_z0{}, 0{mention:5511999@s.whatsapp.net}@Ana","0{}▎bc@0{mailto:5511999jo@a.com}5511999jo@a.com0{}1. . é0{https://a.com.br}a.com.br"]}
+{"id":"whatsapp/546","in":"a\n> . jo@a.coma.com.br> \n> aa","want":["0{}a","0{}▎. 0{mailto:jo@a.coma.com.br}jo@a.coma.com.br0{}> ","0{}▎aa"]}
+{"id":"whatsapp/547","in":"a, (, ` )- jo@a.com`@5500000jo@a.com* - ","want":["0{}a, (, ` )- 0{mailto:jo@a.com}jo@a.com0{}`@0{mailto:5500000jo@a.com}5500000jo@a.com0{}* - "]}
+{"id":"whatsapp/548","in":"- , wordword```@all ","want":["0{}  •  , wordword16{}`0{}@all "]}
+{"id":"whatsapp/549","in":"https://a.example/x_y_z👍","want":["0{https://a.example/x_y_z👍}https://a.example/x_y_z👍"]}
+{"id":"whatsapp/550","in":"jo@a.com@5511999www.a.com12. ","want":["0{mailto:jo@a.com}jo@a.com0{}@55119990{https://www.a.com12}www.a.com120{}. "]}
+{"id":"whatsapp/551","in":"jo@a.com@all","want":["0{mailto:jo@a.com}jo@a.com0{}@all"]}
+{"id":"whatsapp/552","in":" ``````)www.a.com","want":["0{} )0{https://www.a.com}www.a.com"]}
+{"id":"whatsapp/553","in":"*. \n 12. @allbcwww.a.com- jo@a.com1. _","want":["0{}*. ","0{}  12. @0{https://allbcwww.a.com}allbcwww.a.com0{}- 0{mailto:jo@a.com}jo@a.com0{}1. _"]}
