@@ -48,15 +48,22 @@ fn a_date(q: str, c: bloody.base.Ctx) -> Option<i64> {
     let p: Vec<i64> = []
     let dash = q.contains("-")
     for x in q.replace("-", "/").split("/") { p.push((std.num.parse_u64(x) ?? 0).to_i64()) }
+    let today = bloody.base.civil(c.now.s, c.now.zone)
+    if p.len() == 1 && p[0] >= 1 && p[0] <= 31 {
+        let back: i64 = 0
+        while back < 62 { let d = bloody.base.civil((today.number - back) * 86400 - c.now.zone, c.now.zone); if d.day.to_i64() == p[0] { return .Some(today.number - back) }; back += 1 }
+        return .None
+    }
     if p.len() < 2 || p.any({ x => x == 0 }) { return .None }
-    let year = bloody.base.civil(c.now.s, c.now.zone).year
+    let year = today.year
     let (y, m, d) = if dash && p.len() == 3 { (p[0], p[1], p[2]) } else { (if p.len() == 3 { if p[2] < 100 { 2000 + p[2] } else { p[2] } } else { year }, p[1], p[0]) }
     if m > 12 || d > 31 || y < 1990 || y > 2200 { return .None }
     let yy = if m <= 2 { y - 1 } else { y }
     let era = yy / 400
     let yoe = yy - era * 400
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
-    .Some(era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468)
+    let n = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+    .Some(if p.len() == 2 && n > today.number { n - (if (y % 4 == 0 && m > 2) || ((y - 1) % 4 == 0 && m <= 2) { 366 } else { 365 }) } else { n })
 }
 
 fn digits(x: str) -> str { let out = ""; for i in 0..x.len() { let b = x.byte(i); if b >= 48 && b <= 57 { out.push(x[i..i + 1]) } }; out }
@@ -114,8 +121,8 @@ fn actions(st: store.Store, c: bloody.base.Ctx) -> Vec<Act> {
         if k.pause_on_server || k.presence {
             if x.pause.is_on(st.now) { out.push(Act { title: l.t("Turn notifications on", "Ligar notificações"), words: l.t("resume pause", "retomar pausa"), icon: .Bell, account: who, note: note.clone(), run: .Pause(a, 0) }) }
             else {
-                out.push(Act { title: l.t("Pause notifications for 1 hour", "Pausar notificações por 1 hora"), words: l.t("mute silence snooze do not disturb", "silenciar não perturbe"), icon: .BellZ, account: who, note: note.clone(), run: .Pause(a, hour + 3600) })
-                out.push(Act { title: l.t("Pause notifications until…", "Pausar notificações até…"), words: l.t("mute silence snooze do not disturb", "silenciar não perturbe"), icon: .BellZ, account: who, note: note.clone(), run: .PauseMore(a) })
+                out.push(Act { title: l.t("Pause for 1 hour", "Pausar por 1 hora"), words: l.t("notifications mute silence snooze do not disturb", "notificações silenciar não perturbe"), icon: .BellZ, account: who, note: note.clone(), run: .Pause(a, hour + 3600) })
+                out.push(Act { title: l.t("Pause until…", "Pausar até…"), words: l.t("notifications mute silence snooze do not disturb", "notificações silenciar não perturbe"), icon: .BellZ, account: who, note: note.clone(), run: .PauseMore(a) })
             }
         }
         if k.status { out.push(Act { title: l.t("Set a status", "Definir status"), words: "emoji", icon: .Smiley, account: who, note: note.clone(), run: .Status(a) }) }

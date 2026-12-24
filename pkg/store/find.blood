@@ -357,8 +357,8 @@ fn Store.score(s: Store, e: Entry, by: MatchKind, t: [u8], q: [u8]) -> i64 {
 
 /// The empty Ctrl+K: unread first, then recent. `pick` is the row to select: the chat before this one,
 /// so Ctrl+K and Enter goes back and forth.
-/// The first `unread` ones wait for you.
-pub struct Quick { pub hits: Vec<Hit>, pub pick: u64 = 0, pub unread: u64 = 0 }
+/// The first `unread` ones wait for you. `back`: `pick` really is the chat before this one.
+pub struct Quick { pub hits: Vec<Hit>, pub pick: u64 = 0, pub unread: u64 = 0, pub back: bool = false }
 
 pub fn Store.quick(s: Store, scope: Scope, limit: u64) -> Quick {
     let back = NONE
@@ -379,7 +379,7 @@ pub fn Store.quick(s: Store, scope: Scope, limit: u64) -> Quick {
     if pick.is_none() && back != NONE && !top.is_empty() && (scope == .All || s.chats[back].chat.kind.is_direct() == (scope == .People)) {
         if top.len() >= limit { let _ = top.try_pop() }
         top.push(Hit { kind: .Chat, slot: back, by: .None, score: 0 })
-        return Quick { pick: top.len() - 1, unread: std.num.min(unread, top.len() - 1), hits: move top }
+        return Quick { back: true, pick: top.len() - 1, unread: std.num.min(unread, top.len() - 1), hits: move top }
     }
-    Quick { hits: move top, pick: pick ?? 0, unread }
+    Quick { hits: move top, pick: pick ?? 0, unread, back: pick.is_some() }
 }

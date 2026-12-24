@@ -19,13 +19,13 @@ pub fn layer<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks
     let lw = list_w(c)
     let bh = body_h(c)
     let wide = split(c)
-    v.stack("palette", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(t.scrim), fade_enter: true, fade_exit: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+    v.stack("palette", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
         v.scope("keys", { move m => wrap(move m) }) { mut v => keys(s, mut v) }
-        v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(t.scrim), fade_enter: true, fade_exit: true, transition: .Curve(kit.QUICK.enter) }) })
         v.on_click(wrap(.Shut))
         v.decorative()
         v.col("mid", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: std.num.max(((c.h - h) * 0.42).floor(), 12.0) } }) { mut v =>
-            let look = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: 16.0, clip_children: true, shadow_blur: 56.0, shadow_dy: 20.0, shadow_alpha: if t.dark { 0.55 } else { 0.28 }, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else { -10.0 }, transition: .Curve(kit.ROUTINE.exit) })
+            let look = v.style(ui.Style { overlay: true, bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: 16.0, clip_children: true, shadow_blur: 56.0, shadow_dy: 20.0, shadow_alpha: if t.dark { 0.55 } else { 0.28 }, fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -10.0 }, transition: .Curve(kit.ROUTINE.exit) })
             v.col("card", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
                 v.describe_dialog()
                 v.scope("top", { move m => wrap(move m) }) { mut v => field(s, c, w, mut v); tabs(s, c, mut v) }
@@ -38,7 +38,7 @@ pub fn layer<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks
                             if s.target(st) is .Some(i) {
                                 v.scope("head", { move m => wrap(move m) }) { mut v => pre_head(s, st, c, i, pw, mut v) }
                                 let key = st.chats[i].chat.key.id.clone()
-                                v.stack("log-$i-$key", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
+                                v.stack("log-$i-$key", ui.Box { h: .Fill, pad: ui.Insets { bottom: 6.0 }, style: v.style(ui.Style { clip_children: true, fade_enter: true, transition: .Curve(kit.QUICK.enter) }) }) { mut v =>
                                     let empty = if s.pre.line is .Some(x) { st.rows(x).is_empty() } else { true }
                                     if s.alone { v.scope("one", { move m => wrap(move m) }) { mut v => alone(s, st, c, pw, mut v) } }
                                     else if empty && !(s.peeked && s.pre.line is .Some(x) && !st.timeline(x).loading) { bloody.chat.waiting(t, mut v) }
@@ -126,9 +126,9 @@ fn field(s: State, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
                 .All => l.t("Search or jump to anyone, in any account", "Busque ou vá até qualquer pessoa, em qualquer conta")
             }
         }
-        let look = v.style(ui.Style { font: kit.font(.Title), color: .Some(if s.f.value.is_empty() { t.soft } else { t.ink }), caret_ink: .Some(t.accent) })
+        let look = v.style(ui.Style { font: kit.font(.Title), bg: .Some(ui.Color.clear()), color: .Some(if s.f.value.is_empty() { t.soft } else { t.ink }), caret_ink: .Some(t.accent), pad: ui.Insets { top: 4.0, bottom: 4.0 } })
         v.col("in", ui.Box { w: .Fill }) { mut v =>
-            v.text_field("text", hint, s.f, ui.FieldSpec { h: .Fixed(24.0), style: look }) { move x => .Type(move x) }
+            v.text_field("in", hint, s.f, ui.FieldSpec { h: .Fixed(32.0), style: look }) { move x => .Type(move x) }
             v.autofocus()
             if s.f.selection.caret == 0 && s.f.selection.anchor == 0 && (s.edit.is_some() || s.sigil || !s.pills.is_empty()) { v.on_key(.Backspace, ui.Mods {}, .Back) }
         }
@@ -199,16 +199,16 @@ fn list(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, h: f32, now: u64,
     let t = c.t
     if s.rows.len() == 1 && s.rows[0] is .Nothing { nothing(s, c, h, mut v); return }
     let g = kit.open_list(mut v, "list-${s.turn}", s.tops, s.scroll, h)
-    let fade = now < s.fresh_until && !t.reduced
+    let fresh = now < s.fresh_until && !t.reduced
     for k in g.first..g.end {
         let r = s.rows[k]
         let on = r.can() && k == s.at
         let ground = if on { t.sel } else { t.raise }
         let id = if r.can() { s.key(st, r) } else { "t$k" }
-        v.col(id, ui.Box { h: .Fixed(s.height(r)), pad: ui.Insets { left: 8.0, right: 8.0, top: 1.0, bottom: 1.0 }, style: v.style(ui.Style { fade_enter: fade && r is .Msg(_, _) | .File(_, _), transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
+        v.col(id, ui.Box { h: .Fixed(s.height(r)), pad: ui.Insets { left: 8.0, right: 8.0, top: 1.0, bottom: 1.0 }, style: v.style(if fresh && r is .Msg(_, _) | .File(_, _) { ui.Style { fade_enter: true, transition: .Curve(kit.ROUTINE.enter) } } else { ui.Style {} }) }) { mut v =>
             if !r.can() { quiet_row(s, st, c, r, w - 16.0, mut v) }
             else {
-                v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 }, style: v.style(ui.Style { hover_bg: .Some(if on { t.sel } else { t.hover }), pressed_bg: .Some(if on { t.sel } else { t.press }), bg: if on { .Some(t.sel) } else { .None }, radius: 10.0, caret_ink: .Some(t.accent) }) }) { mut v =>
+                v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 12.0 }, style: v.style(ui.Style { hover_bg: .Some(if on { t.sel } else { t.ink.with_alpha(0.045) }), pressed_bg: .Some(if on { t.sel } else { t.press }), bg: if on { .Some(t.sel) } else { .None }, radius: 10.0, caret_ink: .Some(t.accent) }) }) { mut v =>
                     v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, name_of(s, st, c, r))
                     full_row(s, st, c, r, ground, w - 38.0, mut v)
                 }
@@ -276,6 +276,7 @@ fn quiet_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, w: f32, mut 
             }
             return
         }
+        .Gap => return
         .Nothing | .Narrow => {
             let say = if r is .Narrow { l.t("Keep typing to narrow it down", "Continue digitando para refinar") } else if s.words().is_empty() { l.t("Type to search with these modifiers", "Digite para buscar com esses modificadores") } else { l.t("No messages match", "Nenhuma mensagem encontrada") }
             v.row("n", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.text(mut v, t, "s", say, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
@@ -286,6 +287,7 @@ fn quiet_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, w: f32, mut 
     let title = match r {
         .Unread => l.t("Unread", "Não lidas"), .Recent => l.t("Recent", "Recentes"), .People => l.t("People", "Pessoas"), .Groups => l.t("Channels and groups", "Canais e grupos")
         .Orders => l.t("Actions", "Ações"), .Files => l.t("Files", "Arquivos"), .You => l.t("Notes to yourself", "Notas para você")
+        .Pick => match s.edit { .Some(.In) => l.t("Look inside", "Buscar dentro de"), .Some(.From) => l.t("Written by", "Escritas por"), .Some(.Has) => l.t("With", "Com"), .Some(.Before) => l.t("Before", "Antes de"), _ => l.t("After", "Depois de") }
         .Letter(b) => { let x: [u8; 1] = [b.to_u8()]; std.text.from_utf8_lossy(x) }
         _ => { let k = s.pills.find_index { p => p.kind == .In } ?? store.NONE; if k == store.NONE { l.t("Messages", "Mensagens") } else { l.t("Messages in ${s.pills[k].label}", "Mensagens em ${s.pills[k].label}") } }
     }
@@ -349,7 +351,7 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             let n = if x.kind.is_channel() { st.mentions(i) } else { x.unread.count }
             let back = i == s.back
             let end = if back { l.t("Previous", "Anterior") } else if x.at > 0 { c.now.short(x.at / 1000000) } else { "" }
-            let ew = std.f32.ceil(v.measure_text(end, kit.font(.Tiny, .Medium)))
+            let ew = std.f32.ceil(v.measure_text(end, kit.font(.Tiny, .Medium))) + 2.0
             let bw = if waits && n > 0 { kit.badge_width(mut v, n) + 8.0 } else if waits { 16.0 } else { 0.0 }
             let mw: f32 = if x.is_muted(st.now) { 19.0 } else { 0.0 }
             kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 34.0), kit.Portrait { size: 34.0, seal: true, presence: bloody.base.chat_presence(st, i), ground: .Some(ground) })
@@ -357,11 +359,14 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             let (line, lq) = if q.is_empty() { (bloody.inbox.last_line(st, i, c), "") }
                 else if x.kind == .Direct || x.kind == .App { if st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) { about(st.people[p].person, q) } else { ("", "") } }
                 else { (group_line(x, l), "") }
-            two_lines(c, q, bloody.base.title(st, i), who, if line.is_empty() { bloody.inbox.last_line(st, i, c) } else { line }, lq, ground, w - 46.0 - ew - bw - mw - 12.0, waits, mut v)
-            kit.fill(mut v, "f")
+            let me = x.kind == .Direct && x.person == st.account(x.key.account).info.me
+            if me { who = st.account(x.key.account).info.detail.clone(); line = bloody.inbox.last_line(st, i, c); lq = "" }
+            two_lines(c, q, if me { "${bloody.base.title(st, i)} ${l.t("(You)", "(Você)")}" } else { bloody.base.title(st, i) }, who, if !line.is_empty() { line } else if q.is_empty() && st.find_person(model.PersonKey.new(x.key.account, x.person)) is .Some(p) { about(st.people[p].person, "").0 } else { bloody.inbox.last_line(st, i, c) }, lq, ground, w - 58.0 - ew - bw - mw, waits, mut v)
+            v.row("end", ui.Box { w: .Fixed(ew + bw + mw), gap: 8.0, align: .Center, justify: .End }) { mut v =>
             if mw > 0.0 { kit.icon(mut v, "m", .BellSlash, 13.0, t.soft) }
             kit.text(mut v, t, "e", end, kit.Txt { size: .Tiny, weight: if back { .Medium } else { .Regular }, color: .Some(if waits && !back { t.accent_ink } else { t.soft }) })
             if waits { if n > 0 { kit.badge(mut v, t, "b", n) } else { v.rect("d", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(t.accent), corners: .Circle }) }) } }
+            }
         }
         .Person(p) => {
             let x: view store.PersonState = st.people[p]
@@ -370,24 +375,23 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             let gone = x.person.deleted
             kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, x.person.id, "", 34.0), kit.Portrait { size: 34.0, seal: true, presence: bloody.base.presence_of(st, a, x.person.id), ground: .Some(ground), off: gone })
             let end = if x.person.kind == .App { "App" } else if x.person.guest { l.t("Guest", "Convidado") } else { "" }
-            let ew = if end.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(end, kit.font(.Tiny))) + 12.0 }
+            let ew = if end.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(end, kit.font(.Tiny))) + 14.0 }
             let (line, lq) = if me { (l.t("Message yourself", "Mande uma mensagem para você"), "") } else { about(x.person, q) }
             if gone { line = if line.is_empty() { l.t("Deactivated account", "Conta desativada") } else { "${l.t("Deactivated account", "Conta desativada")} · $line" }; lq = "" }
             let name = if me { "${x.person.shown()} ${l.t("(You)", "(Você)")}" } else { x.person.shown() }
             let who = if me { st.account(a).info.detail.clone() } else { account_word(s, st, a, x.person.shown()) }
             if x.person.status.is_set(st.now) && !me { if x.person.status.emoji is .Some(m) { who = if who.is_empty() { m.glyph.clone() } else { "${m.glyph} $who" } } }
             two_lines(c, q, name, who, line, lq, ground, w - 46.0 - ew, false, mut v)
-            kit.fill(mut v, "f")
             if !end.is_empty() { kit.text(mut v, t, "e", end, kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
         }
         .Act(i) => {
             let x: view Act = s.acts[i]
             v.row("i", ui.Box { w: .Fixed(34.0), align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", x.icon, 19.0, t.soft) }
             let nw = if x.note.is_empty() { 0.0 } else { std.num.min(std.f32.ceil(v.measure_text(x.note, kit.font(.Small))) + 30.0, w * 0.4) }
-            marked(mut v, t, "n", x.title, q, kit.Txt { weight: .Medium }, ground, w - 46.0 - nw)
+            marked(mut v, t, "n", x.title, q, kit.Txt { weight: .Medium }, ground, w - 82.0 - nw)
             kit.fill(mut v, "f")
             if !x.note.is_empty() { v.row("a", ui.Box { w: .Fixed(nw), h: .Fixed(18.0), gap: 6.0, align: .Center, justify: .End }) { mut v =>
-                if x.account is .Some(a) { v.rect("k", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(t.hue(st.account(a).info.key)), radius: if st.account(a).info.network == .Slack { 2.0 } else { 4.0 } }) }) }
+                if x.account is .Some(a) { let who = st.account(a).info; kit.portrait(mut v, t, "k", bloody.base.with_pic(st, c, a, who.pic, kit.Who { id: who.key.clone(), name: who.name.clone(), net: bloody.base.net(st, a) }, 18.0), kit.Portrait { size: 18.0, ground: .Some(ground) }) }
                 kit.text(mut v, t, "s", x.note, kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill })
             } }
         }
@@ -401,8 +405,7 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             let line = st.person_name(a, f.owner, "")
             if !f.type_label.is_empty() { line = if line.is_empty() { f.type_label.clone() } else { "$line · ${f.type_label}" } }
             if f.size > 0 { line = "$line · ${bloody.base.size(f.size, l)}" }
-            two_lines(c, q, file_name(f), if bloody.base.twins(st, a) { st.account(a).info.name.clone() } else { "" }, line, "", ground, w - 46.0 - ew - 12.0, false, mut v)
-            kit.fill(mut v, "f")
+            two_lines(c, q, file_name(f), if bloody.base.twins(st, a) { st.account(a).info.name.clone() } else { "" }, line, "", ground, w - 60.0 - ew, false, mut v)
             kit.text(mut v, t, "e", end, kit.Txt { size: .Tiny, color: .Some(t.soft) })
         }
         .Number(a) => {
@@ -429,7 +432,7 @@ fn full_row(s: State, st: store.Store, c: bloody.base.Ctx, r: Row, ground: ui.Co
             }
             let end = if p.account is .Some(a) { st.account(a).info.name.clone() } else if p.kind is .Before | .After && p.label != p.person { p.person.clone() } else { "" }
             let ew = std.f32.ceil(v.measure_text(end, kit.font(.Small)))
-            marked(mut v, t, "n", p.label, s.f.value, kit.Txt { weight: .Medium }, ground, w - 52.0 - ew)
+            marked(mut v, t, "n", p.label, s.f.value, kit.Txt { weight: .Medium }, ground, w - 78.0 - ew)
             kit.fill(mut v, "f")
             kit.text(mut v, t, "e", end, kit.Txt { size: .Small, color: .Some(t.soft) })
         }
@@ -518,6 +521,7 @@ fn foot(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
             let links = match r { .Msg(k, _) => st.caps(s.lanes[k].account).message_link, .File(k, i) => !s.lanes[k].page.files[i].link.is_empty(), .Chat(i) => chat_link(st, i).is_some(), _ => false }
             if links && room { hint(t, "g", "Ctrl+L", l.t("Copy link", "Copiar link"), mut v) }
         }
+        else { hint(t, "b", "Esc", if s.f.value.is_empty() && s.pills.is_empty() { l.t("Close", "Fechar") } else { l.t("Clear", "Limpar") }, mut v) }
         kit.fill(mut v, "f")
         if s.opening > 0 { kit.spinner(mut v, "w", 13.0, t.soft) }
         if !s.said.is_empty() { v.row("said", ui.Box { w: .Hug, gap: 5.0, align: .Center, style: v.style(ui.Style { fade_enter: true, fade_exit: true }) }) { mut v => kit.text(mut v, t, "s", s.said, kit.Txt { size: .Small, weight: .Medium }) } }

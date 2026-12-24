@@ -18,8 +18,9 @@ fn State.key(s: State, st: store.Store, r: Row) -> str {
 
 fn State.height(s: State, r: Row) -> f32 {
     match r {
+        .Gap => 6.0
         .Letter(_) => 28.0
-        .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You => 32.0
+        .Unread | .Recent | .People | .Groups | .Orders | .Messages | .Files | .You | .Pick => 32.0
         .Chat(_) | .Person(_) | .Number(_) => 50.0
         .Act(_) | .Value(_) => 42.0
         .Msg(l, i) => if s.hit(l, i).plain.len() > 44 { 76.0 } else { 58.0 }
@@ -31,6 +32,9 @@ fn State.height(s: State, r: Row) -> f32 {
         .Narrow => 40.0
     }
 }
+
+/// Keeps the name of the selected row: its numbers change when an answer comes.
+fn State.note(mut s: State, st: store.Store) { s.mark = if s.at < s.rows.len() { if s.rows[s.at].can() { s.key(st, s.rows[s.at]) } else { "" } } else { "" } }
 
 /// Messages or files of all the lanes in one order.
 fn State.merged(s: State, files: bool, c: bloody.base.Ctx) -> Vec<(u64, u64)> {
@@ -70,7 +74,7 @@ fn State.count(s: State, files: bool) -> u64 {
 /// `reset` puts the selection on the best row. Without it the selected row stays the same, and at the same
 /// height on the screen, whatever comes in above it.
 fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
-    let old = if s.at < s.rows.len() { s.key(st, s.rows[s.at]) } else { "" }
+    let old = s.mark.clone()
     let gap = if s.at < s.tops.tops.len() { s.tops.tops[s.at] - s.scroll.to } else { 0.0 }
     let first = store.NONE
     let rows: Vec<Row> = []
@@ -78,8 +82,8 @@ fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
     s.back = store.NONE
     let words = s.words()
     if s.edit.is_some() {
+        if s.values.is_empty() { rows.push(.Nothing) } else { rows.push(.Pick) }
         for i in 0..s.values.len() { rows.push(.Value(i)) }
-        if rows.is_empty() { rows.push(.Nothing) }
     }
     else if words.is_empty() && s.pills.is_empty() { s.quiet(st, c, mut rows) }
     else {
@@ -91,6 +95,13 @@ fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
         s.counts = [0, s.count(false), found.people_n, found.groups_n, s.count(true), acts.len()]
         let phone = if plain && s.tab is .All | .People { a_phone(words) } else { "" }
         if !phone.is_empty() { for a in st.accounts { if !a.gone && a.info.caps.number_lookup && !known(st, a.info.id, phone) { rows.push(.Number(a.info.id)) } } }
+        if !phone.is_empty() && rows.len() > 0 {
+            let id = "$phone@s.whatsapp.net"
+            let n = found.people.len()
+            found.people.retain { h => h.kind != .Person || st.people[h.slot].person.id != id || st.people[h.slot].person.saved }
+            found.people_n -= n - found.people.len()
+            s.counts[2] = found.people_n
+        }
         match s.tab {
             .All => {
                 let few_people: u64 = if found.groups.is_empty() { 8 } else { 3 }
@@ -121,6 +132,7 @@ fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
         }
         if rows.is_empty() || rows == [Row.Messages, .Nothing] || rows == [Row.Files, .Nothing] { rows = [.Nothing] }
     }
+    if !rows.is_empty() { if rows[0].can() { rows.insert(0, .Gap) ?? () } }
     s.rows = move rows
     s.tops = kit.Rows.of([s.height(r) for r in s.rows])
     s.tops.total += 8.0
@@ -138,6 +150,7 @@ fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx, reset: bool) {
         if s.at > 0 { s.scroll.reveal(s.tops, s.at) }
     }
     s.same = twice(st, s.rows)
+    s.note(st)
 }
 
 fn row_of(h: store.Hit) -> Row { match h.kind { .Chat => .Chat(h.slot), .Person => .Person(h.slot) } }
