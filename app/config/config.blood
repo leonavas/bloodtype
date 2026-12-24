@@ -8,6 +8,9 @@ namespace bloody.config
 pub struct AccountPref { pub key: str, pub name: str = "", pub away: bool = false, pub was: str = "" }
 
 @derive(std.Json, Eq)
+pub struct Paused { pub key: str, pub until: i64 }
+
+@derive(std.Json, Eq)
 pub struct Settings {
     /// "", "pt" or "en"; empty follows the system.
     pub lang: str = ""
@@ -21,17 +24,60 @@ pub struct Settings {
     pub list_thin: bool = false
     pub pane_w: u64 = 0
     pub activity_w: u64 = 0
+    /// Sections of the sidebar that are closed: "account key/section id". For "silenced" it means open.
+    pub folded: Vec<str> = []
+    /// The accounts of the rail in one pile.
+    pub rail_stacked: bool = false
+    /// Mark of an unread row of the sidebar: a bar at its left.
+    pub unread_bar: bool = true
     /// In the order of the rail.
     pub accounts: Vec<AccountPref> = []
     /// Order of search results: "relevant" or "newest".
     pub search_sort: str = "newest"
+    /// Order of the channel browser: "az", "members" or "newest".
+    pub browse_sort: str = "az"
 
+    pub theme_font: bool = true
+    /// "comfortable" or "compact".
+    pub spacing: str = "comfortable"
     /// Draws the pictures of Slack's emoji; off uses those of the system font.
     pub slack_emoji: bool = true
+    pub unread_tint: bool = false
+    /// Photos, and not only presence, in the Slack lists: "" follows Slack, "on" or "off".
+    pub list_photos: str = ""
+    pub doodle: bool = true
+
     pub enter_sends: bool = true
     pub format_bar: bool = true
     /// Of emoji, as Slack counts: 0 or 2 to 6.
     pub skin_tone: u32 = 0
+    pub read_receipts: bool = true
+    pub auto_photos: bool = true
+    pub link_images: bool = true
+
+    pub notify: bool = true
+    pub notify_preview: bool = true
+    pub notify_reactions: bool = true
+    /// Names of `bloody.prefs.SOUNDS`; empty is silent.
+    pub sound_wa: str = ""
+    pub sound_slack: str = "chime"
+    /// Own file for the "system" sound. No screen changes it.
+    pub sound_file: str = ""
+
+    pub update_check: bool = true
+    /// Special workspace of Hyprland where the window hides.
+    pub special_name: str = "scratchpad"
+    pub open_in_special: bool = false
+    /// A click on the bar hides a focused window; off, it only brings the focus.
+    pub hide_mode: bool = true
+    pub launch_foreground: bool = true
+    pub auto_start: bool = false
+    pub seen_hint: bool = false
+    /// Where new versions are: "owner/name" on GitHub or an https address. Empty turns updates off.
+    pub update_source: str = ""
+    pub update_dev: bool = false
+    /// Key of an account that pauses on this side, and until when, for the next start.
+    pub paused: Vec<Paused> = []
 }
 
 pub fn account_key(n: model.Network, key: str) -> str { match n { .Slack => "slack/$key", .WhatsApp => "wa/$key" } }

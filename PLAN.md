@@ -19,7 +19,7 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 ## Onda 1: base (em andamento)
 - [x] pkg/model e pkg/store (23 testes; busca em 10 mil itens 0,18 ms; 1 evento em 10 mil passa de 0,2 ms)
 - [x] pkg/wa: 42 comandos, 38 eventos, só contra o demo; falta testar com o bridge real
-- [ ] F07 Ctrl+K em app/palette (agente dados)
+- [x] F07 Ctrl+K na main: busca mediana 0,5 ms por tecla com 10 mil pessoas. Falta refazer PNGs e medir de novo depois da junção
 - [ ] pkg/native: limite de tamanho por linha em Child.lines
 - [x] pkg/slacktext: textos das duas redes, núcleo do composer, emoji (30 testes, 4.720 vetores)
 - [x] pkg/slack: 101 métodos, 55 eventos, só contra o demo; falta testar com o transport e o login reais
@@ -27,13 +27,15 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [x] F05 composer em pkg/composer: na main, 145 de 152 linhas done
 - [ ] montar o composer em app/write, conversa e thread (agente texto)
 - [x] pkg/kit, shell, i18n, lista colapsável, rodapé, com dados inventados (74 linhas done)
-- [x] app lê o store com os adapters reais no demo; conversa virtualizada (p99 2,1 ms com 10 mil mensagens). `./preview.sh` abre a prévia
+- [x] app lê o store com os adapters reais no demo; conversa virtualizada (p99 2,1 ms com 10 mil mensagens). `./preview.sh` abre a prévia, `tools/preview.sh` a recompila
 - [ ] resto da F00, janela ao vivo e testes da conversa (agente kit)
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 
 - [x] F01 contas: na main, 71 linhas done; roteiro em docs/teste-real.md
-- [ ] F01 resto: última conversa, rascunhos e dobras restaurados; bridge informa relógio errado, versão antiga e banimento (agente slack)
-- [ ] F12, F13, F14 em app/system, app/bar e plugin/ (agente sistema, slice/sistema)
+- [x] F01 resto na main. A mudança no bridge passou em go vet, mas nunca foi compilada em binário nem rodou
+- [ ] Desempenho: com a máquina carregada, p99 13 ms e pior quadro 62 ms com 10 mil mensagens; medir com a máquina livre (agente kit)
+- [x] F12, F13, F14 na main. Instalar: `tools/install.sh --bar` (só o dono roda). Nunca rodou uma atualização nem o build do install
+- [x] F02 inbox, rail e contas na main; faltam 7 linhas
 
 ## Onda 2: fatias em paralelo (em andamento)
 Briefing comum: docs/slice-brief.md. Worktrees em /work/bloody-wt, branch slice/<nome>.

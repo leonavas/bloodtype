@@ -1,19 +1,154 @@
-/// The left edge: inbox, accounts, the places of the chosen account, add and settings.
+/// The left edge: inbox, accounts, the places of the chosen account, and what makes something new.
 namespace bloody.rail
 
-@derive(Copy) pub struct State { pub account: Option<model.AccountId> = .None, pub place: bloody.base.Place = .Home }
-@derive(Copy, Eq) pub enum Msg { Inbox, Account(model.AccountId), More(model.AccountId, ui.Rect), Go(bloody.base.Place), Add, Settings }
+@derive(Eq) pub enum Act { Go(bloody.base.Place), Browse, People, Invite, Channel, Compose, Add, Open(u64), Shortcuts, Settings, About, Pause(i64), PauseMore, Stack(bool) }
+pub enum Msg {
+    Inbox, Account(model.AccountId), Go(bloody.base.Place), Settings, Menu(kit.MenuMsg), AccountMenu(model.AccountId, ui.Rect), More(ui.Rect), Create(ui.Rect), Moon(ui.Rect)
+    /// The card with every account, when they stand in one pile.
+    Pile(ui.Rect), PileKey(kit.MenuKey), PileHot(u64), PilePick(u64), PileShut
+    /// The pointer over a place, and over the card that it opens.
+    Near(bloody.base.Place, ui.Rect), Far, Inside, Peek(PeekMsg)
+    Back, Forward, Recent(ui.Rect), Help(ui.Rect), Find
+}
 
-pub fn on(s: State, m: Msg, mut out: Vec<bloody.base.Ask>) {
-    match m {
-        .Inbox => out.push(.Go { account: .None, place: .Home })
-        .Account(a) => out.push(.Go { account: .Some(a), place: .Home })
-        .More(a, at) => out.push(.AccountMenu { account: a, at })
-        .Go(p) => out.push(.Go { account: s.account, place: p })
-        .Add => out.push(.AddAccount)
-        .Settings => out.push(.Settings(""))
+pub struct State {
+    pub account: Option<model.AccountId> = .None
+    pub place: bloody.base.Place = .Home
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    /// The last account that was chosen: the top of the pile.
+    last: Option<model.AccountId> = .None
+    pile: Option<ui.Rect> = .None
+    hot: u64 = 0
+    /// Conversations in the order of the visits, and where you are in it.
+    trail: Vec<u64> = []
+    at: u64 = 0
+    front: u64 = 18446744073709551615
+    direct: u32 = 0
+    direct_rev: u64 = 0
+    peek: Peek = Peek {}
+}
+
+const TILE: f32 = 50.0
+const PLACE: f32 = 37.0
+
+/// Cheap when nothing changed. Records where you go, and counts the direct chats that wait.
+pub fn follow(mut s: State, st: store.Store) {
+    if s.account.is_some() { s.last = s.account }
+    if st.front != s.front {
+        s.front = st.front
+        if s.front != store.NONE && (s.at >= s.trail.len() || s.trail[s.at] != s.front) {
+            if !s.trail.is_empty() { s.trail.truncate(s.at + 1) }
+            s.trail.push(s.front)
+            if s.trail.len() > 60 { let _ = s.trail.try_remove(0) }
+            s.at = s.trail.len() - 1
+        }
+    }
+    let a = s.account ?? return
+    let rev = st.account(a).sidebar_rev
+    if rev != s.direct_rev {
+        s.direct_rev = rev
+        s.direct = 0
+        for i in 0..st.chats.len() { if st.chats[i].account == a.n.to_u64() && st.chats[i].chat.kind.is_direct() && !st.chats[i].gone && st.waits(i) && !st.is_quiet(i) { s.direct += 1 } }
+        if s.peek.at is .Some(p) { s.peek.fill(p, a, st) }
     }
 }
+
+fn back_to(s: State, st: store.Store) -> Option<u64> { if s.trail.is_empty() { .None } else if st.front == store.NONE { .Some(s.at) } else if s.at > 0 { .Some(s.at - 1) } else { .None } }
+
+fn State.walk(mut s: State, to: Option<u64>, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let k = to ?? return
+    if k >= s.trail.len() || st.chats[s.trail[k]].gone { return }
+    s.at = k
+    out.push(.Open(st.chats[s.trail[k]].chat.key.clone()))
+}
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, now: u64, mut out: Vec<bloody.base.Ask>) {
+    let l = c.l
+    match move m {
+        .Inbox => { s.peek.shut(); out.push(.Go { account: .None, place: .Home }) }
+        .Account(a) => { s.peek.shut(); s.pile = .None; out.push(.Go { account: .Some(a), place: .Home }) }
+        .AccountMenu(a, at) => { s.peek.shut(); out.push(.AccountMenu { account: a, at }) }
+        .Go(p) => { s.peek.shut(); s.go(p, st, mut out) }
+        .Settings => out.push(.Settings(""))
+        .Menu(x) => if s.menu.on(x) is .Some(a) { s.act(move a, st, c, mut out) }
+        .More(at) => { s.peek.shut(); if s.account is .Some(a) { s.menu.show(at, more_items(st, a, l), .Right) } }
+        .Create(at) => { s.peek.shut(); s.menu.show(at, create_items(s, st, c), .Right) }
+        .Moon(at) => if s.account is .Some(a) {
+            if st.account(a).pause.is_on(st.now) { bloody.footer.pause(a, 0, c, mut out) }
+            else {
+                let items: Vec<kit.Item<Act>> = [kit.item_title<Act>(l.t("Pause notifications", "Pausar notificações"))]
+                for p in bloody.footer.pauses(c) { items.push(kit.item<Act>(p.0, .Pause(p.1))) }
+                items.push(kit.item<Act>(l.t("Custom…", "Personalizar…"), .PauseMore))
+                s.menu.show(at, move items, .Right)
+            }
+        }
+        .Pile(at) => { s.peek.shut(); s.pile = .Some(at); s.hot = if s.last is .Some(a) { accounts(st).find_index({ x => x == a }) ?? 0 } else { 0 } }
+        .PileShut => s.pile = .None
+        .PileHot(i) => s.hot = i
+        .PilePick(i) => s.pick(i, st, mut out)
+        .PileKey(k) => {
+            let n = accounts(st).len() + 1
+            match k {
+                .Down | .Right => s.hot = (s.hot + 1) % n
+                .Up | .Left => s.hot = (s.hot + n - 1) % n
+                .Home => s.hot = 0
+                .End => s.hot = n - 1
+                .Enter => { let i = s.hot; s.pick(i, st, mut out) }
+            }
+        }
+        .Near(p, r) => if !s.menu.open && s.pile.is_none() { s.peek.near(p, r, s.place, now); if s.peek.at == .Some(p) && s.peek.of != .Some(p) { s.load(p, st, mut out) } }
+        .Far => s.peek.far(now)
+        .Inside => s.peek.stay()
+        .Peek(x) => s.peek_on(x, st, mut out)
+        .Back => s.walk(back_to(s, st), st, mut out)
+        .Forward => s.walk(if s.at + 1 < s.trail.len() { .Some(s.at + 1) } else { .None }, st, mut out)
+        .Recent(at) => s.menu.show(at, recent_items(s, st, l), .Below, 220.0)
+        .Help(at) => s.menu.show(at, [
+            kit.item<Act>(l.t("Keyboard shortcuts", "Atalhos do teclado"), .Shortcuts).with_icon(.Keyboard).with_keys("Ctrl+/")
+            kit.item<Act>(l.t("Settings", "Configurações"), .Settings).with_icon(.GearSix).with_keys("Ctrl+,")
+            kit.item_line<Act>(), kit.item<Act>(l.t("About this app", "Sobre este aplicativo"), .About).with_icon(.Info)
+        ])
+        .Find => out.push(.Find(""))
+    }
+}
+
+/// A click on the place where you are goes back to Home. Activity first gives back its whole list.
+fn State.go(s: State, p: bloody.base.Place, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    if p == .Activity && s.place == p && st.front != store.NONE { out.push(.Leave); return }
+    out.push(.Go { account: s.account, place: if s.place == p && p != .Threads && p != .Drafts { .Home } else { p } })
+    if p is .Threads | .Drafts { out.push(.Leave) }
+}
+
+fn State.pick(mut s: State, i: u64, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    let all = accounts(st)
+    s.pile = .None
+    if i < all.len() { out.push(.Go { account: .Some(all[i]), place: .Home }) } else if i == all.len() { out.push(.AddAccount) }
+}
+
+fn State.act(mut s: State, move a: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move a {
+        .Go(p) => s.go(p, st, mut out)
+        .Compose => out.push(.Dialog(.NewChat))
+        .Add => out.push(.AddAccount)
+        .Open(i) => out.push(.Open(st.chats[i].chat.key.clone()))
+        .Shortcuts => out.push(.Dialog(.Shortcuts))
+        .Settings => out.push(.Settings(""))
+        .About => out.push(.Dialog(.About))
+        .Stack(on) => { let set = c.set.clone(); set.rail_stacked = on; out.push(.Settle(move set)) }
+        x => if s.account is .Some(id) { match move x {
+            .Browse => out.push(.Dialog(.Browse(id)))
+            .People => out.push(.Dialog(.People(id)))
+            .Invite => out.push(.Dialog(.Invite(id)))
+            .Channel => out.push(.Dialog(.CreateChannel { account: id, section: "" }))
+            .Pause(until) => bloody.footer.pause(id, until, c, mut out)
+            .PauseMore => out.push(.Dialog(.Pause(id)))
+            _ => {}
+        } }
+    }
+}
+
+pub fn due(s: State) -> u64 { s.peek.due() }
+pub fn heard(mut s: State, move _h: bloody.base.Heard, st: store.Store, now: u64, mut out: Vec<bloody.base.Ask>) { if s.peek.tick(now) is .Some(p) { s.load(p, st, mut out) } }
 
 /// Accounts in the order of the rail and of Ctrl+2 to Ctrl+9.
 pub fn accounts(st: store.Store) -> Vec<model.AccountId> { [id for id in st.account_list() if here(st.account(id))] }
@@ -24,49 +159,147 @@ fn here(a: store.AccountState) -> bool { !a.info.me.is_empty() || !(a.conn is .O
 /// The middle of an account's portrait in the window.
 pub fn spot(st: store.Store, id: model.AccountId) -> (f32, f32) { (bloody.base.RAIL * 0.5, 94.0 + (accounts(st).find_index { x => x == id } ?? 0).to_f32() * 50.0) }
 
-pub fn places(k: model.Caps) -> Vec<bloody.base.Place> {
-    let out: Vec<bloody.base.Place> = [.Home]
-    if k.sections { out.push(.Dms) }
-    if k.activity { out.push(.Activity) }
-    if k.save_later { out.push(.Later) }
-    if k.threads { out.push(.Threads) }
-    if k.sent_list { out.push(.Drafts) }
-    if k.file_browser { out.push(.Files) }
-    if k.star_message { out.push(.Starred) }
-    if k.archive_chat { out.push(.Archived) }
-    out
+/// Every place of an account.
+pub fn places(k: model.Caps) -> Vec<bloody.base.Place> { let (all, more) = split(k); for p in more { all.push(p) }; all }
+
+/// The places on the rail; the second list goes in the menu "More".
+fn split(k: model.Caps) -> (Vec<bloody.base.Place>, Vec<bloody.base.Place>) {
+    let main: Vec<bloody.base.Place> = [.Home]
+    let more: Vec<bloody.base.Place> = []
+    if k.sections { main.push(.Dms) }
+    if k.activity { main.push(.Activity) }
+    if k.file_browser { main.push(.Files) }
+    if k.save_later { main.push(.Later) }
+    if k.star_message { main.push(.Starred) }
+    if k.archive_chat { main.push(.Archived) }
+    if k.threads { more.push(.Threads) }
+    if k.sent_list { more.push(.Drafts) }
+    (main, more)
 }
+
+fn more_items(st: store.Store, a: model.AccountId, l: bloody.base.Lang) -> Vec<kit.Item<Act>> {
+    let x = st.account(a)
+    let items: Vec<kit.Item<Act>> = []
+    for p in split(x.info.caps).1 { items.push(kit.item<Act>(bloody.pages.name(p, l), .Go(p)).with_icon(bloody.pages.icon(p)).with_keys(if p == .Threads && x.threads_mentions > 0 { "${x.threads_mentions}" } else { "" })) }
+    items.push(kit.item_line<Act>())
+    if x.info.caps.browse_channels { items.push(kit.item<Act>(l.t("Browse channels", "Ver todos os canais"), .Browse).with_icon(.Compass)) }
+    if x.info.caps.people_directory { items.push(kit.item<Act>(l.t("People", "Pessoas"), .People).with_icon(.AddressBook)) }
+    if x.info.caps.invite_people && x.prefs.may_invite { items.push(kit.item<Act>(l.t("Invite people", "Convidar pessoas"), .Invite).with_icon(.UserPlus)) }
+    items
+}
+
+fn create_items(s: State, st: store.Store, c: bloody.base.Ctx) -> Vec<kit.Item<Act>> {
+    let l = c.l
+    let items: Vec<kit.Item<Act>> = [kit.item_title<Act>(l.t("Create", "Criar")), kit.item<Act>(l.t("Message", "Mensagem"), .Compose).with_icon(.NotePencil).with_keys("Ctrl+N")]
+    if s.account is .Some(a) {
+        let x = st.account(a)
+        if x.info.caps.create_channel { items.push(kit.item<Act>(l.t("Channel", "Canal"), .Channel).with_icon(.Hash)) }
+        if x.info.caps.invite_people && x.prefs.may_invite { items.push(kit.item<Act>(l.t("Invite people", "Convidar pessoas"), .Invite).with_icon(.UserPlus)) }
+    }
+    items.push(kit.item_line<Act>())
+    items.push(kit.item<Act>(l.t("Add account", "Adicionar conta"), .Add).with_icon(.Plus))
+    if accounts(st).len() > 1 { items.push(kit.item<Act>(l.t("Accounts in one pile", "Contas em uma pilha"), .Stack(!c.set.rail_stacked)).check(c.set.rail_stacked)) }
+    items
+}
+
+/// Points that the rail needs with every account on it.
+fn needs(s: State, st: store.Store) -> f32 {
+    let n = accounts(st).len().to_f32()
+    let some = s.account ?? return 72.0 + n * TILE + 110.0
+    let (main, more) = split(st.caps(some))
+    72.0 + n * TILE + 11.0 + (main.len() + (if more.is_empty() { 0 } else { 1 })).to_f32() * PLACE + 150.0
+}
+fn piled(s: State, st: store.Store, c: bloody.base.Ctx) -> bool { accounts(st).len() > 1 && (c.set.rail_stacked || needs(s, st) > c.h) }
+fn top_of(s: State, st: store.Store) -> Option<model.AccountId> {
+    let all = accounts(st)
+    if s.account is .Some(a) { return .Some(a) }
+    if s.last is .Some(a) { if all.contains(a) { return .Some(a) } }
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+fn bar(t: kit.Theme, key: str, mut v: ui.View<Msg>) { v.rect(key, ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) }) }
 
 pub fn draw(s: State, c: bloody.base.Ctx, st: store.Store, mut v: ui.View<Msg>) {
     let t = c.t
+    let l = c.l
     v.stack("rail", ui.Box { w: .Fixed(bloody.base.RAIL), h: .Fill, style: v.style(ui.Style { bg: .Some(t.frame) }) }) { mut v =>
         let all = accounts(st)
-        let at: f32 = match s.account { .None => 0.0, .Some(a) => 62.0 + (all.find_index { x => x == a } ?? 0).to_f32() * 50.0 }
+        let pile = piled(s, st, c)
+        let row = if pile { 0 } else if s.account is .Some(a) { all.find_index { x => x == a } ?? 0 } else { 0 }
+        let at: f32 = if s.account.is_none() { 0.0 } else { 62.0 + row.to_f32() * TILE }
         let y = v.spring("mark", at, kit.ROUTINE)
         kit.place(mut v, "mark", 0.0, 10.0 + y + 11.0) { mut v => v.rect("m", ui.Box { w: .Fixed(3.0), h: .Fixed(22.0), style: v.style(ui.Style { bg: .Some(t.ink), radii: .Some(ui.CornerRadii { tl: 0.0, tr: 3.0, br: 3.0, bl: 0.0 }) }) }) }
         v.col("c", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: 10.0, bottom: 12.0 } }) { mut v =>
             inbox_button(s.account.is_none(), st.badge_all(), c, mut v)
             v.spacer("g", .Fill, .Fixed(8.0))
-            v.rect("r", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
+            bar(t, "r", mut v)
             v.spacer("g1", .Fill, .Fixed(9.0))
-            for i in 0..all.len() { account(st, all[i], i, s.account == .Some(all[i]), c, mut v) }
+            if pile { if top_of(s, st) is .Some(a) { pile_tile(st, a, s.account == .Some(a), c, mut v) } }
+            else { for i in 0..all.len() { account(st, all[i], i, s.account == .Some(all[i]), s.place == .Home, c, mut v) } }
             if s.account is .Some(a) {
-                                v.spacer("g2", .Fill, .Fixed(2.0))
-                v.rect("r2", ui.Box { w: .Fixed(24.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.line) }) })
+                v.spacer("g2", .Fill, .Fixed(2.0))
+                bar(t, "r2", mut v)
                 v.spacer("g3", .Fill, .Fixed(8.0))
-                let ps = places(st.caps(a))
-                for i in 0..ps.len() {
-                    v.row("p${a.n}-$i", ui.Box { w: .Hug, h: .Fixed(37.0), align: .Center, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -6.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
-                        let on = s.place == ps[i]
-                        kit.icon_button(mut v, t, "b", bloody.pages.icon(ps[i]), kit.IconBtn { size: 34.0, icon: 19.0, active: on, ink: if on { .Fill } else { .Line }, tip: bloody.pages.name(ps[i], c.l), side: .Right }, .Go(ps[i]))
+                let (main, more) = split(st.caps(a))
+                for i in 0..main.len() { place(s, st, c, a, main[i], i, mut v) }
+                if !more.is_empty() {
+                    let on = more.contains(s.place) && st.front == store.NONE
+                    let x = st.account(a)
+                    slot(t, a, 90, mut v) { mut v =>
+                        v.stack("s", ui.Box { w: .Fixed(40.0), h: .Fixed(34.0) }) { mut v =>
+                            v.row("m", ui.Box { justify: .Center }) { mut v => kit.icon_button_at(mut v, t, "b", .DotsThree, kit.IconBtn { size: 34.0, icon: 21.0, active: on, ink: .Bold, tip: l.t("More", "Mais"), side: .Right }) { r => .More(r) } }
+                            mark(t, x.threads_mentions, x.threads_unread, .Alert, mut v)
+                        }
                     }
                 }
             }
             v.spacer("push", .Fill, .Fill)
-            kit.icon_button(mut v, t, "add", .Plus, kit.IconBtn { size: 40.0, icon: 20.0, tip: c.l.t("Add account", "Adicionar conta"), side: .Right }, .Add)
+            if s.account is .Some(a) {
+                let p = st.account(a).pause
+                let on = p.is_on(st.now)
+                kit.icon_button_at(mut v, t, "moon", .Moon, kit.IconBtn { size: 36.0, icon: 19.0, round: true, active: on, ink: if on { .Fill } else { .Line }, tip: if !on { l.t("Pause notifications", "Pausar notificações") } else if p.until > 0 { l.t("Paused ${c.now.until(p.until / model.SECOND)}. Click to resume", "Pausadas ${c.now.until(p.until / model.SECOND)}. Clique e retome") } else { l.t("Paused. Click to resume", "Pausadas. Clique e retome") }, side: .Right }) { r => .Moon(r) }
+                v.spacer("g5", .Fill, .Fixed(4.0))
+            }
+            kit.icon_button_at(mut v, t, "add", .Plus, kit.IconBtn { size: 36.0, icon: 19.0, round: true, tip: l.t("Create", "Criar"), side: .Right }) { r => .Create(r) }
             v.spacer("g4", .Fill, .Fixed(4.0))
-            kit.icon_button(mut v, t, "set", .GearSix, kit.IconBtn { size: 40.0, icon: 20.0, tip: c.l.t("Settings", "Configurações"), keys: "Ctrl+,", side: .Right }, .Settings)
+            kit.icon_button(mut v, t, "set", .GearSix, kit.IconBtn { size: 36.0, icon: 19.0, round: true, tip: l.t("Settings", "Configurações"), keys: "Ctrl+,", side: .Right }, .Settings)
         }
+    }
+}
+
+@inline
+fn slot(t: kit.Theme, a: model.AccountId, i: u64, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.row("p${a.n}-$i", ui.Box { w: .Hug, h: .Fixed(PLACE), align: .Center, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { -6.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v => body(mut v) }
+}
+
+/// A number, or a dot when there is something without a number.
+fn mark(t: kit.Theme, n: u32, dot: bool, tone: kit.Tone, mut v: ui.View<Msg>) {
+    if n > 0 { let w = kit.badge_width(mut v, n); kit.place(mut v, "n", 42.0 - w, 0.0) { mut v => kit.badge(mut v, t, "b", n, tone, .Some(t.frame)) } }
+    else if dot { kit.place(mut v, "n", 28.0, 2.0) { mut v => v.rect("b", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(if tone == .Alert { t.red } else { t.soft }), border: .Some(t.frame), border_w: 2.0, corners: .Circle }) }) } }
+}
+
+fn place(s: State, st: store.Store, c: bloody.base.Ctx, a: model.AccountId, p: bloody.base.Place, i: u64, mut v: ui.View<Msg>) {
+    let t = c.t
+    let on = s.place == p || (p == .Home && s.place is .Threads | .Drafts && st.front != store.NONE)
+    let n = st.badge(a)
+    let slack = st.caps(a).sections
+    let (count, dot, loud) = match p {
+        .Home => if slack { (n.mentions, n.dots > 0, on) } else { (n.chats, false, true) }
+        .Dms => (s.direct, false, true)
+        .Activity => (st.account(a).activity_unread, false, true)
+        .Archived => (n.archived, false, false)
+        _ => (0u32, false, false)
+    }
+    slot(t, a, i, mut v) { mut v =>
+        v.stack("s", ui.Box { w: .Fixed(40.0), h: .Fixed(34.0) }) { mut v =>
+            v.row("m", ui.Box { justify: .Center }) { mut v =>
+                let card = peeks(p) && !on
+                kit.icon_button(mut v, t, "b", bloody.pages.icon(p), kit.IconBtn { size: 34.0, icon: 19.0, active: on, ink: if on { .Fill } else { .Line }, tip: if card { "" } else { bloody.pages.name(p, c.l) }, side: .Right }, .Go(p))
+                if card { v.describe(ui.SELECTABLE, bloody.pages.name(p, c.l)) }
+            }
+            mark(t, count, dot, if p == .Archived { .Quiet } else if !slack { .Accent } else if loud || count > 0 { .Alert } else { .Quiet }, mut v)
+        }
+        if peeks(p) && !on { v.on_input() { move e => match e.kind { .Move => if s.peek.want == .Some(p) { .Pass } else { .Send(.Near(p, e.rect)) }, .Leave => .Send(.Far), _ => .Pass } } }
     }
 }
 
@@ -82,22 +315,31 @@ fn inbox_button(on: bool, n: store.Tally, c: bloody.base.Ctx, mut v: ui.View<Msg
     kit.tip(mut v, c.l.t("Inbox: all accounts", "Inbox: todas as contas"), .Right, "Ctrl+1")
 }
 
-fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+fn face(st: store.Store, c: bloody.base.Ctx, id: model.AccountId, size: f32) -> kit.Who {
+    let a = st.account(id)
+    bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, size)
+}
+
+/// A mark on the portrait of an account that needs you.
+fn troubled(t: kit.Theme, a: store.AccountState, mut v: ui.View<Msg>) {
+    if a.conn.needs_user() || a.conn is .Failed { .. } {
+        kit.place(mut v, "warn", 26.0, 26.0) { mut v =>
+            v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
+        }
+    }
+}
+
+fn account(st: store.Store, id: model.AccountId, i: u64, on: bool, home: bool, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
     let n = st.badge(id)
     v.stack("a${id.n}", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: v.style(ui.Style { radius: t.rad(12.0), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
         v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, a.info.name)
-        let who = bloody.base.with_pic(st, c, id, a.info.pic, kit.Who { id: a.info.key.clone(), name: a.info.name.clone(), net: bloody.base.net(st, id) }, 34.0)
-        kit.place(mut v, "p", 5.0, 5.0) { mut v => kit.portrait(mut v, t, "p", who, kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: bloody.login.quiet(a.conn) }) }
-        if a.conn.needs_user() || a.conn is .Failed { .. } {
-            kit.place(mut v, "warn", 26.0, 26.0) { mut v =>
-                v.row("w", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.frame), corners: .Circle, fade_enter: true }) }) { mut v => kit.icon(mut v, "i", .WarningCircle, 16.0, t.yellow_ink, .Fill) }
-            }
-        }
+        kit.place(mut v, "p", 5.0, 5.0) { mut v => kit.portrait(mut v, t, "p", face(st, c, id, 34.0), kit.Portrait { size: 34.0, seal: true, badge: n.number, dot: n.number == 0 && n.dots > 0, ground: .Some(t.frame), off: bloody.login.quiet(a.conn) }) }
+        troubled(t, a, mut v)
     }
-    v.on_click(.Account(id))
-    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.More(id, kit.pointer(e))), _ => .Pass } }
+    v.on_click(if on && home { .AccountMenu(id, ui.Rect { x: 10.0, y: 72.0 + i.to_f32() * TILE, w: 44.0, h: 44.0 }) } else { .Account(id) })
+    v.on_input() { move e => match e.kind { .Down { button: .Right, clicks: _ } => .Send(.AccountMenu(id, kit.pointer(e))), _ => .Pass } }
     kit.tip(mut v, "${a.info.name} · ${bloody.base.net_name(bloody.base.net(st, id))}", .Right, "Ctrl+${i + 2}")
     v.spacer("s$i", .Fill, .Fixed(6.0))
 }

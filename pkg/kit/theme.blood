@@ -133,12 +133,27 @@ pub fn pick(id: view str, n: u64) -> u64 {
 }
 pub fn Theme.hue(t: Theme, id: view str) -> ui.Color { t.hues[pick(id, t.hues.len())] }
 
-/// The corner `n` as the desktop likes it: square windows make square controls. Floating cards keep
-/// a small one.
+/// Corners. One rule for the whole app:
+///   follow the desktop   everything that holds or does something. Rows, buttons, fields, menus, cards,
+///                        tiles, code, keys: `t.rad(n)`. Chips, reactions, day labels, floating pills,
+///                        round icon buttons: `t.pill(height)`.
+///   round by meaning     what a circle says something with: portraits, badges, presence, switches,
+///                        knobs, tracks, and WhatsApp's own shapes, the bubble and its field: `BUBBLE`
+///                        and `BUBBLE_IN`, `corners: .Circle`, `corners: .Capsule`.
+/// A number alone after `radius:` is a mistake.
+///
+/// `rad`: the corner `n` when the desktop is that round. Floating cards keep a small one.
 pub fn Theme.rad(t: Theme, n: f32) -> f32 {
     if t.corner < 0.0 || n <= 1.0 { return n }
     if n >= 10.0 { std.f32.min(n, std.f32.max(4.0, t.corner)) } else { std.f32.min(n, t.corner) }
 }
+
+/// A shape that is a capsule on a desktop with round windows.
+pub fn Theme.pill(t: Theme, h: f32) -> f32 { if t.corner < 0.0 { h * 0.5 } else { std.f32.min(h * 0.5, t.corner) } }
+
+pub const BUBBLE: f32 = 14.0
+/// A quote, a picture or a card inside a bubble.
+pub const BUBBLE_IN: f32 = 8.0
 
 /// Spacing. Inside a group 4 or 8, between groups 12 or 16, around a page 24.
 pub const S1: f32 = 4.0

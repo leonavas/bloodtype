@@ -3,7 +3,7 @@
 namespace bloody.base
 
 /// Every view that can get an answer. A new view adds its name here and one line in each `match` of `views.blood`.
-@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Content, System, Bar }
+@derive(Copy, Eq, Show) pub enum View { Inbox, Chat, Thread, Write, Reply, Pages, Profile, Palette, Dialogs, Viewer, Login, Prefs, Footer, Rail, Content, System, Bar }
 
 /// Lists of one account that take the place of the inbox, chosen in the rail.
 @derive(Copy, Eq, Show) pub enum Place { Home, Dms, Activity, Later, Threads, Drafts, Files, Starred, Archived }
@@ -37,6 +37,8 @@ pub enum Ask {
     AddAccount
     /// Starts a sign-in; `Heard.SignIn` tells how it goes.
     Begin(Begin)
+    /// Pauses the notifications of an account, or of all; `until` 0 ends the pause.
+    Pause { account: Option<model.AccountId>, until: i64 }
     /// The menu of an account, beside `at`.
     AccountMenu { account: model.AccountId, at: ui.Rect }
     /// A name only for this computer. Empty gives back the name of the network.
@@ -47,20 +49,28 @@ pub enum Ask {
     BringBack(str)
     /// Takes an account out of the app. `wipe`: with its secret and its files; without it `BringBack` works.
     Forget { account: model.AccountId, wipe: bool }
-    /// A notification of the desktop by the bridge of a WhatsApp account; nothing for Slack. A click runs `exec`.
-    Notify { account: model.AccountId, title: str, body: str, icon: str, exec: Vec<str> }
     /// This account starts to play sound: the others stop. `.None` stops all.
     Voice(Option<model.AccountId>)
     /// The accounts, or one of them.
     Accounts(Option<model.AccountId>)
     /// An account that must sign in again.
     SignIn(model.AccountId)
-    /// Settings, at a section.
+    /// Settings, at the key of an account or the name of a section: see `bloody.prefs.show`.
     Settings(str)
     Toast { text: str, tone: kit.Tone, undo: Option<(str, Vec<Ask>)> }
     Copy(str)
     /// Only http, https, mailto and tel are opened.
     Link(str)
+    /// A folder of the app, in the file manager.
+    Folder(str)
+    /// Plays a sound of `bloody.prefs.SOUNDS` at once.
+    Sound(str)
+    /// Demo only: a "message" or a "reaction" arrives.
+    Demo(str)
+    CheckUpdate
+    /// Only for System: where the search for a new version is.
+    SetUpdate(Update)
+    DoUpdate
     /// The desktop's file chooser; `Heard.Files` brings the paths. `exts` such as "png jpg".
     PickFiles { from: View, tag: u64, title: str, many: bool, exts: str }
     /// Keyboard to the node with this `kit.tag` or `Field.tag`, when it is on the screen.
@@ -71,6 +81,10 @@ pub enum Ask {
     /// The user chose this emoji, by name: it counts for the frequent ones.
     UsedEmoji(str)
     Filter(store.Filter)
+    /// Something for the desktop around the window: `app/os/desk.blood`.
+    Desk(bloody.os.Wish)
+    /// Opens a link or a place written as a link, as if it came from outside.
+    Visit(str)
     /// Changed settings: save them and draw again.
     Settle(bloody.config.Settings)
 }
@@ -85,6 +99,8 @@ pub enum Heard {
     Files { tag: u64, paths: Vec<str> }
     /// Only for Login: where the sign-in in Slack is, and the account made by the last `Begin`.
     SignIn { state: slack.SignIn, made: Option<model.AccountId> }
+    /// Only for System and Bar.
+    Desk(bloody.os.Word)
     /// The time that `due` gave has come.
     Due
 }

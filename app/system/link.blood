@@ -1,0 +1,130 @@
+/// Links to a place in one of the accounts: our own `bloody:` ones, Slack permalinks and `slack:`, and
+/// WhatsApp numbers.
+namespace bloody.system
+
+@derive(Eq, Show) pub enum Goal {
+    /// Not a link of these networks.
+    Foreign
+    /// One of ours, but the account or the chat is not here (yet).
+    Absent
+    Chat { account: model.AccountId, chat: str, msg: str, root: str }
+    Person { account: model.AccountId, person: str, text: str }
+}
+
+fn hex(b: u8) -> Option<u8> {
+    if b >= 48 && b <= 57 { .Some(b - 48) } else if b >= 97 && b <= 102 { .Some(b - 87) } else if b >= 65 && b <= 70 { .Some(b - 55) } else { .None }
+}
+fn decoded(s: str) -> str {
+    let v = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if v[i] == 37 && i + 2 < v.len() { if hex(v[i + 1]) is .Some(a) { if hex(v[i + 2]) is .Some(b) { out.push_byte(a * 16 + b); i += 3; continue } } }
+        out.push_byte(if v[i] == 43 { 32 } else { v[i] })
+        i += 1
+    }
+    out.into_str_lossy()
+}
+/// Keeps letters, digits and `-_.@`; the rest as `%XX`.
+pub fn encoded(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let digits = "0123456789ABCDEF"
+    for b in std.bytes.of_str(s) {
+        if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 95 || b == 46 || b == 64 { out.push_byte(b) }
+        else { out.push_byte(37); out.push_byte(digits.byte((b / 16).to_u64())); out.push_byte(digits.byte((b % 16).to_u64())) }
+    }
+    out.into_str_lossy()
+}
+
+/// A link to a message that survives a restart of the app.
+pub fn link_to(st: store.Store, account: model.AccountId, chat: str, msg: str, root: str) -> str {
+    let s = "bloody:${encoded(st.account(account).info.key)}/${encoded(chat)}"
+    if !msg.is_empty() { s.push("/${encoded(msg)}") }
+    if !msg.is_empty() && !root.is_empty() && root != msg { s.push("/${encoded(root)}") }
+    s
+}
+
+struct Parts { host: str, path: Vec<str>, query: Vec<(str, str)> }
+
+fn parts(url: str) -> Parts {
+    let rest = url[(url.find("://") ?? 0) + 3..url.len()]
+    let cut = rest.find("#") ?? rest.len()
+    let body = rest[0..cut].clone()
+    let q = body.find("?") ?? body.len()
+    let segments = [decoded(x) for x in body[0..q].clone().split("/") if !x.is_empty()]
+    let p = Parts { host: if segments.is_empty() { "" } else { segments[0].clone() }, path: [], query: [] }
+    for i in 1..std.num.max(segments.len(), 1) { p.path.push(segments[i].clone()) }
+    if q < body.len() { for one in body[q + 1..body.len()].clone().split("&") { let e = one.find("=") ?? one.len(); p.query.push((decoded(one[0..e]), if e < one.len() { decoded(one[e + 1..one.len()]) } else { "" })) } }
+    p
+}
+fn Parts.get(p: Parts, key: str) -> str { for x in p.query { if x.0 == key { return x.1.clone() } }; "" }
+fn Parts.at(p: Parts, i: u64) -> str { if i < p.path.len() { p.path[i].clone() } else { "" } }
+
+/// "p1712345678901234" is the message 1712345678.901234.
+fn stamp(s: str) -> str {
+    if s.len() != 17 || !s.starts_with("p") { return "" }
+    for b in std.bytes.of_str(s[1..17]) { if b < 48 || b > 57 { return "" } }
+    "${s[1..11]}.${s[11..17]}"
+}
+fn digits(s: str) -> str { let out = std.bytes.Bytes.new(); for b in std.bytes.of_str(s) { if b >= 48 && b <= 57 { out.push_byte(b) } }; out.into_str_lossy() }
+
+fn slack_by(st: store.Store, key: str, domain: str) -> Option<model.AccountId> {
+    for a in st.accounts {
+        if a.gone || a.info.network != .Slack { continue }
+        if (!key.is_empty() && a.info.key == key) || (!domain.is_empty() && a.info.detail.split(".")[0] == domain) { return .Some(a.info.id) }
+    }
+    .None
+}
+
+/// WhatsApp account for a number: the one of the open chat, else the first that is linked.
+fn wa_account(st: store.Store) -> Option<model.AccountId> {
+    if st.front != store.NONE { let a = st.accounts[st.chats[st.front].account]; if a.info.network == .WhatsApp { return .Some(a.info.id) } }
+    for a in st.accounts { if !a.gone && a.info.network == .WhatsApp && !a.conn.needs_user() { return .Some(a.info.id) } }
+    .None
+}
+
+fn chat_goal(st: store.Store, account: Option<model.AccountId>, chat: str, msg: str, root: str) -> Goal {
+    let .Some(a) = account else { return .Absent }
+    if st.find_chat(model.ChatKey.new(a, chat)).is_none() { return .Absent }
+    .Chat { account: a, chat: chat.clone(), msg: msg.clone(), root: if root == msg { "" } else { root.clone() } }
+}
+
+pub fn read(url: str, st: store.Store) -> Goal {
+    if url.len() > 4096 { return .Foreign }
+    if url.starts_with("bloody:") {
+        let x = [decoded(p) for p in url[7..url.len()].clone().split("/")]
+        if x.len() < 2 { return .Foreign }
+        let account: Option<model.AccountId> = .None
+        for a in st.accounts { if !a.gone && a.info.key == x[0] { account = .Some(a.info.id) } }
+        return chat_goal(st, account, x[1], if x.len() > 2 { x[2] } else { "" }, if x.len() > 3 { x[3] } else { "" })
+    }
+    if url.starts_with("slack://") {
+        let p = parts(url)
+        let a = slack_by(st, p.get("team"), "")
+        match p.host {
+            "channel" => return chat_goal(st, a, p.get("id"), p.get("message"), p.get("thread_ts"))
+            "user" => return if a is .Some(id) { if p.get("id").is_empty() { .Absent } else { .Person { account: id, person: p.get("id"), text: "" } } } else { .Absent }
+            _ => return .Absent
+        }
+    }
+    let wa = url.starts_with("whatsapp://")
+    if !wa && !url.starts_with("https://") && !url.starts_with("http://") { return .Foreign }
+    let p = parts(url)
+    let n = if wa && p.host == "send" || p.host is "api.whatsapp.com" | "web.whatsapp.com" && p.at(0) == "send" { digits(p.get("phone")) } else if p.host == "wa.me" { digits(p.at(0)) } else { "" }
+    if n.len() >= 7 && n.len() <= 15 {
+        let .Some(a) = wa_account(st) else { return .Absent }
+        return .Person { account: a, person: "$n@s.whatsapp.net", text: p.get("text") }
+    }
+    if wa { return .Absent }
+    if p.host == "app.slack.com" && p.at(0) == "client" { return chat_goal(st, slack_by(st, p.at(1), ""), p.at(2), stamp(p.at(3)), "") }
+    if !p.host.ends_with(".slack.com") { return .Foreign }
+    let a = slack_by(st, "", p.host.split(".")[0])
+    match p.at(0) {
+        "archives" => chat_goal(st, a, p.at(1), stamp(p.at(2)), p.get("thread_ts"))
+        "team" => if a is .Some(id) { .Person { account: id, person: p.at(1), text: "" } } else { .Absent }
+        _ => .Foreign
+    }
+}
+
+/// A link that opens here and not in the browser.
+pub fn ours(url: str, st: store.Store) -> bool { read(url, st) is .Chat { .. } | .Person { .. } }
