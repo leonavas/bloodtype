@@ -45,6 +45,7 @@ fn by_code(l: Lang, code: str) -> str {
         "star" => l.t("Couldn't star the message", "Não foi possível favoritar a mensagem")
         "forward" => l.t("Couldn't forward the message", "Não foi possível encaminhar a mensagem")
         "forward_some" => l.t("Some messages can't be forwarded", "Algumas mensagens não podem ser encaminhadas")
+        "some_files_failed" => l.t("Some files didn't upload", "Alguns arquivos não foram enviados")
         "sticker_fav" => l.t("Couldn't change your favorite stickers", "Não foi possível alterar as figurinhas favoritas")
         "sticker" => l.t("Couldn't send the sticker", "Não foi possível enviar a figurinha")
         "logout" => l.t("Couldn't disconnect", "Não foi possível desconectar")

@@ -7,6 +7,7 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     let t = c.t
     let st = x.st
     let gone = m.kind == .Deleted
+    let tight = c.set.spacing == "compact"
     let head = x.r.head || gone
     let clock = c.now.clock(m.at / 1000000)
     let mention = !m.mine && (m.mention is .Direct | .Broadcast | .Group | .Keyword)
@@ -16,7 +17,7 @@ fn flat(x: Row, m: model.Message, mut v: ui.View<Msg>) {
     v.row("m", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
         v.stack("ring", ui.Box { style: v.style(ui.Style { radius: t.rad(8.0), bg, border: if x.k.ring { .Some(t.accent) } else { .None }, border_w: if x.k.ring { 2.0 } else { 0.0 } }) }) { mut v =>
             if mention { v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.yellow), corners: .Capsule }) }) }
-            v.col("hit", ui.Box { pad: ui.Insets { left: 12.0, right: 16.0, top: if head { 8.0 } else { 3.0 }, bottom: 3.0 } }) { mut v =>
+            v.col("hit", ui.Box { pad: ui.Insets { left: 12.0, right: 16.0, top: if head { if tight { 4.0 } else { 8.0 } } else if tight { 1.0 } else { 3.0 }, bottom: if tight { 1.0 } else { 3.0 } } }) { mut v =>
                 marks(x, m, mut v)
                 v.row("r", ui.Box { gap: 12.0 }) { mut v =>
                     if gone { v.row("bin", ui.Box { w: .Fixed(36.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v => kit.icon(mut v, "i", .Trash, 17.0, t.faint) } }

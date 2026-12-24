@@ -21,6 +21,22 @@ pub enum Show {
     Section { account: model.AccountId, id: str }
     AddEmoji(model.AccountId)
     Shortcuts
+    /// Card of an account beside `at`: profile, status, presence, pause, settings, sign out.
+    Account { account: model.AccountId, at: ui.Rect }
+    About
+    /// Name, title, photo or about of the user.
+    EditMe(model.AccountId)
+    /// Channels of the workspace.
+    Browse(model.AccountId)
+    People(model.AccountId)
+    /// Who reacted to a message.
+    Reactions(model.MsgKey)
+    /// Emoji picker that reacts to a message.
+    React(model.MsgKey)
+    /// `id` comes from the button of the message.
+    AppApproval { account: model.AccountId, id: str, approve: bool }
+    /// The choice of a control of an app message: a list, a calendar or a time.
+    Pick { msg: model.MsgKey, control: model.Control, at: ui.Rect }
 }
 
 pub struct State { at: Option<Show> = .None }
