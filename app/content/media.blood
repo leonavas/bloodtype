@@ -91,7 +91,9 @@ fn still<M>(mut v: ui.View<M>, f: model.File, z: ui.Size, a: model.AccountId, st
     let moving = is_moving(f.kind)
     let web = f.thumb is .Remote(_)
     let has = by_choice(stage(st, a, f.id), f, c)
-    let shown = picture_in(mut v, st, c, a, if moving && f.poster.is_some() { f.poster } else { f.thumb }, if moving { .None } else { path_of(st, a, f) }, z, !moving && !web)
+    let frame = moving && f.poster.is_some() && (!f.thumb.is_some() || bloody.base.picture(st, a, f.poster).is_some())
+    if moving && !frame { if f.poster is .Remote(u) { if st.fetch(a, u) is .Idle { dot(mut v, "frame"); kit.wish_remote(mut v, a.n, u) } } }
+    let shown = picture_in(mut v, st, c, a, if frame { f.poster } else { f.thumb }, if moving { .None } else { path_of(st, a, f) }, z, !frame && !web)
     if !moving && !web && has == .Away { dot(mut v, "auto"); kit.wish_remote(mut v, a.n, f.id) }
     let size: f32 = if small { 38.0 } else { 52.0 }
     v.row("mid", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
