@@ -1,13 +1,40 @@
 /// Members of a group or a channel: find, add, manage and remove.
 namespace bloody.profile
 
+/// Who was picked, in as many lines as it takes. A click takes a person out.
+fn State.chips(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let most = w - 28.0
+    let lines: Vec<Vec<str>> = [[]]
+    let x: f32 = 0.0
+    for p in s.picks {
+        let z = v.measure_text(st.person_name(a, p, ""), kit.font(.Small, .Medium)) + 58.0
+        if x + z > most && x > 0.0 { lines.push([]); x = 0.0 }
+        let n = lines.len() - 1
+        lines[n].push(p.clone())
+        x += z + 6.0
+    }
+    v.col("chips", ui.Box { gap: 6.0, pad: ui.Insets { left: 14.0, right: 14.0, bottom: 8.0 } }) { mut v =>
+        for i in 0..lines.len() { v.row_ix(i, ui.Box { gap: 6.0 }) { mut v =>
+            for p in lines[i] {
+                v.row("c$p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 7.0, align: .Center, pad: ui.Insets { left: 4.0, right: 9.0 }, style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.sel), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent), fade_enter: true, pad: ui.Insets { left: 4.0, right: 9.0 } }) }) { mut v =>
+                    v.describe(0, c.l.t("Remove ${st.person_name(a, p, "")}", "Tirar ${st.person_name(a, p, "")}"))
+                    kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, p, "", 20.0), kit.Portrait { size: 20.0 })
+                    kit.text(mut v, t, "n", st.person_name(a, p, ""), kit.Txt { size: .Small, weight: .Medium })
+                    kit.icon(mut v, "x", .X, 11.0, t.soft)
+                }
+                v.on_click(.Toggle(p.clone()))
+            }
+        } }
+    }
+}
+
 fn State.find_row(s: State, c: bloody.base.Ctx, words: str, _w: f32, mut v: ui.View<Msg>) {
     v.col("find", ui.Box { gap: 8.0, pad: ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 8.0 } }) { mut v =>
         v.col("q", ui.Box {}) { mut v => kit.field(mut v, c.t, "in", s.find, kit.Field { placeholder: words.clone(), icon: .Some(.MagnifyingGlass), tag: "profile:find", loading: s.wait && !s.find.value.is_empty() }, .Some(.FindClear), { move x => .Find(move x) }, .Some(.FindEnter)) }
         v.on_key(.Down, ui.Mods {}, .Step(1))
         v.on_key(.Up, ui.Mods {}, .Step(-1))
         if s.adding {
-            v.on_key(.Enter, ui.Mods { cmd: true }, .AddAll)
             if s.find.value.is_empty() && !s.picks.is_empty() { v.on_key(.Backspace, ui.Mods {}, .DropLast) }
         }
     }

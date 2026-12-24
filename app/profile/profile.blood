@@ -319,6 +319,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
         kit.place(mut v, "fly", f.from.x + (to_x - f.from.x) * f.p, f.from.y + (to_y - f.from.y) * f.p) { mut v => kit.portrait(mut v, c.t, "p", who, kit.Portrait { size: z, ground: .Some(c.t.side) }) }
     } }
     if s.at.is_some() {
+        if s.adding { v.key(.Enter, ui.Mods { cmd: true }, .AddAll) }
         v.key(ui.KeyIn.Char { ch: '.' }, ui.Mods { cmd: true }, .Close)
         if s.now_info() {
             let digits: Vec<u32> = ['1', '2', '3']
@@ -360,6 +361,7 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: ui.Vie
             kit.rule(mut v, t, "l")
             let field = s.field_words(x, st, l)
             if !field.is_empty() { s.find_row(c, field, w - 1.0, mut v) }
+            if s.adding && !s.picks.is_empty() { s.chips(subject(x, st).account, st, c, w - 1.0, mut v) }
             if x is .Media(_) { v.row("mt", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.tabs(mut v, t, "t", [l.t("Media", "Mídia"), "Docs", "Links"], s.media) { i => .Media(i) } } }
             v.stack("body", ui.Box { h: .Fill }) { mut v =>
                 if s.parts.is_empty() { s.nothing(x, st, c, mut v) }
