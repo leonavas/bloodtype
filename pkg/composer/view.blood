@@ -477,7 +477,7 @@ fn ghost(g: Ghost, c: Ctx, mut v: ui.View<Msg>) {
     let bubble = c.caps.layout == .Bubbles
     let x = g.at.x + (if bubble { std.num.max(g.at.w + 40.0 - wide, 0.0) * q } else { (SIDE + 24.0) * q })
     kit.place(mut v, "ghost", x, std.num.max(g.at.y - 58.0 * q, 0.0)) { mut v =>
-        v.stack("in", ui.Box { w: .Fixed(g.page.w), h: .Fixed(std.num.min(g.page.h, g.at.h)), style: v.style(ui.Style { overlay: true, blocks_input: false, clip_children: true, opacity: 1.0 - q * q }) }) { mut v =>
+        v.stack("in", ui.Box { w: .Fixed(g.page.w), h: .Fixed(std.num.min(g.page.h, g.at.h)), style: v.style(ui.Style { overlay: true, blocks_input: false, clip_children: true, opacity: std.num.max(1.0 - q * 2.2, 0.0) }) }) { mut v =>
             for i in 0..g.page.lines.len() {
                 let l: view Line = g.page.lines[i]
                 if l.y > g.at.h { break }
@@ -607,7 +607,7 @@ pub fn settle<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>,
         let top = std.num.clamp(y - p.roll.to, 0.0, p.view)
         let _ = r.with_window(win) { mut w => let _ = w.set_ime_cursor(ui.ImeCursor.at(ui.Rect { x: at.x + x, y: at.y + top, w: 2.0, h }, 0, 0)) }
     }
-    s.films = !c.t.reduced && art.any_film_in(s)
+    s.films = !c.t.reduced && c.shown && art.any_film_in(s)
     if s.films { s.pad.page.play(art); if s.film_at == 0 { s.film_at = c.ns } } else { s.film_at = 0 }
     if moved { r.invalidate(win) }
 }

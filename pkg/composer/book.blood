@@ -56,6 +56,8 @@ pub struct Ctx {
     pub title: str = ""
     pub kind: Where = .Direct
     pub write: model.Access = .Write
+    /// False while the window is on no screen: moving emoji rest.
+    pub shown: bool = true
     /// Monotonic, for motion; and seconds since 1970, with the seconds of the time zone.
     pub ns: u64 = 0
     pub wall: i64 = 0

@@ -41,6 +41,8 @@ pub struct State {
     named: Option<model.Place> = .None
     /// The commands of the network are waited for until then.
     slash_until: u64 = 0
+    /// The file chooser that is open: what for, and for which place.
+    picks: Vec<(u64, composer.Choice, str)> = []
     ask_members: bool = false
 }
 
@@ -81,7 +83,7 @@ fn State.ctx(s: State, st: store.Store, c: bloody.base.Ctx, w: f32) -> Option<co
         t: c.t.clone(), pt: c.l == .Pt, net: bloody.base.net(st, p.chat.account), caps: caps.clone(), place: p.clone(), title: st.chat_name(i)
         kind: if k.kind.is_channel() { .Channel } else if k.kind.is_direct() && k.kind != .GroupDirect { .Direct } else { .Group }
         write: if k.membership != .Member { .Read(.Preview) } else { k.access }
-        ns: s.ns, wall: c.now.s, zone: c.now.zone, clock24: c.now.clock24, w, h: s.h
+        shown: c.shown, ns: s.ns, wall: c.now.s, zone: c.now.zone, clock24: c.now.clock24, w, h: s.h
         enter_sends: c.set.enter_sends, toolbar: c.set.format_bar, tone: c.set.skin_tone
     })
 }
@@ -119,6 +121,12 @@ fn State.answer(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec<
     for x in move std.mem.replace(mut s.out, []) {
         // The draft of a place that was left comes after the change of place.
         if x is .Draft { place, text, reply } { out.push(.Draft { place: place.clone(), text: text.clone(), reply: reply.clone() }); continue }
+        if x is .Do(j) { if j is .Choose { title, many, exts, what, for_place } {
+            s.n += 1
+            s.picks = [(s.n, what, for_place.clone())]
+            out.push(.PickFiles { from: s.me, tag: s.n, title: title.clone(), many, exts: exts.clone() })
+            continue
+        } }
         if x is .Do(j) { s.jobs.push(j.clone()); continue }
         if x is .Toast { text, tone } { out.push(.Toast { text: text.clone(), tone, undo: .None }); continue }
         if x is .Focus(t) { out.push(.Focus(t.clone())); continue }
@@ -188,6 +196,7 @@ pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody
             let _ = i
             s.settled(move w, outcome, st, c, mut out)
         }
+        .Files { tag, paths } => { for x in s.picks { if x.0 == tag { s.heard.push(.Files { paths: paths.clone(), what: x.1, temp: false, for_place: x.2.clone() }) } }; s.picks = [] }
         .Due => { if s.ctx(st, c, s.w) is .Some(k) { composer.tick(mut s.s, k, mut s.art, mut s.out) }; s.answer(st, c, mut out) }
         _ => {}
     }

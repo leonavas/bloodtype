@@ -1257,7 +1257,8 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
         goto fail;
     }
 #if UI_LINUX_HAS_TEXT_INPUT
-    if (!s->no_key && s->ti_mgr && s->wl_seat) {
+    const char *ti_env = getenv("BLOODY_TEXT_INPUT");
+    if (!s->no_key && s->ti_mgr && s->wl_seat && !(ti_env && ti_env[0] == '0')) {
         s->ti = zwp_text_input_manager_v3_get_text_input(s->ti_mgr, s->wl_seat);
         if (s->ti) zwp_text_input_v3_add_listener(s->ti, &ti_l, s);
     }

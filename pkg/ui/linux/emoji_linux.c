@@ -67,7 +67,9 @@ static uint32_t one_emoji(const uint8_t *s, uint32_t len, uint32_t at) {
         return p < len && cp_at(s, len, p, &m) == 0x20E3 ? p + m - at : 0;
     }
     if (p < len && cp_at(s, len, p, &m) == 0xFE0E) return 0;
-    if (!plane_emoji(c) && !bmp_emoji(c) && !(vs && c >= 0xA9)) return 0;
+    uint32_t next = p < len ? cp_at(s, len, p, &m) : 0;
+    bool tone = next >= 0x1F3FB && next <= 0x1F3FF;
+    if (!plane_emoji(c) && !bmp_emoji(c) && !((vs || tone) && c >= 0xA9)) return 0;
     if (c >= 0x1F1E6 && c <= 0x1F1FF && p < len) {
         uint32_t c2 = cp_at(s, len, p, &m);
         if (c2 >= 0x1F1E6 && c2 <= 0x1F1FF) return p + m - at;

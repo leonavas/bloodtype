@@ -91,6 +91,8 @@ fn Views.due(x: Views) -> u64 {
     at
 }
 fn Views.tick(mut x: Views, now: u64, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    x.write.ns = now
+    x.reply.ns = now
     bloody.inbox.tick(mut x.inbox, now)
     bloody.chat.tick(mut x.chat, now)
     bloody.chat.tick(mut x.thread, now)
