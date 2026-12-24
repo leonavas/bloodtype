@@ -29,7 +29,7 @@ fn text_w(c: Ctx) -> f32 {
 }
 fn text_max(c: Ctx) -> f32 { if c.note { 84.0 } else { std.num.clamp(c.h * 0.4, 63.0, if c.rich() { 240.0 } else { 168.0 }) } }
 
-fn State.look(s: State, c: Ctx) -> PadLook { PadLook { tag: tag(c.place), hint: s.hint(c), min: LINE, max: text_max(c) } }
+fn State.look(s: State, c: Ctx) -> PadLook { PadLook { tag: tag(c.place), hint: s.hint(c), min: LINE, max: text_max(c), quiet: s.ghost.is_some() } }
 
 fn State.hint(s: State, c: Ctx) -> str {
     if c.note { return c.say("Add a note, if you like", "Escreva um recado, se quiser") }

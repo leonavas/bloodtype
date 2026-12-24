@@ -516,7 +516,7 @@ fn State.sent(mut s: State, c: Ctx, keep: bool, mut out: Vec<Ask>) {
     if !keep {
         if !s.pad.ed.is_blank() && !c.note && !c.t.reduced && s.at.w > 0.0 {
             s.ghosts += 1
-            s.ghost = .Some(Ghost { page: s.pad.page.clone(), at: s.at, n: s.ghosts, fly: false, until: c.ns + 320000000 })
+            s.ghost = .Some(Ghost { page: s.pad.page.clone(), at: s.at, n: s.ghosts, fly: false, until: c.ns + 240000000 })
         }
         s.pad.ed.clear()
         s.pad.roll.to = 0.0

@@ -18,6 +18,8 @@ struct State {
     want: str = ""
     log: bool = false
     load_ns: u64 = 0
+    bench: u64 = 0
+    times: Vec<(u64, u64)> = []
     dir: str = ""
     assets: str
 }
@@ -98,6 +100,7 @@ fn go(mut s: State, name: str) {
         }
         "file" => composer.attach(mut s.s, ["${s.assets}/$arg"], .Document, false, s.c, mut s.out)
         "audio" => composer.attach(mut s.s, ["${s.assets}/entrevista.mp3"], .Audio, false, s.c, mut s.out)
+        "bench" => { s.bench = 200; s.times = []; s.s.pad.focused = true; let _ = s.s.pad.ed.set_caret(s.s.pad.ed.length() / 2, false) }
         "going" => s.b.going = [composer.Going { local: "u1", name: "proposta.pdf", part: 0.62 }, composer.Going { local: "u2", name: "video-da-obra.mp4", part: 0.18 }, composer.Going { local: "u3", name: "backup.zip", problem: if s.c.pt { "O arquivo é grande demais" } else { "The file is too big" } }]
         "nogoing" => s.b.going = []
         "readonly" => s.c.write = .Read(.AdminsOnly)
@@ -232,8 +235,27 @@ pub fn main() -> u8 {
         kit.fonts(mut r, omarchy.mono_font(), true)
         go(mut s, arg("--net", "slack"))
         let first = true
+        let began: u64 = 0
         while r.next(mut s, shell, draw, on) {
             s.c.ns = ui.WindowHost.now_ns()
+            if s.bench > 0 {
+                let n = s.times.len()
+                if n > 0 && s.times[n - 1].1 == 0 { s.times[n - 1].1 = s.c.ns - began }
+                if n < s.bench {
+                    let a = ui.WindowHost.now_ns()
+                    composer.on(mut s.s, .Pad(.Text("a")), s.c, s.b, s.art, mut s.out)
+                    s.times.push((ui.WindowHost.now_ns() - a, 0))
+                    r.invalidate(.Main)
+                    began = ui.WindowHost.now_ns()
+                } else {
+                    s.bench = 0
+                    for k in 0..2u64 {
+                        let all: Vec<u64> = [if k == 0 { x.0 } else { x.1 } for x in s.times]
+                        all.sort_by { a, b => a.cmp(b) }
+                        std.sys.Stdio.eprintln("${["key", "frame"][k]}: median ${all[n / 2] / 1000} us, p95 ${all[n * 95 / 100] / 1000} us, max ${all[n - 1] / 1000} us")
+                    }
+                }
+            }
             if first { first = false; if !script.headless { s.desk.watch_drop() } }
             for w in move s.desk.poll(s.c.pt) { composer.heard(mut s.s, move w, s.c, s.b, mut s.out); r.invalidate(.Main) }
             if s.load_ns > 0 && s.c.ns > s.load_ns {
