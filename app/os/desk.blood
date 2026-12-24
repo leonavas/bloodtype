@@ -57,6 +57,8 @@ pub struct Desk {
     /// Title that a one-time rule of the compositor waits for.
     title: str = ""
     pub quit: bool = false
+    /// The compositor says who has the focus; else the window's own word counts.
+    knows: bool = false
     argv: Vec<str> = []
     faces: str = ""
     runtime: str = ""
@@ -146,6 +148,8 @@ pub fn Desk.flush(mut d: Desk) -> Vec<Word> needs { native.Sys } {
     out
 }
 
+pub fn Desk.focus(mut d: Desk, on: bool) { if !d.knows { d.look.focused = on } }
+
 /// `due` has come. The helper did not answer in time: the window shows without it.
 pub fn Desk.tick(mut d: Desk, now: u64) { if d.patience > 0 && d.patience <= now { d.patience = 0; d.title = ""; d.stowing = false; d.look.mapped = true } }
 
@@ -231,10 +235,12 @@ fn Desk.hear(mut d: Desk, line: str, mut out: Vec<Word>) {
         }
         "stay" => d.patience = 0
         "settled" => { d.title = ""; d.stowing = false; out.push(.Moved) }
-        "unmap" => { d.patience = 0; d.title = ""; d.stowing = false; d.look = Look { mapped: false, on_screen: false }; out.push(.Moved) }
+        "unmap" => { d.patience = 0; d.title = ""; d.stowing = false; d.look = Look { mapped: false, on_screen: false }; d.knows = false; out.push(.Moved) }
         "placed" => {
             d.look.parked = flag_of(n, "parked")
             d.look.on_screen = flag_of(n, "shown")
+            d.look.focused = flag_of(n, "focused")
+            d.knows = true
             out.push(.Moved)
         }
         "clicked" => out.push(.Clicked(text_of(n, "key")))

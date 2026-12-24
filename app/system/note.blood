@@ -55,7 +55,8 @@ fn face(st: store.Store, c: bloody.base.Ctx, slot: u64, person: str, name: str) 
     let i = kit.pick(w.id, c.t.plates.len())
     bloody.os.Face { path: w.path, round: !slack, initials: kit.initials(w.name), ground: web(c.t.plates[i]), ink: web(c.t.plate_inks[i]) }
 }
-fn web(x: ui.Color) -> str {
+/// "#rrggbb".
+pub fn web(x: ui.Color) -> str {
     let d = "0123456789abcdef"
     let out = "#"
     for v in [x.r, x.g, x.b] { let n = (std.num.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u64(); out.push(d[n / 16..n / 16 + 1]); out.push(d[n % 16..n % 16 + 1]) }

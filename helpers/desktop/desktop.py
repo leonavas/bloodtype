@@ -20,6 +20,7 @@ from hypr import Hyprland, Window  # noqa: E402
 
 NOTIFY = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications")
 LINE = 1 << 20
+LOG = os.environ.get("BLOODY_DESKTOP_LOG", "")
 
 
 class App:
@@ -32,8 +33,15 @@ class App:
         self.name, self.base, self.watching = "Bloody Chat", "", False
         self.children = []
 
+    def note(self, way, line):
+        """For tests: BLOODY_DESKTOP_LOG names a file with everything that is said here."""
+        if LOG:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write("%.3f %s %s\n" % (time.monotonic(), way, line))
+
     def send(self, **o):
         with self.lock:
+            self.note("<", json.dumps(o, ensure_ascii=False))
             sys.stdout.write(json.dumps(o, ensure_ascii=False) + "\n")
             sys.stdout.flush()
 
@@ -187,6 +195,7 @@ class App:
         if len(self.buf) > LINE:
             raise SystemExit("desktop: a line is too long")
         for raw in lines:
+            self.note(">", raw.decode("utf-8", "replace"))
             try:
                 self.run_one(json.loads(raw))
             except (ValueError, KeyError, TypeError) as e:

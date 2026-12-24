@@ -1,0 +1,276 @@
+/// The lines that go to the widget.
+namespace bloody.bar
+
+fn hello(c: bloody.base.Ctx) -> str {
+    let j = event("hello")
+    j.i("v", PROTOCOL)
+    j.s("version", bloody.base.VERSION)
+    j.b("demo", c.demo)
+    j.end()
+}
+
+fn window_of(l: bloody.os.Look) -> str { if !l.mapped { "closed" } else if l.focused && l.on_screen { "focused" } else if l.parked { "parked" } else { "open" } }
+
+/// Numbers for the badges. An account that you paused gives none; a pause by schedule still counts.
+struct Sum { direct: u64, mentions: u64, channels: u64, silent: u64, muted: u64, waiting: u64, replies: u64, named: u64 }
+
+fn sum(st: store.Store) -> Sum {
+    let n = Sum { direct: 0, mentions: 0, channels: 0, silent: 0, muted: 0, waiting: 0, replies: 0, named: 0 }
+    for a in st.accounts {
+        if a.gone || (a.pause.by_user && a.pause.is_on(st.now)) { continue }
+        let t = st.badge(a.info.id)
+        let named = a.threads_mentions
+        n.direct += (t.direct + named).to_u64()
+        n.mentions += (t.group - named).to_u64()
+        n.channels += t.dots.to_u64()
+        if a.info.network == .Slack { n.silent += t.muted.to_u64() } else { n.muted += t.muted.to_u64() }
+        n.waiting += t.chats.to_u64()
+        n.named += named.to_u64()
+        let all: u64 = 0
+        if st.feed(a.info.id, .Threads) is .Some(f) { for x in f.items { if x.entry is .Thread { unread, mentions, .. } { all += unread.to_u64(); if mentions > 0 { n.waiting += 1 } } } }
+        n.replies += if all > named.to_u64() { all - named.to_u64() } else { 0 }
+    }
+    n
+}
+
+fn state(_s: State, st: store.Store, c: bloody.base.Ctx, look: bloody.os.Look) -> str {
+    let n = sum(st)
+    let accounts: Vec<str> = []
+    let connecting = false
+    let any = false
+    let all = true
+    for a in st.accounts {
+        if a.gone { continue }
+        any = true
+        if !a.conn.is_live() && !a.conn.needs_user() { connecting = true }
+        let on = a.pause.is_on(st.now)
+        if !(on && a.pause.by_user) { all = false }
+        let j = bloody.os.Json.object()
+        j.s("key", a.info.key)
+        j.s("name", if a.info.name.is_empty() { bloody.base.net_name(bloody.base.net(st, a.info.id)) } else { a.info.name.clone() })
+        j.s("net", net_word(a.info.network))
+        j.b("live", a.conn.is_live())
+        j.b("needsYou", a.conn.needs_user())
+        if on { j.i("pausedUntil", if a.pause.until < 0 { -1 } else { a.pause.until / model.SECOND }); j.b("byYou", a.pause.by_user) }
+        if a.info.caps.set_presence { j.b("away", a.presence == .Away) }
+        accounts.push(j.end())
+    }
+    let j = event("state")
+    j.b("signedIn", any)
+    j.b("connecting", connecting)
+    j.b("paused", any && all)
+    j.s("window", window_of(look))
+    j.s("lang", if c.l == .Pt { "pt" } else { "en" })
+    j.b("clock24", c.set.clock24)
+    for x in [("direct", n.direct), ("mentions", n.mentions), ("channels", n.channels), ("silentChannels", n.silent), ("mutedChats", n.muted), ("waiting", n.waiting), ("replies", n.replies)] { j.i(x.0, x.1.to_i64()) }
+    let (phase, version) = match c.update { .Ready(v) => ("available", v.clone()), .Running => ("updating", ""), .Restart(v) => ("restart", v.clone()), .Manual(v) => ("manual", v.clone()), .Checking => ("checking", ""), _ => ("", "") }
+    j.some("update", phase)
+    j.some("newVersion", version)
+    j.b("updates", !c.set.update_source.is_empty())
+    j.raw("accounts", bloody.os.array(accounts))
+    j.end()
+}
+fn net_word(n: model.Network) -> str { match n { .WhatsApp => "whatsapp", .Slack => "slack" } }
+
+fn status(s: State, st: store.Store, c: bloody.base.Ctx) -> str {
+    let n = sum(st)
+    let j = event("status")
+    j.s("version", bloody.base.VERSION)
+    let accounts: Vec<str> = []
+    let all = true
+    for a in st.accounts {
+        if a.gone { continue }
+        if !(a.pause.by_user && a.pause.is_on(st.now)) { all = false }
+        let k = bloody.os.Json.object()
+        k.s("key", a.info.key); k.s("name", a.info.name); k.s("net", net_word(a.info.network)); k.b("live", a.conn.is_live())
+        accounts.push(k.end())
+    }
+    j.b("signedIn", !accounts.is_empty())
+    j.b("paused", !accounts.is_empty() && all)
+    j.i("waiting", n.waiting.to_i64())
+    j.i("clients", s.clients.len().to_i64())
+    j.b("demo", c.demo)
+    j.raw("accounts", bloody.os.array(accounts))
+    j.end()
+}
+
+/// Slots of the card's rows, by last activity, and how many did not fit.
+fn picked(st: store.Store, w: Want) -> (Vec<u64>, u64) {
+    let all: Vec<(i64, u64)> = []
+    for i in 0..st.chats.len() {
+        let x = st.chats[i]
+        if x.gone || st.accounts[x.account].gone || !st.waits(i) || x.chat.hidden || x.chat.shelf != .Active || x.chat.membership != .Member { continue }
+        if x.chat.access is .Read(.Deactivated) { continue }
+        let quiet = st.is_quiet(i) || (w.mentions_only && x.chat.kind.is_channel())
+        if quiet && st.mentions(i) == 0 && !(w.quiet && x.chat.kind.is_channel()) { continue }
+        if x.chat.is_muted(st.now) && !x.chat.kind.is_channel() { continue }
+        all.push((x.chat.at, i))
+    }
+    all.sort_by { a, b => b.0.cmp(a.0) }
+    let out = [x.1 for x in all[0..std.num.min(w.rows, all.len())]]
+    let more = all.len() - out.len()
+    (out, more)
+}
+
+fn put_emoji(mut j: bloody.os.Json, st: store.Store, a: model.AccountId, e: model.Emoji) {
+    j.s("t", if e.glyph.is_empty() { ":${e.name}:" } else { e.glyph.clone() })
+    if st.pic_path(a, e.pic) is .Some(p) { j.s("p", p); if e.animated { j.b("moves", true) } }
+}
+
+/// Text in pieces: `m` has bit 1 for bold, 2 for italic, 4 for strike. The widget escapes `t`.
+fn runs(st: store.Store, a: model.AccountId, m: model.Message, l: bloody.base.Lang, most: u64) -> str {
+    let out: Vec<str> = []
+    let left = most
+    let words = m.body.any { b => b is .Text(_) }
+    if !words || !(m.kind is .Text | .Me | .Card) {
+        let j = bloody.os.Json.object()
+        let k = if m.kind is .Text | .Me | .Card && !m.plain.is_empty() { bloody.system.clip(m.plain, most) } else { bloody.system.kind_words(m.kind, l) }
+        j.s("t", if words { "$k · " } else { k })
+        out.push(j.end())
+    }
+    for b in m.body {
+        let .Text(r) = b else { continue }
+        for p in r.paras {
+            if !out.is_empty() { let j = bloody.os.Json.object(); j.s("t", " "); out.push(j.end()) }
+            for s in p.spans {
+                if left == 0 { return bloody.os.array(out) }
+                let j = bloody.os.Json.object()
+                if s.atom is .Emoji(e) { put_emoji(mut j, st, a, e); left -= std.num.min(left, 2) }
+                else {
+                    if s.text.is_empty() { continue }
+                    let x = bloody.system.clip(s.text, left)
+                    left -= std.num.min(left, s.text.len())
+                    j.s("t", x)
+                    let k = (if s.marks.has(model.BOLD) { 1i64 } else { 0 }) + (if s.marks.has(model.ITALIC) { 2i64 } else { 0 }) + (if s.marks.has(model.STRIKE) { 4i64 } else { 0 })
+                    if k > 0 { j.i("m", k) }
+                }
+                out.push(j.end())
+            }
+        }
+    }
+    bloody.os.array(out)
+}
+
+/// Name, shape and picture: what the widget needs to draw a portrait like the app does.
+fn put_face(mut j: bloody.os.Json, st: store.Store, c: bloody.base.Ctx, slot: u64) {
+    let x = st.chats[slot].chat
+    let w = bloody.base.chat(st, c, slot, 32.0)
+    j.s("net", net_word(st.accounts[st.chats[slot].account].info.network))
+    j.s("kind", match x.kind { .Channel => "channel", .PrivateChannel => "private", .Group | .GroupDirect => "group", _ => "direct" })
+    j.s("name", st.chat_name(slot))
+    if !w.path.is_empty() { j.s("pic", w.path[0..w.path.find("\u{2}") ?? w.path.len()].clone()) }
+    j.s("initials", kit.initials(w.name))
+    let i = kit.pick(w.id, c.t.plates.len())
+    j.s("plate", bloody.system.web(c.t.plates[i]))
+    j.s("ink", bloody.system.web(c.t.plate_inks[i]))
+    if bloody.base.twins(st, x.key.account) { j.s("account", st.account(x.key.account).info.name) }
+}
+
+/// The messages with their author, only where it changes and never in a chat with that person.
+fn put_lines(mut j: bloody.os.Json, st: store.Store, c: bloody.base.Ctx, slot: u64, m: Vec<model.Message>, most: u64) {
+    let direct = st.chats[slot].chat.kind.is_direct() && st.chats[slot].chat.kind != .GroupDirect
+    let out: Vec<str> = []
+    let last = ""
+    for i in (if m.len() > most { m.len() - most } else { 0 })..m.len() {
+        let k = bloody.os.Json.object()
+        let by = st.author_name(m[i])
+        if !direct && by != last { k.s("by", by) }
+        last = by
+        k.raw("runs", runs(st, m[i].key.chat.account, m[i], c.l, 240))
+        out.push(k.end())
+    }
+    j.raw("messages", bloody.os.array(out))
+}
+
+fn card(s: State, st: store.Store, c: bloody.base.Ctx, w: Want) -> str {
+    let j = event("card")
+    let (rows, hidden) = picked(st, w)
+    let list: Vec<str> = []
+    for i in rows {
+        let x = st.chats[i].chat
+        let r = bloody.os.Json.object()
+        put_face(mut r, st, c, i)
+        r.i("mentions", st.mentions(i).to_i64())
+        r.i("count", x.unread.count.to_i64())
+        r.i("at", x.at / model.SECOND)
+        let lines: Vec<model.Message> = []
+        let k = s.peeks.find_index { p => p.slot == i } ?? store.NONE
+        if k != store.NONE { lines = [m.clone() for m in s.peeks[k].lines if !m.mine && !m.kind.is_notice() && m.at > x.unread.read_to] }
+        if lines.is_empty() || (lines[lines.len() - 1].at < x.last.at && !x.last.mine) {
+            if st.find_message(x.key.msg(x.last.id)) is .Some(m) { if !x.last.mine { lines.push(st.message(m).to_owned()) } }
+            else if !x.last.id.is_empty() && !x.last.mine { lines.push(model.Message { key: x.key.msg(x.last.id), at: x.last.at, kind: x.last.kind, author: model.Author { id: x.last.author.clone(), name: x.last.author_name.clone() }, plain: x.last.text.clone() }) }
+        }
+        let n = lines.len()
+        r.s("chat", bloody.system.link_to(st, x.key.account, x.key.id, "", ""))
+        r.s("link", if n > 0 { bloody.system.link_to(st, x.key.account, x.key.id, lines[n - 1].key.id, lines[n - 1].root) } else { bloody.system.link_to(st, x.key.account, x.key.id, "", "") })
+        put_lines(mut r, st, c, i, lines, w.lines)
+        list.push(r.end())
+    }
+    j.raw("rows", bloody.os.array(list))
+    j.i("hidden", hidden.to_i64())
+    if w.threads { threads(mut j, st, c, w) }
+    if w.reactions { reactions(mut j, s, st, c, w) }
+    j.end()
+}
+
+fn threads(mut j: bloody.os.Json, st: store.Store, c: bloody.base.Ctx, w: Want) {
+    let all: Vec<(i64, str)> = []
+    for a in st.accounts {
+        if a.gone { continue }
+        let .Some(f) = st.feed(a.info.id, .Threads) else { continue }
+        for x in f.items {
+            let .Thread { chat, root, replies, parent, unread, mentions, read_to, .. } = x.entry.clone() else { continue }
+            if unread == 0 { continue }
+            let .Some(slot) = st.find_chat(model.ChatKey.new(a.info.id, chat)) else { continue }
+            if slot == st.front && st.focused && st.front_root == root { continue }
+            let fresh = [m.clone() for m in replies if m.at > read_to && !m.mine]
+            let r = bloody.os.Json.object()
+            put_face(mut r, st, c, slot)
+            r.i("count", unread.to_i64())
+            r.i("mentions", mentions.to_i64())
+            r.i("at", x.at / model.SECOND)
+            if parent is .Some(p) { r.s("root", "${st.author_name(p)}: ${if p.plain.is_empty() { bloody.system.kind_words(p.kind, c.l) } else { bloody.system.clip(p.plain, 160) }}") }
+            let last = if fresh.is_empty() { root.clone() } else { fresh[fresh.len() - 1].key.id.clone() }
+            r.s("link", bloody.system.link_to(st, a.info.id, chat, last, root))
+            r.s("chat", "${bloody.system.link_to(st, a.info.id, chat, last, "")}/${bloody.system.encoded(root)}")
+            put_lines(mut r, st, c, slot, fresh, w.lines)
+            all.push((x.at, r.end()))
+        }
+    }
+    all.sort_by { a, b => b.0.cmp(a.0) }
+    j.raw("threads", bloody.os.array([x.1.clone() for x in all[0..std.num.min(w.rows, all.len())]]))
+    j.i("hiddenThreads", (all.len() - std.num.min(w.rows, all.len())).to_i64())
+}
+
+fn reactions(mut j: bloody.os.Json, s: State, st: store.Store, c: bloody.base.Ctx, w: Want) {
+    let all: Vec<(i64, str)> = []
+    let from = st.now - 86400 * model.SECOND
+    for a in st.accounts {
+        if a.gone { continue }
+        if st.feed(a.info.id, .Reactions) is .Some(f) {
+            for x in f.items {
+                let .Reaction { chat, msg_id, person, emoji, text } = x.entry else { continue }
+                if x.at >= from { if reaction(st, c, a.info.id, chat, msg_id, "", person, "", emoji, text, x.at) is .Some(r) { all.push((x.at, r)) } }
+            }
+        }
+    }
+    for x in s.reacted { if x.at >= from && !st.account(x.account).gone { if reaction(st, c, x.account, x.chat, x.msg, x.root, x.person, x.name, x.emoji, x.text, x.at) is .Some(r) { all.push((x.at, r)) } } }
+    all.sort_by { a, b => b.0.cmp(a.0) }
+    j.raw("reactions", bloody.os.array([x.1.clone() for x in all[0..std.num.min(w.rows, all.len())]]))
+    j.i("hiddenReactions", (all.len() - std.num.min(w.rows, all.len())).to_i64())
+}
+fn reaction(st: store.Store, c: bloody.base.Ctx, a: model.AccountId, chat: str, msg: str, root: str, person: str, name: str, e: model.Emoji, text: str, at: i64) -> Option<str> {
+    let .Some(slot) = st.find_chat(model.ChatKey.new(a, chat)) else { return .None }
+    let r = bloody.os.Json.object()
+    put_face(mut r, st, c, slot)
+    let who = st.person_name(a, person, name)
+    r.s("who", who)
+    let k = bloody.os.Json.object()
+    put_emoji(mut k, st, a, e)
+    r.raw("emoji", k.end())
+    let said = if text.is_empty() { if st.find_message(model.ChatKey.new(a, chat).msg(msg)) is .Some(m) { st.message(m).plain.clone() } else { "" } } else { text.clone() }
+    r.s("text", bloody.system.clip(said, 160))
+    r.i("at", at / model.SECOND)
+    r.s("link", bloody.system.link_to(st, a, chat, msg, root))
+    .Some(r.end())
+}

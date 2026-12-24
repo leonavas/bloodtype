@@ -316,6 +316,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Desk(w) => { s.desk.run(move w, s.ns); s.sight() }
                 .Visit(url) => bloody.system.visit(mut s.x.system, url, s.st, s.c, mut more)
                 .CheckUpdate => bloody.system.check(mut s.x.system, true, s.c, mut more)
+                .Demo(what) => if s.c.demo { s.demo(what) }
                 .SetUpdate(u) => s.c.update = move u
                 .DoUpdate => bloody.system.update(mut s.x.system, s.desk.look, s.c, mut more)
                 .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; s.c.set = move set; s.restyle(); s.save() }
@@ -352,7 +353,7 @@ fn State.pump(mut s: State) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys
     }
     let more: Vec<bloody.base.Ask> = []
     bloody.system.follow(mut s.x.system, s.st, s.c, s.desk.look, s.ns, mut more)
-    bloody.bar.follow(mut s.x.bar, s.st, s.c, s.x.system, s.desk.look, s.ns, mut more)
+    bloody.bar.follow(mut s.x.bar, s.st, s.c, s.desk.look, s.ns, mut more)
     if !more.is_empty() { s.run(move more) }
     bloody.inbox.follow(mut s.x.inbox, s.st, s.ns)
     bloody.chat.follow(mut s.x.chat, s.st, s.c, s.ns)
@@ -373,7 +374,7 @@ fn State.pause(mut s: State, a: model.AccountId, until: i64) needs { native.Sys,
 /// The window has the eyes of the user only when it is on the screen and not on its way out of it.
 fn State.sight(mut s: State) {
     let l = s.desk.look
-    s.desk.look.focused = s.focused
+    s.desk.focus(s.focused)
     let on = s.headless || (s.focused && l.mapped && !s.desk.stowing)
     if on != s.st.focused { s.st.set_focused(on); s.net.focus(on, 0) }
 }
@@ -649,9 +650,27 @@ pub fn main() -> u8 {
     }
 }
 
+fn State.demo(mut s: State, what: str) needs { ui.WindowHost, std.sys.Clock } {
+    let us = s.wall_us()
+    if what != "reaction" { s.net.poke(us, s.ns); return }
+    for i in 0..s.st.chats.len() {
+        let x = s.st.chats[i].chat
+        if x.kind != .Direct || i == s.st.front { continue }
+        let emoji = model.Emoji { name: "heart", glyph: "❤️" }
+        let e: model.Event = .ReactedToMe { chat: x.key.id.clone(), id: "demo-$us", root: "", emoji, person: x.person.clone(), text: s.c.l.t("See you at lunch", "Até o almoço"), at: us }
+        let _ = s.st.apply(model.Envelope.of(x.key.account, move e))
+        return
+    }
+}
+
 /// What the command line asked for, now that there is an app to do it.
 fn State.begin(mut s: State, call: bloody.os.Call, shown: bool) needs { native.Sys, std.sys.Fs, std.sys.Env, std.sys.Clock, ui.WindowHost } {
     let asks: Vec<bloody.base.Ask> = []
+    let used = try { std.sys.Fs.exists("${s.c.config}/settings.json")? } catch { _ => false }
+    s.x.system.fresh = !used && (s.c.demo || bloody.rail.accounts(s.st).is_empty())
+    let home = "${s.helpers}/desktop"
+    if try { std.sys.Fs.exists("${s.helpers}/../source")? } catch { _ => false } { s.x.system.updater = home }
+    asks.push(.Desk(.Outcome { wait: false }))
     if !shown && !call.hidden { asks.push(.Desk(.Window(.Launch))) }
     if !call.link.is_empty() { asks.push(.Visit(call.link.clone())) }
     s.run(move asks)

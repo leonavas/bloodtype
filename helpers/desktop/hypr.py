@@ -80,6 +80,7 @@ class Window:
         self.address, self.other, self.title = "", "", ""
         self.launching, self.foreground, self.back = False, True, ""
         self.place, self.ticks, self.told, self.soon = "", 0, None, None
+        self.active_told = False
 
     @property
     def name(self):
@@ -106,6 +107,12 @@ class Window:
         except (OSError, ValueError):
             pass
         return {}
+
+    def active(self):
+        try:
+            return self.h.json("activewindow").get("pid") == self.pid
+        except (OSError, ValueError, AttributeError):
+            return False
 
     def open_special(self):
         return (self.monitor().get("specialWorkspace") or {}).get("name", "")
@@ -153,7 +160,11 @@ class Window:
         if op == "toggle":
             if not mapped:
                 return self.launch(self.o["foreground"])
-            if focused and self.o["hide"] and self.h.on:
+            if self.active() if self.h.on else focused:
+                if not self.o["hide"]:
+                    return self.do("show", mapped, focused)
+                if not self.h.on:
+                    return self.send(e="unmap")
                 return self.park()
             return self.do("show", mapped, focused)
         if op == "launch":
@@ -248,10 +259,16 @@ class Window:
             return
         if self.placed(c) == self.ws and self.open_special() == self.ws:
             return self.flip()
-        back = self.other
+        back, was = self.other, self.open_special() == self.ws
         self.move(c, self.ws, True)
-        if back:
-            self.later(60, lambda: self.focus(back) if self.open_special() != self.ws else None)
+
+        def after():
+            """With nothing else to focus, Hyprland follows the window and opens the scratchpad."""
+            if not was and self.open_special() == self.ws:
+                self.flip()
+            if back:
+                self.focus(back)
+        self.later(60, after)
 
     def unpark(self):
         if self.open_special() == self.ws:
@@ -277,13 +294,23 @@ class Window:
     # ---- what Hyprland says
     def heard(self, name, data):
         if name == "activewindowv2":
+            if ("0x" + data.strip() == self.address) != self.active_told:
+                name = "focus"
             a = "0x" + data.strip()
             if len(a) > 2 and a != self.address:
                 self.later(0, lambda: self.remember(a))
-        if name in ("openwindow", "closewindow", "movewindowv2", "activespecial", "workspacev2", "focusedmon", "moveworkspacev2"):
+        if name == "openwindow" and data.split(",")[2:3] == [self.cls] and not self.launching:
+            self.later(20, self.adopt)
+        if name in ("focus", "openwindow", "closewindow", "movewindowv2", "activespecial", "workspacev2", "focusedmon", "moveworkspacev2"):
             if self.soon:
                 self.soon()
             self.soon = self.later(80, self.tell)
+
+    def adopt(self):
+        c = self.ours()
+        if c:
+            self.address = c["address"]
+            self.tag(c["address"])
 
     def remember(self, address):
         try:
@@ -306,7 +333,8 @@ class Window:
                     shown = shown or at in ((m.get("activeWorkspace") or {}).get("name"), (m.get("specialWorkspace") or {}).get("name"))
             except (OSError, ValueError):
                 shown = True
-        now = (parked, shown)
+        self.active_told = bool(c) and self.active()
+        now = (parked, shown, self.active_told)
         if now != self.told:
             self.told = now
-            self.send(e="placed", parked=parked, shown=shown)
+            self.send(e="placed", parked=parked, shown=shown, focused=self.active_told)

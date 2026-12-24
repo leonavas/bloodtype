@@ -57,6 +57,8 @@ pub enum Ask {
     Folder(str)
     /// Plays a sound of `bloody.prefs.SOUNDS` at once.
     Sound(str)
+    /// Demo only: a "message" or a "reaction" arrives.
+    Demo(str)
     CheckUpdate
     /// Only for System: where the search for a new version is.
     SetUpdate(Update)
