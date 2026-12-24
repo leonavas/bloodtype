@@ -1,0 +1,8 @@
+# Falhas: erro do Slack, escrita incerta, limite de uso, socket que cai, sessão que expira.
+{"at": 0, "do": "fail", "method": "chat.postMessage", "error": "restricted_action"}
+{"at": 0, "do": "fail", "method": "chat.postMessage", "mode": "network"}
+{"at": 0, "do": "fail", "method": "reactions.add", "mode": "ratelimited"}
+{"at": 0, "do": "slow", "method": "search.messages", "ms": 4000}
+{"at": 0, "do": "fail", "op": "download", "error": "http 503"}
+{"at": 10, "do": "disconnect", "for": 6}
+{"at": 60, "do": "expire", "error": "token_revoked"}

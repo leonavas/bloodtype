@@ -5,7 +5,7 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 ## Onda 0: reconhecimento (em andamento)
 - [x] docs/features/whatsapp.md (690 linhas) e whatsapp-bridge.md (42 comandos)
 - [x] helpers/whatsapp: bridge copiado do omawhats 0.3.9
-- [ ] helpers/demo: bridge e transport falsos, com dados inventados
+- [x] helpers/demo: bridge e transport falsos. No demo, o nome do app é `bloody-chat-demo` (BLOODY_CHAT_APP)
 - [x] docs/features/slack.md (1112 linhas)
 - [x] docs/features/slack-core.md (101 métodos, 55 eventos)
 - [x] docs/blood/cookbook.md e capabilities.md; workspace Blood na raiz, spike/ com exemplos

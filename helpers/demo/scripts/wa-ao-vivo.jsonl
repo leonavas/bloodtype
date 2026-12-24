@@ -1,0 +1,15 @@
+# Conta pessoal: a conversa anda sozinha por uns 25 s.
+{"at": 2, "do": "presence", "who": "rafa", "account": "personal"}
+{"at": 3, "do": "typing", "chat": "rafa", "for": 2.5, "account": "personal"}
+{"at": 5.5, "do": "message", "chat": "rafa", "text": "Achei um lugar *ótimo* pra domingo 🌄", "account": "personal"}
+{"at": 7, "do": "message", "chat": "Família Duarte", "from": "helena", "text": "@all alguém busca o bolo?", "account": "personal"}
+{"at": 8, "do": "react", "chat": "Família Duarte", "from": "bia", "emoji": "😂", "account": "personal"}
+{"at": 10, "do": "typing", "chat": "Família Duarte", "from": "caio", "state": "recording", "for": 3, "account": "personal"}
+{"at": 13, "do": "message", "chat": "Família Duarte", "from": "caio", "kind": "ptt", "asset": "voz2.ogg", "account": "personal"}
+{"at": 15, "do": "message", "chat": "bia", "kind": "image", "asset": "cachorro.jpg", "text": "olha quem chegou", "account": "personal"}
+{"at": 17, "do": "edit", "chat": "rafa", "text": "Achei um lugar *ótimo* pra sábado 🌄", "account": "personal"}
+{"at": 19, "do": "call", "chat": "helena", "account": "personal"}
+{"at": 21, "do": "delete", "chat": "bia", "account": "personal"}
+{"at": 23, "do": "status", "chat": "rafa", "status": 3, "account": "personal"}
+{"at": 4, "do": "message", "chat": "livia", "text": "Cliente aprovou o orçamento 🎉", "account": "work"}
+{"at": 12, "do": "message", "chat": "Projeto Casa Lume", "from": "nando", "text": "Subi as medidas novas", "account": "work"}

@@ -1,0 +1,1315 @@
+{
+ "base": 2000000000,
+ "icon": "https://ca.slack-edge.com/bloody-demo/icone-acme.png",
+ "id": "T0DEMO",
+ "name": "Acme",
+ "domain": "acme",
+ "users": [
+  {
+   "id": "U0ME",
+   "name": "alex",
+   "profile": {
+    "display_name": "Alex Morgan",
+    "real_name": "Alex Morgan",
+    "title": "Staff Engineer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/alex-morgan.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/alex-morgan.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/alex-morgan.png",
+    "status_emoji": ":house_with_garden:",
+    "status_text": "Working remotely",
+    "email": "alex@acme.example"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0PRIYA",
+   "name": "priya",
+   "profile": {
+    "display_name": "Priya Raman",
+    "real_name": "Priya Raman",
+    "title": "Product Designer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/priya-raman.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/priya-raman.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/priya-raman.png",
+    "status_emoji": ":palm_tree:",
+    "status_text": "Off Friday"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0DIEGO",
+   "name": "diego",
+   "profile": {
+    "display_name": "Diego Alvarez",
+    "real_name": "Diego Alvarez",
+    "title": "Backend Engineer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/diego-alvarez.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/diego-alvarez.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/diego-alvarez.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0SAM",
+   "name": "sam",
+   "profile": {
+    "display_name": "Sam Okafor",
+    "real_name": "Sam Okafor",
+    "title": "Engineering Manager",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/sam-okafor.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/sam-okafor.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/sam-okafor.png",
+    "status_emoji": ":date:",
+    "status_text": "In a meeting"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0LENA",
+   "name": "lena",
+   "profile": {
+    "display_name": "Lena Novak",
+    "real_name": "Lena Novak",
+    "title": "Data Scientist",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/lena-novak.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/lena-novak.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/lena-novak.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0TOMAS",
+   "name": "tomas",
+   "profile": {
+    "display_name": "Tomás Ribeiro",
+    "real_name": "Tomás Ribeiro",
+    "title": "Site Reliability Engineer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/tom-s-ribeiro.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/tom-s-ribeiro.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/tom-s-ribeiro.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0HANA",
+   "name": "hana",
+   "profile": {
+    "display_name": "Hana Sato",
+    "real_name": "Hana Sato",
+    "title": "QA Engineer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/hana-sato.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/hana-sato.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/hana-sato.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0NOAH",
+   "name": "noah",
+   "profile": {
+    "display_name": "Noah Fischer",
+    "real_name": "Noah Fischer",
+    "title": "Frontend Engineer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/noah-fischer.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/noah-fischer.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/noah-fischer.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0SHIP",
+   "name": "shipyard",
+   "is_bot": true,
+   "profile": {
+    "display_name": "Shipyard",
+    "real_name": "Shipyard",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/shipyard.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/shipyard.png",
+    "bot_id": "B0SHIP"
+   }
+  },
+  {
+   "id": "U0WATCH",
+   "name": "watchtower",
+   "is_bot": true,
+   "profile": {
+    "display_name": "Watchtower",
+    "real_name": "Watchtower",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/watchtower.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/watchtower.png",
+    "bot_id": "B0WATCH"
+   }
+  },
+  {
+   "id": "USLACKBOT",
+   "name": "slackbot",
+   "is_bot": true,
+   "profile": {
+    "display_name": "Slackbot",
+    "real_name": "Slackbot",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/robo.png"
+   }
+  }
+ ],
+ "convs": [
+  {
+   "id": "C0GENERAL",
+   "name": "general",
+   "is_channel": true,
+   "is_general": true,
+   "is_member": true,
+   "num_members": 48,
+   "topic": {
+    "value": "Company-wide announcements and work-based matters"
+   },
+   "purpose": {
+    "value": "This channel is for workspace-wide communication and announcements."
+   },
+   "created": 1965440000,
+   "creator": "U0SAM"
+  },
+  {
+   "id": "C0RANDOM",
+   "name": "random",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 45,
+   "topic": {
+    "value": "Non-work banter and water cooler conversation"
+   }
+  },
+  {
+   "id": "C0ENG",
+   "name": "engineering",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 18,
+   "topic": {
+    "value": "Deploys on Tuesdays and Thursdays · <https://status.acme.example|status page>"
+   },
+   "purpose": {
+    "value": "Where the platform team builds, reviews and ships."
+   },
+   "created": 1967168000,
+   "creator": "U0SAM"
+  },
+  {
+   "id": "C0DESIGN",
+   "name": "design",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 9,
+   "topic": {
+    "value": "Critiques on Wednesdays"
+   }
+  },
+  {
+   "id": "C0LAUNCH",
+   "name": "launch-q4",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 14,
+   "topic": {
+    "value": "Countdown to the Q4 launch :rocket:"
+   }
+  },
+  {
+   "id": "C0RELEASES",
+   "name": "releases",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 30
+  },
+  {
+   "id": "G0LEADS",
+   "name": "leadership",
+   "is_channel": true,
+   "is_private": true,
+   "is_member": true,
+   "num_members": 5
+  },
+  {
+   "id": "C0ALERTS",
+   "name": "alerts-prod",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 12
+  },
+  {
+   "id": "C0OLD",
+   "name": "old-website",
+   "is_channel": true,
+   "is_member": true,
+   "is_archived": true
+  },
+  {
+   "id": "D0PRIYA",
+   "is_im": true,
+   "user": "U0PRIYA"
+  },
+  {
+   "id": "D0DIEGO",
+   "is_im": true,
+   "user": "U0DIEGO"
+  },
+  {
+   "id": "D0SAM",
+   "is_im": true,
+   "user": "U0SAM"
+  },
+  {
+   "id": "D0LENA",
+   "is_im": true,
+   "user": "U0LENA"
+  },
+  {
+   "id": "D0ME",
+   "is_im": true,
+   "user": "U0ME"
+  },
+  {
+   "id": "D0SHIP",
+   "is_im": true,
+   "user": "U0SHIP"
+  },
+  {
+   "id": "G0MPIM",
+   "name": "mpdm-priya--diego--alex-1",
+   "is_mpim": true,
+   "is_private": true
+  }
+ ],
+ "open": [
+  "D0PRIYA",
+  "D0DIEGO",
+  "D0SAM",
+  "D0LENA",
+  "D0ME",
+  "D0SHIP",
+  "G0MPIM"
+ ],
+ "sections": [
+  {
+   "channel_section_id": "L0STARS",
+   "type": "stars",
+   "name": "",
+   "channel_ids_page": {
+    "channel_ids": []
+   }
+  },
+  {
+   "channel_section_id": "L0PROJ",
+   "type": "standard",
+   "name": "Projects",
+   "emoji": "rocket",
+   "channel_ids_page": {
+    "channel_ids": [
+     "C0LAUNCH",
+     "C0RELEASES"
+    ]
+   }
+  },
+  {
+   "channel_section_id": "L0CHAN",
+   "type": "channels",
+   "name": "",
+   "channel_ids_page": {
+    "channel_ids": []
+   }
+  },
+  {
+   "channel_section_id": "L0DMS",
+   "type": "direct_messages",
+   "name": "",
+   "channel_ids_page": {
+    "channel_ids": []
+   }
+  },
+  {
+   "channel_section_id": "L0APPS",
+   "type": "recent_apps",
+   "name": "",
+   "channel_ids_page": {
+    "channel_ids": []
+   }
+  }
+ ],
+ "history": {
+  "C0GENERAL": [
+   {
+    "user": "U0SAM",
+    "ts": "1999824200.000100",
+    "text": "Morning everyone :wave: Reminder: the all-hands is tomorrow at 3pm in the atrium. Snacks are on us."
+   },
+   {
+    "user": "U0LENA",
+    "subtype": "channel_join",
+    "ts": "1999825200.000100",
+    "text": "<@U0LENA> has joined the channel"
+   },
+   {
+    "user": "U0HANA",
+    "subtype": "channel_join",
+    "ts": "1999825300.000100",
+    "text": "<@U0HANA> has joined the channel"
+   },
+   {
+    "user": "U0NOAH",
+    "subtype": "channel_join",
+    "ts": "1999825400.000100",
+    "text": "<@U0NOAH> has joined the channel"
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999913100.000100",
+    "text": "The new brand guidelines are live! Have a look and leave your comments :art:",
+    "reactions": [
+     {
+      "name": "heart",
+      "users": [
+       "U0DIEGO",
+       "U0SAM",
+       "U0ME"
+      ],
+      "count": 3
+     },
+     {
+      "name": "tada",
+      "users": [
+       "U0LENA"
+      ],
+      "count": 1
+     }
+    ],
+    "reply_count": 4,
+    "reply_users": [
+     "U0DIEGO",
+     "U0SAM",
+     "U0ME"
+    ],
+    "latest_reply": "1999982000.000100",
+    "thread_ts": "1999913100.000100"
+   },
+   {
+    "user": "U0DIEGO",
+    "ts": "1999992800.000100",
+    "text": "Is the office open on Friday?"
+   },
+   {
+    "user": "U0SAM",
+    "ts": "1999992900.000100",
+    "text": "Nope :sweat_smile: enjoy the long weekend"
+   },
+   {
+    "user": "U0SAM",
+    "ts": "1999992950.000100",
+    "text": "and remember to set your *status* before you go",
+    "edited": {
+     "user": "U0SAM",
+     "ts": "1999993000.000100"
+    }
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999998200.000100",
+    "text": "<!here> fresh coffee beans just landed in the kitchen :coffee:",
+    "reactions": [
+     {
+      "name": "coffee",
+      "users": [
+       "U0DIEGO",
+       "U0TOMAS",
+       "U0HANA",
+       "U0LENA"
+      ],
+      "count": 7
+     },
+     {
+      "name": "+1::skin-tone-3",
+      "users": [
+       "U0ME"
+      ],
+      "count": 1
+     }
+    ]
+   }
+  ],
+  "C0ENG": [
+   {
+    "user": "U0TOMAS",
+    "ts": "1999909600.000100",
+    "text": "Yesterday's deploy of the API went out without a hitch :rocket:"
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999990400.000100",
+    "text": "Here's the new latency dashboard for on-call. Thoughts? :eyes:",
+    "files": [
+     {
+      "id": "F0DASH",
+      "name": "latency-dashboard.png",
+      "title": "latency-dashboard.png",
+      "mimetype": "image/png",
+      "filetype": "png",
+      "pretty_type": "PNG",
+      "size": 482113,
+      "user": "U0PRIYA",
+      "thumb_720": "https://ca.slack-edge.com/bloody-demo/latency-dashboard-png.png",
+      "thumb_720_w": 960,
+      "thumb_720_h": 600,
+      "thumb_360": "https://ca.slack-edge.com/bloody-demo/latency-dashboard-png.png",
+      "thumb_360_w": 480,
+      "thumb_360_h": 300,
+      "url_private": "https://ca.slack-edge.com/bloody-demo/latency-dashboard-png.png",
+      "permalink": "https://acme.slack.com/files/U0PRIYA/F0DASH/latency-dashboard.png"
+     }
+    ],
+    "reactions": [
+     {
+      "name": "heart_eyes",
+      "users": [
+       "U0NOAH",
+       "U0SAM",
+       "U0TOMAS",
+       "U0ME"
+      ],
+      "count": 4
+     },
+     {
+      "name": "fire",
+      "users": [
+       "U0DIEGO",
+       "U0LENA"
+      ],
+      "count": 2
+     }
+    ]
+   },
+   {
+    "user": "U0DIEGO",
+    "ts": "1999991000.000100",
+    "text": "Can someone review <https://git.acme.example/platform/api/pull/482|platform/api#482>? It fixes the session cache TTL :pray:",
+    "reply_count": 4,
+    "reply_users": [
+     "U0LENA",
+     "U0TOMAS",
+     "U0ME"
+    ],
+    "latest_reply": "1999994800.000100",
+    "thread_ts": "1999991000.000100",
+    "subscribed": true
+   },
+   {
+    "user": "U0LENA",
+    "ts": "1999991600.000100",
+    "blocks": [
+     {
+      "type": "rich_text",
+      "elements": [
+       {
+        "type": "rich_text_section",
+        "elements": [
+         {
+          "type": "text",
+          "text": "Found it. The "
+         },
+         {
+          "type": "text",
+          "text": "ttl",
+          "style": {
+           "code": true
+          }
+         },
+         {
+          "type": "text",
+          "text": " was in "
+         },
+         {
+          "type": "text",
+          "text": "seconds",
+          "style": {
+           "bold": true
+          }
+         },
+         {
+          "type": "text",
+          "text": ", not milliseconds:"
+         }
+        ]
+       },
+       {
+        "type": "rich_text_preformatted",
+        "elements": [
+         {
+          "type": "text",
+          "text": "const ttl = config.session.ttl * 1000\ncache.set(key, value, { ttl })"
+         }
+        ]
+       },
+       {
+        "type": "rich_text_section",
+        "elements": [
+         {
+          "type": "text",
+          "text": "I'll write it up in "
+         },
+         {
+          "type": "channel",
+          "channel_id": "C0RELEASES"
+         },
+         {
+          "type": "text",
+          "text": " once it ships."
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "text": "Found it..."
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999991900.000100",
+    "text": "Nice catch! Approving now :white_check_mark:",
+    "reactions": [
+     {
+      "name": "raised_hands",
+      "users": [
+       "U0DIEGO",
+       "U0LENA"
+      ],
+      "count": 2
+     },
+     {
+      "name": "partyparrot",
+      "users": [
+       "U0TOMAS",
+       "U0NOAH",
+       "U0HANA"
+      ],
+      "count": 3
+     }
+    ]
+   },
+   {
+    "user": "U0SHIP",
+    "ts": "1999995000.000100",
+    "text": "",
+    "attachments": [
+     {
+      "color": "#2eb886",
+      "pretext": "Deployed to production",
+      "title": "api v2.14.0 · Fix session cache TTL",
+      "title_link": "https://ci.acme.example/deploys/2140",
+      "text": "Session entries now expire after the configured TTL.",
+      "fields": [
+       {
+        "title": "Duration",
+        "value": "3m 12s",
+        "short": true
+       },
+       {
+        "title": "Checks",
+        "value": "128 passed",
+        "short": true
+       }
+      ],
+      "footer": "Shipyard",
+      "ts": 1999995000
+     }
+    ]
+   },
+   {
+    "user": "U0SAM",
+    "ts": "1999999400.000100",
+    "text": "<@U0ME> can you look at the latency alert in <#C0ALERTS>? Probably related to this morning's deploy.",
+    "reactions": [
+     {
+      "name": "eyes",
+      "users": [
+       "U0ME"
+      ],
+      "count": 1
+     }
+    ]
+   }
+  ],
+  "C0RANDOM": [
+   {
+    "user": "U0LENA",
+    "ts": "1999904600.000100",
+    "text": "Best lunch spot around here? :thinking_face:"
+   },
+   {
+    "user": "U0HANA",
+    "ts": "1999905600.000100",
+    "text": "the ramen place on the corner is :100:",
+    "reactions": [
+     {
+      "name": "100",
+      "users": [
+       "U0LENA",
+       "U0PRIYA"
+      ],
+      "count": 2
+     }
+    ]
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999996700.000100",
+    "text": ":tada::tada::tada:"
+   },
+   {
+    "user": "U0DIEGO",
+    "ts": "1999997100.000100",
+    "text": "Sunset from yesterday's trail run :sunrise_over_mountains:",
+    "files": [
+     {
+      "id": "F0SUNSET",
+      "name": "trail-sunset.png",
+      "title": "trail-sunset.png",
+      "mimetype": "image/png",
+      "filetype": "png",
+      "pretty_type": "PNG",
+      "size": 482113,
+      "user": "U0DIEGO",
+      "thumb_720": "https://ca.slack-edge.com/bloody-demo/trail-sunset-png.png",
+      "thumb_720_w": 960,
+      "thumb_720_h": 600,
+      "thumb_360": "https://ca.slack-edge.com/bloody-demo/trail-sunset-png.png",
+      "thumb_360_w": 480,
+      "thumb_360_h": 300,
+      "url_private": "https://ca.slack-edge.com/bloody-demo/trail-sunset-png.png",
+      "permalink": "https://acme.slack.com/files/U0DIEGO/F0SUNSET/trail-sunset.png"
+     }
+    ],
+    "reactions": [
+     {
+      "name": "star-struck",
+      "users": [
+       "U0PRIYA",
+       "U0HANA",
+       "U0ME"
+      ],
+      "count": 3
+     }
+    ]
+   }
+  ],
+  "C0DESIGN": [
+   {
+    "user": "U0PRIYA",
+    "ts": "1999568000.000100",
+    "text": "Moodboard for the new landing page:",
+    "files": [
+     {
+      "id": "F0MOOD",
+      "name": "landing-moodboard.pdf",
+      "mimetype": "application/pdf",
+      "filetype": "pdf",
+      "pretty_type": "PDF",
+      "size": 2400000,
+      "url_private": "https://files.slack.com/files-pri/T0DEMO-F0MOOD/landing-moodboard.pdf",
+      "permalink": "https://acme.slack.com/files/U0PRIYA/F0MOOD"
+     }
+    ]
+   },
+   {
+    "user": "U0NOAH",
+    "ts": "1999568600.000100",
+    "text": "Love the type pairing. Can we try the darker variant for the hero?"
+   }
+  ],
+  "C0LAUNCH": [
+   {
+    "user": "U0SAM",
+    "ts": "1999827200.000100",
+    "text": "The launch checklist is pinned. Owners, please update your items by Friday :pray:"
+   },
+   {
+    "user": "U0NOAH",
+    "ts": "1999996000.000100",
+    "text": "12 days to go :rocket: The new onboarding flow is behind the `onboarding_v2` flag in staging."
+   }
+  ],
+  "C0RELEASES": [
+   {
+    "user": "U0TOMAS",
+    "ts": "1999481600.000100",
+    "blocks": [
+     {
+      "type": "header",
+      "text": {
+       "type": "plain_text",
+       "text": "Release 4.12.0"
+      }
+     },
+     {
+      "type": "section",
+      "text": {
+       "type": "mrkdwn",
+       "text": "*Highlights*\n• Faster search\n• Dark mode for reports\n• Bug fixes"
+      }
+     },
+     {
+      "type": "divider"
+     },
+     {
+      "type": "context",
+      "elements": [
+       {
+        "type": "mrkdwn",
+        "text": "Shipped by <@U0TOMAS> · <https://acme.example/changelog|changelog>"
+       }
+      ]
+     },
+     {
+      "type": "actions",
+      "elements": [
+       {
+        "type": "button",
+        "text": {
+         "type": "plain_text",
+         "text": "View changelog"
+        },
+        "url": "https://acme.example/changelog",
+        "style": "primary"
+       },
+       {
+        "type": "button",
+        "text": {
+         "type": "plain_text",
+         "text": "Report a bug"
+        },
+        "url": "https://acme.example/bugs"
+       }
+      ]
+     }
+    ],
+    "text": "Release 4.12.0"
+   }
+  ],
+  "G0LEADS": [
+   {
+    "user": "U0SAM",
+    "ts": "1999913400.000100",
+    "text": "Agenda for Thursday:\n1. Q4 planning\n2. Hiring\n3. Offsite"
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999913500.000100",
+    "text": "> 2. Hiring\nI have two great backend candidates lined up."
+   }
+  ],
+  "C0ALERTS": [
+   {
+    "user": "U0WATCH",
+    "ts": "1999999300.000100",
+    "text": "",
+    "attachments": [
+     {
+      "color": "danger",
+      "title": "[FIRING:1] HighLatency api-gateway",
+      "text": "p99 latency above 800ms for 10 minutes",
+      "footer": "Watchtower"
+     }
+    ]
+   },
+   {
+    "user": "U0WATCH",
+    "ts": "1999999700.000100",
+    "text": "",
+    "attachments": [
+     {
+      "color": "good",
+      "title": "[RESOLVED] HighLatency api-gateway",
+      "text": "p99 latency back to normal",
+      "footer": "Watchtower"
+     }
+    ]
+   }
+  ],
+  "D0PRIYA": [
+   {
+    "user": "U0PRIYA",
+    "ts": "1999913300.000100",
+    "text": "Hey! Did you get a chance to look at the prototype? :eyes:"
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999913400.000100",
+    "text": "I did, it looks great! I'd only bump the contrast on the buttons"
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999999100.000100",
+    "text": "Done! Have a look when you can :pray:"
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999999120.000100",
+    "text": "and ping me if you need anything before my day off :palm_tree:"
+   }
+  ],
+  "D0DIEGO": [
+   {
+    "user": "U0DIEGO",
+    "ts": "1999827200.000100",
+    "text": "thanks for the review yesterday!"
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999827300.000100",
+    "text": "Anytime :muscle:"
+   }
+  ],
+  "D0SAM": [
+   {
+    "user": "U0SAM",
+    "ts": "1999999600.000100",
+    "text": "Got 5 minutes for a quick call about the incident?"
+   }
+  ],
+  "D0LENA": [
+   {
+    "user": "U0LENA",
+    "ts": "1999740800.000100",
+    "text": "The churn model is retrained, numbers look much better :chart_with_upwards_trend:"
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999741100.000100",
+    "text": "Amazing, let's demo it on Thursday"
+   }
+  ],
+  "D0ME": [
+   {
+    "user": "U0ME",
+    "ts": "1999308800.000100",
+    "text": "Reminder: renew the TLS certificate by Friday"
+   }
+  ],
+  "D0SHIP": [
+   {
+    "user": "U0SHIP",
+    "ts": "1999654400.000100",
+    "text": "You have 2 review requests waiting."
+   }
+  ],
+  "G0MPIM": [
+   {
+    "user": "U0PRIYA",
+    "ts": "1999740800.000100",
+    "text": "Team dinner on Friday?"
+   },
+   {
+    "user": "U0DIEGO",
+    "ts": "1999740860.000100",
+    "text": "I'm in :ramen:"
+   }
+  ]
+ },
+ "replies": {
+  "C0GENERAL/1999913100.000100": [
+   {
+    "user": "U0DIEGO",
+    "ts": "1999914000.000100",
+    "text": "Looks beautiful! :star-struck:"
+   },
+   {
+    "user": "U0SAM",
+    "ts": "1999920000.000100",
+    "text": "Great work, Priya. Let's show it at the all-hands."
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999980000.000100",
+    "text": "Love it! Is there a PDF version too?"
+   },
+   {
+    "user": "U0PRIYA",
+    "ts": "1999982000.000100",
+    "text": "<@U0ME> just uploaded it to the shared folder :+1:"
+   }
+  ],
+  "C0ENG/1999991000.000100": [
+   {
+    "user": "U0LENA",
+    "ts": "1999991200.000100",
+    "text": "Looking now :eyes:"
+   },
+   {
+    "user": "U0TOMAS",
+    "ts": "1999992600.000100",
+    "text": "Left a couple of comments on the retry logic, otherwise LGTM :partyparrot:"
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999993800.000100",
+    "text": "Approved :white_check_mark: ship it :shipit:"
+   },
+   {
+    "user": "U0DIEGO",
+    "ts": "1999994800.000100",
+    "text": "Merged and deployed, thanks all! :tada:"
+   }
+  ]
+ },
+ "counts": {
+  "C0GENERAL": {
+   "unread": true,
+   "mentions": 0,
+   "last_read": "1999993000.000100"
+  },
+  "C0ENG": {
+   "unread": true,
+   "mentions": 1,
+   "last_read": "1999994900.000100"
+  },
+  "C0RANDOM": {
+   "unread": true,
+   "mentions": 0,
+   "last_read": "1999905600.000100"
+  },
+  "C0LAUNCH": {
+   "unread": true,
+   "mentions": 0,
+   "last_read": "1999913600.000100"
+  },
+  "C0ALERTS": {
+   "unread": true,
+   "mentions": 0,
+   "last_read": "1999999200.000100"
+  },
+  "D0PRIYA": {
+   "unread": true,
+   "mentions": 2,
+   "last_read": "1999913400.000100"
+  },
+  "D0SAM": {
+   "unread": true,
+   "mentions": 1,
+   "last_read": "1999999500.000100"
+  }
+ },
+ "custom": {
+  "partyparrot": "https://emoji.slack-edge.com/bloody-demo/partyparrot.gif",
+  "shipit": "alias:chipmunk"
+ },
+ "files": [
+  {
+   "id": "F0LAUNCH",
+   "name": "Q4 launch plan",
+   "title": "Q4 launch plan",
+   "filetype": "quip",
+   "pretty_type": "Canvas",
+   "user": "U0SAM",
+   "created": 1999827200,
+   "timestamp": 1999827200,
+   "size": 49800,
+   "permalink": "https://acme.slack.com/docs/T0DEMO/F0LAUNCH",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0LAUNCH/Q4 launch plan",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0LAUNCH/download/Q4 launch plan",
+   "updated": 1999982000,
+   "last_read": 1999996400,
+   "canvas_readtime": 4
+  },
+  {
+   "id": "F0ONCALL",
+   "name": "On-call rotation",
+   "title": "On-call rotation",
+   "filetype": "list",
+   "pretty_type": "List",
+   "user": "U0TOMAS",
+   "created": 1999740800,
+   "timestamp": 1999740800,
+   "size": 50700,
+   "permalink": "https://acme.slack.com/lists/T0DEMO/F0ONCALL",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0ONCALL/On-call rotation",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0ONCALL/download/On-call rotation",
+   "updated": 1999913600
+  },
+  {
+   "id": "F0INCIDENT",
+   "name": "Incident review: api latency.docx",
+   "title": "Incident review: api latency.docx",
+   "filetype": "docx",
+   "pretty_type": "Word Document",
+   "user": "U0TOMAS",
+   "created": 1999481600,
+   "timestamp": 1999481600,
+   "size": 53400,
+   "permalink": "https://acme.slack.com/files/U0TOMAS/F0INCIDENT/incident_review_api_latency_docx",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0INCIDENT/Incident review: api latency.docx",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0INCIDENT/download/Incident review: api latency.docx",
+   "mimetype": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  },
+  {
+   "id": "F0CONTRACT",
+   "name": "Vendor contract.pdf",
+   "title": "Vendor contract.pdf",
+   "filetype": "pdf",
+   "pretty_type": "PDF",
+   "user": "U0ME",
+   "created": 1998963200,
+   "timestamp": 1998963200,
+   "size": 58800,
+   "permalink": "https://acme.slack.com/files/U0ME/F0CONTRACT/vendor_contract_pdf",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0CONTRACT/Vendor contract.pdf",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0CONTRACT/download/Vendor contract.pdf",
+   "mimetype": "application/pdf"
+  },
+  {
+   "id": "F0BUDGET",
+   "name": "Budget 2027.xlsx",
+   "title": "Budget 2027.xlsx",
+   "filetype": "xlsx",
+   "pretty_type": "Excel Spreadsheet",
+   "user": "U0LENA",
+   "created": 1998185600,
+   "timestamp": 1998185600,
+   "size": 66900,
+   "permalink": "https://acme.slack.com/files/U0LENA/F0BUDGET/budget_2027_xlsx",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0BUDGET/Budget 2027.xlsx",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0BUDGET/download/Budget 2027.xlsx",
+   "mimetype": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  },
+  {
+   "id": "F0METRICS",
+   "name": "Weekly metrics",
+   "title": "Weekly metrics",
+   "filetype": "gsheet",
+   "pretty_type": "Spreadsheet",
+   "user": "U0LENA",
+   "created": 1997408000,
+   "timestamp": 1997408000,
+   "size": 75000,
+   "permalink": "https://acme.slack.com/files/U0LENA/F0METRICS/weekly_metrics",
+   "url_private": "https://docs.example/metricas",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0METRICS/download/Weekly metrics",
+   "is_external": true,
+   "external_type": "gdrive",
+   "external_url": "https://docs.example/metricas"
+  },
+  {
+   "id": "F0KICKOFF",
+   "name": "Kickoff deck.pptx",
+   "title": "Kickoff deck.pptx",
+   "filetype": "pptx",
+   "pretty_type": "PowerPoint Presentation",
+   "user": "U0PRIYA",
+   "created": 1996112000,
+   "timestamp": 1996112000,
+   "size": 88500,
+   "permalink": "https://acme.slack.com/files/U0PRIYA/F0KICKOFF/kickoff_deck_pptx",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0KICKOFF/Kickoff deck.pptx",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0KICKOFF/download/Kickoff deck.pptx",
+   "mimetype": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  },
+  {
+   "id": "F0API",
+   "name": "session-cache.ts",
+   "title": "session-cache.ts",
+   "filetype": "typescript",
+   "pretty_type": "TypeScript",
+   "user": "U0DIEGO",
+   "created": 1994816000,
+   "timestamp": 1994816000,
+   "size": 102000,
+   "permalink": "https://acme.slack.com/files/U0DIEGO/F0API/session_cache_ts",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0API/session-cache.ts",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0API/download/session-cache.ts",
+   "mimetype": "text/plain",
+   "mode": "snippet"
+  },
+  {
+   "id": "F0DEMO",
+   "name": "Product walkthrough.mp4",
+   "title": "Product walkthrough.mp4",
+   "filetype": "mp4",
+   "pretty_type": "MPEG 4 Video",
+   "user": "U0NOAH",
+   "created": 1992224000,
+   "timestamp": 1992224000,
+   "size": 129000,
+   "permalink": "https://acme.slack.com/files/U0NOAH/F0DEMO/product_walkthrough_mp4",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0DEMO/Product walkthrough.mp4",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0DEMO/download/Product walkthrough.mp4",
+   "mimetype": "video/mp4"
+  },
+  {
+   "id": "F0ONBOARD",
+   "name": "Onboarding guide",
+   "title": "Onboarding guide",
+   "filetype": "quip",
+   "pretty_type": "Canvas",
+   "user": "U0ME",
+   "created": 1965440000,
+   "timestamp": 1965440000,
+   "size": 408000,
+   "permalink": "https://acme.slack.com/docs/T0DEMO/F0ONBOARD",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0ONBOARD/Onboarding guide",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0ONBOARD/download/Onboarding guide",
+   "updated": 1967168000,
+   "canvas_readtime": 2
+  },
+  {
+   "id": "F0LOGS",
+   "name": "deploy-logs.zip",
+   "title": "deploy-logs.zip",
+   "filetype": "zip",
+   "pretty_type": "Zip",
+   "user": "U0DIEGO",
+   "created": 1930880000,
+   "timestamp": 1930880000,
+   "size": 768000,
+   "permalink": "https://acme.slack.com/files/U0DIEGO/F0LOGS/deploy_logs_zip",
+   "url_private": "https://files.slack.com/files-pri/T0DEMO-F0LOGS/deploy-logs.zip",
+   "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0LOGS/download/deploy-logs.zip",
+   "mimetype": "application/zip"
+  }
+ ],
+ "stars": [
+  {
+   "type": "channel",
+   "channel": "C0ENG"
+  },
+  {
+   "type": "im",
+   "channel": "D0ME"
+  },
+  {
+   "type": "file",
+   "file": {
+    "id": "F0LAUNCH",
+    "name": "Q4 launch plan",
+    "title": "Q4 launch plan",
+    "filetype": "quip",
+    "pretty_type": "Canvas",
+    "user": "U0SAM",
+    "created": 1999827200,
+    "timestamp": 1999827200,
+    "size": 49800,
+    "permalink": "https://acme.slack.com/docs/T0DEMO/F0LAUNCH",
+    "url_private": "https://files.slack.com/files-pri/T0DEMO-F0LAUNCH/Q4 launch plan",
+    "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0LAUNCH/download/Q4 launch plan",
+    "updated": 1999982000,
+    "last_read": 1999996400,
+    "canvas_readtime": 4
+   }
+  },
+  {
+   "type": "file",
+   "file": {
+    "id": "F0BUDGET",
+    "name": "Budget 2027.xlsx",
+    "title": "Budget 2027.xlsx",
+    "filetype": "xlsx",
+    "pretty_type": "Excel Spreadsheet",
+    "user": "U0LENA",
+    "created": 1998185600,
+    "timestamp": 1998185600,
+    "size": 66900,
+    "permalink": "https://acme.slack.com/files/U0LENA/F0BUDGET/budget_2027_xlsx",
+    "url_private": "https://files.slack.com/files-pri/T0DEMO-F0BUDGET/Budget 2027.xlsx",
+    "url_private_download": "https://files.slack.com/files-pri/T0DEMO-F0BUDGET/download/Budget 2027.xlsx",
+    "mimetype": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+   }
+  }
+ ],
+ "saved": [
+  {
+   "item_type": "message",
+   "item_id": "C0ENG",
+   "ts": "1999990400.000100",
+   "state": "in_progress",
+   "date_created": 1999996400
+  }
+ ],
+ "vips": [
+  "U0SAM"
+ ],
+ "pins": {
+  "C0GENERAL": [
+   0
+  ],
+  "C0LAUNCH": [
+   0
+  ]
+ },
+ "directory": [
+  {
+   "id": "C0BOOK",
+   "name": "book-club",
+   "num_members": 7,
+   "purpose": {
+    "value": "One book a month, no spoilers"
+   }
+  },
+  {
+   "id": "C0MUSIC",
+   "name": "music",
+   "num_members": 15,
+   "purpose": {
+    "value": "What's on your headphones"
+   }
+  }
+ ],
+ "snoozed": {
+  "U0PRIYA": 2000003600
+ },
+ "active": [
+  "U0PRIYA",
+  "U0SAM",
+  "U0DIEGO",
+  "U0NOAH",
+  "U0ME"
+ ],
+ "threads": [
+  "C0ENG/1999991000.000100",
+  "C0GENERAL/1999913100.000100"
+ ],
+ "live": {
+  "react": {
+   "channel": "C0ENG",
+   "ts": "1999991900.000100",
+   "by": [
+    [
+     "U0PRIYA",
+     "partyparrot"
+    ],
+    [
+     "U0SAM",
+     "tada"
+    ],
+    [
+     "U0DIEGO",
+     "heart"
+    ],
+    [
+     "U0NOAH",
+     "rocket"
+    ],
+    [
+     "U0HANA",
+     "fire"
+    ]
+   ]
+  },
+  "message": {
+   "channel": "D0PRIYA",
+   "user": "U0PRIYA",
+   "text": "Could you take a look at the final mockups in <#C0DESIGN> before standup? :sparkles:"
+  }
+ }
+}

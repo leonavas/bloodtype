@@ -14,6 +14,8 @@ Contents: 1 transport, 2 sign-in, 3 API methods, 4 websocket, 5 state, 6 text, 7
 
 ---
 
+> A seção 1 descreve o transport original do omaslack. A cópia usada aqui difere: ver `helpers/slack/README.md`.
+
 ## 1. transport.py
 
 A Python 3 stdlib child process. It owns HTTPS, the websocket, uploads, the keyring calls and private file writes.

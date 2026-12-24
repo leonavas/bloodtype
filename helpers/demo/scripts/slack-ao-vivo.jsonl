@@ -1,0 +1,13 @@
+# Workspace Acme; as duas últimas linhas são do Side Projects.
+{"at": 2, "do": "presence", "user": "U0PRIYA", "presence": "active", "team": "T0DEMO"}
+{"at": 3, "do": "typing", "channel": "D0PRIYA", "user": "U0PRIYA", "team": "T0DEMO"}
+{"at": 6, "do": "message", "channel": "D0PRIYA", "text": "Got a minute? The hero is *almost* done", "team": "T0DEMO"}
+{"at": 8, "do": "message", "channel": "C0GENERAL", "user": "U0SAM", "text": "<!here> cake in the kitchen :birthday:", "team": "T0DEMO"}
+{"at": 10, "do": "react", "channel": "C0ENG", "user": "U0DIEGO", "name": "partyparrot", "team": "T0DEMO"}
+{"at": 12, "do": "message", "channel": "C0ENG", "user": "U0DIEGO", "text": "Fixed, see the thread", "thread": "last", "team": "T0DEMO"}
+{"at": 14, "do": "edit", "channel": "C0GENERAL", "text": "<!here> cake in the kitchen, two slices left", "team": "T0DEMO"}
+{"at": 16, "do": "status", "user": "U0PRIYA", "text": "Lunch", "emoji": ":pizza:", "team": "T0DEMO"}
+{"at": 18, "do": "delete", "channel": "C0GENERAL", "team": "T0DEMO"}
+{"at": 20, "do": "dnd", "user": "U0PRIYA", "minutes": 30, "team": "T0DEMO"}
+{"at": 5, "do": "message", "channel": "C1GENERAL", "user": "U0KAI", "text": "Sketches tonight?", "team": "T0SIDE"}
+{"at": 15, "do": "react", "channel": "C1GENERAL", "user": "U0KAI", "name": "tada", "team": "T0SIDE"}

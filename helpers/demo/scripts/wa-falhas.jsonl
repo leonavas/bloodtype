@@ -1,0 +1,9 @@
+# Falhas: envio recusado, download perdido, resposta lenta, sem rede e volta com mensagens.
+{"at": 0, "do": "fail", "cmd": "send"}
+{"at": 0, "do": "fail", "cmd": "download"}
+{"at": 0, "do": "slow", "cmd": "profile", "ms": 4000}
+{"at": 0, "do": "drop", "cmd": "link_preview"}
+{"at": 8, "do": "offline", "for": 6, "missed": 3, "chat": "rafa"}
+{"at": 20, "do": "error", "code": "archive", "text": "demo"}
+{"at": 25, "do": "replaced"}
+{"at": 30, "do": "online"}

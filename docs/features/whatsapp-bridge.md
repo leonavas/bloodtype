@@ -327,3 +327,12 @@ There is no command to retry a failed message. (The app must send it again as a 
 ## 10. What the bridge cannot do
 
 No command exists for: status/stories, channels, communities, starting or answering a call, creating a poll, event or group, group administration, blocking, reporting, sending a location or a contact card, changing the disappearing timer, view-once media, sending a multi-image album as one unit. The UI that seems to offer some of these is described in `whatsapp.md`.
+
+## 11. Correções achadas ao escrever o demo
+
+- `live_location` traz só `lat` e `lon`. `profile.business` é texto (nome verificado); `me.business` é booleano.
+- `player.error` não traz `pos` nem `dur`. `stop` dá `ended:false`.
+- Menção `@all` tem `jid` e `name` vazios.
+- Em grupo, `status` 2 se repete, uma vez por recibo.
+- `cleared` não vem para conversa vazia. `chats` não vem quando nenhuma linha mudou.
+- O aviso ao vivo `group_description` não tem `value`. `ephemeral` é texto no histórico e número ao vivo.

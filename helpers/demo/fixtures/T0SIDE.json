@@ -1,0 +1,203 @@
+{
+ "base": 2000000000,
+ "icon": "https://ca.slack-edge.com/bloody-demo/icone-side-projects.png",
+ "id": "T0SIDE",
+ "name": "Side Projects",
+ "domain": "sideprojects",
+ "users": [
+  {
+   "id": "U0ME",
+   "name": "alex",
+   "profile": {
+    "display_name": "Alex Morgan",
+    "real_name": "Alex Morgan",
+    "title": "Maker",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/alex-morgan.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/alex-morgan.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/alex-morgan.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0KAI",
+   "name": "kai",
+   "profile": {
+    "display_name": "Kai Jensen",
+    "real_name": "Kai Jensen",
+    "title": "Hardware tinkerer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/kai-jensen.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/kai-jensen.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/kai-jensen.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0ROSA",
+   "name": "rosa",
+   "profile": {
+    "display_name": "Rosa Delgado",
+    "real_name": "Rosa Delgado",
+    "title": "Game developer",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/rosa-delgado.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/rosa-delgado.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/rosa-delgado.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "U0IVY",
+   "name": "ivy",
+   "profile": {
+    "display_name": "Ivy Chen",
+    "real_name": "Ivy Chen",
+    "title": "Illustrator",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/ivy-chen.png",
+    "image_192": "https://ca.slack-edge.com/bloody-demo/ivy-chen.png",
+    "image_512": "https://ca.slack-edge.com/bloody-demo/ivy-chen.png"
+   },
+   "tz_label": "Central European Summer Time",
+   "tz_offset": 7200
+  },
+  {
+   "id": "USLACKBOT",
+   "name": "slackbot",
+   "is_bot": true,
+   "profile": {
+    "display_name": "Slackbot",
+    "real_name": "Slackbot",
+    "image_72": "https://ca.slack-edge.com/bloody-demo/robo.png"
+   }
+  }
+ ],
+ "convs": [
+  {
+   "id": "C1GENERAL",
+   "name": "general",
+   "is_channel": true,
+   "is_general": true,
+   "is_member": true,
+   "num_members": 23
+  },
+  {
+   "id": "C1IDEAS",
+   "name": "ideas",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 19,
+   "topic": {
+    "value": "Half-baked is welcome"
+   }
+  },
+  {
+   "id": "C1KEYBOARDS",
+   "name": "keyboards",
+   "is_channel": true,
+   "is_member": true,
+   "num_members": 11
+  },
+  {
+   "id": "D1KAI",
+   "is_im": true,
+   "user": "U0KAI"
+  },
+  {
+   "id": "D1ROSA",
+   "is_im": true,
+   "user": "U0ROSA"
+  }
+ ],
+ "open": [
+  "D1KAI",
+  "D1ROSA"
+ ],
+ "sections": [
+  {
+   "channel_section_id": "L1CHAN",
+   "type": "channels",
+   "name": "",
+   "channel_ids_page": {
+    "channel_ids": []
+   }
+  },
+  {
+   "channel_section_id": "L1DMS",
+   "type": "direct_messages",
+   "name": "",
+   "channel_ids_page": {
+    "channel_ids": []
+   }
+  }
+ ],
+ "history": {
+  "C1GENERAL": [
+   {
+    "user": "U0ROSA",
+    "ts": "1999827200.000100",
+    "text": "Game jam this weekend, who's in? :video_game:"
+   }
+  ],
+  "C1IDEAS": [
+   {
+    "user": "U0IVY",
+    "ts": "1999995000.000100",
+    "text": "What if the plant watering bot sent a photo every morning? :seedling:"
+   }
+  ],
+  "C1KEYBOARDS": [
+   {
+    "user": "U0KAI",
+    "ts": "1999654400.000100",
+    "text": "Lubed the switches, it sounds like rain now :keyboard:"
+   }
+  ],
+  "D1KAI": [
+   {
+    "user": "U0KAI",
+    "ts": "1999997600.000100",
+    "text": "<@U0ME> the new PCB arrived! Soldering tonight?"
+   }
+  ],
+  "D1ROSA": [
+   {
+    "user": "U0ROSA",
+    "ts": "1999740800.000100",
+    "text": "Thanks for the shader tips!"
+   },
+   {
+    "user": "U0ME",
+    "ts": "1999740900.000100",
+    "text": "Anytime :sparkles:"
+   }
+  ]
+ },
+ "replies": {},
+ "counts": {
+  "C1IDEAS": {
+   "unread": true,
+   "mentions": 0,
+   "last_read": "1999994000.000100"
+  },
+  "D1KAI": {
+   "unread": true,
+   "mentions": 1,
+   "last_read": "1999997000.000100"
+  }
+ },
+ "custom": {},
+ "files": [],
+ "stars": [],
+ "saved": [],
+ "vips": [],
+ "pins": {},
+ "directory": [],
+ "snoozed": {},
+ "active": [
+  "U0KAI",
+  "U0ME"
+ ],
+ "threads": [],
+ "live": null
+}

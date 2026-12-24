@@ -1,0 +1,413 @@
+{
+ "b_padaria.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "b_rota.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "barco.mp4": {
+  "h": 360,
+  "mime": "video/mp4",
+  "secs": 6,
+  "w": 640
+ },
+ "bolo.jpg": {
+  "h": 1280,
+  "mime": "image/jpeg",
+  "w": 960
+ },
+ "cachorro.jpg": {
+  "h": 1280,
+  "mime": "image/jpeg",
+  "w": 960
+ },
+ "cafe.jpg": {
+  "h": 960,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "cidade.jpg": {
+  "h": 1280,
+  "mime": "image/jpeg",
+  "w": 960
+ },
+ "danca.mp4": {
+  "h": 240,
+  "mime": "video/mp4",
+  "secs": 2,
+  "w": 320
+ },
+ "g_familia.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "g_projeto.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "g_trilha.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "gastos.csv": {
+  "mime": "text/csv"
+ },
+ "mapa.jpg": {
+  "h": 400,
+  "mime": "image/jpeg",
+  "w": 600
+ },
+ "montanha.jpg": {
+  "h": 960,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "musica.mp3": {
+  "mime": "audio/mpeg",
+  "secs": 12
+ },
+ "p_bia.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_caio.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_dora.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_enzo.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_helena.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_igor.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_livia.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_marina.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_nando.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_otavio.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_paula.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_rafael.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_sofia.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_tiago.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "p_yara.jpg": {
+  "h": 640,
+  "mime": "image/jpeg",
+  "w": 640
+ },
+ "plantas.jpg": {
+  "h": 960,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "praia.jpg": {
+  "h": 960,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "quadro.jpg": {
+  "h": 960,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "recado.mp4": {
+  "h": 400,
+  "mime": "video/mp4",
+  "secs": 4,
+  "w": 400
+ },
+ "roteiro.pdf": {
+  "mime": "application/pdf",
+  "pages": 3
+ },
+ "s_amor.webp": {
+  "h": 512,
+  "mime": "image/webp",
+  "w": 512
+ },
+ "s_feliz.webp": {
+  "h": 512,
+  "mime": "image/webp",
+  "w": 512
+ },
+ "s_pulo.webp": {
+  "animated": true,
+  "h": 512,
+  "mime": "image/webp",
+  "w": 512
+ },
+ "s_sono.webp": {
+  "h": 512,
+  "mime": "image/webp",
+  "w": 512
+ },
+ "s_tchau.webp": {
+  "animated": true,
+  "h": 512,
+  "mime": "image/webp",
+  "w": 512
+ },
+ "voz1.ogg": {
+  "mime": "audio/ogg; codecs=opus",
+  "secs": 7,
+  "wave": [
+   0,
+   93,
+   86,
+   70,
+   33,
+   53,
+   61,
+   26,
+   36,
+   50,
+   87,
+   54,
+   53,
+   53,
+   15,
+   44,
+   40,
+   11,
+   36,
+   0,
+   0,
+   0,
+   89,
+   29,
+   79,
+   85,
+   49,
+   0,
+   0,
+   0,
+   64,
+   57,
+   37,
+   57,
+   35,
+   88,
+   100,
+   48,
+   98,
+   86,
+   100,
+   75,
+   58,
+   44,
+   0,
+   0,
+   10,
+   57,
+   63,
+   45,
+   69,
+   74,
+   14,
+   67,
+   71,
+   40,
+   0,
+   0,
+   0,
+   55,
+   68,
+   44,
+   0,
+   0
+  ]
+ },
+ "voz2.ogg": {
+  "mime": "audio/ogg; codecs=opus",
+  "secs": 23,
+  "wave": [
+   97,
+   86,
+   79,
+   49,
+   85,
+   49,
+   70,
+   93,
+   97,
+   93,
+   46,
+   89,
+   100,
+   91,
+   93,
+   58,
+   83,
+   50,
+   67,
+   65,
+   81,
+   67,
+   89,
+   81,
+   96,
+   77,
+   68,
+   21,
+   56,
+   58,
+   85,
+   93,
+   76,
+   38,
+   53,
+   95,
+   19,
+   52,
+   57,
+   58,
+   81,
+   69,
+   38,
+   76,
+   66,
+   86,
+   84,
+   65,
+   83,
+   85,
+   44,
+   73,
+   80,
+   51,
+   99,
+   50,
+   87,
+   61,
+   11,
+   44,
+   42,
+   42,
+   64,
+   60
+  ]
+ },
+ "voz3.ogg": {
+  "mime": "audio/ogg; codecs=opus",
+  "secs": 3,
+  "wave": [
+   0,
+   0,
+   0,
+   52,
+   92,
+   92,
+   31,
+   0,
+   13,
+   49,
+   78,
+   93,
+   93,
+   81,
+   54,
+   16,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   25,
+   51,
+   49,
+   0,
+   7,
+   60,
+   71,
+   55,
+   10,
+   0,
+   35,
+   75,
+   100,
+   100,
+   64,
+   17,
+   0,
+   26,
+   53,
+   63,
+   61,
+   45,
+   14,
+   5,
+   45,
+   79,
+   97,
+   96,
+   91,
+   55,
+   16,
+   18,
+   42,
+   56,
+   55,
+   43,
+   22,
+   0,
+   0,
+   0,
+   0
+  ]
+ }
+}
