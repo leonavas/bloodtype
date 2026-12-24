@@ -61,7 +61,9 @@ fn Editor.list_start(mut e: Editor, s: Spot, text: str) -> bool {
     let kind: LineKind = if pre == ">" { .Quote } else if pre == "-" || pre == "*" || pre == "•" { .Bullet } else if digits { .Numbered } else { return false }
     let caret = e.caret - s.col
     let rest = part(e.doc.paras[s.line].spans, s.col, NONE)
-    e.splice(s.line, 1, [para_of(kind, 0, move rest)], caret, caret, false, 0)
+    let line = para_of(kind, 0, move rest)
+    if digits { line.kind = .Numbered { n: std.num.parse_u32(pre[0..pre.len() - 1]) ?? 1 } }
+    e.splice(s.line, 1, [move line], caret, caret, false, 0)
     true
 }
 

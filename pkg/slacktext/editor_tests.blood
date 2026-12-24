@@ -10,7 +10,7 @@ fn typed(dialect: Dialect, text: str) -> Editor {
 fn check(e: Editor) {
     assert !e.doc.paras.is_empty()
     let copy: Vec<model.Para> = [p.clone() for p in e.doc.paras]
-    renumber(mut copy)
+    renumber(mut copy, e.dialect == .WhatsApp)
     assert copy == e.doc.paras
     for p in e.doc.paras {
         for i in 0..p.spans.len() {
@@ -225,11 +225,26 @@ test "hashtags become references" {
     assert to_text(r) == "(<!here>) <#C1>, `@here` a@here #nope"
 }
 
+test "a list keeps its first number" {
+    let e = typed(.WhatsApp, "7. a")
+    e.newline()
+    e.insert_text("b", 0)
+    assert to_whatsapp(e.doc).text == "7. a\n8. b"
+    e = typed(.Slack, "7. a")
+    assert to_markup(e.doc) == "1. a"
+}
+
 test "whatsapp both ways" {
     let who: Vec<Mentioned> = [Mentioned { user: "5511999", id: "5511999:3@s.whatsapp.net", name: "Ana" }]
-    for t in ["oi", "*b* _i_ ~s~ `c`", "- a\n- b", "1. a\n2. b", "> q\nx", "```a\nb```", "oi @5511999, tudo?", "see https://a.example/x_y_z.", "*_x_*", "a b"] { assert to_whatsapp(from_whatsapp(t, who)).text == t }
+    for t in ["oi", "*b* _i_ ~s~ `c`", "- a\n- b", "1. a\n2. b", "> c\n- um\n2. dois\n3. x", "> q\nx", "```a\nb```", "oi @5511999, tudo?", "see https://a.example/x_y_z.", "*_x_*", "a b"] { assert to_whatsapp(from_whatsapp(t, who)).text == t }
     let r = to_whatsapp(from_whatsapp("oi @5511999 @5511999", who))
     assert r.people == ["5511999:3@s.whatsapp.net"]
     let m = model.Rich { paras: [model.Para { spans: [model.Span { text: "wo", marks: model.Marks { bits: model.BOLD } }, model.Span.plain("rd")] }] }
     assert to_whatsapp(m).text == "word"
+}
+
+test "typed references next to letters of more than one byte" {
+    let find = "é"
+    let r = link_refs(from_markup("ação #geral é @here 🎉 fim$find", Names.new())) { sign, name => if sign == "@" && name == "here" { .Some(model.Atom.Broadcast(.Here)) } else { .None } }
+    assert to_markup(r) == "ação #geral é <!here> 🎉 fimé"
 }

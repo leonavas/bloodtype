@@ -115,14 +115,20 @@ fn part(spans: Vec<model.Span>, a: u64, b: u64) -> Vec<model.Span> {
     out
 }
 
-fn renumber(mut paras: Vec<model.Para>) {
+/// `keep`: a list starts at the number of its first line, as WhatsApp sends it. Slack always starts at 1.
+fn renumber(mut paras: Vec<model.Para>, keep: bool = false) {
     let counts = [0u32 for _ in 0..9u64]
     for i in 0..paras.len() {
         let k = line_kind(paras[i])
         if !k.is_list() { for c in 0..9u64 { counts[c] = 0 }; continue }
         let d = std.num.min(paras[i].indent, 8).to_u64()
         for c in d + 1..9 { counts[c] = 0 }
-        if k == .Numbered { counts[d] += 1; let n = counts[d]; paras[i].kind = .Numbered { n } } else { counts[d] = 0 }
+        if k == .Numbered {
+            let own = if paras[i].kind is .Numbered(x) { x } else { 1u32 }
+            counts[d] = if keep && counts[d] == 0 { std.num.max(own, 1) } else { counts[d] + 1 }
+            let n = counts[d]
+            paras[i].kind = .Numbered { n }
+        } else { counts[d] = 0 }
     }
 }
 
@@ -188,11 +194,12 @@ pub fn editable(r: model.Rich, dialect: Dialect) -> model.Rich {
             if k != .Code { loosen(mut some) }
             let x = para_of(k, if dialect == .Slack { std.num.min(p.indent, 8) } else { 0 }, move some)
             if k.is_list() { x.quote = p.quote }
+            if p.kind is .Numbered(n) { x.kind = .Numbered { n } }
             out.push(move x)
         }
     }
     if out.is_empty() { out.push(model.Para {}) }
-    renumber(mut out)
+    renumber(mut out, dialect == .WhatsApp)
     model.Rich { paras: move out }
 }
 
