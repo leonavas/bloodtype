@@ -67,6 +67,8 @@ pub struct State {
     hidden: str = ""
     menu: kit.Menu<Pop>
     menu_slot: u64 = 0
+    /// The poll whose votes are over the window.
+    votes: Option<u64> = .None
     speed: u32 = 100
     wait: Option<Wait> = .None
     tag: u64 = 0
@@ -85,7 +87,7 @@ pub fn key_of(a: model.AccountId, file: str) -> str { "${a.n}|$file" }
 /// The file that the viewer shows now, or empty.
 pub fn hide(mut s: State, key: str) { if s.hidden != key { s.hidden = key.clone(); s.all += 1 } }
 /// A menu or a dialog of the blocks is open.
-pub fn open(_s: State) -> bool { false }
+pub fn open(s: State) -> bool { s.votes.is_some() }
 
 pub fn measure<M>(mut v: ui.View<M>, b: model.Block, e: Env, s: State, st: store.Store, c: bloody.base.Ctx) -> Extent {
     match b {

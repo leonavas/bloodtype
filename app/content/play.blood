@@ -57,6 +57,8 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
             s.menu.show(at, move items)
         }
         .Fold(name) => s.flip(slot, name)
+        .Vote(i) => for b in msg.body { if b is .Poll(x) { out.push(.Do { account: a, command: .Vote { msg: k.clone(), options: vote_of(x, i.to_u64()) } }) } }
+        .Votes => s.votes = .Some(slot)
         _ => {}
     }
 }
@@ -112,10 +114,12 @@ fn State.seek(mut s: State, slot: u64, f: model.File, part: f32, st: store.Store
     out.push(.Film(.Seek((std.num.max(c.films.clip.total, f.millis).to_f32() * part).to_u64())))
 }
 
-pub enum Act { Menu(kit.MenuMsg) }
+pub enum Act { Menu(kit.MenuMsg), Shut, Voter(str) }
 
 pub fn act(mut s: State, move m: Act, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match move m {
+        .Shut => s.votes = .None
+        .Voter(id) => if s.votes is .Some(slot) { let k = st.message(slot).key.chat.clone(); s.votes = .None; out.push(.Pane(.Person { who: model.PersonKey.new(k.account, id), chat: k.id.clone() })) }
         .Menu(x) => if s.menu.on(x) is .Some(p) {
             let slot = s.menu_slot
             on(mut s, slot, match move p { .Open(id) => .Open(id), .Save(id) => .Save(id), .Link(id) => .CopyLink(id), .Speed(p) => .Speed(p) }, st, c, mut out)
@@ -123,7 +127,10 @@ pub fn act(mut s: State, move m: Act, st: store.Store, c: bloody.base.Ctx, mut o
     }
 }
 /// Menus of the blocks, over the whole window.
-pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Act>) { kit.menu(mut v, c.t, s.menu) { m => .Menu(m) } }
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Act>) {
+    if s.votes is .Some(slot) { votes_dialog(mut v, slot, st, c) }
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+}
 
 pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Answer { tag, outcome } = move h else { return }
