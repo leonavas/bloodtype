@@ -1,9 +1,65 @@
-/// The places of one account that are not a conversation: Activity, Later, Threads, Drafts, Files, Starred.
-/// Home, direct messages and archived chats are the inbox with another filter.
+/// The places of one account that are not a conversation: direct messages, Activity, Later, Threads,
+/// Drafts and Starred. With no account chosen a place joins every account that has it.
 namespace bloody.pages
 
-pub struct State {}
-@derive(Copy, Eq) pub enum Msg { None }
+/// One row of the list on the screen. The data stays in the store.
+@derive(Eq) enum Row {
+    Day(i64)
+    Item { account: model.AccountId, kind: model.FeedKind, id: str }
+    Room(u64)
+    Draft(model.Place)
+    /// Between the threads that wait and the others.
+    Caught
+    /// The next page is on its way.
+    More
+}
+
+@derive(Copy, Eq) enum Act { Open, Thread, Read, Unread, Link, Copy, Done, Again, Remind(i64), Drop, Unstar, Profile, Members, Favorite, Shut, Follow, Mute, Cancel }
+
+pub enum Msg {
+    Roll(RollMsg), Tab(u64), Unreads, Refresh, Compose, Find(ui.FieldChange), FindClear, First
+    Hit(u64), Mid(u64), RowMenu(u64, ui.Rect), Menu(kit.MenuMsg), Quick(u64, Act), Who { account: model.AccountId, id: str, chat: str }
+    Step(i64), Enter, Room(u64)
+    /// A thread card: all its replies, its composer, its place.
+    Whole(u64), Answer(u64), Beside(u64), Up(u64), Block(model.MsgKey, bloody.content.Msg), Write(bloody.write.Msg)
+    /// The header of the thread pane.
+    HeadOpen(model.Place), HeadMenu(model.Place, ui.Rect), HeadShut
+}
+
+/// How a thread was when the view opened: it keeps its place and its red line after it is read.
+struct Seen { account: model.AccountId, id: str, unread: bool, read_to: i64 }
+
+pub struct State {
+    account: Option<model.AccountId> = .None
+    place: bloody.base.Place = .Home
+    rows: Vec<Row> = []
+    roll: Roll = Roll.new("pages")
+    stamp: u64 = 0
+    /// Tab of Activity, of Later and of Drafts.
+    tabs: Vec<u64> = [0, 0, 0]
+    find: ui.TextField = ui.TextField {}
+    picked: str = ""
+    mark: u64 = store.NONE
+    menu: kit.Menu<Act> = kit.Menu.new<Act>()
+    on_row: Row = .Caught
+    /// The menu belongs to the thread pane.
+    on_head: Option<model.Place> = .None
+    /// Entries of Activity marked here, until the list is read again: account and id, and unread or not.
+    marked: Vec<(str, bool)> = []
+    again_at: u64 = 0
+    /// Time of the next relative date or reading.
+    watch_at: u64 = 0
+    watched: Vec<str> = []
+    threads: Vec<Seen> = []
+    whole: Vec<str> = []
+    reply: bloody.write.State = bloody.write.State {}
+    blocks: bloody.content.State = bloody.content.State {}
+    fresh: bool = true
+}
+
+const FEED: u64 = 1
+const LINK: u64 = 2
+const QUIET: u64 = 3
 
 /// How much of the window a place takes. `chat`: a conversation is open.
 pub fn space(p: bloody.base.Place, chat: bool) -> bloody.base.Space {
@@ -15,11 +71,11 @@ pub fn space(p: bloody.base.Place, chat: bool) -> bloody.base.Space {
     }
 }
 /// True when `draw` fills the list column and not `bloody.inbox`.
-pub fn owns(p: bloody.base.Place) -> bool { !(p is .Home | .Dms | .Archived) }
+pub fn owns(p: bloody.base.Place) -> bool { !(p is .Home | .Archived) }
 
 pub fn name(p: bloody.base.Place, l: bloody.base.Lang) -> str {
     match p {
-        .Home => l.t("Home", "Início"), .Dms => l.t("Direct messages", "Mensagens diretas"), .Activity => l.t("Activity", "Atividade"), .Later => l.t("Later", "Mais tarde"), .Threads => l.t("Threads", "Conversas em thread"), .Drafts => l.t("Drafts and sent", "Rascunhos e enviadas")
+        .Home => l.t("Home", "Início"), .Dms => l.t("Direct messages", "Mensagens diretas"), .Activity => l.t("Activity", "Atividade"), .Later => l.t("Later", "Mais tarde"), .Threads => l.t("Threads", "Threads"), .Drafts => l.t("Drafts and sent", "Rascunhos e enviadas")
         .Files => l.t("Files", "Arquivos"), .Starred => l.t("Starred", "Favoritas"), .Archived => l.t("Archived", "Arquivadas")
     }
 }
@@ -27,19 +83,373 @@ pub fn icon(p: bloody.base.Place) -> kit.Icon {
     match p { .Home => .House, .Dms => .ChatsCircle, .Activity => .Bell, .Later => .BookmarkSimple, .Threads => .ChatTeardropText, .Drafts => .PencilSimpleLine, .Files => .Files, .Starred => .Star, .Archived => .Archive }
 }
 
-/// Called when the place or the account changes.
-pub fn enter(mut _s: State, _account: Option<model.AccountId>, _p: bloody.base.Place, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn on(mut _s: State, _m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
+fn has(k: model.Caps, p: bloody.base.Place) -> bool {
+    match p { .Activity => k.activity, .Later => k.save_later, .Threads => k.threads, .Drafts => k.sent_list || k.schedule, .Starred => k.star_message, .Files => k.file_browser, _ => true }
+}
+fn State.homes(s: State, st: store.Store) -> Vec<model.AccountId> {
+    if s.account is .Some(a) { return [a] }
+    [a.info.id for a in st.accounts if !a.gone && has(a.info.caps, s.place)]
+}
 
-/// `w` is the width of the area, which can be the thin list.
-pub fn draw(_s: State, _st: store.Store, c: bloody.base.Ctx, _account: Option<model.AccountId>, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
-    let t = c.t
-    if w < 200.0 { return }
-    v.col("page", ui.Box { h: .Fill }) { mut v =>
-        v.row("h", ui.Box { h: .Fixed(kit.HEADER), align: .Center, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v => kit.text(mut v, t, "t", name(p, c.l), kit.Txt { size: .Head, weight: .Semi, w: .Fill }) }
-        v.col("b", ui.Box { h: .Fill }) { mut v => kit.empty(mut v, t, "e", icon(p), name(p, c.l), c.l.t("Nothing here yet.", "Nada aqui ainda.")) { _v => {} } }
+fn State.tab(s: State) -> u64 { match s.place { .Activity => s.tabs[0], .Later => s.tabs[1], .Drafts => s.tabs[2], _ => 0 } }
+
+/// The lists behind the tab on the screen.
+fn State.kinds(s: State, unread: bool) -> Vec<model.FeedKind> {
+    match s.place {
+        .Activity => match s.tabs[0] { 0 => [.Activity { tab: .All, unread }], 1 => [.Activity { tab: .Directs, unread }], 2 => [.Activity { tab: .Mentions, unread }], 3 => [.Activity { tab: .Threads, unread }], _ => [] }
+        .Later => if s.tabs[1] == 0 { [.Later] } else { [.LaterDone] }
+        .Threads => [.Threads]
+        .Drafts => match s.tabs[2] { 0 => [], 1 => [.Scheduled], _ => [.Sent] }
+        .Starred => [.Starred]
+        _ => []
     }
 }
-pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}
+
+fn State.ask(s: State, st: store.Store, unread: bool, more: bool, quiet: bool, mut out: Vec<bloody.base.Ask>) {
+    for a in s.homes(st) { for k in s.kinds(unread) {
+        if st.feed(a, k) is .Some(f) {
+            if f.loading && !f.stale { continue }
+            if more && (f.next.is_empty() || f.problem.is_some()) { continue }
+        } else if more { continue }
+        out.push(.Want { from: .Pages, tag: if quiet { QUIET } else { FEED }, account: a, command: .Feed { kind: k.clone(), more } })
+    } }
+}
+
+/// Called when the place or the account changes.
+pub fn enter(mut s: State, account: Option<model.AccountId>, p: bloody.base.Place, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let same = s.account == account && s.place == p
+    s.account = account
+    s.place = p
+    s.fresh = true
+    s.stamp = 0
+    s.mark = store.NONE
+    s.watched = []
+    s.watch_at = 0
+    if !same { s.picked = ""; s.threads = []; s.whole = []; s.marked = []; s.find.set("") }
+    if p == .Threads { bloody.write.turn(mut s.reply, .None, st) }
+    s.ask(st, c.set.activity_unread, false, same, mut out)
+    if p == .Drafts { for a in s.homes(st) { if st.caps(a).schedule && s.tabs[2] != 1 { out.push(.Want { from: .Pages, tag: QUIET, account: a, command: .Feed { kind: .Scheduled, more: false } }) } } }
+}
+
+/// The entry a row stands for.
+fn find_item(st: store.Store, account: model.AccountId, kind: model.FeedKind, id: str) -> Option<view model.FeedItem> {
+    let .Some(f) = st.feed(account, kind) else { return .None }
+    let .Some(n) = f.items.find_index { x => x.id == id } else { return .None }
+    .Some(f.items[n])
+}
+
+fn key_of(r: Row, st: store.Store) -> str {
+    match r {
+        .Day(d) => "day$d", .Item { account, id, .. } => "i${account.n}:$id", .Room(i) => "r$i", .Draft(p) => "d${p.chat.account.n}:${p.chat.id}:${p.root}", .Caught => "caught", .More => "more"
+    }
+}
+
+fn State.merged(s: State, st: store.Store, kind: model.FeedKind, up: bool, days: bool) -> Vec<Row> {
+    let all: Vec<(i64, Row)> = []
+    for a in s.homes(st) { if st.feed(a, kind) is .Some(f) { for x in f.items { all.push((x.at, .Item { account: a, kind: kind.clone(), id: x.id.clone() })) } } }
+    all.sort_by { (a: (i64, Row), b: (i64, Row)) -> std.Ordering => if up { a.0.cmp(b.0) } else { b.0.cmp(a.0) } }
+    let out: Vec<Row> = []
+    let today = st.day_of(st.now)
+    let last = today
+    for x in all {
+        let d = st.day_of(x.0)
+        if days && d != last { out.push(.Day(x.0 / 1000000)); last = d }
+        out.push(x.1.clone())
+    }
+    out
+}
+
+fn State.build(mut s: State, st: store.Store, c: bloody.base.Ctx) -> Vec<Row> {
+    let out: Vec<Row> = match s.place {
+        .Activity => if s.tabs[0] == 4 { s.recent(st) } else { s.merged(st, s.kinds(c.set.activity_unread)[0], false, true) }
+        .Later => s.merged(st, s.kinds(c.set.activity_unread)[0], false, false)
+        .Starred => s.merged(st, .Starred, false, false)
+        .Drafts => match s.tabs[2] { 0 => [.Draft(p.clone()) for p in s.drafts(st)], 1 => s.merged(st, .Scheduled, true, false), _ => s.merged(st, .Sent, false, false) }
+        .Threads => s.cards(st)
+        .Dms => s.directs(st, c)
+        _ => []
+    }
+    if !out.is_empty() { for a in s.homes(st) { for k in s.kinds(c.set.activity_unread) { if st.feed(a, k) is .Some(f) { if !f.next.is_empty() && f.problem.is_none() { out.push(.More); return out } } } } }
+    out
+}
+
+fn State.drafts(s: State, st: store.Store) -> Vec<model.Place> { [p.clone() for p in st.all_drafts() if s.account.is_none() || s.account == .Some(p.chat.account)] }
+
+/// Brings the rows up to date. Call it after every change of the store.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, account: Option<model.AccountId>, place: bloody.base.Place) {
+    if s.place != place || s.account != account { s.place = place; s.account = account; s.fresh = true; s.stamp = 0 }
+    s.roll.feed.reduced = c.t.reduced
+    if !owns(place) { return }
+    let stamp = bloody.base.mix(st.rev, st.front)
+    if stamp == s.stamp { return }
+    s.stamp = stamp
+    s.rows = s.build(st, c)
+    s.roll.set([key_of(r, st) for r in s.rows], match place { .Threads => 260.0, .Dms => DM, .Later => 96.0, _ => 84.0 }, s.fresh)
+    if s.fresh && !s.rows.is_empty() { s.fresh = false }
+    if s.mark != store.NONE && s.mark >= s.rows.len() { s.mark = store.NONE }
+}
+
+pub fn State.gliding(s: State) -> bool { s.roll.feed.gliding }
+pub fn State.step(mut s: State, now: u64) { if s.roll.feed.gliding { s.roll.feed.step(now) } }
+pub fn State.sync<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W) -> bool { if owns(s.place) && !s.rows.is_empty() { s.roll.feed.sync(mut r, win) } else { false } }
+
+/// After each frame: the next page near the end, a list that got old, threads that were seen.
+pub fn tend(mut s: State, st: store.Store, now: u64, mut out: Vec<bloody.base.Ask>) {
+    if !owns(s.place) || s.place is .Dms | .Files { return }
+    let n = s.rows.len()
+    if n > 0 && s.rows[n - 1] is .More {
+        let at = s.roll.feed.at()
+        if at.end + 4 > n { let kinds = s.shown_kinds(); for a in s.homes(st) { for k in kinds { if st.feed(a, k) is .Some(f) { if !f.next.is_empty() && !f.loading && f.problem.is_none() { out.push(.Want { from: .Pages, tag: QUIET, account: a, command: .Feed { kind: k.clone(), more: true } }) } } } } }
+    }
+    if s.again_at == 0 {
+        for a in s.homes(st) { for k in s.shown_kinds() { if st.feed(a, k) is .Some(f) { if f.stale && !f.loading && f.items.len() <= 20 { s.again_at = now + 3000000000 } } } }
+    }
+    if s.place == .Threads { s.watch(st, now) }
+}
+/// The lists of the rows on the screen.
+fn State.shown_kinds(s: State) -> Vec<model.FeedKind> {
+    let out: Vec<model.FeedKind> = []
+    for r in s.rows { if r is .Item { kind, .. } { if !out.contains(kind) { out.push(kind.clone()) } } }
+    out
+}
+
+pub fn due(s: State) -> u64 {
+    let at: u64 = 0
+    for d in [s.again_at, s.watch_at, bloody.write.due(s.reply)] { if d > 0 && (at == 0 || d < at) { at = d } }
+    at
+}
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move h {
+        .Answer { tag, outcome } => match move outcome {
+            .Problem(p) => { if tag == LINK { out.push(bloody.base.toast(bloody.base.problem(c.l, p))) } }
+            .Reply(.Link(url)) => { out.push(.Copy(url)); out.push(bloody.base.toast(c.l.t("Link copied", "Link copiado"))) }
+            .Done => if tag == FEED || tag == QUIET { s.marked = []; s.stamp = 0 }
+            _ => {}
+        }
+        .Due => {
+            if s.again_at > 0 && c.ns >= s.again_at { s.again_at = 0; s.ask(st, c.set.activity_unread, false, true, mut out) }
+            if s.watch_at > 0 && c.ns >= s.watch_at { s.watch_at = 0; s.seen(st, mut out) }
+            let w = bloody.write.due(s.reply)
+            if w > 0 && w <= c.ns { bloody.write.heard(mut s.reply, .Due, st, c, mut out) }
+        }
+        _ => {}
+    }
+}
+
+fn State.person_pane(account: model.AccountId, id: str, chat: str) -> bloody.base.Ask { .Pane(.Person { who: model.PersonKey.new(account, id), chat: chat.clone() }) }
+
+fn to_message(k: model.MsgKey, root: str) -> bloody.base.Ask { if root.is_empty() || root == k.id { .Jump(k.clone()) } else { .JumpIn { place: k.chat.thread(root), id: k.id.clone() } } }
+
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move m {
+        .Roll(x) => { s.roll.on(x); return }
+        .Tab(i) => {
+            let was = s.tab()
+            match s.place { .Activity => s.tabs[0] = i, .Later => s.tabs[1] = i, .Drafts => s.tabs[2] = i, _ => {} }
+            s.fresh = true
+            s.mark = store.NONE
+            if was != i { s.picked = "" }
+            s.ask(st, c.set.activity_unread, false, false, mut out)
+        }
+        .Unreads => {
+            let set = c.set.clone()
+            if s.place == .Dms { set.dms_unread = !set.dms_unread } else { set.activity_unread = !set.activity_unread }
+            s.fresh = true
+            s.ask(st, set.activity_unread, false, false, mut out)
+            out.push(.Settle(set))
+        }
+        .Refresh => { s.again_at = 0; s.threads = []; s.fresh = true; s.ask(st, c.set.activity_unread, false, false, mut out) }
+        .Compose => out.push(.Dialog(.NewChat))
+        .Find(x) => { let _ = s.find.apply_change(x); s.fresh = true; s.mark = if s.find.value.is_empty() { store.NONE } else { 0 } }
+        .FindClear => { s.find.set(""); s.fresh = true; s.mark = store.NONE }
+        .First => { let k = if s.mark == store.NONE { 0u64 } else { s.mark }; if k < s.rows.len() { s.act(.Open, s.rows[k].clone(), st, c, mut out) } }
+        .Step(by) => {
+            let n = s.rows.len().to_i64()
+            if n == 0 { return }
+            let k: i64 = if s.mark == store.NONE { if by > 0 { 0 } else { n - 1 } } else { s.mark.to_i64() + by }
+            while k > 0 && k < n && !s.can_mark(k.to_u64()) { k += by }
+            if k >= 0 && k < n { s.mark = k.to_u64(); if s.can_mark(s.mark) { s.roll.reveal(s.mark) } }
+            return
+        }
+        .Enter => if s.mark < s.rows.len() { s.act(.Open, s.rows[s.mark].clone(), st, c, mut out) }
+        .Hit(k) => if k < s.rows.len() { s.mark = store.NONE; s.act(.Open, s.rows[k].clone(), st, c, mut out) }
+        .Mid(k) => if k < s.rows.len() { s.act(.Read, s.rows[k].clone(), st, c, mut out) }
+        .Quick(k, a) => if k < s.rows.len() { s.act(a, s.rows[k].clone(), st, c, mut out) }
+        .RowMenu(k, at) => if k < s.rows.len() {
+            s.on_row = s.rows[k].clone()
+            s.on_head = .None
+            let items = s.items(s.on_row, st, c)
+            if !items.is_empty() { s.menu.show(at, move items) }
+        }
+        .Menu(x) => if s.menu.on(x) is .Some(a) { if s.on_head is .Some(p) { head_act(a, p.clone(), st, mut out) } else { s.act(a, s.on_row.clone(), st, c, mut out) } }
+        .Who { account, id, chat } => out.push(State.person_pane(account, id, chat))
+        .Room(i) => out.push(.Pane(.Chat(st.chats[i].chat.key.clone())))
+        .Whole(k) => if s.card_at(k) is .Some(p) {
+            s.whole.push("${p.chat.account.n}:${p.chat.id}/${p.root}")
+            out.push(.Do { account: p.chat.account, command: .Load { place: p, range: .Newest } })
+        }
+        .Answer(k) => if s.card_at(k) is .Some(p) { bloody.write.turn(mut s.reply, .Some(p.clone()), st); out.push(.Focus(bloody.write.tag(p))) }
+        .Beside(k) => if s.card_at(k) is .Some(p) { out.push(.Thread(p)) }
+        .Up(k) => if s.card_at(k) is .Some(p) { out.push(.Jump(p.chat.msg(p.root))) }
+        .Block(k, b) => block(k, move b, mut out)
+        .Write(x) => { bloody.write.on(mut s.reply, move x, st, c, mut out); return }
+        .HeadOpen(p) => out.push(.Jump(p.chat.msg(p.root)))
+        .HeadShut => out.push(.ClosePane)
+        .HeadMenu(p, at) => { s.menu.show(at, head_items(p, st, c.l)); s.on_head = .Some(p) }
+    }
+    s.stamp = 0
+}
+fn State.can_mark(s: State, k: u64) -> bool { !(s.rows[k] is .Day(_) | .Caught | .More) }
+
+/// What a click inside a message asks for, when the message is not in the store.
+fn block(k: model.MsgKey, move m: bloody.content.Msg, mut out: Vec<bloody.base.Ask>) {
+    let a = k.chat.account
+    match move m {
+        .Link(url) => out.push(.Link(url))
+        .Person(id) => out.push(State.person_pane(a, id, k.chat.id))
+        .Chat(id) => out.push(.Open(model.ChatKey.new(a, id)))
+        .Look(file) => out.push(.Look(.Media { msg: k.clone(), file }))
+        .Do(cmd) => out.push(.Do { account: a, command: move cmd })
+        .Get(file) => out.push(.Do { account: a, command: .Fetch { id: file, msg: k.id.clone(), chat: k.chat.id.clone(), by_hand: true } })
+    }
+}
+
+/// The list never gets wider than what the eye follows.
+const LANE: f32 = 780.0
+
+/// `w` is the width of the area, which can be the thin list.
+pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _account: Option<model.AccountId>, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let thin = w < 190.0
+    if thin && p != .Dms { return }
+    let lane = std.num.min(w, LANE)
+    v.row("page-${p}", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+        v.col("lane", ui.Box { w: .Fixed(lane), h: .Fill }) { mut v =>
+            if !thin { head(s, st, c, p, lane, mut v) }
+            v.stack("body", ui.Box { h: .Fill }) { mut v => body(s, st, c, p, lane, mut v) }
+        }
+    }
+    if st.front == store.NONE || p is .Later | .Starred { if !s.rows.is_empty() && p != .Threads && s.reply.place.is_none() {
+        v.key(.Down, ui.Mods {}, .Step(1))
+        v.key(.Up, ui.Mods {}, .Step(-1))
+        if s.mark != store.NONE { v.key(.Enter, ui.Mods {}, .Enter) }
+    } }
+}
+
+fn head(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let busy = s.busy(st, c)
+    v.row("h", ui.Box { h: .Fixed(kit.HEADER), align: .Center, gap: 2.0, pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+        kit.text(mut v, t, "t", name(p, l), kit.Txt { size: .Head, weight: .Semi, w: .Fill })
+        if p is .Dms | .Drafts { kit.icon_button(mut v, t, "new", .NotePencil, kit.IconBtn { tip: l.t("New message", "Nova mensagem"), keys: "Ctrl+N" }, .Compose) }
+        if p is .Activity | .Later | .Threads { kit.icon_button(mut v, t, "again", .ArrowClockwise, kit.IconBtn { tip: l.t("Refresh", "Atualizar"), loading: busy }, .Refresh) }
+    }
+    match p {
+        .Activity => activity_tabs(s, st, c, w, mut v)
+        .Later => v.row("tabs", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.tabs(mut v, t, "t", [counted(l.t("In progress", "Em andamento"), s.count(st, .Later)), l.t("Completed", "Concluídas")], s.tabs[1]) { i => .Tab(i) } }
+        .Drafts => v.row("tabs", ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => kit.tabs(mut v, t, "t", [counted(l.t("Drafts", "Rascunhos"), s.drafts(st).len()), counted(l.t("Scheduled", "Agendadas"), s.count(st, .Scheduled)), l.t("Sent", "Enviadas")], s.tabs[2]) { i => .Tab(i) } }
+        .Dms => dm_filters(s, c, mut v)
+        _ => {}
+    }
+}
+fn counted(s: str, n: u64) -> str { if n == 0 { s.clone() } else { "$s $n" } }
+fn State.count(s: State, st: store.Store, k: model.FeedKind) -> u64 { let n: u64 = 0; for a in s.homes(st) { if st.feed(a, k) is .Some(f) { n += f.items.len() } }; n }
+fn State.busy(s: State, st: store.Store, c: bloody.base.Ctx) -> bool {
+    for a in s.homes(st) { for k in s.kinds(c.set.activity_unread) { if st.feed(a, k) is .Some(f) { if f.loading { return true } } } }
+    false
+}
+
+fn body(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
+    if s.rows.is_empty() { nothing(s, st, c, p, w, mut v); return }
+    let g = s.roll.open(mut v)
+    for k in g.first..g.end { s.roll.row(mut v, k, { m => .Roll(m) }) { mut v => row(s, st, c, p, k, w, mut v) } }
+    s.roll.close(c.t, mut v, move g, { m => .Roll(m) })
+}
+
+fn row(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, k: u64, w: f32, mut v: ui.View<Msg>) {
+    let r = s.rows[k]
+    if k == 0 { v.spacer("lead", .Fill, .Fixed(if p == .Threads { 14.0 } else { 6.0 })) }
+    match r {
+        .Day(at) => day(c, at, mut v)
+        .More => v.row("more", ui.Box { h: .Fixed(48.0), align: .Center, justify: .Center, gap: 8.0 }) { mut v => kit.spinner(mut v, "s", 16.0, c.t.soft); kit.text(mut v, c.t, "l", c.l.t("Loading…", "Carregando…"), kit.Txt { size: .Small, color: .Some(c.t.soft) }) }
+        .Caught => caught(c, mut v)
+        .Room(i) => if p == .Dms { dm(s, st, c, k, i, w, mut v) } else { recent_row(s, st, c, k, i, w, mut v) }
+        .Draft(x) => draft_row(s, st, c, k, x, w, mut v)
+        .Item { account, kind, id } => if find_item(st, account, kind, id) is .Some(x) {
+            match x.entry {
+                .Activity { .. } => activity_row(s, st, c, k, account, x, w, mut v)
+                .Later { .. } => later_row(s, st, c, k, account, x, w, mut v)
+                .Thread { .. } => card(s, st, c, k, account, x, w, mut v)
+                .Message { msg, .. } => if p == .Starred { starred_row(s, st, c, k, msg, w, mut v) } else { sent_row(s, st, c, k, msg, w, mut v) }
+                .Scheduled { chat, root, text, when } => scheduled_row(s, st, c, k, account, chat.clone(), root.clone(), text, when, w, mut v)
+                _ => {}
+            }
+        }
+    }
+    if k + 1 == s.rows.len() { v.spacer("tail", .Fill, .Fixed(16.0)) }
+}
+
+fn day(c: bloody.base.Ctx, at: i64, mut v: ui.View<Msg>) {
+    v.row("day", ui.Box { h: .Fixed(36.0), align: .End, pad: ui.Insets { left: 18.0, right: 18.0, bottom: 6.0 } }) { mut v => kit.text(mut v, c.t, "d", c.now.day(at), kit.Txt { size: .Small, weight: .Semi, color: .Some(c.t.soft) }) }
+}
+
+/// What there is to say while there are no rows: waiting, a problem, or why it is empty.
+fn nothing(s: State, st: store.Store, c: bloody.base.Ctx, p: bloody.base.Place, w: f32, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let wait = false
+    let problem: Option<str> = .None
+    for a in s.homes(st) { for k in s.kinds(c.set.activity_unread) {
+        if st.feed(a, k) is .Some(f) { if f.problem is .Some(x) { problem = .Some(bloody.base.problem(l, x)) } else if !f.loaded { wait = true } } else { wait = true }
+    } }
+    if wait && problem.is_none() { waiting(t, w, p == .Threads, mut v); return }
+    if problem is .Some(x) {
+        kit.empty(mut v, t, "bad", .CloudSlash, l.t("It did not load", "Não carregou"), x) { mut v => kit.button(mut v, t, "again", l.t("Try again", "Tentar de novo"), kit.Btn { icon: .Some(.ArrowClockwise) }, .Refresh) }
+        return
+    }
+    if w < 190.0 { return }
+    let (i, title, text) = empty_words(s, c, p)
+    kit.empty(mut v, t, "none-${s.tab()}", i, title, text) { mut v =>
+        if p == .Dms && !s.find.value.is_empty() { kit.button(mut v, t, "all", l.t("Clear the search", "Limpar a busca"), kit.Btn { small: true }, .FindClear) }
+        else if (p == .Dms && c.set.dms_unread) || (p == .Activity && c.set.activity_unread && s.tabs[0] < 4) { kit.button(mut v, t, "all", l.t("Show all", "Mostrar tudo"), kit.Btn { small: true }, .Unreads) }
+        else if p == .Dms || (p == .Drafts && s.tabs[2] == 0) { kit.button(mut v, t, "new", l.t("New message", "Nova mensagem"), kit.Btn { icon: .Some(.NotePencil) }, .Compose) }
+    }
+}
+
+fn empty_words(s: State, c: bloody.base.Ctx, p: bloody.base.Place) -> (kit.Icon, str, str) {
+    let l = c.l
+    match p {
+        .Later => if s.tabs[1] == 0 { (kit.Icon.BookmarkSimple, l.t("Save it for later", "Guarde para depois"), l.t("Messages you save show up here. Point at a message and choose the bookmark.", "As mensagens que você salva aparecem aqui. Passe o mouse em uma mensagem e escolha o marcador.")) }
+            else { (kit.Icon.CheckCircle, l.t("Nothing completed yet", "Nada concluído ainda"), l.t("What you mark as complete goes to this list.", "O que você marca como concluído vem para esta lista.")) }
+        .Starred => (kit.Icon.Star, l.t("No starred messages", "Nenhuma mensagem favorita"), l.t("Star a message in its menu, and find it here when you need it.", "Marque uma mensagem com estrela no menu dela, e ache aqui quando precisar."))
+        .Threads => (kit.Icon.ChatTeardropText, l.t("No threads yet", "Nenhuma thread ainda"), l.t("Threads you write in or follow show up here, the ones that wait for you first.", "As threads em que você escreve ou que segue aparecem aqui, primeiro as que esperam por você."))
+        .Dms => if !s.find.value.is_empty() { (kit.Icon.MagnifyingGlass, l.t("No one matches \u{201c}${s.find.value}\u{201d}", "Ninguém corresponde a \u{201c}${s.find.value}\u{201d}"), l.t("Try another name.", "Tente outro nome.")) }
+            else if c.set.dms_unread { (kit.Icon.CheckCircle, l.t("You're all caught up", "Você está em dia"), l.t("No unread direct messages.", "Nenhuma mensagem direta não lida.")) }
+            else { (kit.Icon.ChatsCircle, l.t("No direct messages yet", "Nenhuma mensagem direta ainda"), l.t("Start a conversation with someone.", "Comece uma conversa com alguém.")) }
+        .Drafts => match s.tabs[2] {
+            0 => (kit.Icon.PencilSimpleLine, l.t("No drafts", "Nenhum rascunho"), l.t("What you start to write and do not send stays here, from every conversation and thread.", "O que você começa a escrever e não envia fica aqui, de cada conversa e thread."))
+            1 => (kit.Icon.Clock, l.t("Nothing scheduled", "Nada agendado"), l.t("Messages you schedule wait here until their time.", "As mensagens que você agenda esperam aqui até a hora."))
+            _ => (kit.Icon.PaperPlaneTilt, l.t("Nothing sent yet", "Nada enviado ainda"), l.t("Messages you send show up here, so you can find them again.", "As mensagens que você envia aparecem aqui, para achar de novo."))
+        }
+        .Activity => activity_empty(s, c)
+        _ => (icon(p), name(p, l), l.t("Nothing here yet.", "Nada aqui ainda."))
+    }
+}
+
+fn waiting(t: kit.Theme, w: f32, cards: bool, mut v: ui.View<Msg>) {
+    v.col("wait", ui.Box { h: .Fill, gap: if cards { 34.0 } else { 26.0 }, pad: ui.Insets { left: 20.0, right: 20.0, top: 20.0 }, style: v.style(ui.Style { fade_enter: true, clip_children: true }) }) { mut v =>
+        let ws: [f32; 7] = [0.62, 0.84, 0.5, 0.74, 0.58, 0.8, 0.44]
+        for i in 0..7u64 { v.row_ix(i, ui.Box { gap: 12.0 }) { mut v =>
+            kit.skeleton(mut v, t, "p", 36.0, 36.0, 10.0)
+            v.col("l", ui.Box { gap: 8.0 }) { mut v => kit.skeleton(mut v, t, "a", 120.0, 11.0); kit.skeleton(mut v, t, "b", (w - 100.0) * ws[i], 12.0); if cards { kit.skeleton(mut v, t, "c", (w - 100.0) * ws[6 - i], 12.0) } }
+        } }
+    }
+}
+
+/// Menus, over the whole window.
+pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+    v.scope("reply-l", { move m => .Write(move m) }) { mut v => bloody.write.layer(s.reply, st, c, mut v) }
+}

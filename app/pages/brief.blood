@@ -1,0 +1,77 @@
+/// A message in a few lines of text, for lists: one paragraph, with its marks, names and emoji.
+namespace bloody.pages
+
+fn kind_words(b: model.Block, l: bloody.base.Lang) -> str {
+    match b {
+        .File(f) => match f.kind { .Image => l.t("Photo", "Foto"), .Video => l.t("Video", "Vídeo"), .Gif => "GIF", .VideoNote => l.t("Video note", "Recado de vídeo"), .Voice => l.t("Voice message", "Mensagem de voz"), .Audio => l.t("Audio", "Áudio"), .Sticker => l.t("Sticker", "Figurinha"), _ => l.t("Document", "Documento") }
+        .Snippet(_) => l.t("Snippet", "Trecho de código"), .Image(_) => l.t("Image", "Imagem"), .Video(_) => l.t("Video", "Vídeo")
+        .Location(x) => if x.live { l.t("Live location", "Localização em tempo real") } else { l.t("Location", "Localização") }
+        .Contacts(_) => l.t("Contact", "Contato"), .Poll(_) => l.t("Poll", "Enquete"), .Event(_) => l.t("Event", "Evento"), .Invite(_) => l.t("Invitation", "Convite")
+        .Call(x) => if x.video { l.t("Video call", "Ligação de vídeo") } else { l.t("Voice call", "Ligação de voz") }
+        .Deleted => l.t("This message was deleted", "Esta mensagem foi apagada"), .ViewOnce(_) => l.t("View once message", "Mensagem de visualização única"), .Waiting => l.t("Waiting for this message", "Aguardando esta mensagem")
+        .Huddle => "Huddle", .Unsupported(_) => l.t("Message without support here", "Mensagem sem suporte aqui")
+        _ => ""
+    }
+}
+
+fn push_rich(mut out: Vec<rich.Span>, r: model.Rich, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, size: kit.Size, ink: ui.Color) {
+    let first = true
+    for p in r.paras {
+        if !first || !out.is_empty() { out.push(rich.Span { text: " ", font: kit.font(size), color: ink }) }
+        first = false
+        if p.kind is .Bullet { out.push(rich.Span { text: "• ", font: kit.font(size), color: ink }) }
+        for s in p.spans {
+            let b = s.marks.has(model.BOLD)
+            let w: kit.Weight = if s.marks.has(model.ITALIC) { if b { .BoldItalic } else { .Italic } } else if b { .Bold } else { .Regular }
+            let code = s.marks.has(model.CODE) || p.kind is .Code { .. }
+            let x = rich.Span { text: s.text.replace("\n", " "), font: if code { ui.Font.sized(size.pt() - 0.5, kit.FACE_MONO) } else { kit.font(size, w) }, color: if s.link.is_empty() { ink } else { c.t.accent_ink }, strike: s.marks.has(model.STRIKE) }
+            match s.atom {
+                .Person(id) => { x.text = "@${st.person_name(a, id, if s.text.starts_with("@") { s.text[1..s.text.len()].clone() } else { s.text.clone() })}"; x.color = c.t.accent_ink; x.font = kit.font(size, .Medium) }
+                .Chat(id) => { if st.find_chat(model.ChatKey.new(a, id)) is .Some(i) { x.text = bloody.base.title(st, i) }; x.color = c.t.accent_ink; x.font = kit.font(size, .Medium) }
+                .Group(_) | .Broadcast(_) => { x.color = c.t.yellow_ink; x.font = kit.font(size, .Medium) }
+                .Emoji(m) => {
+                    x.text = if m.glyph.is_empty() { ":${m.name}:" } else { m.glyph.clone() }
+                    if bloody.base.picture(st, a, m.pic) is .Some(path) { x.image = c.pics.get(path, size.pt() + 4.0, size.pt() + 4.0); x.atom = !x.image.is_none() }
+                }
+                _ => {}
+            }
+            out.push(move x)
+        }
+    }
+}
+
+/// Everything a message says, in reading order.
+pub fn brief(m: model.Message, st: store.Store, c: bloody.base.Ctx, size: kit.Size, ink: ui.Color) -> Vec<rich.Span> {
+    let out: Vec<rich.Span> = []
+    let a = m.key.chat.account
+    let words = fn_font(size)
+    for b in m.body {
+        match b {
+            .Text(r) => push_rich(mut out, r, a, st, c, size, ink)
+            .Heading { text, .. } => push_rich(mut out, text, a, st, c, size, ink)
+            .Section(s) => push_rich(mut out, s.text, a, st, c, size, ink)
+            _ => {
+                let s = ""
+                b.push_plain(mut s)
+                let k = kind_words(b, c.l)
+                let all = if k.is_empty() { s } else if s.is_empty() { k } else { "$k: $s" }
+                if !all.is_empty() { out.push(rich.Span { text: "${if out.is_empty() { "" } else { " " }}${all.replace("\n", " ")}", font: words, color: if out.is_empty() { ink } else { c.t.soft } }) }
+            }
+        }
+    }
+    if out.is_empty() { out.push(rich.Span { text: if m.plain.is_empty() { c.l.t("Message", "Mensagem") } else { m.plain.replace("\n", " ") }, font: words, color: ink }) }
+    out
+}
+fn fn_font(size: kit.Size) -> ui.Font { kit.font(size) }
+
+pub fn lines<M>(mut v: ui.View<M>, key: str, spans: Vec<rich.Span>, w: f32, size: kit.Size, most: u32) {
+    let l = rich.layout(mut v, spans, std.num.max(w, 40.0), size.line(), most)
+    v.stack(key, ui.Box { h: .Fixed(l.h) }) { mut v =>
+        rich.paint(mut v, spans, l, (0u32, 0u32), ui.Color.clear())
+        rich.pictures(mut v, spans, l)
+    }
+}
+/// Plain words that wrap to at most `most` lines.
+pub fn words<M>(mut v: ui.View<M>, key: str, s: str, w: f32, size: kit.Size, ink: ui.Color, most: u32) {
+    lines(mut v, key, [rich.Span { text: s.replace("\n", " "), font: kit.font(size), color: ink }], w, size, most)
+}

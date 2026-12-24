@@ -54,7 +54,7 @@ fn State.face(s: State, st: store.Store, c: bloody.base.Ctx) -> Option<Face> {
     }
 }
 
-pub fn on(mut s: State, m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     let .Some(f) = s.face(st, c) else { return }
     match m {
         .Close => out.push(.ClosePane)
@@ -91,3 +91,9 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _w: f32, mut v: ui.Vi
     }
 }
 pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}
+pub fn State.gliding(_s: State) -> bool { false }
+pub fn State.step(mut _s: State, _now: u64) {}
+pub fn State.sync<W: std.Copy + std.Eq, M>(mut _s: State, mut _r: ui.app.Runner<W, M>, _win: W) -> bool { false }
+pub fn follow(mut _s: State, _st: store.Store, _c: bloody.base.Ctx) {}
+pub fn tend(mut _s: State, _st: store.Store, _now: u64, mut _out: Vec<bloody.base.Ask>) {}
+pub fn lift(mut _s: State, _from: Option<ui.Rect>, _w: f32, _pane: f32, _was: f32, _c: bloody.base.Ctx) {}
