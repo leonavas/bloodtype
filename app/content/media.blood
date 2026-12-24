@@ -73,13 +73,16 @@ fn over_chip<M>(mut v: ui.View<M>, t: kit.Theme, key: str, i: Option<kit.Icon>, 
 @derive(Copy, Eq) enum Stage { Here, Away, Held, Coming, Lost }
 fn stage(st: store.Store, a: model.AccountId, id: str) -> Stage { match st.fetch(a, id) { .Ready(_) => .Here, .Loading { .. } => .Coming, .Failed(_) => .Lost, .Refused => .Held, .Idle => .Away } }
 
+/// With automatic photos off, a photo waits for a click.
+fn by_choice(x: Stage, f: model.File, c: bloody.base.Ctx) -> Stage { if x == .Away && f.kind == .Image && !c.set.auto_photos { .Held } else { x } }
+
 /// The still part of a photo or a video: the picture, and what a click would do in the middle of it.
 fn still<M>(mut v: ui.View<M>, f: model.File, z: ui.Size, a: model.AccountId, st: store.Store, c: bloody.base.Ctx, small: bool) {
     let t = c.t
     let l = c.l
     let moving = is_moving(f.kind)
     let web = f.thumb is .Remote(_)
-    let has = stage(st, a, f.id)
+    let has = by_choice(stage(st, a, f.id), f, c)
     let shown = picture_in(mut v, st, c, a, if moving && f.poster.is_some() { f.poster } else { f.thumb }, if moving { .None } else { path_of(st, a, f) }, z, !moving && !web)
     if !moving && !web && has == .Away { dot(mut v, "auto"); kit.wish_remote(mut v, a.n, f.id) }
     let size: f32 = if small { 38.0 } else { 52.0 }
@@ -139,7 +142,7 @@ fn media(mut v: ui.View<Msg>, f: model.File, e: Env, s: State, st: store.Store, 
             if c.films.frame(.Loop, p, z.w, z.h) is .Some((id, iw, ih)) { live = true; cover(mut v, id, iw, ih, z) }
             v.rect("film", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h) })
             bloody.film.wish(mut v, .Loop, p, z.w, z.h, e.msg)
-        } else if f.kind == .Image && stage(st, a, f.id) == .Away { dot(mut v, "auto-l"); kit.wish_remote(mut v, a.n, f.id) } }
+        } else if f.kind == .Image && by_choice(stage(st, a, f.id), f, c) == .Away { dot(mut v, "auto-l"); kit.wish_remote(mut v, a.n, f.id) } }
         if !live { still(mut v, f, z, a, st, c, false) }
         v.rect("hit", ui.Box { w: .Fixed(z.w), h: .Fixed(z.h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), caret_ink: .Some(c.t.accent), radius: c.t.rad(10.0) }) })
         v.describe(0, if f.title.is_empty() { if f.name.is_empty() { type_name(f, c.l) } else { f.name.clone() } } else { f.title.clone() })
