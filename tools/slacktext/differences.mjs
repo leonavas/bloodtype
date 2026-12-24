@@ -4,7 +4,7 @@ const dir = path.join(ROOT, 'pkg/slacktext/vectors'), file = path.join(dir, 'dif
 const text = x => typeof x.in === 'string' ? x.in : x.in.text || ''
 const WHY = {
   mrkdwn: x => /\ue000/.test(text(x)) ? 'search marks become FOUND' : /< (b|y) >/.test(text(x)) ? 'an address that is not http, https, mailto or tel is plain text' : /[*_~]</.test(text(x)) && 'a link right after a mark stays whole',
-  markdown: () => 'no empty line before a rule, a heading or a table', message: x => x.in.ts === '6.1' && 'no empty line before a rule, a heading or a table',
+  markdown: (x, g) => /\|:?-:?(\||\n|$)/.test(text(x)) && g.got.some(l => l.startsWith('table')) ? 'one dash is enough in the rule of a table, as in GFM' : 'no empty line before a rule, a heading or a table', message: x => x.in.ts === '6.1' && 'no empty line before a rule, a heading or a table',
   mention: x => text(x).includes('`') && 'a mention inside code does not call',
   reload: () => ':name: next to a letter is drawn as an emoji, and stays one when the message is edited',
   rich: (x, g) => g.got.some(l => l.includes('@group')) ? 'a user group shows its name, never its id' : JSON.stringify(x.in).includes('javascript:') ? 'an address that is not http, https, mailto or tel is plain text' : g.got.some(l => /^c .*(\{h|\[\[)/.test(l)) ? 'links and mentions work inside a code block' : /\\n"/.test(JSON.stringify(x.in)) && 'a line end that closes inline code is not an empty line',
