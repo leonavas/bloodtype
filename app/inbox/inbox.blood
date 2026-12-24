@@ -446,7 +446,7 @@ fn row(st: store.Store, c: bloody.base.Ctx, i: u64, on: bool, one: bool, near: b
     let n: u32 = if !waits { 0 } else if mentions && x.kind.is_channel() { hits } else { std.num.max(x.unread.count, if x.unread.marked { 1 } else { 0 }) }
     let dot = waits && n == 0
     v.row("r", ui.Box { w: .Fixed(w), h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 10.0 } }) { mut v =>
-        let look = kit.Portrait { size: 40.0, seal: true, presence: bloody.base.chat_presence(st, i), ground: .Some(ground), badge: if thin { n } else { 0 }, dot: thin && dot && !quiet, quiet_badge: quiet }
+        let look = kit.Portrait { size: 40.0, seal: true, presence: bloody.base.chat_presence(st, i), ground: .Some(ground), badge: if thin { n } else { 0 }, dot: thin && dot, quiet_badge: quiet }
         if thin { kit.portrait(mut v, t, "p", bloody.base.chat(st, c, i, 40.0), look) } else { kit.portrait_button(mut v, t, "p", bloody.base.chat(st, c, i, 40.0), look, c.l.t("Open profile", "Abrir perfil"), .Face(i)) }
         if q > 0.0 {
             v.col("w", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { opacity: q }) }) { mut v =>
@@ -479,13 +479,16 @@ pub fn card(st: store.Store, c: bloody.base.Ctx, i: u64, at: ui.Rect, side: kit.
     let t = c.t
     let said = last_line(st, i, c)
     let wide = v.measure_text(said, kit.font(.Small))
-    if wide > 760.0 { said = "${said[0..said.floor_char_boundary((said.len().to_f32() * 720.0 / wide).to_u64())]}…" }
-    let lines = std.f32.ceil(std.num.min(wide, 760.0) / 236.0)
-    kit.card(mut v, t, "chat", at, side, 280.0, 46.0 + 18.0 * std.num.max(lines, 1.0)) { mut v =>
+    let most: f32 = 3.0 * 225.0
+    if wide > most { said = "${said[0..said.floor_char_boundary((said.len().to_f32() * (most - 15.0) / wide).to_u64())].trim()}…" }
+    let lines = std.num.clamp(std.f32.ceil(wide / 225.0), 1.0, 3.0)
+    let whose = st.account_list().len() > 1
+    kit.card(mut v, t, "chat", at, side, 280.0, 46.0 + 18.0 * lines + (if whose { 20.0 } else { 0.0 })) { mut v =>
         v.row("a", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
             kit.text(mut v, t, "n", bloody.base.title(st, i), kit.Txt { weight: .Semi, w: .Fill })
             if st.chats[i].chat.at > 0 { kit.text(mut v, t, "t", c.now.short(st.chats[i].chat.at / 1000000), kit.Txt { size: .Tiny, color: .Some(t.soft) }) }
         }
         kit.para(mut v, t, "p", said, kit.Txt { size: .Small, color: .Some(t.soft) })
+        if whose { let a = st.chats[i].chat.key.account; v.row("of", ui.Box { h: .Fixed(20.0), align: .End }) { mut v => kit.text(mut v, t, "s", "${bloody.base.label(st, a)} · ${bloody.base.net_name(bloody.base.net(st, a))}", kit.Txt { size: .Tiny, weight: .Medium, color: .Some(t.soft), w: .Fill }) } }
     }
 }
