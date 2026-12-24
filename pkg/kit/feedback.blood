@@ -134,7 +134,7 @@ pub fn toast<A: std.Clone, Msg>(mut v: ui.View<Msg>, t: Theme, x: Toast<A>, run:
             if x.act is .Some(a) {
                 let b = v.style(ui.Style { radius: t.rad(R_SMALL), hover_bg: .Some(ink.with_alpha(0.12)), pressed_bg: .Some(ink.with_alpha(0.2)), pad: ui.Insets.xy(10.0, 0.0) })
                 v.row("a", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: b }) { mut v =>
-                    text(mut v, t, "s", a.0, Txt { weight: .Semi, color: .Some(if t.dark { t.accent_ink } else { t.accent }) })
+                    text(mut v, t, "s", a.0, Txt { weight: .Semi, color: .Some(if t.dark { t.accent_ink } else { readable(t.accent, [t.ink], 4.5) }) })
                 }
                 v.on_click(run(a.1))
             }
