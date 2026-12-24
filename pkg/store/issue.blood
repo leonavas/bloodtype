@@ -11,6 +11,7 @@ enum Undo {
     MyStatus { person: u64, status: model.Status }
     Loading { line: u64, range: model.PageRange }
     Feed(model.FeedKey)
+    Held
 }
 
 struct Pending { seq: u64, undo: Vec<Undo> }
@@ -35,6 +36,7 @@ fn Store.finish(mut s: Store, r: model.RequestId) {
             .Local { chat, id } => if s.cell_ix.lookup(CellKey { chat, id: id.clone() }) is .Some(i) {
                 if s.cell(i).local || s.message(i).delivery is .Pending { s.set_delivery(i, .Unsure) }
             }
+            .Held => s.unhold(r.n, false)
             _ => {}
         }
     }
@@ -53,6 +55,7 @@ fn Store.fail(mut s: Store, r: model.RequestId, why: model.Problem) {
     for u in move p.undo {
         match move u {
             .Chat { chat, field } => { let _ = s.put_chat(chat, move field) }
+            .Held => s.unhold(r.n, true)
             .Message { chat, id, field } => { let _ = s.patch(chat, id, move field) }
             .Back { chat, msg } => {
                 let key = CellKey { chat, id: msg.key.id.clone() }
@@ -214,12 +217,14 @@ fn Store.delete_wish(mut s: Store, chat: model.ChatKey, ids: Vec<str>, for_all: 
     }
 }
 
-fn Store.read_wish(mut s: Store, place: model.Place) {
+fn Store.read_wish(mut s: Store, place: model.Place, by: u64) {
     let .Some(c) = s.find_chat(place.chat) else { return }
     if !place.root.is_empty() {
         let t = s.thread_for(c, place.root)
         let a = s.chats[c].account
         s.accounts[a].threads_mentions -= std.num.min(s.threads[t].mentions, s.accounts[a].threads_mentions)
+        let was = (s.threads[t].unread, s.threads[t].mentions)
+        s.threads[t].held.take(by, was)
         s.threads[t].unread = 0
         s.threads[t].mentions = 0
         s.accounts[a].sidebar_rev = s.bump()
@@ -227,6 +232,8 @@ fn Store.read_wish(mut s: Store, place: model.Place) {
     }
     let u = s.chats[c].chat.unread
     let to = std.num.max(u.latest, s.chats[c].chat.last.at)
+    s.chats[c].held.take(by, u)
+    s.chats[c].mark = to
     let _ = s.put_chat(c, .Unread(model.Unread { read_to: to, latest: to, mentions: if u.mentions.is_some() { .Some(0) } else { .None } }))
 }
 
@@ -241,35 +248,99 @@ pub fn Store.read_ahead(mut s: Store, accounts: Vec<model.AccountId>) -> Unreads
         for x in 0..s.chats.len() { if s.chats[x].account == a && !s.chats[x].gone && s.waits(x) { u.chats.push((x, s.chats[x].chat.unread, s.chats[x].mentions)) } }
         for t in 0..s.threads.len() { if s.chats[s.threads[t].chat].account == a && s.threads[t].unread + s.threads[t].mentions > 0 { u.threads.push((t, s.threads[t].unread, s.threads[t].mentions)) } }
         u.totals.push((a, s.accounts[a].threads_unread, s.accounts[a].threads_mentions))
-        s.read_all_wish(a)
+        s.read_all_wish(a, AHEAD)
     }
     u
 }
 
-/// Undoes `read_ahead`, but not in what changed after it.
+/// Undoes `read_ahead` with the numbers that the network says now, but not where a command or a newer count took its place.
 pub fn Store.unread_again(mut s: Store, u: Unreads) {
     for (x, was, hits) in u.chats {
-        if s.chats[x].gone || s.waits(x) { continue }
-        s.lift(x)
-        s.chats[x].chat.unread = was
-        s.chats[x].mentions = hits
-        s.settle(x)
+        if s.chats[x].held.by != AHEAD { continue }
+        let told = s.chats[x].held.told
+        s.chats[x].held = Held {}
+        if !s.chats[x].gone { s.reveal(x, told ?? was, if told.is_none() { hits } else { 0 }) }
     }
-    for (t, n, hits) in u.threads { if s.threads[t].unread == 0 { s.threads[t].unread = n; s.threads[t].mentions = hits } }
+    for (t, n, hits) in u.threads {
+        if s.threads[t].held.by != AHEAD { continue }
+        let told = s.threads[t].held.told ?? (n, hits)
+        s.threads[t].held = Held {}
+        s.threads[t].unread = told.0
+        s.threads[t].mentions = told.1
+    }
     for (a, any, hits) in u.totals {
-        if s.accounts[a].gone { continue }
-        s.accounts[a].threads_unread = s.accounts[a].threads_unread || any
-        s.accounts[a].threads_mentions = std.num.max(s.accounts[a].threads_mentions, hits)
+        if s.accounts[a].held.by != AHEAD { continue }
+        let told = s.accounts[a].held.told ?? (any, hits)
+        s.accounts[a].held = Held {}
+        s.accounts[a].threads_unread = told.0
+        s.accounts[a].threads_mentions = told.1
         s.accounts[a].sidebar_rev = s.bump()
     }
+    s.unhold(AHEAD, true)
 }
 
-fn Store.read_all_wish(mut s: Store, a: u64) {
-    for x in 0..s.chats.len() { if s.chats[x].account == a && s.waits(x) { let p = s.chats[x].chat.key.place(); s.read_wish(p) } }
-    for t in mut s.threads { if s.chats[t.chat].account == a { t.unread = 0; t.mentions = 0 } }
+fn Store.read_all_wish(mut s: Store, a: u64, by: u64) {
+    for x in 0..s.chats.len() { if s.chats[x].account == a && (s.waits(x) || s.chats[x].held.by == AHEAD) { let p = s.chats[x].chat.key.place(); s.read_wish(p, by) } }
+    for t in mut s.threads { if s.chats[t.chat].account == a { let was = (t.unread, t.mentions); t.held.take(by, was); t.unread = 0; t.mentions = 0 } }
+    let was = (s.accounts[a].threads_unread, s.accounts[a].threads_mentions)
+    s.accounts[a].held.take(by, was)
     s.accounts[a].threads_unread = false
     s.accounts[a].threads_mentions = 0
     s.accounts[a].sidebar_rev = s.bump()
+}
+
+fn Held.take<T: Copy>(mut h: Held<T>, by: u64, was: T) {
+    if h.by == NONE { h.was = .Some(was) }
+    if h.by != AHEAD { h.told = .None }
+    h.by = by
+}
+
+/// The numbers to show for a chat when the network says `u`: a waiting read wins, until a newer message.
+fn Store.hold(mut s: Store, c: u64, u: model.Unread) -> model.Unread {
+    if s.chats[c].held.by == NONE { return u }
+    let now = s.chats[c].chat.unread
+    if u.latest <= s.chats[c].mark { s.chats[c].held.told = .Some(u); return now }
+    if u.latest < now.latest { return now }
+    s.chats[c].held = Held {}
+    u
+}
+
+/// Shows `u`, plus what came after the read.
+fn Store.reveal(mut s: Store, c: u64, u: model.Unread, hits: u32) {
+    let now = s.chats[c].chat.unread
+    let u = u
+    if now.latest > s.chats[c].mark {
+        u.any = u.any || now.any
+        u.count += now.count
+        if now.mentions is .Some(n) { u.mentions = .Some((u.mentions ?? 0) + n) }
+        u.latest = now.latest
+    }
+    s.lift(c)
+    s.chats[c].chat.unread = u
+    s.chats[c].mentions += hits
+    s.settle(c)
+}
+
+/// The network answered the read `by`. With `back`, what it said in the meantime is the truth.
+fn Store.unhold(mut s: Store, by: u64, back: bool) {
+    for c in 0..s.chats.len() {
+        if s.chats[c].held.by != by { continue }
+        let told = s.chats[c].held.told
+        s.chats[c].held = Held {}
+        if back && !s.chats[c].gone { if told is .Some(u) { s.reveal(c, u, 0) } }
+    }
+    for t in 0..s.threads.len() {
+        if s.threads[t].held.by != by { continue }
+        let told = s.threads[t].held.told
+        s.threads[t].held = Held {}
+        if back { if told is .Some(x) { s.threads[t].unread = x.0; s.threads[t].mentions = x.1; let _ = s.bump() } }
+    }
+    for a in 0..s.accounts.len() {
+        if s.accounts[a].held.by != by { continue }
+        let told = s.accounts[a].held.told
+        s.accounts[a].held = Held {}
+        if back { if told is .Some(x) { s.accounts[a].threads_unread = x.0; s.accounts[a].threads_mentions = x.1; s.accounts[a].sidebar_rev = s.bump() } }
+    }
 }
 
 /// Shows the effect of a command. Commands whose effect only the network knows pass through.
@@ -303,17 +374,17 @@ fn Store.foresee(mut s: Store, account: model.AccountId, id: model.RequestId, mo
             let local = s.add_local(place, id, move body, .Document, "", false, mut undo)
             .SendSnippet { place: move place, title: move title, lang: move lang, text: move text, note: move note, local: move local }
         }
-        x => { s.foresee_rest(a, account, x, mut undo); x }
+        x => { s.foresee_rest(a, account, id, x, mut undo); x }
     }
 }
 
-fn Store.foresee_rest(mut s: Store, a: u64, account: model.AccountId, c: model.Command, mut undo: Vec<Undo>) {
+fn Store.foresee_rest(mut s: Store, a: u64, account: model.AccountId, id: model.RequestId, c: model.Command, mut undo: Vec<Undo>) {
     match c {
         .Open(p) => s.load_wish(p, .Newest, true, mut undo)
         .Load { place, range } => s.load_wish(place, range, false, mut undo)
-        .Read { place, .. } => s.read_wish(place)
-        .ReadAll => s.read_all_wish(a)
-        .MarkUnread(k) => if s.find_chat(k) is .Some(x) { let u = s.chats[x].chat.unread; u.marked = true; s.chat_wish(k, .Unread(u), mut undo) }
+        .Read { place, .. } => { s.read_wish(place, id.n); undo.push(.Held) }
+        .ReadAll => { s.read_all_wish(a, id.n); undo.push(.Held) }
+        .MarkUnread(k) => if s.find_chat(k) is .Some(x) { let u = s.chats[x].chat.unread; u.marked = true; s.chats[x].held = Held {}; s.chat_wish(k, .Unread(u), mut undo) }
         .MarkUnreadFrom(k) => if s.find_message(k) is .Some(i) {
             let at = s.message(i).at
             let x = s.cell(i).chat
@@ -321,6 +392,7 @@ fn Store.foresee_rest(mut s: Store, a: u64, account: model.AccountId, c: model.C
             u.any = true
             u.read_to = at - 1
             u.latest = std.num.max(u.latest, at)
+            s.chats[x].held = Held {}
             s.chat_wish(k.chat, .Unread(u), mut undo)
             let l = s.line_for(x, "")
             s.lines[l].new_from = at

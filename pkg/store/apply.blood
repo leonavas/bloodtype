@@ -35,7 +35,11 @@ fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
         .MyPause(p) => { s.accounts[a].pause = p; s.accounts[a].rev = s.bump() }
         .Chats { chats, full } => s.on_chats(a, move chats, full)
         .ChatsGone(ids) => for x in ids { if s.chat_slot(id, x) is .Some(c) { s.drop_chat(c) } }
-        .Chat { id: chat, field } => if s.chat_slot(id, chat) is .Some(c) { let _ = s.put_chat(c, move field) }
+        .Chat { id: chat, field } => if s.chat_slot(id, chat) is .Some(c) {
+            let f = move field
+            if f is .Unread(u) { f = .Unread(s.hold(c, u)) }
+            let _ = s.put_chat(c, move f)
+        }
         .Cleared { chat, gone } => if s.chat_slot(id, chat) is .Some(c) { s.clear_chat(c); if gone { s.drop_chat(c) } }
         .Sections(v) => { s.accounts[a].sections = move v; s.accounts[a].sidebar_rev = s.bump() }
         .People(v) => for p in move v { s.on_person(a, move p) }
@@ -71,12 +75,16 @@ fn Store.reduce(mut s: Store, a: u64, move e: model.Event, asked: u64) {
             let t = s.thread_for(c, root)
             s.threads[t].followed = followed
             s.threads[t].read_to = read_to
-            s.threads[t].unread = unread
-            s.threads[t].mentions = mentions
+            let (n, hits) = s.threads[t].held.was ?? (0, 0)
+            if s.threads[t].held.by != NONE && unread <= n && mentions <= hits { s.threads[t].held.told = .Some((unread, mentions)) }
+            else { s.threads[t].held = Held {}; s.threads[t].unread = unread; s.threads[t].mentions = mentions }
             let _ = s.patch(c, root, .Followed(followed))
             let _ = s.bump()
         }
         .ThreadTotals { unread, mentions } => {
+            let (any, hits) = s.accounts[a].held.was ?? (false, 0)
+            if s.accounts[a].held.by != NONE && (any || !unread) && mentions <= hits { s.accounts[a].held.told = .Some((unread, mentions)); return }
+            s.accounts[a].held = Held {}
             s.accounts[a].threads_unread = unread
             s.accounts[a].threads_mentions = mentions
             s.accounts[a].sidebar_rev = s.bump()
@@ -146,6 +154,7 @@ fn Store.on_chat(mut s: Store, a: u64, move c: model.Chat) {
         s.index_chat(i)
         return
     }
+    c.unread = s.hold(i, c.unread)
     let old = s.chats[i].chat
     if live && old.unread.latest > c.unread.latest { c.unread = old.unread }
     if c.last.id.is_empty() || (live && old.last.at > c.last.at) { c.last = old.last.clone(); c.at = std.num.max(c.at, old.at) }

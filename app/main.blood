@@ -363,18 +363,21 @@ fn State.go(mut s: State, account: Option<model.AccountId>, place: bloody.base.P
 }
 
 /// The time to undo is over: tells the networks that all was read, except what came after.
-fn State.read_out(mut s: State, mut out: Vec<bloody.base.Ask>) {
+fn State.read_out(mut s: State) needs { native.Sys, std.sys.Fs } {
     let was = std.mem.take(mut s.reading) ?? return
     for a in was.accounts {
         if s.st.account(a).gone { continue }
-        let late = s.st.chats.any { x => x.chat.key.account == a && !x.gone && x.chat.last.at > was.at && x.chat.unread.any }
-        if !late { out.push(.Do { account: a, command: .ReadAll }); continue }
+        let late = false
+        for i in 0..s.st.chats.len() { if s.st.chats[i].chat.key.account == a && !s.st.chats[i].gone && s.st.waits(i) { late = true } }
+        if !late { s.net.issue(mut s.st, a, .ReadAll, .None, s.ns); continue }
         for (i, u, _) in was.chats {
             let x = s.st.chats[i]
-            if x.chat.key.account != a || x.gone || x.chat.last.at > was.at { continue }
-            out.push(.Do { account: a, command: .Read { place: x.chat.key.place(), to: std.num.max(u.latest, x.chat.last.at), how: .Tell } })
+            if x.chat.key.account != a || x.gone || s.st.waits(i) { continue }
+            let read: model.Command = .Read { place: x.chat.key.place(), to: std.num.max(u.latest, x.chat.last.at), how: .Tell }
+            s.net.issue(mut s.st, a, move read, .None, s.ns)
         }
     }
+    s.st.unread_again(was)
 }
 
 /// Carries out what the views asked for, in order. Some asks bring more.
@@ -436,7 +439,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Voice(a) => s.net.silence(a)
                 .SignOut(a) => bloody.login.show(mut s.x.login, .Leave(a), s.st, s.c, mut more)
                 .ReadAll(who) => {
-                    s.read_out(mut more)
+                    s.read_out()
                     let was = s.st.read_ahead([a for a in bloody.rail.accounts(s.st) if who.is_none() || who == .Some(a)])
                     let n = was.chats.len()
                     let l = s.c.l
@@ -447,7 +450,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .UnreadAgain => if std.mem.take(mut s.reading) is .Some(was) { s.st.unread_again(was) }
                 .Accounts(a) => bloody.login.show(mut s.x.login, .Manage(a), s.st, s.c, mut more)
                 .Settings(x) => bloody.prefs.show(mut s.x.prefs, x, s.st, mut more)
-                .Toast { text, tone, undo } => { s.read_out(mut more); s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None }) }
+                .Toast { text, tone, undo } => { s.read_out(); s.toast.say(s.ns, text, tone, match move undo { .Some((label, asks)) => .Some((label, Undo { asks })), .None => .None }) }
                 .Copy(x) => s.copy = .Some(x)
                 .Pick { slot, control, pick } => s.st.set_pick(slot, control, pick)
                 .Block { slot, msg } => bloody.content.on(mut s.x.blocks, slot, move msg, s.st, s.c, mut more)
@@ -725,7 +728,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         .Shut => if s.c.demo && !s.desk.has_clients() { s.desk.quit = true } else { asks.push(.Desk(.Window(.Hide))) }
         .Minute => s.minute()
         .Save => s.write()
-        .ToastOff => { s.read_out(mut asks); s.toast.hide() }
+        .ToastOff => { s.read_out(); s.toast.hide() }
         .Due => s.x.tick(s.ns, s.st, s.c, mut asks)
         .Net => {}
         .NetFd(fd) => { let us = s.wall_us(); s.net.ready(fd, us, s.ns) }
@@ -907,9 +910,7 @@ pub fn main() -> u8 {
             r.close()
             if !script.headless { let _ = try { std.sys.Fs.remove(mark)? } catch { _ => {} } }
             if s.reading.is_some() {
-                let asks: Vec<bloody.base.Ask> = []
-                s.read_out(mut asks)
-                s.run(move asks)
+                s.read_out()
                 for _ in 0..60u8 {
                     s.ns = ui.WindowHost.now_ns()
                     s.pump()
