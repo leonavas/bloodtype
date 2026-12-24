@@ -254,3 +254,23 @@ pub fn count_emoji(text: str) -> u32 {
     }
     n
 }
+
+const HEX: str = "0123456789abcdef"
+/// Address of Slack's own picture of an emoji character.
+pub fn slack_picture(glyph: str) -> str {
+    let out = "https://a.slack-edge.com/production-standard-emoji-assets/15.0/apple-large/"
+    let first = true
+    for c in glyph.chars() {
+        if !first { out.push("-") }
+        first = false
+        let left = ""
+        let x: u64 = c.to_u64()
+        while x > 0 || left.len() < 4 {
+            let d = x % 16
+            left = "${HEX[d..d + 1]}$left"
+            x = x / 16
+        }
+        out.push(left)
+    }
+    "$out.png"
+}
