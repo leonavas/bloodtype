@@ -1,9 +1,7 @@
 /// Who you are in the open conversation. Between networks the portrait changes shape.
 namespace bloody.footer
 
-@derive(Copy, Eq) pub enum Act { Profile, Status, Presence(bool), Pause(i64), PauseMore, Settings, SignIn }
-pub enum Msg { Open(ui.Rect), Menu(kit.MenuMsg), Mood }
-pub struct State { menu: kit.Menu<Act> = kit.Menu.new<Act>() }
+pub enum Msg { Open(ui.Rect), Mood }
 
 fn nine(day: i64, c: bloody.base.Ctx) -> i64 { (day * 86400 - c.now.zone + 9 * 3600) * model.SECOND }
 
@@ -21,7 +19,7 @@ pub fn pauses(c: bloody.base.Ctx) -> Vec<(str, i64)> {
 
 /// `until` 0 turns the notifications on again.
 pub fn pause(id: model.AccountId, until: i64, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    out.push(.Do { account: id, command: .PauseUntil { until } })
+    out.push(.Pause { account: .Some(id), until })
     out.push(bloody.base.toast(if until == 0 { c.l.t("Notifications are on again", "Notificações ligadas de novo") } else { c.l.t("Notifications paused ${c.now.until(until / model.SECOND)}", "Notificações pausadas ${c.now.until(until / model.SECOND)}") }))
 }
 
@@ -33,43 +31,8 @@ pub fn whose(st: store.Store, rail: Option<model.AccountId>) -> Option<model.Acc
     if all.is_empty() { .None } else { .Some(all[0]) }
 }
 
-pub fn on(mut s: State, move m: Msg, id: model.AccountId, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
-    let l = c.l
-    let a = st.account(id)
-    match move m {
-        .Menu(x) => if s.menu.on(x) is .Some(act) { match act {
-            .Profile => out.push(.Pane(.Me(id)))
-            .Status => out.push(.Dialog(.Status(id)))
-            .Presence(away) => out.push(.Do { account: id, command: .SetPresence { away } })
-            .Pause(until) => pause(id, until, c, mut out)
-            .PauseMore => out.push(.Dialog(.Pause(id)))
-            .Settings => out.push(.Settings(a.info.key.clone()))
-            .SignIn => out.push(.SignIn(id))
-        } }
-        .Mood => out.push(.Dialog(.Status(id)))
-        .Open(at) => {
-            let caps = a.info.caps
-            let items: Vec<kit.Item<Act>> = [kit.item_title<Act>("${a.info.name} · ${bloody.base.net_name(bloody.base.net(st, id))}")]
-            if a.conn.needs_user() { items.push(kit.item<Act>(l.t("Sign in again", "Entrar de novo"), .SignIn).with_icon(.SignIn)) }
-            items.push(kit.item<Act>(l.t("Profile", "Perfil"), .Profile).with_icon(.UserCircle))
-            if caps.status { items.push(kit.item<Act>(l.t("Update your status", "Mudar o status"), .Status).with_icon(.Smiley)) }
-            if caps.set_presence { let away = a.presence == .Away; items.push(kit.item<Act>(if away { l.t("Set yourself as active", "Ficar ativo") } else { l.t("Set yourself as away", "Ficar ausente") }, .Presence(!away)).with_icon(.CircleHalf)) }
-            if a.pause.is_on(st.now) { items.push(kit.item<Act>(l.t("Resume notifications", "Retomar notificações"), .Pause(0)).with_icon(.Bell)) }
-            else {
-                let sub: Vec<kit.Item<Act>> = [kit.item<Act>(p.0, .Pause(p.1)) for p in pauses(c)]
-                sub.push(kit.item<Act>(l.t("Custom…", "Personalizar…"), .PauseMore))
-                items.push(kit.item_sub<Act>(l.t("Pause notifications", "Pausar notificações"), move sub).with_icon(.BellZ))
-            }
-            items.push(kit.item_line<Act>())
-            items.push(kit.item<Act>(l.t("Account settings", "Configurações da conta"), .Settings).with_icon(.GearSix))
-            s.menu.show(at, move items, .Above)
-        }
-    }
-}
-
-pub fn layer(s: State, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
-    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { opt: true }, .Open(ui.Rect { x: bloody.base.RAIL + 8.0, y: c.h - 54.0, w: 40.0, h: 48.0 }))
-    kit.menu(mut v, c.t, s.menu) { m => .Menu(m) }
+pub fn on(m: Msg, id: model.AccountId, mut out: Vec<bloody.base.Ask>) {
+    match m { .Open(at) => out.push(.Dialog(.Account { account: id, at })), .Mood => out.push(.Dialog(.Status(id))) }
 }
 
 /// The second line: a problem first, then the status, then the account.
@@ -100,13 +63,13 @@ fn mood(st: store.Store, id: model.AccountId, c: bloody.base.Ctx) -> Option<(str
     .Some((if glyph.is_empty() { "💬" } else { glyph }, if x.until > 0 { "${x.text} · ${c.now.status_until(x.until / model.SECOND)}" } else { x.text.clone() }))
 }
 
-pub fn draw(s: State, id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q: f32, mut v: ui.View<Msg>) {
+pub fn draw(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, w: f32, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
     let name = st.person_name(id, a.info.me, a.info.me)
     let under = state(st, id, c)
     v.stack("foot", ui.Box { h: .Fixed(60.0) }) { mut v =>
-        body(s, id, st, c, name, under, q, mut v)
+        body(id, st, c, name, under, q, mut v)
         if q < 0.5 { if mood(st, id, c) is .Some(m) { kit.place(mut v, "mood", 41.0, 5.0) { mut v =>
             v.row("m", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.side), hover_bg: .Some(t.raise), corners: .Circle, opacity: 1.0 - q * 2.0, caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, m.1)
@@ -118,13 +81,13 @@ pub fn draw(s: State, id: model.AccountId, st: store.Store, c: bloody.base.Ctx, 
     }
 }
 
-fn body(s: State, id: model.AccountId, st: store.Store, c: bloody.base.Ctx, name: str, under: str, q: f32, mut v: ui.View<Msg>) {
+fn body(id: model.AccountId, st: store.Store, c: bloody.base.Ctx, name: str, under: str, q: f32, mut v: ui.View<Msg>) {
     let t = c.t
     let a = st.account(id)
     v.col("all", ui.Box { h: .Fixed(60.0) }) { mut v =>
         kit.rule(mut v, t, "l")
         v.row("me", ui.Box { h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
-            v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), clip_children: true, bg: if s.menu.open { .Some(t.hover) } else { .None }, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
+            v.row("hit", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0, right: 8.0 }, style: v.style(ui.Style { radius: t.rad(10.0), clip_children: true, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, "$name, ${a.info.name}")
                 let shape = v.spring("shape", kit.shape_of(bloody.base.net(st, id)), kit.MORPH)
                 kit.portrait(mut v, t, "p", bloody.base.person(st, c, id, a.info.me, a.info.me, 36.0), kit.Portrait { size: 36.0, shape: .Some(shape), seal: true, presence: bloody.base.my_presence(st, id), ground: .Some(t.side) })

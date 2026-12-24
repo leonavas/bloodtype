@@ -1,0 +1,246 @@
+/// The emoji of an account in a grid, with search by name in both languages and by group.
+namespace bloody.dialogs
+
+const COLS: u64 = 10
+const CELL: f32 = 38.0
+const PICKER_W: f32 = 420.0
+const PICKER_H: f32 = 440.0
+
+@derive(Copy, Eq) enum Cell { Std(u64), Own(u64) }
+@derive(Eq) enum Shelf { Title(str), Cells { from: u64, to: u64 } }
+
+@derive(Copy) pub enum EmoMsg { Shut, Step(i64), Take(u64), TakeHot, Hover(u64), Roll(kit.ScrollMsg), Group(u64), Clear, Type(u64) }
+
+pub struct Emo {
+    pub open: bool = false
+    at: ui.Rect = ui.Rect.zero()
+    who: model.AccountId = model.AccountId { n: 0 }
+    f: ui.TextField = ui.TextField {}
+    cells: Vec<Cell> = []
+    shelves: Vec<Shelf> = []
+    /// The first shelf of each group.
+    starts: Vec<(kit.Icon, u64)> = []
+    tops: kit.Rows = kit.Rows { tops: [], total: 0.0 }
+    hot: u64 = 0
+    roll: kit.Scroll = kit.Scroll { view: 288.0 }
+}
+
+const GROUP_ICONS: [kit.Icon; 9] = [.Smiley, .HandWaving, .PawPrint, .ForkKnife, .Airplane, .SoccerBall, .Lightbulb, .Heart, .Flag]
+fn group_name(i: u64, l: bloody.base.Lang) -> str {
+    match i {
+        0 => l.t("Smileys", "Carinhas"), 1 => l.t("People", "Pessoas"), 2 => l.t("Nature", "Natureza"), 3 => l.t("Food", "Comida"), 4 => l.t("Travel", "Viagem")
+        5 => l.t("Activities", "Atividades"), 6 => l.t("Objects", "Objetos"), 7 => l.t("Symbols", "Símbolos"), _ => l.t("Flags", "Bandeiras")
+    }
+}
+
+fn Emo.start(mut e: Emo, st: store.Store, who: model.AccountId, c: bloody.base.Ctx, at: ui.Rect, mut out: Vec<bloody.base.Ask>) {
+    e = Emo { open: true, at, who }
+    e.fill(st, c)
+    out.push(.Focus("emo"))
+}
+
+fn Emo.shelf(mut e: Emo, title: str, icon: kit.Icon, move cells: Vec<Cell>) {
+    if cells.is_empty() { return }
+    e.starts.push((icon, e.shelves.len()))
+    e.shelves.push(.Title(title.clone()))
+    let i = e.cells.len()
+    e.cells.append_move(move cells)
+    while i < e.cells.len() { let to = std.num.min(i + COLS, e.cells.len()); e.shelves.push(.Cells { from: i, to }); i = to }
+}
+
+fn Emo.fill(mut e: Emo, st: store.Store, c: bloody.base.Ctx) {
+    let a = st.account(e.who)
+    let slack = a.info.caps.custom_emoji
+    e.cells = []
+    e.shelves = []
+    e.starts = []
+    e.hot = 0
+    e.roll.to = 0.0
+    let q = e.f.value.trim().clone()
+    let used: Vec<str> = [u.name.clone() for u in a.prefs.emoji_use]
+    if q.is_empty() {
+        let often: Vec<Cell> = []
+        for u in used { if often.len() == COLS * 2 { break }; if e.named(u, st) is .Some(x) { often.push(x) } }
+        e.shelf(c.l.t("Most used", "Mais usados"), .Clock, move often)
+        for g in 0..9u64 {
+            let (from, to) = slacktext.EMOJI_GROUP_LIST[g].range()
+            let list: Vec<Cell> = []
+            for n in from..to { if slack { if slacktext.emoji_nth(n) is .Some(x) { if !x.in_slack() { continue } } }; list.push(.Std(n)) }
+            e.shelf(group_name(g, c.l), GROUP_ICONS[g], move list)
+        }
+        if slack { e.shelf(a.info.name, .SlackLogo, [Cell.Own(i) for i in 0..a.emoji.len()]) }
+    } else {
+        let found: Vec<Cell> = []
+        for h in slacktext.emoji_search(q, a.emoji, used, c.l == .Pt, 200) {
+            if h.glyph is .Some(g) { if slack && !g.in_slack() { continue }; found.push(.Std(g.place())) }
+            else if a.emoji.find_index({ x => x.name == h.name }) is .Some(i) { found.push(.Own(i)) }
+        }
+        e.shelf(c.l.t("Results", "Resultados"), .MagnifyingGlass, move found)
+    }
+    e.tops = kit.Rows.of([match s { .Title(_) => 28.0, .Cells { .. } => CELL } for s in e.shelves])
+}
+
+fn Emo.named(e: Emo, name: str, st: store.Store) -> Option<Cell> {
+    let bare = name.split("::")[0].clone()
+    if slacktext.emoji_named(bare) is .Some(g) { return .Some(.Std(g.place())) }
+    if st.account(e.who).emoji.find_index({ x => x.name == bare }) is .Some(i) { return .Some(.Own(i)) }
+    .None
+}
+
+fn Emo.emoji(e: Emo, i: u64, st: store.Store) -> Option<model.Emoji> {
+    if i >= e.cells.len() { return .None }
+    match e.cells[i] {
+        .Std(n) => if slacktext.emoji_nth(n) is .Some(g) { .Some(g.emoji(0)) } else { .None }
+        .Own(k) => {
+            let all = st.account(e.who).emoji
+            if k >= all.len() { return .None }
+            let x = all[k]
+            let pic = x.pic.clone()
+            if !x.alias.is_empty() {
+                if slacktext.emoji_named(x.alias) is .Some(g) { return .Some(model.Emoji { name: x.name.clone(), glyph: g.text() }) }
+                for y in all { if y.name == x.alias { pic = y.pic.clone() } }
+            }
+            .Some(model.Emoji { name: x.name.clone(), pic, animated: x.animated })
+        }
+    }
+}
+
+fn Emo.on(mut e: Emo, m: EmoMsg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) -> Option<model.Emoji> {
+    match m {
+        .Shut => e.open = false
+        .Type(_) => e.fill(st, c)
+        .Clear => { if e.f.value.is_empty() { return .None }; e.f.set(""); e.fill(st, c); out.push(.Focus("emo")) }
+        .Hover(i) => e.hot = i
+        .Roll(x) => e.roll.on(x, e.tops.total)
+        .Group(i) => if i < e.starts.len() {
+            e.roll.to = std.num.min(e.tops.tops[e.starts[i].1], std.num.max(e.tops.total - e.roll.view, 0.0))
+            e.roll.on(.Wheel(0.0, false, e.roll.view), e.tops.total)
+            if e.shelves[e.starts[i].1 + 1] is .Cells { from, .. } { e.hot = from }
+        }
+        .Step(by) => if !e.cells.is_empty() {
+            e.hot = std.num.clamp(e.hot.to_i64() + by, 0, e.cells.len().to_i64() - 1).to_u64()
+            for i in 0..e.shelves.len() { if e.shelves[i] is .Cells { from, to } { if e.hot >= from && e.hot < to { e.roll.reveal(e.tops, i); break } } }
+        }
+        .Take(i) => if e.emoji(i, st) is .Some(x) { e.open = false; return .Some(move x) }
+        .TakeHot => if e.emoji(e.hot, st) is .Some(x) { e.open = false; return .Some(move x) }
+    }
+    .None
+}
+
+/// In a box of `size`, larger than in a line of text.
+fn face(mut v: ui.View<Msg>, key: str, e: model.Emoji, account: model.AccountId, size: f32, st: store.Store, c: bloody.base.Ctx) {
+    let x = bloody.base.smile(st, c, account, e, size)
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        if x.pic {
+            if x.image.is_none() { v.rect("wait", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(c.t.hover), radius: c.t.rad(4.0) }) }) } else { v.image("i", ui.Size { w: size, h: size }, x.image) }
+            x.mark(mut v)
+        } else if x.words.starts_with(":") { kit.icon(mut v, "i", .Smiley, size, c.t.soft) }
+        else { v.row("g", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.text_box("g", x.words, .Fixed(size + 6.0), .Fixed(size), v.style(ui.Style { font: ui.Font { align: .Center, ..ui.Font.sized(size * 0.82, kit.FACE_TEXT) }, color: .Some(c.t.ink) })) } }
+    }
+}
+
+fn Emo.popover(e: Emo, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    kit.popover(mut v, c.t, "emoji", e.at, .Below, PICKER_W, PICKER_H, .Emo(.Shut)) { mut v => e.body(st, c, mut v) }
+}
+fn Emo.dialog(e: Emo, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    kit.modal(mut v, c.t, "react", kit.Dialog { w: PICKER_W, h: PICKER_H, plain: true }, .Shut) { mut v => v.describe(0, c.l.t("React", "Reagir")); e.body(st, c, mut v) }
+}
+
+fn Emo.body(e: Emo, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    v.key(.Left, ui.Mods {}, .Emo(.Step(-1)))
+    v.key(.Right, ui.Mods {}, .Emo(.Step(1)))
+    v.key(.Up, ui.Mods {}, .Emo(.Step(0 - COLS.to_i64())))
+    v.key(.Down, ui.Mods {}, .Emo(.Step(COLS.to_i64())))
+    v.key(.PageUp, ui.Mods {}, .Emo(.Step(-50)))
+    v.key(.PageDown, ui.Mods {}, .Emo(.Step(50)))
+    v.key(ui.KeyIn.Char { ch: 'u' }, ui.Mods { cmd: true }, .Emo(.Clear))
+    v.col("find", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, top: 10.0, bottom: 6.0 } }) { mut v =>
+        kit.field(mut v, t, "f", e.f, kit.Field { placeholder: l.t("Search emoji", "Buscar emoji"), icon: .Some(.MagnifyingGlass), tag: "emo" }, .Some(.Emo(.Clear)), { move x => .Field(99, move x) }, .Some(.Emo(.TakeHot)))
+    }
+    let h: f32 = PICKER_H - 52.0 - 36.0 - 50.0 - 2.0
+    if e.f.value.is_empty() {
+        v.row("groups", ui.Box { h: .Fixed(36.0), gap: 2.0, align: .Center, justify: .Center }) { mut v =>
+            let now: u64 = 0
+            for i in 0..e.starts.len() { if e.tops.tops[e.starts[i].1] <= e.roll.to + 40.0 { now = i } }
+            for i in 0..e.starts.len() { v.row_ix(i, ui.Box { w: .Hug }) { mut v => kit.icon_button(mut v, t, "b", e.starts[i].0, kit.IconBtn { size: 32.0, icon: 18.0, active: i == now, tip: if e.shelves[e.starts[i].1] is .Title(s) { s.clone() } else { "" } }, .Emo(.Group(i))) } }
+        }
+    } else { v.spacer("groups", .Fill, .Fixed(36.0)) }
+    if e.cells.is_empty() {
+        v.col("none", ui.Box { h: .Fixed(h) }) { mut v => kit.empty(mut v, t, "e", .Smiley, l.t("No emoji found", "Nenhum emoji encontrado"), l.t("Try another word.", "Tente outra palavra."), only) }
+    } else {
+        v.row("pad", ui.Box { h: .Fixed(h), pad: ui.Insets { left: 18.0, right: 12.0 } }) { mut v =>
+            let g = kit.open_list(mut v, "grid", e.tops, e.roll, h)
+            for i in g.first..g.end {
+                match e.shelves[i] {
+                    .Title(s) => v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center }) { mut v => kit.text(mut v, t, "t", s, kit.Txt { size: .Small, weight: .Semi, color: .Some(t.soft) }) }
+                    .Cells { from, to } => v.row_ix(i, ui.Box { h: .Fixed(CELL) }) { mut v =>
+                        for k in from..to {
+                            let hot = k == e.hot
+                            v.row_ix(k, ui.Box { w: .Fixed(CELL), h: .Fixed(CELL), align: .Center, justify: .Center, style: v.style(ui.Style { radius: t.rad(kit.R), bg: if hot { .Some(t.sel) } else { .None }, hover_bg: .Some(t.hover), pressed_bg: .Some(t.press) }) }) { mut v =>
+                                if e.emoji(k, st) is .Some(x) { v.describe(if hot { ui.SELECTED } else { ui.SELECTABLE }, x.name); face(mut v, "e", x, e.who, 26.0, st, c) }
+                            }
+                            v.on_click(.Emo(.Take(k)))
+                        }
+                    }
+                }
+            }
+            kit.end_list(mut v, t, move g, { m => .Emo(.Roll(m)) })
+        }
+    }
+    kit.rule(mut v, t, "line")
+    v.row("foot", ui.Box { h: .Fixed(50.0), gap: kit.S3, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        if e.emoji(e.hot, st) is .Some(x) {
+            face(mut v, "e", x, e.who, 30.0, st, c)
+            v.col("w", ui.Box { w: .Fill }) { mut v =>
+                let about = if e.cells[e.hot] is .Std(n) { if slacktext.emoji_nth(n) is .Some(g) { g.about(l == .Pt) } else { "" } } else { l.t("Of the workspace", "Do workspace") }
+                kit.text(mut v, t, "a", about, kit.Txt { size: .Small, weight: .Medium, w: .Fill })
+                kit.text(mut v, t, "n", ":${x.name}:", kit.Txt { size: .Tiny, color: .Some(t.soft), w: .Fill })
+            }
+        }
+    }
+}
+
+/// The people behind the reactions of a message.
+fn State.reactions(s: State, k: model.MsgKey, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let .Some(slot) = st.find_message(k) else { return }
+    let m = st.message(slot)
+    let a = k.chat.account
+    let total: u64 = 0
+    for r in m.reactions { total += r.count.to_u64() }
+    let me = st.account(a).info.me.clone()
+    kit.modal(mut v, c.t, "reactions", sheet(c, l.n(total, "reaction", "reactions", "reação", "reações"), "", 440.0, 480.0), .Shut) { mut v =>
+        v.row("chips", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            kit.chip(mut v, t, "all", kit.Chip { label: l.t("All", "Todas"), on: s.word.is_empty() }, .Word(""))
+            for i in 0..std.num.min(m.reactions.len(), 6) {
+                let r = m.reactions[i]
+                kit.chip(mut v, t, "r$i", kit.Chip { label: if r.emoji.glyph.is_empty() { ":${r.emoji.name}:" } else { "" }, emoji: r.emoji.glyph.clone(), count: r.count, on: s.word == r.emoji.name }, .Word(r.emoji.name.clone()))
+            }
+            kit.fill(mut v, "g")
+            if st.message_actions(slot, false).react { kit.icon_button(mut v, t, "more", .SmileyWink, kit.IconBtn { tip: l.t("Add a reaction", "Adicionar reação") }, .Other(0)); kit.tag(mut v, "d-more") }
+        }
+        v.scroll("who", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+            for i in 0..m.reactions.len() {
+                let r = m.reactions[i]
+                if !s.word.is_empty() && s.word != r.emoji.name { continue }
+                for j in 0..r.who.len() {
+                    let p = r.who[j].clone()
+                    let mine = p == me
+                    v.row("$i-$j", ui.Box { h: .Fixed(48.0), gap: kit.S3, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..kit.row_style(t, false) }) }) { mut v =>
+                        kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, p, "", 32.0), kit.Portrait { size: 32.0, ground: .Some(t.raise) })
+                        v.col("w", ui.Box { w: .Fill }) { mut v =>
+                            kit.text(mut v, t, "n", if mine { l.t("You", "Você") } else { st.person_name(a, p, "") }, kit.Txt { weight: .Medium, w: .Fill })
+                            if mine { kit.text(mut v, t, "h", l.t("Click to remove", "Clique para remover"), kit.Txt { size: .Small, color: .Some(t.soft), w: .Fill }) }
+                        }
+                        face(mut v, "e", r.emoji, a, 22.0, st, c)
+                    }
+                    v.on_click(if mine { .Drop(i) } else { .Who(p.clone()) })
+                }
+                if r.count.to_u64() > r.who.len() { kit.text(mut v, t, "m$i", l.t("and ${r.count.to_u64() - r.who.len()} more", "e mais ${r.count.to_u64() - r.who.len()}"), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+            }
+        }
+    }
+}

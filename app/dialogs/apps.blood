@@ -1,0 +1,187 @@
+/// What messages of apps ask for: a choice in a list, a date, a time, and the approval of an app.
+namespace bloody.dialogs
+
+const CHOICE_H: f32 = 36.0
+
+fn State.start_pick(mut s: State, msg: model.MsgKey, control: model.Control, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let now = control.initial.clone()
+    if st.find_message(msg) is .Some(i) { let p = st.pick(i, control); if !(p is .None) { now = p } }
+    let list = control.kind is .Select(_) | .MultiSelect(_)
+    s.reset(["", ""], if list { "d0" } else if control.kind is .Time { "d1" } else { "d-day" }, mut out)
+    s.soon(c)
+    match now {
+        .Date(d) => if day_of(d) is .Some(n) { s.day = n }
+        .Time(x) => if parse_time(x) is .Some(m) { s.mins = m }
+        .At(x) => { let d = bloody.base.civil(x, c.now.zone); s.day = d.number; s.mins = (d.hour * 60 + d.minute).to_i64() }
+        .One(x) => s.names = [x.clone()]
+        .Many(xs) => s.names = xs.clone()
+        _ => {}
+    }
+    s.f[1].set(c.now.clock(moment(c, s.day, s.mins)))
+    s.page = month_of(s.day)
+}
+fn day_of(s: str) -> Option<i64> {
+    let b = s.split("-")
+    if b.len() != 3 { return .None }
+    let (y, m, d) = (std.num.parse_u64(b[0]) ?? return .None, std.num.parse_u64(b[1]) ?? return .None, std.num.parse_u64(b[2]) ?? return .None)
+    if m < 1 || m > 12 || d < 1 || d > 31 { return .None }
+    .Some(first_day(y.to_i64(), m.to_i64()) + d.to_i64() - 1)
+}
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+fn State.fill_pick(mut s: State, a: model.AccountId, control: model.Control, st: store.Store, _c: bloody.base.Ctx) {
+    let from: model.PickFrom = match control.kind { .Select(x) | .MultiSelect(x) => x, _ => return }
+    let q = store.fold(s.text(0))
+    let me = st.account(a).info.me.clone()
+    let hits: Vec<(Row, str)> = []
+    match from {
+        .Choices | .Outside => for i in 0..control.choices.len() { hits.push((.Choice(i), store.fold(control.choices[i].text))) }
+        .People => for i in 0..st.people.len() {
+            let x = st.people[i]
+            if st.accounts[x.account].info.id == a && !x.person.deleted && x.person.id != "USLACKBOT" { hits.push((.Person(i), store.fold(st.person_name(a, x.person.id, "")))) }
+        }
+        .Chats | .Channels => {
+            s.chans = []
+            let seen: Set<str> = Set.new()
+            for i in 0..st.chats.len() {
+                let x = st.chats[i].chat
+                if x.key.account != a || st.chats[i].gone || x.shelf == .Retired || (from == .Channels && x.kind != .Channel) { continue }
+                let _ = seen.insert(x.key.id.clone())
+                hits.push((.Chat(i), store.fold(st.chat_name(i))))
+            }
+            if st.feed(a, .Directory) is .Some(f) { for x in f.items { if x.entry is .Channel(ch) { if !seen.contains(ch.key.id) && ch.shelf != .Retired { hits.push((.Known(s.chans.len()), store.fold(ch.name))); s.chans.push(ch.clone()) } } } }
+        }
+    }
+    if !q.is_empty() { hits.retain { h => h.1.contains(q) } }
+    if !(from is .Choices | .Outside) {
+        hits.sort_by { (x: (Row, str), y: (Row, str)) -> std.Ordering =>
+            let (p, r) = (!q.is_empty() && x.1.starts_with(q), !q.is_empty() && y.1.starts_with(q))
+            if p != r { if p { .Less } else { .Greater } } else {
+                let (m, n) = (is_me(x.0, me, st), is_me(y.0, me, st))
+                if m != n { if m { .Less } else { .Greater } } else { x.1.cmp(y.1) }
+            }
+        }
+    }
+    hits.truncate(200)
+    s.rows = [h.0.clone() for h in hits]
+    s.tops = kit.Rows.of([if r is .Choice(_) { CHOICE_H } else { kit.PERSON_ROW } for r in s.rows])
+}
+
+fn is_me(r: Row, me: str, st: store.Store) -> bool { if r is .Person(p) { st.people[p].person.id == me } else { false } }
+
+fn State.value(s: State, r: Row, control: model.Control, st: store.Store) -> str {
+    match r { .Person(p) => st.people[p].person.id.clone(), .Chat(i) => st.chats[i].chat.key.id.clone(), .Known(i) => s.chans[i].key.id.clone(), .Choice(i) => control.choices[i].value.clone(), _ => "" }
+}
+
+fn State.take_choice(mut s: State, move r: Row, control: model.Control, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let v = s.value(r, control, st)
+    if control.kind is .MultiSelect(_) { if s.names.contains(v) { s.names.retain { x => x != v } } else { s.names.push(v) }; return }
+    s.answer(.One(v), mut out)
+}
+fn State.answer(mut s: State, move p: model.Pick, mut out: Vec<bloody.base.Ask>) {
+    if s.at is .Some(.Pick { msg, control, .. }) { out.push(.Do { account: msg.chat.account, command: .Act { msg: msg.clone(), control: control.clone(), pick: move p, state: [] } }) }
+    shut(mut s)
+}
+/// Sends the date, the time or the many choices.
+fn State.pick_go(mut s: State, move control: model.Control, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let d = bloody.base.civil(s.day * 86400, 0)
+    let mins = parse_time(s.f[1].value)
+    match control.kind {
+        .MultiSelect(_) => { let all = s.names.clone(); s.answer(.Many(all), mut out) }
+        .Date => s.answer(.Date("${d.year}-${two(d.month)}-${two(d.day)}"), mut out)
+        .Time => if mins is .Some(m) { s.answer(.Time("${two((m / 60).to_u64())}:${two((m % 60).to_u64())}"), mut out) }
+        .DateTime => if mins is .Some(m) { s.answer(.At(moment(c, s.day, m)), mut out) }
+        _ => {}
+    }
+}
+
+fn State.pick(s: State, control: model.Control, at: ui.Rect, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let list = control.kind is .Select(_) | .MultiSelect(_)
+    let many = control.kind is .MultiSelect(_)
+    let day = control.kind is .Date | .DateTime
+    let clock = control.kind is .Time | .DateTime
+    let rows = std.num.clamp(s.tops.total, 90.0, 312.0)
+    let h: f32 = if list { 24.0 + 36.0 + 10.0 + rows + (if many { 46.0 } else { 0.0 }) } else { 24.0 + (if day { 278.0 } else { 0.0 }) + (if clock { 72.0 } else { 0.0 }) + 34.0 + 12.0 }
+    kit.popover(mut v, t, "pick", at, .Below, 340.0, h, .Shut) { mut v =>
+        v.col("c", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets.all(12.0) }) { mut v =>
+            if list {
+                list_keys(mut v, 6)
+                s.field(0, mut v, c, kit.Field { placeholder: if control.kind is .Select(.People) | .MultiSelect(.People) { l.t("Search people", "Buscar pessoas") } else if control.text.is_empty() { l.t("Search", "Buscar") } else { control.text }, icon: .Some(.MagnifyingGlass) }, true)
+                if s.rows.is_empty() { v.row("none", ui.Box { h: .Fixed(rows), align: .Center, justify: .Center }) { mut v => kit.text(mut v, t, "s", l.t("No matches", "Nada encontrado"), kit.Txt { color: .Some(t.soft) }) } }
+                else {
+                    let g = kit.open_list(mut v, "list", s.tops, s.roll, rows)
+                    for i in g.first..g.end {
+                        let r = s.rows[i]
+                        let on = s.names.contains(s.value(r, control, st))
+                        if r is .Choice(k) {
+                            v.row_ix(i, ui.Box { h: .Fixed(CHOICE_H), gap: 10.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), ..kit.row_style(t, false, i == s.hot) }) }) { mut v =>
+                                v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, control.choices[k].text)
+                                if many { kit.check_mark(mut v, t, "m", on) }
+                                kit.text(mut v, t, "s", control.choices[k].text, kit.Txt { w: .Fill })
+                                if on && !many { kit.icon(mut v, "c", .Check, 15.0, t.accent_ink, .Bold) }
+                            }
+                            v.on_click(.Take(i))
+                        } else {
+                            let mine = if r is .Person(p) { st.people[p].person.id == st.accounts[st.people[p].account].info.me } else { false }
+                            v.col_ix(i, ui.Box {}) { mut v => kit.person_row(mut v, t, "r", kit.Person { who: s.row_who(r, st, c, 36.0), name: "${row_name(r, st, s.chans)}${if mine { l.t(" (you)", " (você)") } else { "" }}", line: s.row_line(r, st, c), presence: s.row_presence(r, st), picked: if many { .Some(on) } else { .None }, mark: i == s.hot, badge: if on && !many { l.t("Chosen", "Escolhido") } else { "" } }, .Take(i)) }
+                        }
+                    }
+                    kit.end_list(mut v, t, move g, { m => .Roll(m) })
+                }
+            }
+            if day {
+                v.key(.PageUp, ui.Mods {}, .Week(-1))
+                v.key(.PageDown, ui.Mods {}, .Week(1))
+                s.month(c, mut v)
+            }
+            let bad = clock && parse_time(s.f[1].value).is_none()
+            if clock { s.field(1, mut v, c, kit.Field { placeholder: "17:30", icon: .Some(.Clock), error: if bad { l.t("Not a valid time", "Horário inválido") } else { "" }, hint: if bad { "" } else { l.t("As in 17:30, 1730 or 5pm", "Como 17:30, 1730 ou 17h30") } }) }
+            if many || !list { v.row("foot", ui.Box { justify: .End }) { mut v =>
+                kit.button(mut v, t, "go", l.t("Done", "Pronto"), kit.Btn { kind: .Primary, disabled: bad }, .Go)
+                kit.tag(mut v, "d-go")
+            } }
+        }
+    }
+}
+
+fn State.approval(s: State, approve: bool, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
+    let t = c.t
+    let l = c.l
+    let done = if s.app is .Some(x) { x.handled } else { false }
+    kit.modal(mut v, c.t, "approval", sheet(c, if approve { l.t("Approve this app for installation?", "Aprovar este app para instalação?") } else { l.t("Restrict this app from installation?", "Restringir a instalação deste app?") }, "", 540.0, 0.0), .Shut) { mut v =>
+        if s.app is .Some(x) {
+            v.row("app", ui.Box { gap: kit.S3, align: .Center }) { mut v =>
+                kit.portrait(mut v, t, "p", bloody.base.with_pic(st, c, s.account() ?? model.AccountId { n: 0 }, x.app.pic, kit.Who { id: x.app.id.clone(), name: x.app.name.clone(), net: .Slack, icon: .Some(.Robot) }, 44.0), kit.Portrait { size: 44.0, ground: .Some(t.raise) })
+                kit.text(mut v, t, "n", x.app.name, kit.Txt { size: .Lead, weight: .Semi, w: .Fill })
+            }
+            if done { kit.notice(mut v, t, "done", .Warn, .Info, l.t("This request has already been handled.", "Este pedido já foi atendido."), only) }
+            else if x.bot.is_empty() && x.user.is_empty() { kit.text(mut v, t, "none", l.t("It asks for no scopes.", "Ele não pede permissões."), kit.Txt { color: .Some(t.soft) }) }
+            else {
+                v.scroll("scopes", ui.Box { h: .Fixed(std.num.min(44.0 * (x.bot.len() + x.user.len()).to_f32() + 56.0, std.num.max(v.height() - 380.0, 120.0))), gap: kit.S3 }) { mut v =>
+                    scopes(mut v, c, "bot", l.t("Bot scopes (${x.bot.len()})", "Permissões do bot (${x.bot.len()})"), x.bot)
+                    scopes(mut v, c, "user", l.t("User scopes (${x.user.len()})", "Permissões do usuário (${x.user.len()})"), x.user)
+                }
+            }
+            if !approve && !done { kit.para(mut v, t, "note", l.t("People cannot install this app in the workspace while it is restricted. Its present configurations stay as they are.", "Ninguém consegue instalar este app no workspace enquanto houver a restrição. As configurações que já existem continuam."), kit.Txt { size: .Small, color: .Some(t.soft) }) }
+        } else if s.err.is_empty() {
+            v.col("wait", ui.Box { gap: 14.0 }) { mut v =>
+                kit.text(mut v, t, "s", l.t("Loading scopes…", "Carregando permissões…"), kit.Txt { size: .Small, color: .Some(t.soft) })
+                for i in 0..3u64 { v.col_ix(i, ui.Box { gap: 6.0 }) { mut v => kit.skeleton(mut v, t, "a", 150.0, 12.0); kit.skeleton(mut v, t, "b", 330.0 - 40.0 * i.to_f32(), 10.0) } }
+            }
+        }
+        oops(s, c, mut v)
+        foot(mut v, c, Yes { label: if approve { l.t("Approve", "Aprovar") } else { l.t("Restrict", "Restringir") }, danger: !approve, off: s.app.is_none() || done, busy: s.busy && s.app.is_some() }, only)
+    }
+}
+fn scopes(mut v: ui.View<Msg>, c: bloody.base.Ctx, key: str, title: str, all: Vec<model.AppScope>) {
+    if all.is_empty() { return }
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        kit.text(mut v, c.t, "t", title, kit.Txt { size: .Small, weight: .Semi, color: .Some(c.t.soft) })
+        for i in 0..all.len() { v.col_ix(i, ui.Box {}) { mut v =>
+            kit.text(mut v, c.t, "n", all[i].name, kit.Txt { size: .Small, weight: .Medium })
+            if !all[i].about.is_empty() { kit.para(mut v, c.t, "a", all[i].about, kit.Txt { size: .Small, color: .Some(c.t.soft) }) }
+        } }
+    }
+}
