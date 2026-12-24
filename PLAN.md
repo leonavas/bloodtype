@@ -9,6 +9,8 @@ Retomada: leia PRODUCT.md, DESIGN.md, este arquivo e depois só os docs da fatia
 - [ ] docs/blood/cookbook.md e capabilities.md (spike/)
 - [x] PRODUCT.md e DESIGN.md v1
 
+- [x] helpers/slack: transport e login próprios, testados offline
+
 ## Próximo
 Matriz unificada (docs/features/matrix.md) com cada W-xxx e S-xxx ligado a uma fatia, depois contrato de módulos e fatias.
 
