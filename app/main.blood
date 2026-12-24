@@ -588,7 +588,8 @@ pub fn main() -> u8 {
                         if s.focus_until == 0 { s.focus_until = s.ns + 400000000 }
                         if s.ns > s.focus_until { s.focus = ""; s.focus_over = false; s.focus_until = 0 }
                         else if s.probe.focus != f.id { let _ = r.send(mut s, .Main, .Focus(f.id), on); r.invalidate(.Main) }
-                    } else if s.st.front == store.NONE { s.focus = "" }
+                    } else if s.st.front == store.NONE && (!s.focus_over || s.focus_until > 0 && s.ns > s.focus_until) { s.focus = ""; s.focus_over = false; s.focus_until = 0 }
+                    else if s.focus_over && s.focus_until == 0 { s.focus_until = s.ns + 400000000 }
                 }
                 if !script.step(mut r, .Main) { break }
                 was = ui.WindowHost.now_ns()
