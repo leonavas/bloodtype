@@ -318,6 +318,7 @@ fn Space.fault_of(w: Space, method: str, reads: bool, n: std.json.DocNode) -> Op
         let text = w.scrub(raw)
         if flag(n, "cancelled") { return .Some(Fault { kind: .Canceled, code: "canceled" }) }
         if raw == "ratelimited" { return .Some(Fault { kind: .Limited, code: "ratelimited" }) }
+        if raw == "cut" { return .Some(Fault { kind: .Refused, code: "cut" }) }
         if raw == "too_large" { return .Some(Fault { kind: if reads { .Refused } else { .Unknown }, code: "too_large" }) }
         if flag(n, "uncertain") || (!reads && (is_ill(n) || raw.starts_with("network") || raw.contains("timed out"))) { return .Some(Fault { kind: .Unknown, code: "uncertain", text }) }
         if raw.starts_with("network") { return .Some(Fault { kind: .Offline, code: "offline", text }) }

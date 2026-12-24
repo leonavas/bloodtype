@@ -40,7 +40,7 @@ import time
 import urllib.parse
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from http.client import HTTPSConnection, HTTPException
+from http.client import HTTPSConnection, HTTPException, IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -151,13 +151,15 @@ def drop_conn(host):
             pass
 
 
-def request(method, url, body=None, headers=None, stream_to=None, progress=None, limit=0, once=False, rid=None):
+def request(method, url, body=None, headers=None, stream_to=None, progress=None, limit=0, once=False, rid=None, size=0):
     """One request on this thread's kept-alive connection; a stale one is
     reopened once. Returns (status, headers, bytes or None). `progress`
     (with `stream_to`): called with (bytes so far, total or 0) as it goes.
     `limit`: at most that much of a body is read (the rest is dropped with
     the connection), for a Range a server may answer with the whole file.
-    `rid`: the op's id; a cancel of it raises Cancelled, a stalled read too."""
+    `rid`: the op's id; a cancel of it raises Cancelled, a stalled read too.
+    `size`: the file's size if known, for an answer that doesn't tell its
+    own. A body that ends before its end raises Cut."""
     u = urllib.parse.urlsplit(url)
     host = u.hostname
     path = u.path or "/"
@@ -180,29 +182,29 @@ def request(method, url, body=None, headers=None, stream_to=None, progress=None,
                 stream_to.seek(0)
                 stream_to.truncate()
                 enc = rh.get("content-encoding", "")
+                total = body_length(r)
+                done = 0
                 if enc:
-                    data = decode(r.read(), enc)
-                    stream_to.write(data)
-                elif progress:
                     try:
-                        total = int(rh.get("content-length") or 0)
-                    except ValueError:
-                        total = 0
-                    done = 0
-                    while True:
-                        chunk = r.read(1 << 16)
-                        if rid in cancelled:
-                            raise Cancelled()
-                        if not chunk:
-                            break
+                        data = decode(b"".join(pieces(r, total, rid)), enc)
+                    except (EOFError, zlib.error) as e:
+                        raise Cut() from e
+                    stream_to.write(data)
+                    done = len(data)
+                else:
+                    for chunk in pieces(r, total, rid):
                         stream_to.write(chunk)
                         done += len(chunk)
-                        progress(done, total)
-                else:
-                    shutil.copyfileobj(r, stream_to, 1 << 16)
+                        if progress:
+                            progress(done, total or 0)
+                if total is None and not r.chunked and done < size:
+                    raise Cut()
                 return r.status, rh, None
             if limit and stream_to is None:
+                total = body_length(r)
                 data = r.read(limit)
+                if total is not None and len(data) < min(limit, total):
+                    raise IncompleteRead(data)
                 if not r.isclosed():
                     drop_conn(host)
                 return r.status, rh, data
@@ -210,7 +212,7 @@ def request(method, url, body=None, headers=None, stream_to=None, progress=None,
             if rh.get("connection", "").lower() == "close":
                 drop_conn(host)
             return r.status, rh, data
-        except Cancelled:
+        except (Cancelled, Cut):
             drop_conn(host)
             raise
         except (HTTPException, OSError):
@@ -260,6 +262,41 @@ def cancel(rid):
 
 class Cancelled(Exception):
     pass
+
+
+class Cut(Exception):
+    """The connection ended before the body did."""
+
+
+def body_length(r):
+    """The bytes a body must have by its headers, None when they don't say."""
+    try:
+        return None if r.chunked else int(r.headers.get("content-length"))
+    except (TypeError, ValueError):
+        return None
+
+
+def pieces(r, total, rid):
+    """A body in slices, whole or Cut: http.client's read(n) takes the end of
+    the connection for the end of the body, except in a chunked one."""
+    done = 0
+    while True:
+        try:
+            chunk = r.read(1 << 16)
+        except TimeoutError:
+            raise
+        except (HTTPException, OSError) as e:
+            if rid in cancelled:
+                raise Cancelled() from e
+            raise Cut() from e
+        if rid in cancelled:
+            raise Cancelled()
+        if not chunk:
+            break
+        done += len(chunk)
+        yield chunk
+    if total is not None and done < total:
+        raise Cut()
 
 
 class Later:
@@ -367,11 +404,17 @@ def release(path):
 
 def op_download(msg):
     try:
-        return download(msg)
+        res = download(msg)
     except Cancelled:
-        return {"ok": False, "error": "cancelled", "cancelled": True}
-    finally:
-        cancelled.discard(msg.get("id"))
+        res = {"ok": False, "error": "cancelled", "cancelled": True}
+    except Cut:
+        # As a call that reads: three tries in all.
+        net = msg["_net"] = msg.get("_net", 0) + 1
+        if net < 3:
+            return Later(1.5 * net)
+        res = {"ok": False, "error": "cut"}
+    cancelled.discard(msg.get("id"))
+    return res
 
 
 def download(msg):
@@ -415,7 +458,7 @@ def download(msg):
             for _ in range(6):
                 host = download_host(url, slack_images_only)
                 headers = auth_headers() if is_slack(host) else {}
-                status, rh, data = request("GET", url, None, headers, stream_to=f, progress=report, rid=rid)
+                status, rh, data = request("GET", url, None, headers, stream_to=f, progress=report, rid=rid, size=int(msg.get("size") or 0))
                 if status in (301, 302, 303, 307, 308) and rh.get("location"):
                     url = urllib.parse.urljoin(url, rh["location"])
                     continue
@@ -435,7 +478,7 @@ def download(msg):
         if cache:
             hold(dest)
         return {"ok": True, "path": dest, "mime": mime}
-    except Cancelled:
+    except (Cancelled, Cut):
         raise
     except Exception as e:
         return {"ok": False, "error": str(e)}
