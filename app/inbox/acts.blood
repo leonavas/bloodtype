@@ -109,10 +109,7 @@ fn State.act_account(mut s: State, move a: Act, id: model.AccountId, st: store.S
         .Customize => out.push(.Link("https://${domain(info)}/customize/emoji"))
         .ReadAll => out.push(.Do { account: id, command: .ReadAll })
         .Reload => { out.push(.Do { account: id, command: .Reload }); out.push(bloody.base.toast(l.t("Loading ${info.name} again", "Carregando ${info.name} de novo"))) }
-        .SignOut => out.push(.Dialog(.Confirm {
-            title: l.t("Sign out of ${info.name}?", "Sair de ${info.name}?"), text: l.t("Its conversations leave this computer. The account itself does not change.", "As conversas dela saem deste computador. A conta em si não muda.")
-            yes: l.t("Sign out", "Sair"), danger: true, msg: .None, asks: [.Do { account: id, command: .SignOut }, .Forget { account: id, wipe: true }]
-        }))
+        .SignOut => out.push(.SignOut(id))
         .Starred => out.push(.Go { account: .Some(id), place: .Starred })
         _ => {}
     }
