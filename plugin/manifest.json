@@ -1,0 +1,306 @@
+{
+  "schemaVersion": 1,
+  "id": "leonavas.bloody-chat",
+  "name": "Bloody Chat",
+  "version": "0.1.0",
+  "author": "leonavas",
+  "license": "Apache-2.0",
+  "description": "The bar side of Bloody Chat: WhatsApp and Slack in one inbox. It counts what waits, previews it on hover and opens the app. Unofficial; it has no network code and no account data, and talks only to the app on this computer.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Widget.qml"
+  },
+  "barWidget": {
+    "displayName": "Bloody Chat",
+    "description": "WhatsApp and Slack in the bar: badges, a preview of what is unread, reactions, pauses. Click to open or hide the window.",
+    "category": "Status",
+    "aliases": [
+      "bloody",
+      "chat",
+      "whatsapp",
+      "slack",
+      "messages"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "command": "bloody",
+      "iconStyle": "Outline",
+      "glyph": "󰭹",
+      "glyphSize": 0,
+      "glyphOffsetY": 0,
+      "badge": "Count",
+      "badgeLayout": "Split",
+      "directColor": "#b65f4e",
+      "channelColor": "#467996",
+      "channelBadge": "Unread",
+      "badgeScale": 0.45,
+      "tintWhenUnread": false,
+      "dimWhenClosed": true,
+      "hideWhenNotRunning": false,
+      "middleClickCloses": true,
+      "hoverPreview": true,
+      "previewRows": 6,
+      "previewMessages": 3,
+      "previewChannels": false,
+      "channelMentionsOnly": false,
+      "showReactions": true,
+      "showThreads": true,
+      "mutedIndicator": "Bell"
+    },
+    "schema": [
+      {
+        "key": "command",
+        "type": "string",
+        "label": "Command that starts the app",
+        "defaultValue": "bloody",
+        "description": "A name on the PATH (also ~/.local/bin) or a full path. No arguments."
+      },
+      {
+        "key": "iconStyle",
+        "type": "enum",
+        "label": "Icon",
+        "options": [
+          "Outline",
+          "Color",
+          "Mono",
+          "Glyph"
+        ],
+        "defaultValue": "Outline",
+        "description": "Outline draws the white mark with a faint dark edge, readable on light and dark bars. Color draws the mark in its colors. Mono tints it with the bar's text color. Glyph draws any Nerd Font character instead."
+      },
+      {
+        "key": "glyph",
+        "type": "string",
+        "label": "Glyph",
+        "defaultValue": "󰭹",
+        "description": "Only used by the Glyph style."
+      },
+      {
+        "key": "glyphSize",
+        "type": "integer",
+        "label": "Glyph size (px)",
+        "min": 0,
+        "max": 32,
+        "step": 1,
+        "defaultValue": 0,
+        "description": "0 follows the bar's icon size. Only used by the Glyph style."
+      },
+      {
+        "key": "glyphOffsetY",
+        "type": "number",
+        "label": "Vertical nudge (px)",
+        "min": -6,
+        "max": 6,
+        "step": 0.5,
+        "defaultValue": 0,
+        "description": "Negative moves the glyph up, for glyphs whose ink sits off the bar's line."
+      },
+      {
+        "key": "badge",
+        "type": "enum",
+        "label": "Unread badge",
+        "options": [
+          "Count",
+          "Dot",
+          "None"
+        ],
+        "defaultValue": "Count",
+        "description": "Direct messages and replies that mention you count at the bottom right in red; WhatsApp groups, channel mentions and channels that notify you count at the top right in blue. Dot marks the same corners without numbers."
+      },
+      {
+        "key": "badgeLayout",
+        "type": "enum",
+        "label": "Badge layout",
+        "options": [
+          "Split",
+          "Combined"
+        ],
+        "defaultValue": "Split",
+        "description": "Combined shows one badge with the sum: red while a direct message waits, else blue. The menu toggles this as \"Group badges\"."
+      },
+      {
+        "key": "directColor",
+        "type": "string",
+        "label": "Direct message badge color",
+        "defaultValue": "#b65f4e",
+        "description": "Empty follows the theme's urgent color."
+      },
+      {
+        "key": "channelColor",
+        "type": "string",
+        "label": "Group and channel badge color",
+        "defaultValue": "#467996",
+        "description": "Empty uses the direct message color."
+      },
+      {
+        "key": "channelBadge",
+        "type": "enum",
+        "label": "Group and channel badge counts",
+        "options": [
+          "Unread",
+          "Mentions",
+          "All unread",
+          "None"
+        ],
+        "defaultValue": "Unread",
+        "description": "Unread counts groups, mentions, channels that notify you and new replies in threads you follow. Mentions leaves out the channels and the threads. All unread adds the muted and mentions-only channels. None drops the badge."
+      },
+      {
+        "key": "badgeScale",
+        "type": "number",
+        "label": "Dot size",
+        "min": 0.2,
+        "max": 0.9,
+        "step": 0.05,
+        "defaultValue": 0.45,
+        "description": "The dot's diameter as a fraction of the icon. Only used by the Dot badge."
+      },
+      {
+        "key": "tintWhenUnread",
+        "type": "boolean",
+        "label": "Color the icon while something is waiting",
+        "defaultValue": false,
+        "description": "Mono and Glyph styles only."
+      },
+      {
+        "key": "hideMode",
+        "type": "enum",
+        "label": "What a click on the open window does",
+        "options": [
+          "Special workspace",
+          "Never hide"
+        ],
+        "defaultValue": "Special workspace",
+        "description": "Special workspace parks the window in a hidden Hyprland workspace, where it stays as it was."
+      },
+      {
+        "key": "specialWorkspace",
+        "type": "string",
+        "label": "Name of the special workspace",
+        "defaultValue": "scratchpad",
+        "description": "Letters, digits, - and _. \"scratchpad\" is Omarchy's own, toggled with SUPER+S."
+      },
+      {
+        "key": "openInSpecial",
+        "type": "boolean",
+        "label": "Open straight into the special workspace",
+        "defaultValue": false,
+        "description": "A click then shows or hides that workspace. The menu toggles this as \"Open in scratchpad\"."
+      },
+      {
+        "key": "autoStart",
+        "type": "boolean",
+        "label": "Start the app when you log in",
+        "defaultValue": false,
+        "description": "Badges and notifications start with it. The menu toggles this as \"Launch on login\"."
+      },
+      {
+        "key": "launchForeground",
+        "type": "boolean",
+        "label": "Show and focus the window when it opens",
+        "defaultValue": true,
+        "description": "Off, the app starts hidden, without taking the focus and without marking anything read."
+      },
+      {
+        "key": "dimWhenClosed",
+        "type": "boolean",
+        "label": "Dim the icon while the window is closed or there is no account",
+        "defaultValue": true
+      },
+      {
+        "key": "hideWhenNotRunning",
+        "type": "boolean",
+        "label": "Remove the icon from the bar while the app is not running",
+        "defaultValue": false
+      },
+      {
+        "key": "middleClickCloses",
+        "type": "boolean",
+        "label": "Middle click closes the window",
+        "defaultValue": true,
+        "description": "The app keeps counting and notifying."
+      },
+      {
+        "key": "hoverPreview",
+        "type": "boolean",
+        "label": "Preview unread conversations on hover",
+        "defaultValue": true
+      },
+      {
+        "key": "previewRows",
+        "type": "integer",
+        "label": "Conversations shown in the preview",
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "defaultValue": 6
+      },
+      {
+        "key": "previewMessages",
+        "type": "integer",
+        "label": "Messages shown per conversation",
+        "min": 1,
+        "max": 5,
+        "step": 1,
+        "defaultValue": 3
+      },
+      {
+        "key": "previewChannels",
+        "type": "boolean",
+        "label": "Preview every unread channel",
+        "defaultValue": false,
+        "description": "On, muted and mentions-only channels get a row too."
+      },
+      {
+        "key": "channelMentionsOnly",
+        "type": "boolean",
+        "label": "Channel mentions only",
+        "defaultValue": false,
+        "description": "On, a channel only counts and gets a row when it mentions you."
+      },
+      {
+        "key": "showReactions",
+        "type": "boolean",
+        "label": "Show reactions to your messages",
+        "defaultValue": true,
+        "description": "Lists them in the preview, and floats each new one up out of the icon."
+      },
+      {
+        "key": "showThreads",
+        "type": "boolean",
+        "label": "Show threads you follow",
+        "defaultValue": true,
+        "description": "Lists threads with new replies in the preview, and counts them in the badges."
+      },
+      {
+        "key": "notifications",
+        "type": "boolean",
+        "label": "Desktop notifications",
+        "defaultValue": true,
+        "description": "The same switch as in the app's Preferences: the last change wins."
+      },
+      {
+        "key": "notificationText",
+        "type": "boolean",
+        "label": "Show the message in notifications",
+        "defaultValue": true,
+        "description": "Off, notifications say who wrote and where, but not what."
+      },
+      {
+        "key": "mutedIndicator",
+        "type": "enum",
+        "label": "While notifications are paused",
+        "options": [
+          "Bell",
+          "Dim",
+          "None"
+        ],
+        "defaultValue": "Bell",
+        "description": "Shown when every account is paused. Bell fades the mark and puts a small bell-off in the corner, Dim fades the whole icon."
+      }
+    ]
+  }
+}

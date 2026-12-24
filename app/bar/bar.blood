@@ -1,13 +1,256 @@
-/// The bar widget and the files it reads.
+/// The app side of the bar widget and of the command line: reads their requests and tells them the state.
+/// The words on the wire are in plugin/PROTOCOL.md.
 namespace bloody.bar
 
-pub struct State {}
 @derive(Copy, Eq) pub enum Msg { None }
 
+pub const PROTOCOL: i64 = 1
+
+struct Client {
+    id: u64
+    /// Said hello as a bar widget: it gets the state and its changes.
+    bar: bool = false
+    /// What it was told last, to send only what changed.
+    told: str = ""
+    card: Option<Want>
+    carded: str = ""
+}
+
+/// What an open card shows.
+@derive(Copy, Eq) struct Want { rows: u64, lines: u64, quiet: bool, mentions_only: bool, threads: bool, reactions: bool }
+
+/// Newest unread messages of a chat, asked with `Peek` while a card is open. `at` is the chat's newest message then.
+struct Peeked { slot: u64, at: i64, asked: u64, lines: Vec<model.Message> }
+struct Reacted { account: model.AccountId, chat: str, msg: str, root: str, person: str, name: str, emoji: model.Emoji, text: str, at: i64 }
+
+@derive(Copy, Eq) struct Seen { rev: u64 = 0, tick: u64 = 0, rest: u64 = 0 }
+
+pub struct State {
+    clients: Vec<Client> = []
+    peeks: Vec<Peeked> = []
+    /// Reactions of a network without a list of them.
+    reacted: Vec<Reacted> = []
+    turn: u64 = 0
+    now: u64 = 0
+    seen: Seen = Seen {}
+    again: u64 = 0
+    minute: i64 = 0
+    /// Settings that the widget shows too, as both sides know them.
+    shared: Shared = Shared {}
+    linked: bool = false
+    feeds: Vec<u32> = []
+    epoch: u64 = 0
+}
+
+@derive(Eq) struct Shared { special: str = "", in_special: bool = false, hide: bool = false, foreground: bool = false, auto: bool = false, notify: bool = false, preview: bool = false }
+
+fn shared_of(x: bloody.config.Settings) -> Shared { Shared { special: x.special_name.clone(), in_special: x.open_in_special, hide: x.hide_mode, foreground: x.launch_foreground, auto: x.auto_start, notify: x.notify, preview: x.notify_preview } }
+
+const GAP: u64 = 80000000
+
 pub fn on(mut _s: State, _m: Msg, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn heard(mut _s: State, move _h: bloody.base.Heard, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-/// After each change of the store, so also for each `Note`.
-pub fn news(mut _s: State, _notes: Vec<store.Note>, _st: store.Store, _c: bloody.base.Ctx, mut _out: Vec<bloody.base.Ask>) {}
-pub fn due(_s: State) -> u64 { 0 }
-/// Cards under the top of the window.
-pub fn layer(_s: State, _st: store.Store, _c: bloody.base.Ctx, mut _v: ui.View<Msg>) {}
+pub fn due(s: State) -> u64 { s.again }
+
+fn say(to: u64, line: str) -> bloody.base.Ask { .Desk(.Say { to, line: line.clone() }) }
+fn event(name: str) -> bloody.os.Json { let j = bloody.os.Json.object(); j.s("e", name); j }
+fn fault(to: u64, text: str) -> bloody.base.Ask { let j = event("error"); j.s("text", text); say(to, j.end()) }
+
+pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    match move h {
+        .Desk(w) => match move w {
+            .Line { from, text } => s.request(from, text, st, c, mut out)
+            .Gone(id) => { s.clients.retain { x => x.id != id }; s.linked = s.clients.any { x => x.bar } }
+            _ => {}
+        }
+        .Answer { tag, outcome } => {
+            let lines: Vec<model.Message> = match move outcome { .Reply(.Messages(m)) => m, .Progress { .. } => return, _ => [] }
+            for p in mut s.peeks { if p.asked == tag { p.asked = 0; p.lines = lines.clone() } }
+            s.epoch += 1
+        }
+        .Due => { s.now = s.again; s.again = 0; s.seen = Seen {} }
+        _ => {}
+    }
+}
+
+/// One line from a client. A line that is not understood gets an error, and the client stays.
+fn State.request(mut s: State, from: u64, line: str, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let doc = try { std.json.Doc.parse_with(line, std.json.ParseOptions { max_depth: 8 })? } catch { _ => { out.push(fault(from, "not JSON")); return } }
+    let n = doc.root()
+    let op = bloody.os.text_of(n, "op")
+    let at = s.clients.find_index { x => x.id == from } ?? store.NONE
+    if op == "hello" {
+        let v = bloody.os.whole_of(n, "v")
+        if v != PROTOCOL { out.push(fault(from, "this app speaks version $PROTOCOL")); out.push(.Desk(.Drop(from))); return }
+        if at == store.NONE { s.clients.push(Client { id: from, bar: true, card: .None }) }
+        s.linked = true
+        s.seen = Seen {}
+        out.push(say(from, hello(c)))
+        s.options(n, c, mut out)
+        return
+    }
+    let who = match_account(st, bloody.os.text_of(n, "account"))
+    match op {
+        "options" => { s.options(n, c, mut out); return }
+        "card" => {
+            if at == store.NONE { out.push(fault(from, "say hello first")); return }
+            s.clients[at].card = if bloody.os.flag_of(n, "open") { .Some(Want {
+                rows: std.num.clamp(bloody.os.whole_of(n, "rows"), 1, 20).to_u64(), lines: std.num.clamp(bloody.os.whole_of(n, "messages"), 1, 5).to_u64()
+                quiet: bloody.os.flag_of(n, "quiet"), mentions_only: bloody.os.flag_of(n, "mentionsOnly"), threads: bloody.os.flag_of(n, "threads"), reactions: bloody.os.flag_of(n, "reactions")
+            }) } else { .None }
+            s.clients[at].carded = ""
+            s.seen = Seen {}
+            return
+        }
+        "toggle" => { out.push(.Desk(.Window(.Toggle))); if bloody.rail.accounts(st).is_empty() { out.push(.AddAccount) } }
+        "show" => out.push(.Desk(.Window(.Show)))
+        "hide" => out.push(.Desk(.Window(.Hide)))
+        "quit" => { out.push(say(from, event("ok").end())); out.push(.Desk(.Quit)); return }
+        "status" => { out.push(say(from, status(s, st, c))); return }
+        "open" => { let l = bloody.os.text_of(n, "link"); if l.is_empty() || l.len() > 4096 { out.push(fault(from, "no link")); return }; out.push(.Visit(l)) }
+        "read" => {
+            let .Chat { account, chat, root, .. } = bloody.system.read(bloody.os.text_of(n, "link"), st) else { out.push(fault(from, "no such conversation")); return }
+            out.push(.Do { account, command: .Read { place: model.ChatKey.new(account, chat).thread(root), to: 0, how: .Tell } })
+        }
+        "readAll" => for a in bloody.rail.accounts(st) { if who.is_none() || who == .Some(a) { read_all(st, a, mut out) } }
+        "away" => for a in bloody.rail.accounts(st) { if st.caps(a).set_presence { out.push(.Do { account: a, command: .SetPresence { away: bloody.os.flag_of(n, "on") } }) } }
+        "pause" => {
+            let m = bloody.os.whole_of(n, "minutes")
+            if m < 1 || m > 525600 { out.push(fault(from, "minutes from 1 to 525600")); return }
+            out.push(.Pause { account: who, until: st.now + m * 60 * model.SECOND })
+        }
+        "resume" => for a in bloody.rail.accounts(st) { if (who.is_none() || who == .Some(a)) && st.account(a).pause.is_on(st.now) { out.push(.Pause { account: .Some(a), until: 0 }) } }
+        "dialog" => {
+            out.push(.Desk(.Window(.Show)))
+            match bloody.os.text_of(n, "name") {
+                "status" => { let a = if who.is_some() { who } else { first_with_status(st) }; if a is .Some(x) { out.push(.Dialog(.Status(x))) } }
+                "preferences" => out.push(.Settings(""))
+                "accounts" => out.push(.AddAccount)
+                _ => { out.push(fault(from, "no such dialog")); return }
+            }
+        }
+        "checkUpdate" => out.push(.CheckUpdate)
+        "update" => out.push(.DoUpdate)
+        "demo" => if c.demo { out.push(.Demo(bloody.os.text_of(n, "what"))) } else { out.push(fault(from, "demo mode only")); return }
+        _ => { out.push(fault(from, "unknown request")); return }
+    }
+    out.push(say(from, event("ok").end()))
+}
+
+fn match_account(st: store.Store, key: str) -> Option<model.AccountId> {
+    if key.is_empty() { return .None }
+    for a in st.accounts { if !a.gone && a.info.key == key { return .Some(a.info.id) } }
+    .None
+}
+fn first_with_status(st: store.Store) -> Option<model.AccountId> {
+    if st.front != store.NONE { let a = st.accounts[st.chats[st.front].account]; if a.info.caps.status { return .Some(a.info.id) } }
+    for a in st.accounts { if !a.gone && a.info.caps.status { return .Some(a.info.id) } }
+    .None
+}
+/// A network without one command for it gets one for each chat.
+fn read_all(st: store.Store, a: model.AccountId, mut out: Vec<bloody.base.Ask>) {
+    if st.account(a).info.network == .Slack { out.push(.Do { account: a, command: .ReadAll }); return }
+    for i in 0..st.chats.len() {
+        let x = st.chats[i]
+        if x.gone || x.chat.key.account != a || !st.waits(i) || x.chat.shelf != .Active { continue }
+        out.push(.Do { account: a, command: .Read { place: x.chat.key.place(), to: 0, how: .Tell } })
+    }
+}
+
+/// The settings of the widget and of the app are the same ones: the last change wins, wherever it was made.
+fn State.options(mut s: State, n: std.json.DocNode, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let .Some(o) = n.get("options") else { return }
+    let set = c.set.clone()
+    if o.get("specialWorkspace") is .Some(x) { let name = x.as_str() ?? ""; set.special_name = if safe_name(name) { move name } else { "scratchpad" } }
+    if o.get("openInSpecial") is .Some(x) { set.open_in_special = x.as_bool() ?? set.open_in_special }
+    if o.get("hides") is .Some(x) { set.hide_mode = x.as_bool() ?? set.hide_mode }
+    if o.get("launchForeground") is .Some(x) { set.launch_foreground = x.as_bool() ?? set.launch_foreground }
+    if o.get("autoStart") is .Some(x) { set.auto_start = x.as_bool() ?? set.auto_start }
+    if o.get("notifications") is .Some(x) { set.notify = x.as_bool() ?? set.notify }
+    if o.get("notificationText") is .Some(x) { set.notify_preview = x.as_bool() ?? set.notify_preview }
+    s.shared = shared_of(set)
+    if set != c.set { out.push(.Settle(move set)) }
+}
+pub fn safe_name(x: str) -> bool {
+    if x.is_empty() || x.len() > 32 { return false }
+    for b in std.bytes.of_str(x) { if !((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 45) { return false } }
+    true
+}
+
+/// Another view changed one of them: the first widget writes it in the shell's settings.
+fn State.share(mut s: State, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    let now = shared_of(c.set)
+    let was = s.shared
+    if now == was { return }
+    let .Some(i) = s.clients.find_index { x => x.bar } else { s.shared = move now; return }
+    let to = s.clients[i].id
+    let changed: Vec<(str, bool, bool)> = [("openInSpecial", now.in_special, was.in_special), ("hides", now.hide, was.hide), ("launchForeground", now.foreground, was.foreground), ("autoStart", now.auto, was.auto), ("notifications", now.notify, was.notify), ("notificationText", now.preview, was.preview)]
+    for x in changed { if x.1 != x.2 { let j = event("setting"); j.s("key", x.0); j.b("value", x.1); out.push(say(to, j.end())) } }
+    if now.special != was.special { let j = event("setting"); j.s("key", "specialWorkspace"); j.s("value", now.special); out.push(say(to, j.end())) }
+    s.shared = move now
+}
+
+pub fn news(mut s: State, notes: Vec<store.Note>, st: store.Store, _c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+    for n in notes {
+        if n.kind != .Reaction { continue }
+        let .Some(e) = n.emoji else { continue }
+        if !st.caps(n.account).activity {
+            s.reacted.push(Reacted { account: n.account, chat: n.chat.clone(), msg: n.msg.clone(), root: n.root.clone(), person: n.person.clone(), name: n.detail.clone(), emoji: e.clone(), text: n.text.clone(), at: n.at })
+            if s.reacted.len() > 100 { let _ = try { s.reacted.remove(0)? } catch { _ => return } }
+        }
+        if st.account(n.account).pause.is_on(st.now) { continue }
+        let j = event("reaction")
+        put_emoji(mut j, st, n.account, e)
+        let line = j.end()
+        for x in s.clients { if x.bar { out.push(say(x.id, line)) } }
+    }
+}
+
+/// After each turn of the store: what changed goes to who asked for it.
+pub fn follow(mut s: State, st: store.Store, c: bloody.base.Ctx, look: bloody.os.Look, now: u64, mut out: Vec<bloody.base.Ask>) {
+    s.share(c, mut out)
+    if !s.linked { return }
+    let key = Seen { rev: st.rev, tick: st.now.to_u64() / 20000000, rest: s.epoch * 4096 + bits(look) * 8 + phase_n(c.update) + c.t.rev * 1048576 }
+    if key == s.seen { return }
+    if now < s.now + GAP && s.seen.rev > 0 { if s.again == 0 { s.again = s.now + GAP }; return }
+    s.now = now
+    s.seen = key
+    s.again = 0
+    let line = state(s, st, c, look)
+    for i in 0..s.clients.len() {
+        if !s.clients[i].bar { continue }
+        let id = s.clients[i].id
+        if s.clients[i].told != line { s.clients[i].told = line.clone(); out.push(say(id, line)) }
+        if s.clients[i].card is .Some(w) {
+            s.gather(st, w, mut out)
+            let card = card(s, st, c, w)
+            if s.clients[i].carded != card { s.clients[i].carded = card.clone(); out.push(say(id, card)) }
+        }
+    }
+    s.warm(st, mut out)
+}
+fn bits(l: bloody.os.Look) -> u64 { (if l.mapped { 1u64 } else { 0 }) + (if l.parked { 2u64 } else { 0 }) + (if l.on_screen { 4u64 } else { 0 }) + (if l.focused { 8u64 } else { 0 }) }
+fn phase_n(u: bloody.base.Update) -> u64 { match u { .Idle => 0, .Checking => 1, .Latest => 2, .Ready(_) => 3, .Running => 4, .Restart(_) => 5, .Manual(_) => 6, .Failed => 7 } }
+
+/// The lists of threads and reactions, once for each account that has them.
+fn State.warm(mut s: State, st: store.Store, mut out: Vec<bloody.base.Ask>) {
+    for a in st.accounts {
+        if a.gone || !a.conn.is_live() || !a.info.caps.activity || s.feeds.contains(a.info.id.n) { continue }
+        s.feeds.push(a.info.id.n)
+        for k in [model.FeedKind.Threads, model.FeedKind.Reactions] { if st.feed(a.info.id, k).is_none() { out.push(.Do { account: a.info.id, command: .Feed { kind: k.clone(), more: false } }) } }
+    }
+}
+
+/// Asks for the unread messages of the chats on the card, again when a newer one came.
+fn State.gather(mut s: State, st: store.Store, w: Want, mut out: Vec<bloody.base.Ask>) {
+    let (rows, _) = picked(st, w)
+    s.peeks.retain { p => rows.contains(p.slot) }
+    for i in rows {
+        let at = st.chats[i].chat.at
+        let k = s.peeks.find_index { p => p.slot == i } ?? store.NONE
+        if k != store.NONE { if s.peeks[k].at == at || s.peeks[k].asked > 0 { continue } }
+        s.turn += 1
+        if k != store.NONE { s.peeks[k].at = at; s.peeks[k].asked = s.turn } else { s.peeks.push(Peeked { slot: i, at, asked: s.turn, lines: [] }) }
+        let x = st.chats[i].chat
+        out.push(.Want { from: .Bar, tag: s.turn, account: x.key.account, command: .Peek { chat: x.key.clone(), limit: 5 } })
+    }
+}
