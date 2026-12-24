@@ -195,8 +195,8 @@ pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut ou
         .Block(b) => if x.slot != NONE { out.push(.Block { slot: x.slot, msg: move b }) } else { match b { .Play(_) => out.push(.Film(.Flip)), .Seek(_, p) => out.push(.Film(.Seek((c.films.clip.total.to_f32() * p).to_u64()))), .Mute => out.push(.Film(.Mute)), .Volume(v) => out.push(.Film(.Volume(v))), .Speed(p) => out.push(.Film(.Speed(p))), _ => {} } }
         .Star(on) => if x.slot != NONE { let k = st.message(x.slot).key.clone(); out.push(.Do { account: x.account, command: .Star { chat: k.chat.clone(), ids: [k.id.clone()], on } }) } else if x.file is .Some(f) { out.push(.Do { account: x.account, command: .StarFile { id: f.id.clone(), on } }) }
         .Forward => if x.slot != NONE { let k = st.message(x.slot).key.clone(); shut(mut s); out.push(.Dialog(.Forward { chat: k.chat.clone(), ids: [k.id.clone()] })) }
-        .Save => if x.file is .Some(f) { out.push(.Save { account: x.account, files: [bloody.content.item(f, if x.slot == NONE { f.created } else { st.message(x.slot).at }, l)] }) }
-        .Open => if x.file is .Some(f) { out.push(.OpenDoc { account: x.account, file: bloody.content.item(f, if x.slot == NONE { f.created * model.SECOND } else { st.message(x.slot).at }, l) }) } else if x.pic is .Remote(u) { out.push(.Link(u.clone())) }
+        .Save => if x.file is .Some(f) { out.push(.Save { account: x.account, files: [bloody.content.item(f, if x.slot == NONE { f.created } else { st.message(x.slot).at }, c.now)] }) }
+        .Open => if x.file is .Some(f) { out.push(.OpenDoc { account: x.account, file: bloody.content.item(f, if x.slot == NONE { f.created } else { st.message(x.slot).at }, c.now) }) } else if x.pic is .Remote(u) { out.push(.Link(u.clone())) }
         .Link => if x.file is .Some(f) { if !f.link.is_empty() { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) } }
         .Again => s.again(st, mut out)
     }

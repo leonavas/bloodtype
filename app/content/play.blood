@@ -7,10 +7,10 @@ fn file_of(body: Vec<model.Block>, id: str) -> Option<model.File> {
     for b in body { match b { .File(f) => if f.id == id { return .Some(f.clone()) }, .Snippet(x) => if x.file.id == id { return .Some(x.file.clone()) }, .Shared(x) => if file_of(x.body, id) is .Some(f) { return .Some(f) }, _ => {} } }
     .None
 }
-fn item_of(f: model.File, m: model.Message, l: bloody.base.Lang) -> bloody.files.Item { item(f, m.at, l) }
+fn item_of(f: model.File, m: model.Message, now: bloody.base.Now) -> bloody.files.Item { item(f, m.at, now) }
 /// `at`: the time of the message, for a file without a name.
-pub fn item(f: model.File, at: i64, l: bloody.base.Lang) -> bloody.files.Item {
-    let name = if !f.name.is_empty() { f.name.clone() } else if !f.title.is_empty() { f.title.clone() } else { "${type_name(f, l)} ${at / 1000000}" }
+pub fn item(f: model.File, at: i64, now: bloody.base.Now) -> bloody.files.Item {
+    let name = if !f.name.is_empty() { f.name.clone() } else if !f.title.is_empty() { f.title.clone() } else { "${type_name(f, now.l)} ${now.stamp(at / model.SECOND)}" }
     if extension(model.File { name: name.clone(), ..f.clone() }).is_empty() { name.push(suffix(f)) }
     bloody.files.Item { id: f.id.clone(), name, size: f.size, link: f.link.clone(), external: f.external }
 }
@@ -47,8 +47,8 @@ pub fn on(mut s: State, slot: u64, move m: Msg, st: store.Store, c: bloody.base.
             s.menu.show(at, move items, .Above)
         }
         .Expand(id) => out.push(.Look(.Media { msg: k.clone(), file: id }))
-        .Open(id) => if file_in(msg, id) is .Some(f) { out.push(.OpenDoc { account: a, file: item_of(f, msg, l) }) }
-        .Save(id) => if file_in(msg, id) is .Some(f) { out.push(.Save { account: a, files: [item_of(f, msg, l)] }) }
+        .Open(id) => if file_in(msg, id) is .Some(f) { out.push(.OpenDoc { account: a, file: item_of(f, msg, c.now) }) }
+        .Save(id) => if file_in(msg, id) is .Some(f) { out.push(.Save { account: a, files: [item_of(f, msg, c.now)] }) }
         .CopyLink(id) => if id.starts_with("work/") { if work_in(msg, id[5..id.len()].clone()) is .Some(w) { out.push(.Copy(if w.link.is_empty() { w.url.clone() } else { w.link.clone() })); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) } } else if file_in(msg, id) is .Some(f) { out.push(.Copy(f.link.clone())); out.push(bloody.base.toast(l.t("Link copied", "Link copiado"))) }
         .Copy(x, said) => { out.push(.Copy(x)); out.push(bloody.base.toast(said)) }
         .More(id, at) => if file_in(msg, id) is .Some(f) {
