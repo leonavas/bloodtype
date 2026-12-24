@@ -35,7 +35,7 @@ fn touch(x: Row, mut v: ui.View<Msg>) {
 
 fn day(c: bloody.base.Ctx, at: i64, mut v: ui.View<Msg>) {
     v.row("day", ui.Box { h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
-        v.row("p", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(c.t.raise), corners: .Capsule }) }) { mut v =>
+        v.row("p", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(c.t.raise), radius: c.t.pill(24.0) }) }) { mut v =>
             kit.text(mut v, c.t, "d", c.now.day(at), kit.Txt { size: .Small, weight: .Medium, color: .Some(c.t.soft) })
         }
     }
@@ -62,7 +62,7 @@ fn reactions(x: Row, m: model.Message, ground: ui.Color, mut v: ui.View<Msg>) {
     v.row("react", ui.Box { w: .Hug, gap: 4.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
         for i in 0..m.reactions.len() {
             let r: view model.Reaction = m.reactions[i]
-            let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.22 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.3 } else { 0.13 })), corners: .Capsule, caret_ink: .Some(t.accent) })
+            let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.22 } else { 0.07 })), hover_bg: .Some(ui.Color.mix_srgb(ground, if r.mine { t.accent } else { t.ink }, if r.mine { 0.3 } else { 0.13 })), radius: t.pill(24.0), caret_ink: .Some(t.accent) })
             v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
                 bloody.base.emoji(mut v, x.st, x.c, "e", m.key.chat.account, r.emoji)
                 if r.count > 1 || x.st.caps(m.key.chat.account).react_many { kit.text(mut v, t, "n", "${r.count}", kit.Txt { size: .Small, weight: .Medium, color: .Some(if r.mine { t.accent_ink } else { t.soft }) }) }

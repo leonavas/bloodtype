@@ -17,7 +17,7 @@ fn State.chips(s: State, a: model.AccountId, st: store.Store, c: bloody.base.Ctx
     v.col("chips", ui.Box { gap: 6.0, pad: ui.Insets { left: 14.0, right: 14.0, bottom: 8.0 } }) { mut v =>
         for i in 0..lines.len() { v.row_ix(i, ui.Box { gap: 6.0 }) { mut v =>
             for p in lines[i] {
-                v.row("c$p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 7.0, align: .Center, pad: ui.Insets { left: 4.0, right: 9.0 }, style: v.style(ui.Style { corners: .Capsule, bg: .Some(t.sel), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent), fade_enter: true, pad: ui.Insets { left: 4.0, right: 9.0 } }) }) { mut v =>
+                v.row("c$p", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 7.0, align: .Center, pad: ui.Insets { left: 4.0, right: 9.0 }, style: v.style(ui.Style { radius: t.pill(28.0), bg: .Some(t.sel), hover_bg: .Some(t.hover), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent), fade_enter: true, pad: ui.Insets { left: 4.0, right: 9.0 } }) }) { mut v =>
                     v.describe(0, c.l.t("Remove ${st.person_name(a, p, "")}", "Tirar ${st.person_name(a, p, "")}"))
                     kit.portrait(mut v, t, "p", bloody.base.person(st, c, a, p, "", 20.0), kit.Portrait { size: 20.0 })
                     kit.text(mut v, t, "n", st.person_name(a, p, ""), kit.Txt { size: .Small, weight: .Medium })

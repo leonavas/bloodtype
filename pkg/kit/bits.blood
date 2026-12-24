@@ -46,7 +46,7 @@ pub fn sub_header<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, title: str, back
 pub fn edge_pill<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, up: bool, s: str, hot: bool, move msg: Msg) {
     let bg = if hot { t.red } else { t.accent }
     let ink = if hot { t.on_red } else { t.on_accent }
-    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.12)), pressed_bg: .Some(ui.Color.mix_srgb(bg, t.bg, 0.16)), corners: .Capsule, caret_ink: .Some(t.accent), pad: ui.Insets { left: 9.0, right: 12.0 }, shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.28, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else if up { -8.0 } else { 8.0 } })
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.12)), pressed_bg: .Some(ui.Color.mix_srgb(bg, t.bg, 0.16)), radius: t.pill(30.0), caret_ink: .Some(t.accent), pad: ui.Insets { left: 9.0, right: 12.0 }, shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.28, fade_enter: true, fade_exit: true, enter_dy: if t.reduced { 0.0 } else if up { -8.0 } else { 8.0 } })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(30.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         icon(mut v, "i", if up { .ArrowUp } else { .ArrowDown }, 14.0, ink, .Bold)
         text(mut v, t, "s", s, Txt { size: .Small, weight: .Semi, color: .Some(ink) })

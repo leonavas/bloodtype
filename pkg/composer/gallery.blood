@@ -136,7 +136,7 @@ fn draw(_w: Win, s: State, mut v: ui.View<Msg>) {
                 for i in 0..s.said.len() {
                     let mine = s.c.caps.layout == .Bubbles
                     v.row_ix(i, ui.Box { h: .Hug, justify: if mine { .End } else { .Start }, style: v.style(ui.Style { fade_enter: true, enter_dy: if t.reduced { 0.0 } else { 14.0 }, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
-                        v.row("b", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { bg: if mine { .Some(t.accent.with_alpha(0.2)) } else { .None }, radius: 14.0, pad: if mine { ui.Insets.xy(12.0, 8.0) } else { ui.Insets.all(0.0) } }) }) { mut v => kit.text(mut v, t, "s", s.said[i].to_plain(), kit.Txt {}) }
+                        v.row("b", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { bg: if mine { .Some(t.accent.with_alpha(0.2)) } else { .None }, radius: t.rad(14.0), pad: if mine { ui.Insets.xy(12.0, 8.0) } else { ui.Insets.all(0.0) } }) }) { mut v => kit.text(mut v, t, "s", s.said[i].to_plain(), kit.Txt {}) }
                     }
                 }
             }
@@ -174,7 +174,7 @@ fn answer(mut s: State, move a: composer.Ask) needs { native.Sys, std.sys.Stdio 
             if !out.text.to_plain().is_empty() { s.said.push(out.text.clone()) }
             for f in out.files { s.said.push(rich_of("[${if f.kind == .Voice { "voice ${f.millis / 1000}s" } else { f.name.clone() }}] ${f.caption}")) }
         }
-        .Schedule { out, when } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
+        .Schedule { out, when, said: _ } => say(s, "schedule $when ${slacktext.to_markup(out.text)}")
         .Edit { msg, text } => say(s, "edit $msg ${slacktext.to_markup(text)}")
         .Delete { msg } => say(s, "delete $msg")
         .EditLast => { say(s, "edit_last"); go(mut s, "edit") }
@@ -227,7 +227,7 @@ pub fn main() -> u8 {
         let script = Script.from_args()
         let p = omarchy.load(omarchy.current_dir()) ?? omarchy.parse("", "")
         let t = kit.Theme.from_palette(p, 1, std.os.args().contains("--reduced"))
-        let assets = arg("--assets", "/tmp/composer-assets")
+        let assets = arg("--assets", "/work/bloody-wt/.out/composer/composer-assets")
         let mic: Vec<str> = if std.os.args().contains("--tone") { ["-re", "-f", "lavfi", "-i", "sine=frequency=300,tremolo=f=2:d=0.9,volume=0.8"] } else { [] }
         let s = State { c: ctx(t, .Slack, std.os.args().contains("--pt"), 760.0), b: book(.Slack, assets), s: composer.State.new(), art: composer.Art.new(), desk: composer.Desk.new(ui.WindowHost.now_ns(), mic), log: std.os.args().contains("--log"), assets }
         let r = if script.headless { ui.app.Runner.open_headless<Win, Msg>() } else { ui.app.Runner.open<Win, Msg>() }

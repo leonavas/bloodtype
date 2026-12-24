@@ -21,7 +21,7 @@ pub enum Msg {
     Hit(u64), Mid(u64), RowMenu(u64, ui.Rect), Menu(kit.MenuMsg), Quick(u64, Act), Who { account: model.AccountId, id: str, chat: str }
     Step(i64), Enter, Room(u64)
     /// A thread card: all its replies, its composer, its place.
-    Whole(u64), Answer(u64), Beside(u64), Up(u64), Block(model.MsgKey, bloody.content.Msg), Write(bloody.write.Msg)
+    Whole(u64), Answer(u64), Beside(u64), Up(u64), Block(model.MsgKey, bloody.content.Msg), Write(composer.Msg)
     /// The header of the thread pane.
     HeadOpen(model.Place), HeadMenu(model.Place, ui.Rect), HeadShut
 }
@@ -52,7 +52,8 @@ pub struct State {
     watched: Vec<str> = []
     threads: Vec<Seen> = []
     whole: Vec<str> = []
-    reply: bloody.write.State = bloody.write.State {}
+    /// The composer of one card.
+    reply: bloody.write.State
     blocks: bloody.content.State = bloody.content.State {}
     fresh: bool = true
 }
@@ -60,6 +61,10 @@ pub struct State {
 const FEED: u64 = 1
 const LINK: u64 = 2
 const QUIET: u64 = 3
+/// The answers of the composer have tags above this one.
+const WRITE: u64 = 1000
+
+pub fn State.new() -> State needs { std.sys.Env, ui.WindowHost } { State { reply: bloody.write.State.new(.Pages, WRITE) } }
 
 /// How much of the window a place takes. `chat`: a conversation is open.
 pub fn space(p: bloody.base.Place, chat: bool) -> bloody.base.Space {
@@ -206,6 +211,17 @@ pub fn tend(mut s: State, st: store.Store, now: u64, mut out: Vec<bloody.base.As
     }
     if s.place == .Threads { s.watch(st, now) }
 }
+
+pub fn State.answers(s: State, p: model.Place) -> bool { s.reply.s.place == .Some(p.clone()) }
+pub fn State.write(mut s: State, move x: bloody.write.Show, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) { bloody.write.show(mut s.reply, move x, st, c, mut out) }
+pub fn State.fds(s: State) -> Vec<i32> { s.reply.fds() }
+pub fn State.close(mut s: State, mut st: store.Store) needs { native.Sys } { s.reply.close(mut st) }
+/// After each frame. `w` is the width of the page and `shown` says that it is on the screen.
+pub fn State.compose<W: std.Copy + std.Eq, M>(mut s: State, mut r: ui.app.Runner<W, M>, win: W, st: store.Store, c: bloody.base.Ctx, probe: kit.Probe, emoji: Vec<bloody.config.EmojiTimes>, w: f32, shown: bool, mut out: Vec<bloody.base.Ask>) needs { native.Sys, ui.WindowHost } {
+    if s.place != .Threads || !shown { bloody.write.turn(mut s.reply, .None, st) }
+    s.reply.listen(c.l)
+    s.reply.tend(mut r, win, st, c, probe, emoji, std.num.min(w, LANE) - CARD_AIR, s.roll.feed.view, false, mut out)
+}
 /// The lists of the rows on the screen.
 fn State.shown_kinds(s: State) -> Vec<model.FeedKind> {
     let out: Vec<model.FeedKind> = []
@@ -221,12 +237,12 @@ pub fn due(s: State) -> u64 {
 
 pub fn heard(mut s: State, move h: bloody.base.Heard, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
     match move h {
-        .Answer { tag, outcome } => match move outcome {
+        .Answer { tag, outcome } => if tag > WRITE { bloody.write.heard(mut s.reply, .Answer { tag, outcome: move outcome }, st, c, mut out) } else { match move outcome {
             .Problem(p) => { if tag == LINK { out.push(bloody.base.toast(bloody.base.problem(c.l, p))) } }
             .Reply(.Link(url)) => { out.push(.Copy(url)); out.push(bloody.base.toast(c.l.t("Link copied", "Link copiado"))) }
             .Done => if tag == FEED || tag == QUIET { s.marked = []; s.stamp = 0 }
             _ => {}
-        }
+        } }
         .Due => {
             if s.again_at > 0 && c.ns >= s.again_at { s.again_at = 0; s.ask(st, c.set.activity_unread, false, true, mut out) }
             if s.watch_at > 0 && c.ns >= s.watch_at { s.watch_at = 0; s.seen(st, mut out) }
@@ -241,7 +257,7 @@ fn State.person_pane(account: model.AccountId, id: str, chat: str) -> bloody.bas
 
 fn to_message(k: model.MsgKey, root: str) -> bloody.base.Ask { if root.is_empty() || root == k.id { .Jump(k.clone()) } else { .JumpIn { place: k.chat.thread(root), id: k.id.clone() } } }
 
-pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
+pub fn on(mut s: State, move m: Msg, st: store.Store, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) needs { ui.WindowHost } {
     match move m {
         .Roll(x) => { s.roll.on(x); return }
         .Tab(i) => {
@@ -330,7 +346,7 @@ pub fn draw(s: State, st: store.Store, c: bloody.base.Ctx, _account: Option<mode
             v.stack("body", ui.Box { h: .Fill }) { mut v => body(s, st, c, p, lane, mut v) }
         }
     }
-    if st.front == store.NONE || p is .Later | .Starred { if !s.rows.is_empty() && p != .Threads && s.reply.place.is_none() {
+    if st.front == store.NONE || p is .Later | .Starred { if !s.rows.is_empty() && p != .Threads && s.reply.s.place.is_none() {
         v.key(.Down, ui.Mods {}, .Step(1))
         v.key(.Up, ui.Mods {}, .Step(-1))
         if s.mark != store.NONE { v.key(.Enter, ui.Mods {}, .Enter) }

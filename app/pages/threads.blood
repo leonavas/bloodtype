@@ -1,6 +1,8 @@
 /// The threads you follow, one card each, and the header of a thread in the right pane.
 namespace bloody.pages
 
+const CARD_AIR: f32 = 28.0
+
 /// The thread of an entry, from "chat/root".
 fn thread_of(a: model.AccountId, id: str) -> Option<model.Place> {
     let n = id.find("/") ?? id.len()
@@ -136,7 +138,7 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
     let meet: Vec<model.Message> = msgs.clone()
     if parent is .Some(m) { let _ = meet.insert(0, m.clone()) ?? () }
     for m in meet { if ids.contains(m.author.id) { continue }; ids.push(m.author.id.clone()); if m.mine || m.author.id == me { here = true } else { names.push(st.author_name(m).split(" ")[0].clone()) } }
-    let inner = w - 28.0
+    let inner = w - CARD_AIR
     let ground = t.raise
     v.col("card", ui.Box { pad: ui.Insets { left: 14.0, right: 14.0, bottom: 14.0 } }) { mut v =>
         v.col("c", ui.Box { style: v.style(ui.Style { bg: .Some(ground), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R_CARD), pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 10.0 } }) }) { mut v =>
@@ -176,7 +178,7 @@ fn card(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, a: model.AccountI
                 post(s, st, c, m, head, inner, ground, mut v)
             }
             if room != store.NONE { if st.chat_actions(room).write {
-                if s.reply.place == .Some(p.clone()) { v.scope("reply", { move m => .Write(move m) }) { mut v => v.col("r", ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => bloody.write.draw(s.reply, st, c, inner, mut v) } } }
+                if s.answers(p) { v.scope("reply", { move m => .Write(move m) }) { mut v => v.col("r", ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => bloody.write.draw(s.reply, st, c, inner, mut v) } } }
                 else { v.row("ask", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 4.0 } }) { mut v =>
                     v.row("b", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(t.well), border: .Some(t.line), border_w: 1.0, hover_border: .Some(t.line_strong), radius: t.rad(kit.R), caret_ink: .Some(t.accent) }) }) { mut v => kit.text(mut v, t, "s", if st.draft(p) is .Some(d) { d.text.to_plain() } else { l.t("Reply…", "Responder…") }, kit.Txt { color: .Some(t.soft), w: .Fill }) }
                     v.on_click(.Answer(k))

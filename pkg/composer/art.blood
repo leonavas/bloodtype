@@ -8,6 +8,10 @@ pub struct Art {
     still: Map<str, ui.ImageId>
     films: Map<str, Film>
     asked: Set<str>
+    /// Where the files of remote pictures are.
+    files: Map<str, str>
+    /// Slack's own pictures of the emoji, not those of the font.
+    pub pictures: bool = false
     pub rev: u64 = 0
     /// Moves the films. Stays while nothing animated is on the screen.
     pub clock: u64 = 0
@@ -18,19 +22,38 @@ const FILM_SIDE: u64 = 48
 const FILM_FRAMES: u64 = 100
 const FILM_MS: u64 = 60
 
-pub fn Art.new() -> Art { Art { still: Map.new(), films: Map.new(), asked: Set.new() } }
+pub fn Art.new() -> Art { Art { still: Map.new(), films: Map.new(), asked: Set.new(), files: Map.new() } }
 /// `key` is `kit.wish_key`, which `Probe.wishes` gives.
-pub fn Art.put(mut a: Art, key: str, id: ui.ImageId) { a.still.insert(key.clone(), id); a.rev += 1 }
+pub fn Art.put(mut a: Art, key: str, id: ui.ImageId) {
+    if a.still.get_view(key) is .Some(x) { if x.to_owned() == id { return } } else if id.is_none() { return }
+    a.still.insert(key.clone(), id)
+    a.rev += 1
+}
+/// A remote picture is on this disk now. True when that is news.
+pub fn Art.land(mut a: Art, address: str, path: str) -> bool {
+    if a.files.get_view(address) is .Some(x) { if x.to_owned() == path { return false } }
+    a.files.insert(address.clone(), path.clone())
+    a.rev += 1
+    true
+}
+/// The file of a picture, or nothing while it is on its way.
+fn Art.file(a: Art, p: model.Pic) -> str { match p { .None => "", .Path(x) => x.clone(), .Remote(x) => a.files.lookup(x) ?? "" } }
+/// Asks for a picture, on the node that shows it.
+fn Art.wish<M>(a: Art, mut v: ui.View<M>, c: Ctx, p: model.Pic, w: f32, h: f32) {
+    let path = a.file(p)
+    if !path.is_empty() { kit.wish(mut v, path, w, h) } else if p is .Remote(x) { kit.wish_remote(mut v, c.place.chat.account.n, x) }
+}
 pub fn Art.get(a: Art, path: str, w: f32, h: f32) -> ui.ImageId { if a.still.get_view(kit.wish_key(path, w, h, false)) is .Some(x) { x.to_owned() } else { ui.ImageId.none() } }
 
+/// The picture of an emoji. A character has one only with `pictures`.
+fn Art.pic(a: Art, e: model.Emoji) -> model.Pic { if e.glyph.is_empty() { e.pic.clone() } else if a.pictures { .Remote(slacktext.slack_picture(e.glyph)) } else { .None } }
+
 fn Art.emoji(a: Art, e: model.Emoji, side: f32) -> ui.ImageId {
-    if !(e.pic is .Path(_)) { return ui.ImageId.none() }
-    let path = pic_path(e.pic)
+    let path = a.file(a.pic(e))
+    if path.is_empty() { return ui.ImageId.none() }
     if e.animated { if a.films.get_view(path) is .Some(f) { return f.at(a.clock) } }
     a.get(path, side, side)
 }
-
-fn pic_path(p: model.Pic) -> str { if p is .Path(x) { x.clone() } else { "" } }
 
 fn Film.at(f: Film, clock: u64) -> ui.ImageId { f.ids[clock / 1000000 / FILM_MS % f.ids.len()] }
 

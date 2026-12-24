@@ -104,7 +104,7 @@ fn activity_tabs(s: State, st: store.Store, c: bloody.base.Ctx, w: f32, mut v: u
         for i in 0..5u64 {
             let on = s.tabs[0] == i
             let bare = fold && !on
-            let st = v.style(ui.Style { corners: .Capsule, bg: if on { .Some(t.sel) } else { .None }, hover_bg: .Some(if on { t.sel } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
+            let st = v.style(ui.Style { radius: t.pill(30.0), bg: if on { .Some(t.sel) } else { .None }, hover_bg: .Some(if on { t.sel } else { t.hover }), pressed_bg: .Some(t.press), caret_ink: .Some(t.accent) })
             v.row_ix(i, ui.Box { w: if bare { .Fixed(34.0) } else { .Hug }, h: .Fixed(30.0), gap: 6.0, align: .Center, justify: .Center, pad: if bare { ui.Insets.all(0.0) } else { ui.Insets.xy(12.0, 0.0) }, style: st }) { mut v =>
                 v.describe(if on { ui.SELECTED } else { ui.SELECTABLE }, names[i])
                 if fold { kit.icon(mut v, "i", icons[i], 17.0, if on { t.ink } else { t.soft }, if on { .Fill } else { .Line }) }

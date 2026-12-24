@@ -122,7 +122,7 @@ fn State.tiles(s: State, row: u64, st: store.Store, c: bloody.base.Ctx, w: f32, 
             v.stack_ix(i, ui.Box { w: .Fixed(z), h: .Fixed(z), style: v.style(ui.Style { bg: .Some(t.well), radius: t.rad(4.0), clip_children: true, hover_opacity: .Some(0.86), caret_ink: .Some(t.accent) }) }) { mut v =>
                 v.describe(0, if film { c.l.t("Video", "Vídeo") } else { c.l.t("Photo", "Foto") })
                 tile_picture(mut v, st, c, m.key.chat.account, f, z)
-                if film { v.row("over", ui.Box { h: .Fill, align: .End, pad: ui.Insets.all(6.0) }) { mut v => v.row("b", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 1.0).with_alpha(0.62)), corners: .Capsule }) }) { mut v => kit.icon(mut v, "i", .Play, 11.0, ui.Color.srgb(255, 255, 255, 1.0), .Fill); if f.millis > 0 { kit.text(mut v, t, "t", "${f.millis / 60000}:${two(((f.millis / 1000) % 60).to_u32())}", kit.Txt { size: .Tiny, color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }) } } } }
+                if film { v.row("over", ui.Box { h: .Fill, align: .End, pad: ui.Insets.all(6.0) }) { mut v => v.row("b", ui.Box { w: .Hug, h: .Fixed(20.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 1.0).with_alpha(0.62)), radius: t.pill(20.0) }) }) { mut v => kit.icon(mut v, "i", .Play, 11.0, ui.Color.srgb(255, 255, 255, 1.0), .Fill); if f.millis > 0 { kit.text(mut v, t, "t", "${f.millis / 60000}:${two(((f.millis / 1000) % 60).to_u32())}", kit.Txt { size: .Tiny, color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }) } } } }
             }
             v.on_click(.Look { msg: m.key.clone(), file: f.id.clone() })
         }
