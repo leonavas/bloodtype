@@ -21,7 +21,7 @@ fn manage(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
             v.row("a${id.n}", ui.Box { h: .Fixed(60.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 4.0 }, style: v.style(ui.Style { radius: 10.0, animate: true, bg: if s.has && s.id == id { .Some(t.hover) } else { .None }, transition: .Curve(kit.REFLOW.enter) }) }) { mut v =>
                 face(st, c, id, 40.0, true, mut v)
                 if s.editing && s.id == id {
-                    v.col("edit", ui.Box { w: .Fill }) { mut v => kit.field(mut v, t, "f", s.name, kit.Field { placeholder: a.own_name.clone(), tag: "login-name" }, .None, { move x => .Name(move x) }, .Some(Msg.Named)) }
+                    v.col("edit", ui.Box { w: .Fill }) { mut v => kit.field(mut v, t, "f", s.name, kit.Field { placeholder: bloody.base.own_label(st, id), tag: "login-name" }, .None, { move x => .Name(move x) }, .Some(Msg.Named)) }
                     kit.icon_button(mut v, t, "ok", .Check, kit.IconBtn { tip: l.t("Save", "Salvar"), keys: "Enter" }, .Named)
                     kit.icon_button(mut v, t, "no", .X, kit.IconBtn { tip: l.t("Cancel", "Cancelar") }, .Unname)
                 } else {

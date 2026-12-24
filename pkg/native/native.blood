@@ -21,11 +21,15 @@ const EAGAIN: i64 = -11
 
 pub enum ReadState { Open, Closed }
 
+/// Largest line that `Child.lines` gives.
+pub const LINE_MAX: u64 = 33554432
+
 /// A child process that speaks lines on its standard input and output.
 pub struct Child {
     pub fd: i32
     pub pid: u32
     inbuf: std.bytes.Bytes = std.bytes.Bytes.new()
+    skipping: bool = false
     out: std.bytes.Bytes = std.bytes.Bytes.new()
     pub open: bool = true
 }
@@ -62,26 +66,33 @@ pub fn Child.flush(mut c: Child) -> bool needs { Sys } {
     c.out.len() > 0 && c.open
 }
 
-/// Every whole line that has arrived. Reads until the descriptor is dry, at most 4 MiB a call.
-pub fn Child.lines(mut c: Child) -> Vec<str> needs { Sys } {
+/// Every whole line that has arrived. Reads until the descriptor is dry, at most 4 MiB a call. A line
+/// longer than `max` is dropped while it is read, so it never takes more memory than that.
+pub fn Child.lines(mut c: Child, max: u64 = LINE_MAX) -> Vec<str> needs { Sys } {
     let out: Vec<str> = []
     let buf: [u8; 65536] = [0; 65536]
     for _ in 0..64 {
         let n = Sys.read(c.fd, mut buf)
         if n == EAGAIN { break }
         if n <= 0 { c.open = false; break }
-        c.inbuf.push_bytes(buf[0..n.to_u64()])
-    }
-    let start: u64 = 0
-    let v = c.inbuf.view_of()
-    for i in 0..v.len() {
-        if v[i] == 10 {
-            out.push(std.text.from_utf8_lossy(v[start..i]))
+        let start: u64 = 0
+        for i in 0..n.to_u64() {
+            if buf[i] != 10 { continue }
+            c.take(buf[start..i], max)
+            if !c.skipping { out.push(std.text.from_utf8_lossy(c.inbuf.view_of())) }
+            c.inbuf.clear()
+            c.skipping = false
             start = i + 1
         }
+        c.take(buf[start..n.to_u64()], max)
     }
-    c.inbuf.consume(start)
     out
+}
+
+fn Child.take(mut c: Child, part: [u8], max: u64) {
+    if c.skipping { return }
+    if c.inbuf.len() + part.len() > max { c.skipping = true; c.inbuf = std.bytes.Bytes.new(); return }
+    c.inbuf.push_bytes(part)
 }
 
 /// Raw bytes for a child that writes media (`ffmpeg -f rawvideo -`), appended to `into`.
