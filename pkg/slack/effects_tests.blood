@@ -212,3 +212,21 @@ test "hello and goodbye" {
     b.hear("\"type\":\"goodbye\"")
     assert b.w.out.any({ l => l.contains("ws_close") })
 }
+
+test "a page never undoes what events said while it came, asked by a command or not" {
+    for command in [true, false] {
+        let b = both()
+        let place = model.ChatKey.new(b.w.id, "C1").place()
+        if command { let q = b.st.issue(b.w.id, .Open(place)); b.w.issue(move q) } else { b.w.load_newest("C1", model.RequestId {}, "") }
+        b.flow()
+        b.hear("\"type\":\"message\",\"channel\":\"C1\",\"user\":\"U2\",\"text\":\"live\",\"ts\":\"1766000005.000100\"")
+        b.hear("\"type\":\"message\",\"subtype\":\"message_changed\",\"channel\":\"C1\",\"message\":{\"type\":\"message\",\"user\":\"U2\",\"text\":\"edited\",\"ts\":\"$THEIRS\"}")
+        b.hear("\"type\":\"message\",\"subtype\":\"message_deleted\",\"channel\":\"C1\",\"deleted_ts\":\"$MINE\"")
+        let h = b.pending("conversations.history")
+        b.w.line("{\"id\":$h,\"ok\":true,\"body\":{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U0ME\",\"text\":\"mine\",\"ts\":\"$MINE\"},{\"type\":\"message\",\"user\":\"U2\",\"text\":\"theirs\",\"ts\":\"$THEIRS\"}]}}")
+        b.flow()
+        assert b.plain("C1", "1766000005.000100") == "live"
+        assert b.plain("C1", THEIRS) == "edited"
+        assert b.plain("C1", MINE) == "-"
+    }
+}

@@ -1,24 +1,9 @@
 namespace slack
 
-/// Puts in a page what came by the socket after it was asked for, and takes out what was deleted since.
-fn Space.settle_page(w: Space, mut msgs: Vec<model.Message>, chat: str, root: str, asked: u64, ends: bool) {
-    let floor: i64 = std.i64.MAX
-    for m in msgs { floor = std.num.min(floor, m.at) }
-    for x in w.lives {
-        if x.seq < asked || x.chat != chat || x.msg.ephemeral { continue }
-        if msgs.find_index({ m => m.key.id == x.msg.key.id }) is .Some(i) { msgs[i] = x.msg.clone(); continue }
-        let here = x.root == root || (root.is_empty() && x.msg.broadcast)
-        if ends && here && (msgs.is_empty() || x.msg.at >= floor) { msgs.push(x.msg.clone()) }
-    }
-    for g in w.graves {
-        if g.0 < asked { continue }
-        msgs.retain { m => "$chat/${m.key.id}" != g.1 }
-    }
-}
-
-fn Space.tell_page(mut w: Space, req: model.RequestId, move p: model.Page) {
+/// `asked` is the call that brought it. The store keeps what events said after that call began.
+fn Space.tell_page(mut w: Space, req: model.RequestId, asked: u64, move p: model.Page) {
     w.meet(p.msgs)
-    if req.n == 0 { w.tell(.Page(move p)) } else { w.up.push(model.Envelope.answer(w.id, req, .Page(move p))) }
+    if req.n == 0 { p.asked = asked; w.tell(.Page(move p)) } else { w.up.push(model.Envelope.answer(w.id, req, .Page(move p))) }
 }
 
 fn Space.load_newest(mut w: Space, chat: str, req: model.RequestId, floor: str) {
@@ -53,17 +38,15 @@ fn Space.on_history(mut w: Space, chat: str, range: model.PageRange, req: model.
             return
         }
         .After(_) => {
-            w.settle_page(mut msgs, chat, "", asked, !more)
-            w.tell_page(req, model.Page { place, range: range.clone(), msgs: move msgs, newer: more })
+            w.tell_page(req, asked, model.Page { place, range: range.clone(), msgs: move msgs, newer: more })
         }
         _ => {
             let newest = range is .Newest
             if newest { w.remember(chat, b) }
-            w.settle_page(mut msgs, chat, "", asked, newest)
             let low = ""
             for m in msgs { if low.is_empty() || at_of(m.key.id) < at_of(low) { low = m.key.id.clone() } }
             if newest { w.seen_up_to(chat, "", msgs) }
-            w.tell_page(req, model.Page { place, range: range.clone(), msgs: move msgs, older: more })
+            w.tell_page(req, asked, model.Page { place, range: range.clone(), msgs: move msgs, older: more })
             if more && !floor.is_empty() && !low.is_empty() && at_of(low) > at_of(floor) && pages < 5 {
                 w.call("conversations.history", Args.new().put("channel", chat).int("limit", PAGE.to_i64()).put("latest", low), .History { chat: chat.clone(), range: .Before(low.clone()), req: model.RequestId {}, floor: floor.clone(), pages: pages + 1 })
             }
@@ -93,9 +76,8 @@ fn Space.on_rest(mut w: Space, chat: str, id: str, req: model.RequestId, move ms
     if fault is .Some(f) { w.fault(req, f); return }
     let more = has_more(b)
     for m in w.messages(b, chat) { if !msgs.any({ x => x.key.id == m.key.id }) { msgs.push(m.clone()) } }
-    w.settle_page(mut msgs, chat, "", asked, !more)
     if msgs.is_empty() { w.refuse(req, "message_not_found"); return }
-    w.tell_page(req, model.Page { place: model.ChatKey.new(w.id, chat).place(), range: .Around(id.clone()), msgs: move msgs, older, newer: more })
+    w.tell_page(req, asked, model.Page { place: model.ChatKey.new(w.id, chat).place(), range: .Around(id.clone()), msgs: move msgs, older, newer: more })
     w.done(req)
 }
 
@@ -118,10 +100,9 @@ fn Space.on_replies(mut w: Space, chat: str, root: str, range: model.PageRange, 
         return
     }
     let cut = !next.is_empty()
-    w.settle_page(mut got, chat, root, asked, !cut)
     w.seen_up_to(chat, root, got)
     let shown = if cut && range is .Newest { model.PageRange.Around(root.clone()) } else { range.clone() }
-    w.tell_page(req, model.Page { place: model.ChatKey.new(w.id, chat).thread(root), range: shown, msgs: move got, newer: cut })
+    w.tell_page(req, asked, model.Page { place: model.ChatKey.new(w.id, chat).thread(root), range: shown, msgs: move got, newer: cut })
     w.done(req)
 }
 
