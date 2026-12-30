@@ -25,7 +25,7 @@ pub struct Who {
 @derive(Copy) pub struct Portrait {
     pub size: f32 = 40.0
     pub presence: Presence = .None
-    /// Shows the small network seal.
+    /// Shows the small WhatsApp seal. Slack has none: the square says it.
     pub seal: bool = false
     pub badge: u32 = 0
     pub quiet_badge: bool = false
@@ -87,9 +87,9 @@ pub fn portrait<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, who: Who, p: Portr
             }
         }
         if !p.loading {
-            if p.seal {
+            if p.seal && who.net == .WhatsApp {
                 let m = seal_size(z)
-                place(mut v, "seal", rim(z, m, shape), z - m + 3.0 - rim(z, m, shape)) { mut v => seal(mut v, t, "s", who.net, m, ground, shape) }
+                place(mut v, "seal", rim(z, m, shape), z - m + 3.0 - rim(z, m, shape)) { mut v => seal(mut v, t, "s", m, ground, shape) }
             }
             if p.presence != .None {
                 let m = std.num.clamp(std.f32.round(z * 0.27), 9.0, 22.0)
@@ -116,11 +116,11 @@ fn rim(z: f32, m: f32, shape: f32) -> f32 { std.num.max(z * 0.146 - m * 0.5, 0.0
 
 fn seal_size(z: f32) -> f32 { std.num.clamp(std.f32.round(z * 0.44), 15.0, 22.0) }
 
-/// The network's logo on a chip cut out of the ground.
-pub fn seal<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, net: Net, size: f32, ground: ui.Color, shape: f32) {
+/// The WhatsApp logo on a chip cut out of the ground.
+pub fn seal<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, size: f32, ground: ui.Color, shape: f32) {
     let st = v.style(ui.Style { bg: .Some(ground), radius: portrait_radius(size, shape) })
     v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: st }) { mut v =>
-        icon(mut v, "l", match net { .WhatsApp => .WhatsappLogo, .Slack => .SlackLogo }, size - 3.0, ui.Color.mix_srgb(t.soft, t.ink, 0.6), .Fill)
+        icon(mut v, "l", .WhatsappLogo, size - 3.0, ui.Color.mix_srgb(t.soft, t.ink, 0.6), .Fill)
     }
 }
 

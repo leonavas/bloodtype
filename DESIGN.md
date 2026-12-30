@@ -13,7 +13,7 @@
 | Painel direito | Perfil, thread, detalhes, busca, mídia |
 
 - Filtros do inbox: Tudo, Não lidas, Menções, Diretas, Grupos e canais, por rede.
-- Linha do inbox: portrait na forma da rede, selo pequeno da rede, nome, prévia, hora, badge. Com mais de uma conta da mesma rede, o nome da conta aparece discreto.
+- Linha do inbox: portrait na forma da rede (selo pequeno só no WhatsApp), nome, prévia, hora, badge. Com mais de uma conta da mesma rede, o nome da conta aparece discreto.
 - WhatsApp mantém balões e papel de parede; Slack mantém linhas planas, threads e hover actions. Cabeçalho, composer, menus, painel, reações e estados são os mesmos componentes.
 
 ## Ctrl+K
