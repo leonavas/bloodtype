@@ -12,7 +12,7 @@ fn tune(id: str, l: bloody.base.Lang) -> str { for x in SOUNDS { if x.id == id {
 
 @derive(Copy, Eq) pub enum Page { General, Look, Alerts, Messages, Accounts, Files, WhatsApp, Slack, One(model.AccountId) }
 @derive(Copy, Eq) pub enum Flip { Reduced, ThemeFont, Bar, Tint, Notify, Preview, Reactions, Sound, Enter, Toolbar, Updates, Receipts, Photos, Doodle, LinkImages, Start, Front, Special, Hides }
-@derive(Copy, Eq) pub enum Sel { Lang, Clock, Spacing, Emoji, Faces }
+@derive(Copy, Eq) pub enum Sel { Lang, Clock, Colors, Spacing, Emoji, Faces }
 @derive(Copy, Eq) pub enum Go { Keys, About, Config, Cache, Add, Manage, Update, Me(model.AccountId), Edit(model.AccountId), Rename(model.AccountId), Status(model.AccountId), Out(model.AccountId), Again(model.AccountId), Web(model.AccountId) }
 
 enum Ctl {
@@ -92,6 +92,9 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
             ] }
         ]
         .Look => [
+            Batch { title: l.t("Theme", "Tema"), items: [
+                Item { label: l.t("Colors", "Cores"), hint: l.t("Follow the Omarchy theme, live, or keep the blood red of the app.", "Siga o tema do Omarchy, na hora, ou fique com o vermelho sangue do app."), words: "theme colors omarchy original red dark tema cores vermelho escuro aparência", ctl: .Select(.Colors, colors(set.colors, l)) }
+            ] }
             Batch { title: l.t("Text", "Texto"), items: [
                 Item { label: "Zoom", hint: l.t("Also Ctrl+Plus, Ctrl+Minus and Ctrl+0", "Também Ctrl+Mais, Ctrl+Menos e Ctrl+0"), words: "zoom size tamanho letra escala scale", ctl: .Zoom }
                 Item { label: l.t("Use the theme font", "Usar a fonte do tema"), hint: l.t("When off, the app uses the system sans-serif font.", "Desligado, o app usa a fonte sem serifa do sistema."), words: "font fonte letra monospace theme tema", ctl: .Switch(.ThemeFont) }
@@ -177,6 +180,7 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
         }
     }
 }
+fn colors(k: str, l: bloody.base.Lang) -> str { if k == "original" { l.t("Bloodtype original", "Original do Bloodtype") } else { l.t("Omarchy theme", "Tema do Omarchy") } }
 fn faces(k: str, l: bloody.base.Lang) -> str { match k { "on" => l.t("Show", "Mostrar"), "off" => l.t("Hide", "Esconder"), _ => l.t("As in Slack", "Como no Slack") } }
 fn sound_item(p: Page, set: bloody.config.Settings, l: bloody.base.Lang) -> Item {
     let net: kit.Net = if p == .Slack { .Slack } else { .WhatsApp }

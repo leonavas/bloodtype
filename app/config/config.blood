@@ -16,6 +16,8 @@ pub struct Settings {
     /// "", "pt" or "en"; empty follows the system.
     pub lang: str = ""
     pub clock24: bool = true
+    /// "" follows the Omarchy theme; "original" has the colors of the app.
+    pub colors: str = ""
     pub theme_font: bool = true
     pub reduced: bool = false
     pub zoom: u64 = 100

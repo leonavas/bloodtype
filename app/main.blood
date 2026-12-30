@@ -481,7 +481,7 @@ fn State.run(mut s: State, move asks: Vec<bloody.base.Ask>) needs { native.Sys, 
                 .Demo(what) => if s.c.demo { s.demo(what) }
                 .SetUpdate(u) => s.c.update = move u
                 .DoUpdate => bloody.system.update(mut s.x.system, s.desk.look, s.c, mut more)
-                .Settle(set) => { if set.theme_font != s.c.set.theme_font { s.fonts = true }; if set.auto_start != s.c.set.auto_start && !s.c.demo { bloody.os.autostart(set.auto_start, dir_of("XDG_CONFIG_HOME", ".config")) }; s.c.set = move set; s.restyle(); s.save() }
+                .Settle(set) => { if set.colors != s.c.set.colors { s.theme_at = s.ns }; if set.theme_font != s.c.set.theme_font { s.fonts = true }; if set.auto_start != s.c.set.auto_start && !s.c.demo { bloody.os.autostart(set.auto_start, dir_of("XDG_CONFIG_HOME", ".config")) }; s.c.set = move set; s.restyle(); s.save() }
             }
         }
         todo = move more
@@ -732,7 +732,7 @@ fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { native.Sys, std.
         .Theme => { let _ = native.drain(s.theme_fd); s.theme_at = s.ns + 60000000 }
         .ThemeRead => {
             s.theme_at = 0
-            if omarchy.load(s.theme_dir) is .Some(p) { s.c.t = kit.Theme.from_palette(p, s.c.t.rev + 1, s.c.set.reduced); s.fonts = true }
+            if omarchy.wear(s.c.set.colors == "original", s.theme_dir) is .Some(p) { s.c.t = kit.Theme.from_palette(p, s.c.t.rev + 1, s.c.set.reduced); s.fonts = true }
         }
         .Font => { let _ = native.drain(s.font_fd); s.font_at = s.ns + 300000000 }
         .FontRead => { s.font_at = 0; s.fonts = true; s.c.t.rev += 1 }
@@ -813,13 +813,14 @@ pub fn main() -> u8 {
         for a in args {
             if a.starts_with("--lang=") { set.lang = a[7..a.len()].clone() }
             if a.starts_with("--size=") { let z = a[7..a.len()].clone(); let p = z.split("x"); if p.len() == 2 { set.window_w = std.num.parse_u64(p[0]) ?? 1280; set.window_h = std.num.parse_u64(p[1]) ?? 820 } }
+            if a.starts_with("--colors=") { set.colors = a[9..a.len()].clone() }
             if a == "--thin" { set.list_thin = true }
             if a == "--reduced" { set.reduced = true }
         }
         for p in set.accounts { if p.away { if bloody.config.account_of(p.key) is .Some(k) { dirs.away.push(k) } } }
         dirs.lang = if bloody.base.Lang.pick(set.lang, []) == .Pt { "pt" } else { "en" }
         let dir = omarchy.current_dir()
-        let p = omarchy.load(dir) ?? omarchy.parse("", "")
+        let p = omarchy.wear(set.colors == "original", dir) ?? omarchy.parse("", "")
         let waker = native.Waker.new()
         let jobs: std.sync.Channel<bloody.pics.Job> = std.sync.Channel.new(0)
         let done: std.sync.Channel<bloody.pics.Done> = std.sync.Channel.new(0)

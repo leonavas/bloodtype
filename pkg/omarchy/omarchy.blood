@@ -74,6 +74,31 @@ pub fn parse(text: str, name: str) -> Palette {
     }
 }
 
+/// The colors of Bloodtype itself, for who does not follow the desktop: blood red on dried blood.
+pub fn original() -> Palette {
+    Palette {
+        name: "original"
+        bg: ui.Color.from_rgb(0x180b0b, 1.0)
+        surface: ui.Color.from_rgb(0x221010, 1.0)
+        raised: ui.Color.from_rgb(0x351616, 1.0)
+        ink: ui.Color.from_rgb(0xffe8de, 1.0)
+        muted: ui.Color.from_rgb(0xa98a82, 1.0)
+        accent: ui.Color.from_rgb(0xd31113, 1.0)
+        selection: ui.Color.from_rgb(0x6c0306, 1.0)
+        red: ui.Color.from_rgb(0xff5a4f, 1.0)
+        yellow: ui.Color.from_rgb(0xf2b366, 1.0)
+        green: ui.Color.from_rgb(0x9dbb72, 1.0)
+        cyan: ui.Color.from_rgb(0x86b8a2, 1.0)
+        blue: ui.Color.from_rgb(0xb9a3b8, 1.0)
+        magenta: ui.Color.from_rgb(0xe58aa0, 1.0)
+    }
+}
+
+/// `own`: the colors of the app, with the corners of the desktop. `.None` as in `load`.
+pub fn wear(own: bool, dir: str) -> Option<Palette> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if own { .Some(Palette { corner: corner(dir), ..original() }) } else { load(dir) }
+}
+
 /// Hyprland's `decoration:rounding`, as the Omarchy shell reads it. A test folder can have a file `rounding`.
 fn corner(dir: str) -> f32 needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     if std.sys.Env.var("BLOODY_THEME_DIR").is_some() {
