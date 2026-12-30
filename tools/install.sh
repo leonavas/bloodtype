@@ -31,7 +31,9 @@ do_() { if [ -n "$dry" ]; then printf 'would run: %s\n' "$(printf '%q ' "$@")"; 
 put() { if [ -n "$dry" ]; then echo "would write: $1"; cat >/dev/null; else mkdir -p -- "${1%/*}"; cat >"$1.new"; mv -f -- "$1.new" "$1"; fi; }
 
 entry=$data/applications/bloodtype.desktop
-icon=$data/icons/hicolor/scalable/apps/bloodtype.svg
+icon=$data/icons/hicolor/512x512/apps/bloodtype.png
+themed=$data/icons/hicolor/scalable/apps/bloodtype.svg
+template=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/icons/papercraft/bloodtype.svg.tpl
 link=$HOME/.local/bin/bloody
 
 if [ -n "$remove" ]; then
@@ -42,9 +44,10 @@ if [ -n "$remove" ]; then
     ! command -v omarchy-shell >/dev/null || do_ omarchy-shell shell rescanPlugins || true
   fi
   # Accounts of WhatsApp live in the same folder: only what this script wrote goes.
-  for x in "$app/bloody" "$app/helpers" "$app/assets" "$app/source" "$entry" "$icon" "$link" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/bloodtype.desktop"; do
+  for x in "$app/bloody" "$app/helpers" "$app/assets" "$app/source" "$entry" "$icon" "$themed" "$template" "$link" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/bloodtype.desktop"; do
     [ ! -e "$x" ] && [ ! -L "$x" ] || do_ rm -r -- "$x"
   done
+  ! command -v omarchy-theme-set-icons >/dev/null || do_ omarchy-theme-set-icons || true
   exit 0
 fi
 
@@ -72,7 +75,12 @@ do_ install -m 755 -- "$binary" "$app/bloody.new"
 do_ mv -f -- "$app/bloody.new" "$app/bloody"
 put "$app/source" <<<"$root"
 do_ ln -sfn -- "$app/bloody" "$link"
-put "$icon" <"$root/assets/bloodtype.svg"
+put "$icon" <"$root/docs/marca/icone/icone-512.png"
+if command -v omarchy-theme-set-icons >/dev/null; then
+  put "$template" <"$root/assets/bloodtype.svg.tpl"
+  # Omarchy keeps an icon that is a plain file, and older versions of this script wrote one.
+  [ -L "$themed" ] || [ ! -e "$themed" ] || do_ rm -- "$themed"
+fi
 put "$entry" <<EOT
 [Desktop Entry]
 Type=Application
@@ -89,6 +97,7 @@ StartupWMClass=bloodtype
 StartupNotify=false
 EOT
 ! command -v update-desktop-database >/dev/null || do_ update-desktop-database -q "$data/applications" || true
+! command -v omarchy-theme-set-icons >/dev/null || do_ omarchy-theme-set-icons || true
 
 if [ -n "$bar" ] || { [ -n "$keep" ] && [ -d "$plugins/$id" ]; }; then
   do_ mkdir -p -- "$plugins"
