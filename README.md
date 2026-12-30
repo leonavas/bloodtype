@@ -23,6 +23,18 @@ Round portraits are WhatsApp. Square ones are Slack. You always know where a mes
 |---|---|
 | ![A Slack channel with code, reactions and an app message](docs/readme/slack.webp) | ![Search over all accounts with a preview](docs/readme/search.webp) |
 
+## How much it weighs
+
+| | |
+|---|---|
+| App binary | 13 MB, plus 9 MB for the `wgpu-native` library |
+| Memory, window only | 100 to 130 MB |
+| Memory, with the helper processes | 200 to 220 MB |
+| Video memory | 230 to 260 MB |
+| CPU when idle | about 0% |
+
+Measured on a release build on Linux with an NVIDIA GPU, with the demo's four accounts and with real Slack accounts. Memory is PSS. The WhatsApp helper is not in these numbers: each WhatsApp account runs one more process, a 20 MB Go program.
+
 ## Try it without an account
 
 The demo uses invented people and local fake servers. It does not touch your accounts, settings or keyring.
