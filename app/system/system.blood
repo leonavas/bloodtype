@@ -64,7 +64,7 @@ pub fn news(mut s: State, notes: Vec<store.Note>, st: store.Store, c: bloody.bas
             if s.held.len() < 20 { s.held.push(Held { wish: move wish, account: n.account, url, slot, person: n.person.clone(), name: n.detail.clone(), until: now + PIC_WAIT }) } else { out.push(.Desk(move wish)) }
         }
         let sound = if st.account(n.account).info.network == .Slack { c.set.sound_slack.clone() } else { c.set.sound_wa.clone() }
-        if !sound.is_empty() && now >= s.quiet_until { s.quiet_until = now + SOUND_GAP; out.push(.Sound(sound)) }
+        if c.set.notify_sound && !sound.is_empty() && now >= s.quiet_until { s.quiet_until = now + SOUND_GAP; out.push(.Sound(sound)) }
     }
 }
 

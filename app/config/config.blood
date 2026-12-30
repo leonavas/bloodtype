@@ -78,6 +78,7 @@ pub struct Settings {
     pub notify: bool = true
     pub notify_preview: bool = true
     pub notify_reactions: bool = true
+    pub notify_sound: bool = true
     /// Names of `bloody.prefs.SOUNDS`; empty is silent.
     pub sound_wa: str = ""
     pub sound_slack: str = "chime"

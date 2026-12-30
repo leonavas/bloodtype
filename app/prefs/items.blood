@@ -11,7 +11,7 @@ pub const SOUNDS: [Tune; 12] = [
 fn tune(id: str, l: bloody.base.Lang) -> str { for x in SOUNDS { if x.id == id { return l.t(x.en, x.pt) } }; id.clone() }
 
 @derive(Copy, Eq) pub enum Page { General, Look, Alerts, Messages, Accounts, Files, WhatsApp, Slack, One(model.AccountId) }
-@derive(Copy, Eq) pub enum Flip { Reduced, ThemeFont, Bar, Tint, Notify, Preview, Reactions, Enter, Toolbar, Updates, Receipts, Photos, Doodle, LinkImages, Start, Front, Special, Hides }
+@derive(Copy, Eq) pub enum Flip { Reduced, ThemeFont, Bar, Tint, Notify, Preview, Reactions, Sound, Enter, Toolbar, Updates, Receipts, Photos, Doodle, LinkImages, Start, Front, Special, Hides }
 @derive(Copy, Eq) pub enum Sel { Lang, Clock, Spacing, Emoji, Faces }
 @derive(Copy, Eq) pub enum Go { Keys, About, Config, Cache, Add, Manage, Update, Me(model.AccountId), Edit(model.AccountId), Rename(model.AccountId), Status(model.AccountId), Out(model.AccountId), Again(model.AccountId), Web(model.AccountId) }
 
@@ -50,7 +50,7 @@ fn reach(p: Page, st: store.Store, l: bloody.base.Lang) -> str {
 
 fn flag(s: bloody.config.Settings, f: Flip) -> bool {
     match f {
-        .Reduced => s.reduced, .ThemeFont => s.theme_font, .Bar => s.unread_bar, .Tint => s.unread_tint, .Notify => s.notify, .Preview => s.notify_preview, .Reactions => s.notify_reactions
+        .Reduced => s.reduced, .ThemeFont => s.theme_font, .Bar => s.unread_bar, .Tint => s.unread_tint, .Notify => s.notify, .Preview => s.notify_preview, .Reactions => s.notify_reactions, .Sound => s.notify_sound
         .Enter => s.enter_sends, .Toolbar => s.format_bar, .Updates => s.update_check, .Receipts => s.read_receipts, .Photos => s.auto_photos, .Doodle => s.doodle, .LinkImages => s.link_images
         .Start => s.auto_start, .Front => s.launch_foreground, .Special => s.open_in_special, .Hides => s.hide_mode
     }
@@ -58,7 +58,7 @@ fn flag(s: bloody.config.Settings, f: Flip) -> bool {
 fn flip(mut s: bloody.config.Settings, f: Flip) {
     let on = !flag(s, f)
     match f {
-        .Reduced => s.reduced = on, .ThemeFont => s.theme_font = on, .Bar => s.unread_bar = on, .Tint => s.unread_tint = on, .Notify => s.notify = on, .Preview => s.notify_preview = on, .Reactions => s.notify_reactions = on
+        .Reduced => s.reduced = on, .ThemeFont => s.theme_font = on, .Bar => s.unread_bar = on, .Tint => s.unread_tint = on, .Notify => s.notify = on, .Preview => s.notify_preview = on, .Reactions => s.notify_reactions = on, .Sound => s.notify_sound = on
         .Enter => s.enter_sends = on, .Toolbar => s.format_bar = on, .Updates => s.update_check = on, .Receipts => s.read_receipts = on, .Photos => s.auto_photos = on, .Doodle => s.doodle = on, .LinkImages => s.link_images = on
         .Start => s.auto_start = on, .Front => s.launch_foreground = on, .Special => s.open_in_special = on, .Hides => s.hide_mode = on
     }
@@ -105,7 +105,8 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
         ]
         .Alerts => {
             let out: Vec<Batch> = [Batch { items: [
-                Item { label: l.t("Show notifications", "Mostrar notificações"), hint: l.t("The same switch as in the bar.", "A mesma chave que a da barra."), words: "notifications desktop notificações avisos alertas", ctl: .Switch(.Notify) }
+                Item { label: l.t("Desktop notifications", "Notificações na área de trabalho"), hint: l.t("When off, nothing shows and nothing plays. The same switch as in the bar.", "Desligado, nada aparece e nada toca. A mesma chave que a da barra."), words: "notifications desktop notificações avisos alertas", ctl: .Switch(.Notify) }
+                Item { label: l.t("Notification sounds", "Sons das notificações"), hint: l.t("When off, notifications come in silence.", "Desligado, as notificações chegam em silêncio."), words: "sound mute silent som sons mudo silêncio toque", ctl: .Switch(.Sound), off: !set.notify }
                 Item { label: l.t("Show the message", "Mostrar a mensagem"), hint: l.t("When off, notifications show only who wrote and where.", "Desligado, a notificação diz só quem escreveu e onde."), words: "preview privacy prévia privacidade texto", ctl: .Switch(.Preview), off: !set.notify }
                 Item { label: l.t("Reactions to my messages", "Reações às minhas mensagens"), words: "reactions reações emoji", ctl: .Switch(.Reactions), off: !set.notify }
             ] }]
@@ -179,7 +180,7 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
 fn faces(k: str, l: bloody.base.Lang) -> str { match k { "on" => l.t("Show", "Mostrar"), "off" => l.t("Hide", "Esconder"), _ => l.t("As in Slack", "Como no Slack") } }
 fn sound_item(p: Page, set: bloody.config.Settings, l: bloody.base.Lang) -> Item {
     let net: kit.Net = if p == .Slack { .Slack } else { .WhatsApp }
-    Item { label: l.t("${bloody.base.net_name(net)} sound", "Som do ${bloody.base.net_name(net)}"), words: "sound notification som notificação toque", ctl: .Sound(net), off: !set.notify }
+    Item { label: l.t("${bloody.base.net_name(net)} sound", "Som do ${bloody.base.net_name(net)}"), words: "sound notification som notificação toque", ctl: .Sound(net), off: !set.notify || !set.notify_sound }
 }
 fn notify_item(a: model.AccountId, st: store.Store, l: bloody.base.Lang, name: str) -> Item { push_button(name, level(st, a, l), "level mentions keywords nível menções palavras slack.com preferences preferências", .Web(a), l.t("Change on slack.com", "Mudar no slack.com"), .Some(.ArrowSquareOut)) }
 fn sample(c: bloody.base.Ctx, clock24: bool) -> str {
