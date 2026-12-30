@@ -74,7 +74,7 @@ fn cell(s: State, st: store.Store, c: bloody.base.Ctx, k: u64, x: Look, spans: B
             v.row("over", ui.Box { justify: .End, pad: ui.Insets { top: 6.0, right: 8.0 } }) { mut v =>
                 let st = v.style(ui.Style { bg: .Some(t.raise), border: .Some(t.line), border_w: 1.0, radius: t.rad(kit.R), shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.18, opacity: if mark { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, pad: ui.Insets.all(2.0) })
                 v.row("q", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets.all(2.0), style: st }) { mut v =>
-                    for i in 0..quick.len() { let q = quick[i]; kit.icon_button(mut v, t, "b$i", q.0, kit.IconBtn { size: 28.0, icon: 16.0, tip: q.1, danger: q.2 == .Drop, side: .Above }, .Quick(k, q.2)) }
+                    for i in 0..quick.len() { let q = quick[i]; kit.icon_button(mut v, t, "b$i", q.0, kit.IconBtn { size: 28.0, icon: 16.0, tip: q.1.clone(), danger: q.2 == .Drop, side: .Above }, .Quick(k, q.2)) }
                     kit.icon_button_at(mut v, t, "more", .DotsThree, kit.IconBtn { size: 28.0, icon: 18.0, tip: c.l.t("More actions", "Mais ações"), side: .Above }) { r => .RowMenu(k, r) }
                 }
             }

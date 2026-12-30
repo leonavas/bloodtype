@@ -1,10 +1,10 @@
 Package {
     name: "composer"
-    entry: "composer.gallery.main"
     caps: [.Env, .Fs, .Process, .Stdio, .Clock]
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "motion", source: .Blood }
         Dep { name: "native", allow_ffi: true }
         Dep { name: "omarchy", caps: [.Env, .Fs, .Process] }
         Dep { name: "kit", allow_ffi: true, caps: [.Env, .Fs, .Process] }

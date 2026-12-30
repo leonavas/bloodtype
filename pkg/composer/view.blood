@@ -409,7 +409,7 @@ fn recorder(s: State, c: Ctx, h: f32, mut v: ui.View<Msg>) {
         kit.icon_button(mut v, t, "bin", .Trash, kit.IconBtn { size: 36.0, icon: 19.0, round: c.round(), danger: true, tip: c.say("Discard", "Descartar"), side: .Above }, .RecDrop)
         v.canvas("dot", ui.Size { w: 12.0, h: 12.0 }) { mut g, tm =>
             let p: f32 = if t.reduced { 1.0 } else { std.f32.abs(tm.cycle_ns(1200000000) * 2.0 - 1.0) }
-            g.ring(ui.canvas.Pt.new(6.0, 6.0), 2.6, 0.0, ui.motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 5.2, ink: t.red.with_alpha(0.35 + 0.65 * p) })
+            g.ring(ui.canvas.Pt.new(6.0, 6.0), 2.6, 0.0, motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 5.2, ink: t.red.with_alpha(0.35 + 0.65 * p) })
         }
         kit.text(mut v, t, "t", clock((c.ns - std.num.min(r.from, c.ns)) / 1000000000), kit.Txt { weight: .Medium })
         if r.levels.is_empty() { kit.text(mut v, t, "s", c.say("Recording…", "Gravando…"), kit.Txt { color: .Some(t.soft), w: .Fill }) } else {

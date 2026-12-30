@@ -22,7 +22,7 @@ struct State {
 }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
-    sh.window_with(.Main, "Ctrl+K", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: s.c.w, h: s.c.h }, min: .None }, theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full } })
+    sh.window_with(.Main, "Ctrl+K", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: s.c.w, h: s.c.h }, min: .None }, theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full } })
     sh.on_change() { i => .Resize(i) }
     sh.fd(s.waker.read_fd, .Pics)
     for f in s.net.fds() { sh.fd(f, .Fd(f)) }

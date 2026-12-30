@@ -222,7 +222,7 @@ fn mrkdwn_into(mut f: Flow, text: str, names: Names, mut m: Meter) {
             code_lines(mut f, unescape(drop_edge(chunks[n], true, true)), false, "", mut m)
             continue
         }
-        let chunk = drop_edge(if odd { "```${chunks[n]}" } else { chunks[n] }, n > 0 && !odd, n + 1 < chunks.len())
+        let chunk = drop_edge(if odd { "```${chunks[n]}" } else { chunks[n].clone() }, n > 0 && !odd, n + 1 < chunks.len())
         if chunk.is_empty() { continue }
         for line in chunk.split("\n") {
             let q: u64 = if line.starts_with("&gt;") { 4 } else if line.starts_with(">") { 1 } else { 0 }

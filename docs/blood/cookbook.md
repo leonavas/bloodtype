@@ -1,11 +1,11 @@
 # Blood cookbook
 
-For Blood v0.0.22. Every snippet comes from code in `spike/` that compiles. Read `capabilities.md` first to know what is missing.
+For Blood v0.0.28. Every snippet comes from code in `spike/` that compiles. Read `capabilities.md` first to know what is missing.
 
 ## Commands
 
 ```sh
-cd /home/leonavas/projects/personal/bloody-chat
+cd bloodtype   # the folder of the project
 . ./env.sh                                   # blood on PATH, BLOOD_CC for wgpu
 
 blood check                                  # types, ownership, effects. About 2 s
@@ -17,7 +17,7 @@ blood pkg lock                               # after a change to external deps. 
 
 - Entry points: `spike.hello.main`, `input`, `text`, `media`, `list`, `overlay`, `sys`, `bench`.
 - `blood pkg lock` writes `~/.cache/blood/pkgs`. Set `BLOOD_PKG_CACHE` to use another folder.
-- Look things up: `blood map 'ui.View.*' --sig`, `blood show ui.Style`, `blood guide list`. For a package you have not added, run them in a clone of `github.com/anomalyco/blood` at tag `v0.0.22`.
+- Look things up: `blood map 'ui.View.*' --sig`, `blood show ui.Style`, `blood guide list`. For a package you have not added, run them in a clone of `github.com/anomalyco/blood` at tag `v0.0.28`.
 
 ## Check a screen without a window
 
@@ -63,7 +63,7 @@ pkg/native               C shim: child processes, folder watch, one instance, th
 pkg/rich                 mixed text: wrap, links, pills, images, selection
 pkg/feed                 chat list
 pkg/omarchy              palette, font, theme folder
-patches/                 diff of pkg/ui against v0.0.22
+patches/                 diff of pkg/ui against v0.0.28
 ```
 
 ```blood
@@ -247,7 +247,7 @@ let st = v.style(ui.Style {
 - Close on a click outside: a full-size `rect` below the menu with `v.on_click(.Close)`.
 - Put `v.key(.Escape, ...)` inside the overlay. The layer that covers the window turns off shortcuts outside it.
 - `animate: true` moves a node to its new place. `v.shared("thumb3")` on two nodes in turn makes one grow from the other; leave an empty box of the same size where the first one was.
-- `v.spring("grow", target, ui.motion.SNAP)` gives a number to use in the layout.
+- `v.spring("grow", target, motion.SNAP)` gives a number to use in the layout.
 - Reduced motion: `WindowSpec.motion: .Reduced`.
 - Tooltip: save the hover time in state and use `sh.at` 350 ms later.
 

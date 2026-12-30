@@ -10,7 +10,7 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 ## Pacotes
 | Pacote | Dono de | Pode depender de |
 |---|---|---|
-| pkg/ui, pkg/abi | cópia do Blood v0.0.22 com patches; mudanças só via patches/ | - |
+| pkg/ui, pkg/abi | cópia do Blood v0.0.28 com patches; mudanças só via patches/ | - |
 | pkg/native | shim C: processos, watch, instância única | - |
 | pkg/rich, pkg/feed | texto misto; lista de conversa | ui |
 | pkg/omarchy | paleta, fonte, pasta do tema | ui |

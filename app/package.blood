@@ -4,6 +4,7 @@ Package {
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "motion", source: .Blood }
         Dep { name: "ui.tokens" }
         Dep { name: "model" }
         Dep { name: "store" }

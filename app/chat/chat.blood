@@ -447,7 +447,7 @@ fn chip_near(f: feed.Feed, k: u64, here: bool, next: bool) -> bool {
 }
 
 /// `pane`: the right pane is open with this chat, so its portrait is there.
-pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+pub fn draw<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let .Some(p) = s.place else { return }
     let .Some(i) = st.find_chat(p.chat) else { return }
@@ -469,7 +469,7 @@ pub fn draw<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks:
     }
 }
 
-fn timeline<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn timeline<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let .Some(p) = s.place else { return }
     let .Some(i) = st.find_chat(p.chat) else { return }
@@ -560,7 +560,7 @@ fn Look.rev(k: Look) -> u64 {
 fn tool(move b: kit.IconBtn) -> kit.IconBtn { b.size = 28.0; b.icon = 16.0; b.side = .Above; b }
 
 /// The toolbar over the row under the pointer or the keyboard. One for the list.
-fn bar_of<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn bar_of<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let .Some(l) = s.line else { return }
     let inside = v.hover_within(v.scope_id())
@@ -629,7 +629,7 @@ fn waiting<M>(t: kit.Theme, mut v: ui.View<M>) {
 }
 
 /// Before a conversation is chosen.
-pub fn none<M: std.Clone>(c: bloody.base.Ctx, mut v: ui.View<M>, find: M) {
+pub fn none<M: std.Clone + std.Storable>(c: bloody.base.Ctx, mut v: ui.View<M>, find: M) {
     kit.empty(mut v, c.t, "none", .ChatsCircle, c.l.t("Choose a conversation", "Escolha uma conversa"), c.l.t("Or press Ctrl+K to jump to anyone, in any account.", "Ou use Ctrl+K para ir até qualquer pessoa, em qualquer conta.")) { mut v =>
         kit.button(mut v, c.t, "k", c.l.t("Search", "Buscar"), kit.Btn { icon: .Some(.MagnifyingGlass) }, find.clone())
     }

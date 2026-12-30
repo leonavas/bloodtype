@@ -30,7 +30,7 @@ PNGs e roteiros em `/work/bloody-wt/.out/review2/`.
 | C3 | Toast cobre a mensagem que falhou; centrado na janela | sem toast quando a linha já mostra a falha; senão, centrado na conversa e fora da última linha | conversa, base | feito na conversa: a linha mostra o motivo, Tentar de novo, Editar e Descartar; o toast fica na barra do topo |
 | C4 | Telefone "+55 20 9 000 0-0 102" (`app/base/lang.blood:188`) | `phone()` usa só os dígitos; não repetir o número | conversa | feito |
 | C5 | Prévia de PDF cortada (`app/content/files.blood:176`) | proporção da miniatura, alinhada ao topo | conteudo | feito |
-| C6 | Vídeo redondo perde o círculo nas bordas | recortar pelo retângulo original e depois pela área visível | conteudo | feito (`patches/ui-round-clip.patch`; vale para toda imagem em moldura redonda) |
+| C6 | Vídeo redondo perde o círculo nas bordas | recortar pelo retângulo original e depois pela área visível | conteudo | feito (`patches/ui-v0.0.28.patch`; vale para toda imagem em moldura redonda) |
 | C7 | Figurinha que falha é uma caixa vazia (`app/content/media.blood:136`) | mesma marca de repetir do vídeo | conteudo | feito (baixar, e repetir depois da falha) |
 | C8 | Balões: faixa de não lidas encosta no balão; legenda mais larga que a foto; tiques azuis sobre foto no tema claro | 8 px; limitar à largura da foto; tiques claros e sombra recortada | conversa | feito; tiques claros sobre foto própria sem legenda não vistos na tela |
 

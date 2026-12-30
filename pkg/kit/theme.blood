@@ -200,14 +200,14 @@ pub fn font(s: Size, w: Weight = .Regular) -> ui.Font {
 
 /// Motion. `v.spring` and springs in styles go straight to the end when motion is reduced.
 /// Feedback under the pointer.
-pub const QUICK: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.12, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.09, bounce: 0.0 } }
+pub const QUICK: motion.Token = motion.Token { enter: motion.Spring { duration: 0.12, bounce: 0.0 }, exit: motion.Spring { duration: 0.09, bounce: 0.0 } }
 /// Menus, cards, drawers.
-pub const ROUTINE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.2, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.14, bounce: 0.0 } }
+pub const ROUTINE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.2, bounce: 0.0 }, exit: motion.Spring { duration: 0.14, bounce: 0.0 } }
 /// Columns changing width, rows changing place.
-pub const REFLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.3, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.26, bounce: 0.0 } }
+pub const REFLOW: motion.Token = motion.Token { enter: motion.Spring { duration: 0.3, bounce: 0.0 }, exit: motion.Spring { duration: 0.26, bounce: 0.0 } }
 /// A circle turning into a square: the one motion with a little give.
-pub const MORPH: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.42, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.42, bounce: 0.18 } }
+pub const MORPH: motion.Token = motion.Token { enter: motion.Spring { duration: 0.42, bounce: 0.18 }, exit: motion.Spring { duration: 0.42, bounce: 0.18 } }
 /// Tied to the hand.
-pub const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.02, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.02, bounce: 0.0 } }
+pub const FOLLOW: motion.Token = motion.Token { enter: motion.Spring { duration: 0.02, bounce: 0.0 }, exit: motion.Spring { duration: 0.02, bounce: 0.0 } }
 /// The wheel.
-pub const SCROLL: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 } }
+pub const SCROLL: motion.Token = motion.Token { enter: motion.Spring { duration: 0.22, bounce: 0.0 }, exit: motion.Spring { duration: 0.22, bounce: 0.0 } }

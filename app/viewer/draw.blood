@@ -54,7 +54,7 @@ pub fn layer(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>)
 }
 
 /// The time of the picture between its message and the window.
-const FLY: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.17, bounce: 0.0 } }
+const FLY: motion.Token = motion.Token { enter: motion.Spring { duration: 0.24, bounce: 0.0 }, exit: motion.Spring { duration: 0.17, bounce: 0.0 } }
 
 fn chrome(mut v: ui.View<Msg>, s: State, x: Item, words: str, zoomed: bool, goal: f32, my: f32, st: store.Store, c: bloody.base.Ctx) {
     let t = c.t

@@ -76,10 +76,10 @@ pub fn skeleton<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, w: f32, h: f32, ra
 
 pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color) {
     v.canvas(key, ui.Size { w: size, h: size }) { mut c, tm =>
-        let at = tm.cycle_ns(800000000) * ui.motion.TAU
+        let at = tm.cycle_ns(800000000) * motion.TAU
         let mid = ui.canvas.Pt.new(size * 0.5, size * 0.5)
         let r = size * 0.5 - 1.5
-        c.ring(mid, r, 0.0, ui.motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 1.8, ink: color.with_alpha(0.22) })
+        c.ring(mid, r, 0.0, motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 1.8, ink: color.with_alpha(0.22) })
         c.arc(mid, r, at, at + 1.9, ui.canvas.StrokeStyle { width: 1.8, ink: color })
     }
 }

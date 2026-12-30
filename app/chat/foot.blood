@@ -34,7 +34,7 @@ fn foot<M>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, mut v: ui.View
     }
 }
 
-fn closed<M: std.Clone>(st: store.Store, c: bloody.base.Ctx, i: u64, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn closed<M: std.Clone + std.Storable>(st: store.Store, c: bloody.base.Ctx, i: u64, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let l = c.l
     let x = st.chats[i].chat
@@ -62,7 +62,7 @@ fn closed<M: std.Clone>(st: store.Store, c: bloody.base.Ctx, i: u64, mut v: ui.V
     }
 }
 
-fn choose_bar<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn choose_bar<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let l = c.l
     let n = s.picked.len()

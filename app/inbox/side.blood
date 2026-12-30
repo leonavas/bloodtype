@@ -165,8 +165,8 @@ fn dots<M>(mut v: ui.View<M>, key: str, ink: ui.Color, still: bool) {
     v.canvas(key, ui.Size { w: 20.0, h: 20.0 }) { mut g, tm =>
         let at = if still { 0.0 } else { tm.cycle_ns(1200000000) }
         for i in 0..3u32 {
-            let wave = std.f32.sin((at - i.to_f32() * 0.16) * ui.motion.TAU)
-            g.ring(ui.canvas.Pt.new(4.0 + i.to_f32() * 6.0, 10.0 - (if still { 0.0 } else { wave * 1.6 })), 1.0, 0.0, ui.motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 2.0, ink: ink.with_alpha(if still { 0.8 } else { 0.65 + wave * 0.35 }) })
+            let wave = std.f32.sin((at - i.to_f32() * 0.16) * motion.TAU)
+            g.ring(ui.canvas.Pt.new(4.0 + i.to_f32() * 6.0, 10.0 - (if still { 0.0 } else { wave * 1.6 })), 1.0, 0.0, motion.TAU, 1.0, ui.canvas.StrokeStyle { width: 2.0, ink: ink.with_alpha(if still { 0.8 } else { 0.65 + wave * 0.35 }) })
         }
     }
 }

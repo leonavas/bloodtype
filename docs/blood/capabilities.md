@@ -1,8 +1,8 @@
-# Blood 0.0.22 on this machine: what works
+# Blood 0.0.22 on this machine: what works (the project now uses 0.0.28; not tested again)
 
 Checked on 2026-12-24 with the code in `spike/`. Machine: Omarchy, Hyprland 0.57.2, 3440x1440 at 100 Hz, scale 1.6, RTX 4070 Laptop.
 
-"Works" means a spike ran and its output was looked at. "Patched" means it works only with the `ui` copy in `pkg/ui` (diff: `patches/ui-v0.0.22.patch`). "Not tested" means the code is there and nobody ran it.
+"Works" means a spike ran and its output was looked at. "Patched" means it works only with the `ui` copy in `pkg/ui` (diff: `patches/ui-v0.0.28.patch`). "Not tested" means the code is there and nobody ran it.
 
 | # | Item | Verdict | Evidence | What to do |
 |---|---|---|---|---|
@@ -63,5 +63,5 @@ Checked on 2026-12-24 with the code in `spike/`. Machine: Omarchy, Hyprland 0.57
 
 ## Risks
 
-- Blood is new and changes. Keep v0.0.22 and move the patch by hand when you update.
+- Blood is new and changes. Keep v0.0.28 and move the patch by hand when you update.
 - The patches live in C files of `ui`. Only Wayland was run. X11 was not.

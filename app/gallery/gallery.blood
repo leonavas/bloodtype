@@ -32,7 +32,7 @@ pub struct State {
 }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
-    sh.window_with(.Main, "Kit", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1280.0, h: 800.0 } }, theme: if s.t.dark { .Dark } else { .Light }, motion: if s.t.reduced { .Reduced } else { .Full } })
+    sh.window_with(.Main, "Kit", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 } }, theme: if s.t.dark { .Dark } else { .Light }, motion: if s.t.reduced { .Reduced } else { .Full } })
     if s.probe.due() is .Some(at) { sh.at("probe", at, .Probe) }
     if s.toast.until > 0 { sh.at("toast", s.toast.until, .ToastOff) }
 }

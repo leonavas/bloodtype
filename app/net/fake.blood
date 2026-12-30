@@ -29,7 +29,7 @@ pub fn Fake.take(mut f: Fake) -> Vec<model.Envelope> { std.mem.replace(mut f.out
 pub fn Fake.deadline(f: Fake) -> u64 { let at: u64 = 0; for x in f.later { if at == 0 || x.0 < at { at = x.0 } }; at }
 pub fn Fake.tick(mut f: Fake, _now: i64, mono: u64) {
     let rest: Vec<(u64, model.Envelope)> = []
-    for x in std.mem.replace(mut f.later, []) { let (at, e) = move x; if at <= mono { f.out.push(move e) } else { rest.push((at, move e)) } }
+    for x in move std.mem.replace(mut f.later, []) { let (at, e) = move x; if at <= mono { f.out.push(move e) } else { rest.push((at, move e)) } }
     f.later = move rest
 }
 

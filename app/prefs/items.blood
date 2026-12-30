@@ -205,7 +205,7 @@ fn found(q: str, set: bloody.config.Settings, st: store.Store, c: bloody.base.Ct
     for p in pages(st) {
         let head = store.fold(page_name(p, st, c.l))
         let gs: Vec<Batch> = []
-        for g in groups(p, set, st, c) {
+        for g in move groups(p, set, st, c) {
             let hits: Vec<Item> = []
             let title = store.fold(g.title)
             let Batch { items, .. } = move g

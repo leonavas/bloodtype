@@ -114,9 +114,9 @@ fn State.title(s: State) -> str {
 }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
-    let size = ui.app.Size { w: s.c.set.window_w.to_f32(), h: s.c.set.window_h.to_f32() }
+    let size = ui.Size { w: s.c.set.window_w.to_f32(), h: s.c.set.window_h.to_f32() }
     sh.window_with(.Main, s.desk.name(s.title()), ui.app.WindowSpec {
-        kind: .Standard { initial_size: size, min: .Some(ui.app.Size { w: 760.0, h: 500.0 }), visible: s.desk.look.mapped }
+        kind: .Standard { initial_size: size, min: .Some(ui.Size { w: 760.0, h: 500.0 }), visible: s.desk.look.mapped }
         theme: if s.c.t.dark { .Dark } else { .Light }, motion: if s.c.t.reduced { .Reduced } else { .Full }
     })
     sh.on_change() { i => .Window(i) }

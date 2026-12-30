@@ -23,7 +23,7 @@ pub struct State {
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let motion: ui.MotionPref = if s.reduced { .Reduced } else { .Full }
-    sh.window_with(.Main, "Bloody overlay", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 720.0, h: 480.0 } }, motion })
+    sh.window_with(.Main, "Bloody overlay", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 720.0, h: 480.0 } }, motion })
     sh.on_change() { i => .Info(i.w, i.h, i.scale, i.focused) }
     if s.second { sh.window(.Second, "Bloody second", 320.0, 200.0); sh.on_close(.Second) }
     if s.hidden_at > 0 { sh.at("back", s.hidden_at + 700000000, .Back) }
@@ -61,7 +61,7 @@ fn card(s: State, i: u32, mut v: ui.View<Msg>) {
         }
         v.label("Card $i")
         let own = v.scope_id()
-        let grow = v.spring("grow", if v.hover_within(own) { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        let grow = v.spring("grow", if v.hover_within(own) { 1.0 } else { 0.0 }, motion.SNAP)
         v.rect("bar", ui.Box { w: .Fixed(20.0 + 60.0 * grow), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(hue(i)), radius: 2.0 }) })
         if s.tip && s.hover == i {
             let ts = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(ui.Color.srgb(20, 22, 32, 1.0)), radius: 6.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 4.0, bottom: 4.0 }, fade_enter: true, fade_exit: true, enter_dy: 4.0, shadow_blur: 12.0, shadow_alpha: 0.4, shadow_dy: 4.0 })

@@ -250,14 +250,14 @@ fn arrived(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
         }
     }
 }
-const WAVE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.7, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.1, bounce: 0.0 } }
+const WAVE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.7, bounce: 0.0 }, exit: motion.Spring { duration: 0.1, bounce: 0.0 } }
 
 /// A line around a portrait, drawn from the top as far as `p`, in the shape of the network.
 fn around(t: kit.Theme, z: f32, shape: f32, p: f32, mut v: ui.View<Msg>) {
     let r = std.num.min(kit.portrait_radius(z, shape), z * 0.5) - 1.5
     v.canvas_static("line", ui.Size { w: z, h: z }) { mut c =>
         let side = z - 3.0 - r * 2.0
-        let bend = ui.motion.TAU * 0.25 * r
+        let bend = motion.TAU * 0.25 * r
         let all = (side + bend) * 4.0
         for lap in 0..2u8 {
             let left = if lap == 0 { all } else { all * std.num.min(p, 1.0) }
@@ -272,7 +272,7 @@ fn around(t: kit.Theme, z: f32, shape: f32, p: f32, mut v: ui.View<Msg>) {
                 let len = std.f32.abs(q.2 - q.0) + std.f32.abs(q.3 - q.1)
                 if left <= 0.0 { break }
                 if len > 0.05 { let k = std.num.min(left / len, 1.0); c.line(ui.canvas.Pt.new(q.0, q.1), ui.canvas.Pt.new(q.0 + (q.2 - q.0) * k, q.1 + (q.3 - q.1) * k), ink); left -= len }
-                if i < 4 && left > 0.0 { let k = std.num.min(left / bend, 1.0); let from: f32 = bends[i].2 * ui.motion.TAU; c.arc(ui.canvas.Pt.new(bends[i].0, bends[i].1), r, from, from + ui.motion.TAU * 0.25 * k, ink); left -= bend }
+                if i < 4 && left > 0.0 { let k = std.num.min(left / bend, 1.0); let from: f32 = bends[i].2 * motion.TAU; c.arc(ui.canvas.Pt.new(bends[i].0, bends[i].1), r, from, from + motion.TAU * 0.25 * k, ink); left -= bend }
             }
         }
     }
@@ -375,6 +375,6 @@ fn flight(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
         }
     }
 }
-const FLY: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.45, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 } }
+const FLY: motion.Token = motion.Token { enter: motion.Spring { duration: 0.45, bounce: 0.0 }, exit: motion.Spring { duration: 0.01, bounce: 0.0 } }
 /// How far over the middle of the window the face of `arrived` is.
 const FACE_UP: f32 = 94.0

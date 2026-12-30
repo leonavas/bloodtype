@@ -42,7 +42,7 @@ fn short_name(st: store.Store, a: model.AccountId, id: str) -> str {
     st.person_name(a, id, "")
 }
 
-fn header<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn header<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, pane: bool, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let x = st.chats[i].chat
     let lines = st.caps(x.key.account).layout == .Lines
@@ -100,7 +100,7 @@ fn tab<M>(t: kit.Theme, key: str, icon: kit.Icon, name: str, on: bool, move msg:
 }
 
 /// Messages, pins, what can be added, and the topic.
-fn tab_bar<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn tab_bar<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, i: u64, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let x = st.chats[i].chat
     let n = pins_of(st, x.key).len()
@@ -124,7 +124,7 @@ fn pins_of(st: store.Store, k: model.ChatKey) -> Vec<model.Message> {
     out
 }
 
-fn pins_list<M: std.Clone>(st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: model.ChatKey, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+fn pins_list<M: std.Clone + std.Storable>(st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, k: model.ChatKey, w: f32, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     let t = c.t
     let all = pins_of(st, k)
     if all.is_empty() { kit.empty(mut v, t, "none", .PushPin, c.l.t("Nothing is pinned here yet.", "Nada fixado aqui ainda."), c.l.t("Pin a message from its menu and it stays here for everyone.", "Fixe uma mensagem pelo menu dela e ela fica aqui para todos.")) { _v => {} }; return }

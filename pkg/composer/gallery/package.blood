@@ -1,0 +1,17 @@
+Package {
+    name: "composer.gallery"
+    entry: "composer.gallery.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock]
+    deps: [
+        Dep { name: "composer", allow_ffi: true, caps: [.Env, .Fs, .Process, .Stdio, .Clock] }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "native", allow_ffi: true }
+        Dep { name: "omarchy", caps: [.Env, .Fs, .Process] }
+        Dep { name: "kit", allow_ffi: true, caps: [.Env, .Fs, .Process] }
+        Dep { name: "rich" }
+        Dep { name: "slacktext" }
+        Dep { name: "model" }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

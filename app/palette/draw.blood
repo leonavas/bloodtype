@@ -11,7 +11,7 @@ fn split(c: bloody.base.Ctx) -> bool { card_w(c) >= 700.0 }
 fn list_w(c: bloody.base.Ctx) -> f32 { if split(c) { (card_w(c) * 0.46).floor() } else { card_w(c) - 2.0 } }
 
 /// It takes `wrap` in place of a scope around it, because the preview has memoized rows.
-pub fn layer<M: std.Clone>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, mut v: ui.View<M>, wrap: |move Msg| -> M) {
+pub fn layer<M: std.Clone + std.Storable>(s: State, st: store.Store, c: bloody.base.Ctx, blocks: bloody.content.State, now: u64, mut v: ui.View<M>, wrap: |move Msg| -> M) {
     if !s.on { return }
     let t = c.t
     let w = card_w(c)

@@ -5,7 +5,7 @@ const DOODLES: [kit.Icon; 28] = [.ChatCircle, .Coffee, .Heart, .PaperPlaneTilt, 
 const STEP: f32 = 58.0
 
 /// Small drawings in the ink of the theme, so faint that text over them reads the same.
-fn paper<M: std.Clone>(t: kit.Theme, w: f32, h: f32, mut v: ui.View<M>) {
+fn paper<M: std.Clone + std.Storable>(t: kit.Theme, w: f32, h: f32, mut v: ui.View<M>) {
     let cols = (w / STEP).to_u64() + 2
     let rows = (h / STEP).to_u64() + 2
     v.col_rev("paper", bloody.base.mix(bloody.base.mix(t.rev, cols), rows), ui.Box { h: .Fill }) { mut v =>
