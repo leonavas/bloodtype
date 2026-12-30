@@ -3,8 +3,9 @@ namespace bloody.prefs
 
 /// Name of the file in `helpers/sounds`, and how it is called. Empty is silent; "system" is the sound of the desktop.
 pub struct Tune { pub id: str, en: str, pt: str }
-pub const SOUNDS: [Tune; 12] = [
-    Tune { id: "", en: "None", pt: "Nenhum" }, Tune { id: "chime", en: "Glass chime", pt: "Sino de vidro" }, Tune { id: "pluck", en: "Synth pluck", pt: "Sintetizador" }, Tune { id: "kalimba", en: "Kalimba tap", pt: "Kalimba" }
+pub const SOUNDS: [Tune; 17] = [
+    Tune { id: "", en: "None", pt: "Nenhum" }, Tune { id: "heartbeat", en: "Heartbeat", pt: "Batimento" }, Tune { id: "drip", en: "Blood drip", pt: "Gota de sangue" }, Tune { id: "bloop", en: "Bloop", pt: "Bolha" }
+    Tune { id: "star", en: "Star", pt: "Estrela" }, Tune { id: "harp", en: "Harp", pt: "Harpa" }, Tune { id: "chime", en: "Glass chime", pt: "Sino de vidro" }, Tune { id: "pluck", en: "Synth pluck", pt: "Sintetizador" }, Tune { id: "kalimba", en: "Kalimba tap", pt: "Kalimba" }
     Tune { id: "ping", en: "Crystal ping", pt: "Ping de cristal" }, Tune { id: "mention", en: "Mention", pt: "Menção" }, Tune { id: "droplet", en: "Droplet", pt: "Gota" }, Tune { id: "vibraphone", en: "Vibraphone", pt: "Vibrafone" }
     Tune { id: "woodblocks", en: "Wood blocks", pt: "Blocos de madeira" }, Tune { id: "retroblip", en: "Retro blip", pt: "Blip retrô" }, Tune { id: "paper", en: "Paper chime", pt: "Sino de papel" }, Tune { id: "system", en: "System sound", pt: "Som do sistema" }
 ]
