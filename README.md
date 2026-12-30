@@ -1,11 +1,6 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/marca/logo-escuro.svg">
-    <img src="docs/marca/logo.svg" alt="Bloodtype" width="460">
-  </picture>
-</p>
+![Bloodtype: all your Slacks and WhatsApps in one inbox](docs/readme/capa.webp)
 
-<p align="center"><b>All your Slacks and all your WhatsApps in one inbox.</b><br>A native desktop app for <a href="https://omarchy.org">Omarchy</a>, written in <a href="https://blood-lang.org">Blood</a>. No Electron.</p>
+<p align="center">A native desktop app for <a href="https://omarchy.org">Omarchy</a>, written in <a href="https://blood-lang.org">Blood</a>. No Electron.</p>
 
 ![The inbox with WhatsApp and Slack conversations together, and a WhatsApp group open](docs/readme/inbox.webp)
 
