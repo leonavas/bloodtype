@@ -75,7 +75,7 @@ class Window:
 
     def __init__(self, hypr, send, later):
         self.h, self.send, self.later = hypr, send, later
-        self.pid, self.cls, self.icon = os.getppid(), "bloody-chat", ""
+        self.pid, self.cls, self.icon = os.getppid(), "bloodtype", ""
         self.o = {"special": "scratchpad", "in_special": False, "hide": True, "foreground": True}
         self.address, self.other, self.title = "", "", ""
         self.launching, self.foreground, self.back = False, True, ""
@@ -139,7 +139,7 @@ class Window:
         fg = self.foreground
         try:
             if self.h.lua:
-                spec = ["name = " + text("bloody-chat-launch-" + ("fg" if fg else "bg")), "enabled = " + ("true" if on else "false"),
+                spec = ["name = " + text("bloodtype-launch-" + ("fg" if fg else "bg")), "enabled = " + ("true" if on else "false"),
                         "match = { class = %s, title = %s }" % (text("^" + self.cls + "$"), text("^" + self.title + "$")),
                         "workspace = " + text(self.ws + ("" if fg else " silent"))]
                 if not fg:
@@ -209,7 +209,7 @@ class Window:
             self.title = ""
             self.send(e="map", title="", stowing=False)
         else:
-            self.title = "bloody-chat-launch-" + secrets.token_hex(4)
+            self.title = "bloodtype-launch-" + secrets.token_hex(4)
             self.rule(True)
             self.send(e="map", title=self.title, stowing=not foreground)
         self.launching, self.ticks = True, 0

@@ -88,7 +88,7 @@ fn groups(p: Page, set: bloody.config.Settings, st: store.Store, c: bloody.base.
             ] }
             Batch { title: l.t("Help", "Ajuda"), items: [
                 push_button(l.t("Keyboard shortcuts", "Atalhos do teclado"), l.t("All shortcuts, with search. Ctrl+/ opens it from anywhere.", "Todas as teclas, com busca. Ctrl+/ abre de qualquer lugar."), "shortcuts keys hotkeys atalhos teclas", .Keys, l.t("See", "Ver"), .Some(.Keyboard))
-                push_button(l.t("About Bloody Chat", "Sobre o Bloody Chat"), l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), "about version sobre versão", .About, l.t("Open", "Abrir"), .Some(.Info))
+                push_button(l.t("About Bloodtype", "Sobre o Bloodtype"), l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), "about version sobre versão", .About, l.t("Open", "Abrir"), .Some(.Info))
             ] }
         ]
         .Look => [

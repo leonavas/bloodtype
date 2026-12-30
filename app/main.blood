@@ -109,7 +109,7 @@ fn State.frame(s: State) -> Frame {
 
 fn State.title(s: State) -> str {
     let n = s.st.badge_all().chats
-    let name = if s.st.front != store.NONE { "${bloody.base.title(s.st, s.st.front)} - ${s.st.account(s.st.chats[s.st.front].chat.key.account).info.name} - Bloody Chat" } else { "Bloody Chat" }
+    let name = if s.st.front != store.NONE { "${bloody.base.title(s.st, s.st.front)} - ${s.st.account(s.st.chats[s.st.front].chat.key.account).info.name} - Bloodtype" } else { "Bloodtype" }
     if n > 0 { "($n) $name" } else { name }
 }
 
@@ -824,7 +824,7 @@ pub fn main() -> u8 {
         let jobs: std.sync.Channel<bloody.pics.Job> = std.sync.Channel.new(0)
         let done: std.sync.Channel<bloody.pics.Done> = std.sync.Channel.new(0)
         let shown = script.headless || std.sys.Env.var("BLOODY_OPEN") == .Some("1") || (!set.open_in_special && !call.hidden && (set.launch_foreground || !call.auto))
-        ui.WaylandHost.set_app_id("bloody-chat")
+        ui.WaylandHost.set_app_id("bloodtype")
         scope {
             let w1 = fork { bloody.pics.worker(jobs, done, waker) }
             let w2 = fork { bloody.pics.worker(jobs, done, waker) }

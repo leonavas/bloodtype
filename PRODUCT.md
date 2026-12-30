@@ -1,4 +1,4 @@
-# bloody-chat
+# Bloodtype
 
 Fonte: pedido do dono (2026-12-24). Itens marcados (suposição) não foram confirmados por ele.
 

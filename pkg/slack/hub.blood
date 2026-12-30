@@ -129,7 +129,7 @@ fn Hub.errand(mut h: Hub, op: str, move a: Args, move e: Errand) needs { native.
 fn Hub.store_secret(mut h: Hub, i: u64) needs { native.Sys } {
     let x = h.saved[i].clone()
     let secret = Args.new().put("token", x.token).put("cookie", x.cookie).done()
-    h.errand("secret_store", Args.new().put("team", x.team).put("label", "Bloody Chat: ${x.name}").put("secret", secret), .Stored(x.team.clone()))
+    h.errand("secret_store", Args.new().put("team", x.team).put("label", "Bloodtype: ${x.name}").put("secret", secret), .Stored(x.team.clone()))
 }
 
 /// Saved accounts still wait for the keyring.

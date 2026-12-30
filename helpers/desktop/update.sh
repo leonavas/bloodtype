@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The updater of Bloody Chat. It works on the folder that tools/install.sh installed from, whose path is in the
+# The updater of Bloodtype. It works on the folder that tools/install.sh installed from, whose path is in the
 # file `source` beside the helpers: git pull --ff-only there, then its install script.
 #
 #   update.sh quiet|open|run|restart [--from=V] [--to=V] [--open=true|false] [--lang=en|pt] [--dry-run]
@@ -63,7 +63,7 @@ restart() {
 run() {
   trap 'finish 130' HUP INT TERM
   if [ -z "$quiet" ]; then
-    local lines=("$(t "Update Bloody Chat?" "Atualizar o Bloody Chat?")" ""
+    local lines=("$(t "Update Bloodtype?" "Atualizar o Bloodtype?")" ""
       "$(t "Current version" "Versão atual"): ${from:-?}" "$(t "New version" "Versão nova"): ${to:-?}"
       "$(t "The app restarts at the end" "O app reinicia ao terminar")" "" "git -C $src pull --ff-only" "tools/install.sh")
     if have gum; then gum style --border normal --padding "1 2" "${lines[@]}"; else printf '  %s\n' "${lines[@]}"; fi

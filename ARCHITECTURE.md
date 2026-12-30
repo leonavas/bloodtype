@@ -51,10 +51,10 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 - Parado custa zero CPU.
 
 ## Demo
-`bloody-chat --demo` usa helpers/demo e pastas temporárias, e nunca toca em config, cache ou keyring reais. `--script` roda sem janela e tira PNG (ver docs/blood/cookbook.md).
+`bloody --demo` usa helpers/demo e pastas temporárias, e nunca toca em config, cache ou keyring reais. `--script` roda sem janela e tira PNG (ver docs/blood/cookbook.md).
 
 ## Dados do app
-`$XDG_CONFIG_HOME/bloody-chat` (contas sem segredo, preferências), `$XDG_DATA_HOME/bloody-chat/wa/<conta>`, `$XDG_CACHE_HOME/bloody-chat/<rede>/<conta>`, `$XDG_RUNTIME_DIR/bloody-chat` (socket, perfil do login).
+`$XDG_CONFIG_HOME/bloody-chat` (contas sem segredo, preferências), `$XDG_DATA_HOME/bloody-chat/wa/<conta>`, `$XDG_CACHE_HOME/bloody-chat/<rede>/<conta>`, `$XDG_RUNTIME_DIR/bloody-chat` (socket, perfil do login). As pastas e o keyring mantêm o nome antigo, `bloody-chat`, para não perder as contas.
 
 ## Trabalho em paralelo
 - Cada fatia trabalha em `git worktree` próprio, em `/work/bloody-wt/<fatia>`, no branch `slice/<fatia>`, e commita lá em passos pequenos. Só o coordenador junta na `main` e altera PLAN.md.

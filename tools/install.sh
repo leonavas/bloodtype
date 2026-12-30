@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Bloody Chat for this user, from this folder.
+# Installs Bloodtype for this user, from this folder.
 #
 #   tools/install.sh [--bar] [--binary FILE] [--app DIR] [--dry-run]
 #   tools/install.sh --remove [--dry-run]
@@ -12,7 +12,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 app=$data/bloody-chat bar="" binary="" dry="" remove="" keep=""
-id=leonavas.bloody-chat
+id=leonavas.bloodtype
 plugins=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins
 while [ $# -gt 0 ]; do
   case $1 in
@@ -30,8 +30,8 @@ done
 do_() { if [ -n "$dry" ]; then printf 'would run: %s\n' "$(printf '%q ' "$@")"; else "$@"; fi; }
 put() { if [ -n "$dry" ]; then echo "would write: $1"; cat >/dev/null; else mkdir -p -- "${1%/*}"; cat >"$1.new"; mv -f -- "$1.new" "$1"; fi; }
 
-entry=$data/applications/bloody-chat.desktop
-icon=$data/icons/hicolor/scalable/apps/bloody-chat.svg
+entry=$data/applications/bloodtype.desktop
+icon=$data/icons/hicolor/scalable/apps/bloodtype.svg
 link=$HOME/.local/bin/bloody
 
 if [ -n "$remove" ]; then
@@ -42,7 +42,7 @@ if [ -n "$remove" ]; then
     ! command -v omarchy-shell >/dev/null || do_ omarchy-shell shell rescanPlugins || true
   fi
   # Accounts of WhatsApp live in the same folder: only what this script wrote goes.
-  for x in "$app/bloody" "$app/helpers" "$app/assets" "$app/source" "$entry" "$icon" "$link" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/bloody-chat.desktop"; do
+  for x in "$app/bloody" "$app/helpers" "$app/assets" "$app/source" "$entry" "$icon" "$link" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/bloodtype.desktop"; do
     [ ! -e "$x" ] && [ ! -L "$x" ] || do_ rm -r -- "$x"
   done
   exit 0
@@ -72,20 +72,20 @@ do_ install -m 755 -- "$binary" "$app/bloody.new"
 do_ mv -f -- "$app/bloody.new" "$app/bloody"
 put "$app/source" <<<"$root"
 do_ ln -sfn -- "$app/bloody" "$link"
-put "$icon" <"$root/assets/bloody-chat.svg"
+put "$icon" <"$root/assets/bloodtype.svg"
 put "$entry" <<EOT
 [Desktop Entry]
 Type=Application
-Name=Bloody Chat
+Name=Bloodtype
 GenericName=Chat
 Comment=WhatsApp and Slack in one inbox
 Comment[pt_BR]=WhatsApp e Slack em uma só caixa de entrada
 Exec="$app/bloody" %u
-Icon=bloody-chat
+Icon=bloodtype
 Categories=Network;InstantMessaging;
 Keywords=whatsapp;slack;chat;messages;
 MimeType=x-scheme-handler/bloody;x-scheme-handler/slack;x-scheme-handler/whatsapp;
-StartupWMClass=bloody-chat
+StartupWMClass=bloodtype
 StartupNotify=false
 EOT
 ! command -v update-desktop-database >/dev/null || do_ update-desktop-database -q "$data/applications" || true

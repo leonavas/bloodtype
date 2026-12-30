@@ -46,7 +46,7 @@ Checked on 2026-12-24 with the code in `spike/`. Machine: Omarchy, Hyprland 0.57
 | 7 | JSON | Works | 6.3 MB, 50,000 objects: `Value` 24 ms, `Doc` 4 ms | Use `Doc` for large payloads |
 | 7 | SQLite | Works | `bsqlite`: 10,000 inserts 38 ms, page of 50 rows 74 us; `sqlite3` said the file was ok | Pure Blood, no `REGEXP`, no recursive `WITH` |
 | 7 | HTTP | Works in clear text | Local server, status 200 | TLS is not audited. Keep the network in the Go and Python helpers |
-| 8 | App id, title | Patched | `swaymsg` showed `bloody-chat` | `WaylandHost.set_app_id` before opening |
+| 8 | App id, title | Patched | `swaymsg` showed `bloodtype` | `WaylandHost.set_app_id` before opening |
 | 8 | Transparent window | Patched | Pixel 15,15,17 over black, 17,17,19 when opaque | `WaylandHost.want_transparent(1)`. Hyprland blur behind it was not looked at |
 | 8 | Two windows, hide, show | Works | Nested sway | |
 | 8 | One instance | Works with own shim | Second launch printed "already running", first got `show` | `native.single_instance`. Wayland may still refuse to give focus |

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Copia para o Bloody Chat as contas do Slack que estão no omaslack.
+"""Copia para o Bloodtype as contas do Slack que estão no omaslack.
 
 O omaslack não muda. Token e cookie vão do keyring para o keyring: nunca para a tela, argumentos ou arquivos.
-Feche o Bloody Chat antes. --dry-run só mostra o que faria.
+Feche o Bloodtype antes. --dry-run só mostra o que faria.
 """
 import json, os, stat, subprocess, sys, tempfile
 
@@ -31,7 +31,7 @@ def main():
         if not (team.isascii() and team.isalnum()):
             print("ignorada: conta sem id válido"); continue
         if any(x["teamId"] == team for x in mine):
-            print(f"{name}: já está no Bloody Chat"); continue
+            print(f"{name}: já está no Bloodtype"); continue
         if a.get("vault") != "keyring":
             print(f"{name}: a sessão não está no keyring; entre pela janela de login"); continue
         if dry:
@@ -39,7 +39,7 @@ def main():
         got = tool("lookup", "omaslack", team)
         if got.returncode or not got.stdout:
             print(f"{name}: não achei a sessão no keyring"); continue
-        put = tool("store", "bloody-chat", team, [f"--label=Bloody Chat: {name}"], got.stdout)
+        put = tool("store", "bloody-chat", team, [f"--label=Bloodtype: {name}"], got.stdout)
         if put.returncode or tool("lookup", "bloody-chat", team).stdout != got.stdout:
             print(f"{name}: o keyring não guardou a cópia"); continue
         mine.append({**{k: a[k] for k in KEEP if k in a}, "vault": "keyring"})

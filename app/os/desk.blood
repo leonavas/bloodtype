@@ -78,7 +78,7 @@ pub fn Desk.start(mut d: Desk, helpers: str, icon: str) needs { native.Sys } {
     let j = Json.new("hello")
     j.s("sounds", "$helpers/sounds")
     j.s("icon", icon)
-    j.s("app", "bloody-chat")
+    j.s("app", "bloodtype")
     j.s("base", "${d.runtime}/update")
     d.helper.send(j.end())
     if !d.options.is_empty() { d.helper.send(d.options) }

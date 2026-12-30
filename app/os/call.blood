@@ -86,15 +86,15 @@ pub fn again(demo: bool) -> Vec<str> needs { native.Sys, std.sys.Env } {
     if demo { out.push("--demo") }
     out
 }
-pub fn icon(helpers: str) -> str needs { native.Sys } { native.whole("$helpers/../assets/bloody-chat.svg") }
+pub fn icon(helpers: str) -> str needs { native.Sys } { native.whole("$helpers/../assets/bloodtype.svg") }
 
 /// Starts the app with the session, or no longer: a desktop file of the XDG autostart.
 pub fn autostart(on: bool, config: str) needs { native.Sys, std.sys.Fs, std.sys.Env } {
-    let path = "$config/autostart/bloody-chat.desktop"
+    let path = "$config/autostart/bloodtype.desktop"
     if !on { let _ = try { std.sys.Fs.remove(path)? } catch { _ => {} }; return }
     let bin = std.sys.Env.var("BLOODY_BIN") ?? native.program()
     for c in ["\"", "\\", "`", "$$", "%", "\n"] { if bin.contains(c) { return } }
-    let text = "[Desktop Entry]\nType=Application\nName=Bloody Chat\nExec=\"$bin\" --autostart\nIcon=bloody-chat\nX-GNOME-Autostart-enabled=true\n"
+    let text = "[Desktop Entry]\nType=Application\nName=Bloodtype\nExec=\"$bin\" --autostart\nIcon=bloodtype\nX-GNOME-Autostart-enabled=true\n"
     let _ = try { std.sys.Fs.create_dir_mode("$config/autostart", 448)? } catch { _ => {} }
     let _ = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))? } catch { _ => {} }
 }

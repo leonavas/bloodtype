@@ -7,27 +7,27 @@
   "day.tomorrow": "Amanhã",
   "day.format": "ddd, d 'de' MMM",
   "clock.tomorrow": "amanhã %1",
-  "tip.missing": "O Bloody Chat não está instalado",
-  "tip.starting": "Abrindo o Bloody Chat…",
-  "tip.closed": "Bloody Chat: clique para abrir",
-  "tip.signin": "Bloody Chat: clique para adicionar uma conta",
-  "tip.paused": "Bloody Chat (notificações pausadas)",
-  "tip.hidden": "Bloody Chat, escondido",
+  "tip.missing": "O Bloodtype não está instalado",
+  "tip.starting": "Abrindo o Bloodtype…",
+  "tip.closed": "Bloodtype: clique para abrir",
+  "tip.signin": "Bloodtype: clique para adicionar uma conta",
+  "tip.paused": "Bloodtype (notificações pausadas)",
+  "tip.hidden": "Bloodtype, escondido",
   "tip.waiting": {
-    "one": "Bloody Chat: %1 aguardando",
-    "other": "Bloody Chat: %1 aguardando"
+    "one": "Bloodtype: %1 aguardando",
+    "other": "Bloodtype: %1 aguardando"
   },
   "head.waiting": {
     "one": "%1 aguardando",
     "other": "%1 aguardando"
   },
   "head.connecting": "conectando…",
-  "closed.title": "O Bloody Chat está fechado",
+  "closed.title": "O Bloodtype está fechado",
   "closed.text": "Abra para receber mensagens, contadores e notificações.",
   "closed.action": "Abrir",
-  "starting.title": "Abrindo o Bloody Chat…",
+  "starting.title": "Abrindo o Bloodtype…",
   "starting.text": "O que estiver esperando aparece aqui em instantes.",
-  "missing.title": "O Bloody Chat não foi encontrado",
+  "missing.title": "O Bloodtype não foi encontrado",
   "missing.text": "Instale o app ou informe o comando dele nas configurações do widget.",
   "refused.title": "O app e o widget têm versões diferentes",
   "signin.title": "Nenhuma conta ainda",
@@ -71,10 +71,10 @@
     "other": "+%1 reações"
   },
   "menu.signin": "Adicionar conta…",
-  "menu.open": "Abrir o Bloody Chat",
-  "menu.show": "Mostrar o Bloody Chat",
-  "menu.hide": "Esconder o Bloody Chat",
-  "menu.focus": "Focar o Bloody Chat",
+  "menu.open": "Abrir o Bloodtype",
+  "menu.show": "Mostrar o Bloodtype",
+  "menu.hide": "Esconder o Bloodtype",
+  "menu.focus": "Focar o Bloodtype",
   "menu.update": "Atualizar para %1",
   "menu.restart": "Reiniciar para usar %1",
   "menu.check": "Procurar atualizações",
@@ -104,5 +104,5 @@
   "menu.readAll": "Marcar tudo como lido",
   "menu.preferences": "Preferências…",
   "menu.close": "Fechar a janela",
-  "menu.quit": "Sair do Bloody Chat"
+  "menu.quit": "Sair do Bloodtype"
 }

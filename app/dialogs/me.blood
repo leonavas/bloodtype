@@ -24,7 +24,7 @@ fn State.lines_of(_s: State, id: model.AccountId, st: store.Store, c: bloody.bas
     out.push(Line { act: .Settings, icon: .GearSix, label: l.t("Settings", "Configurações"), hint: "Ctrl+," })
     out.push(Line { act: .Guide, icon: .Keyboard, label: l.t("Keyboard shortcuts", "Atalhos do teclado"), hint: "Ctrl+/" })
     out.push(update_line(c, true))
-    out.push(Line { act: .About, icon: .Info, label: l.t("About Bloody Chat", "Sobre o Bloody Chat") })
+    out.push(Line { act: .About, icon: .Info, label: l.t("About Bloodtype", "Sobre o Bloodtype") })
     out.push(Line { act: .SignOut, icon: .SignOut, label: l.t("Sign out of ${bloody.base.label(st, id)}", "Sair de ${bloody.base.label(st, id)}"), ink: 3, rule: true })
     out
 }
@@ -345,7 +345,7 @@ fn State.about(_s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Ms
         v.row("top", ui.Box { gap: kit.S4, align: .Center }) { mut v =>
             v.row("mark", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(t.accent), radius: t.rad(18.0) }) }) { mut v => kit.icon(mut v, "i", .ChatCircle, 38.0, t.on_accent, .Fill) }
             v.col("w", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                kit.text(mut v, t, "n", "Bloody Chat", kit.Txt { size: .Head, weight: .Semi })
+                kit.text(mut v, t, "n", "Bloodtype", kit.Txt { size: .Head, weight: .Semi })
                 kit.text(mut v, t, "v", l.t("Version ${bloody.base.VERSION}", "Versão ${bloody.base.VERSION}"), kit.Txt { size: .Small, color: .Some(t.soft) })
                 let x = update_line(c, false)
                 if x.busy { v.row("u", ui.Box { gap: 6.0, align: .Center }) { mut v => kit.spinner(mut v, "s", 13.0, t.soft); kit.text(mut v, t, "s2", x.label, kit.Txt { size: .Small, color: .Some(t.soft) }) } }

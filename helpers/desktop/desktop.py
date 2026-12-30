@@ -30,7 +30,7 @@ class App:
         self.hypr = Hyprland()
         self.window = Window(self.hypr, self.send, self.later)
         self.bus, self.caps, self.ids, self.keys = None, [], {}, {}
-        self.name, self.base, self.watching = "Bloody Chat", "", False
+        self.name, self.base, self.watching = "Bloodtype", "", False
         self.children = []
 
     def note(self, way, line):
@@ -73,7 +73,7 @@ class App:
         if not self.connect():
             return
         key = o["key"]
-        hints = {"desktop-entry": Variant("s", "bloody-chat"), "category": Variant("s", "im.received"), "suppress-sound": Variant("b", True)}
+        hints = {"desktop-entry": Variant("s", "bloodtype"), "category": Variant("s", "im.received"), "suppress-sound": Variant("b", True)}
         if o.get("image"):
             hints["image-path"] = Variant("s", o["image"])
         if o.get("argv"):
@@ -259,7 +259,7 @@ def open_source(source):
             if not newurl.startswith("https://"):
                 raise ValueError("a redirect left https")
             return super().redirect_request(req, fp, code, msg, headers, newurl)
-    req = urllib.request.Request(source, headers={"User-Agent": "bloody-chat", "Cache-Control": "no-cache"})
+    req = urllib.request.Request(source, headers={"User-Agent": "bloodtype", "Cache-Control": "no-cache"})
     return urllib.request.build_opener(Https).open(req, timeout=20)
 
 

@@ -129,7 +129,7 @@ fn on(mut s: State, move msg: Msg, mut _c: ui.Cmds<Msg>) {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, ui.WaylandHost, native.Sys, std.sys.Host } {
-        ui.WaylandHost.set_app_id("bloody-chat")
+        ui.WaylandHost.set_app_id("bloodtype")
         let s = State {}
         let r = ui.app.Runner.open<Win, Msg>()
         defer r.close()

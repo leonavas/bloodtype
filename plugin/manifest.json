@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "leonavas.bloody-chat",
-  "name": "Bloody Chat",
+  "id": "leonavas.bloodtype",
+  "name": "Bloodtype",
   "version": "0.1.0",
   "author": "leonavas",
   "license": "Apache-2.0",
-  "description": "The bar side of Bloody Chat: WhatsApp and Slack in one inbox. It counts what waits, previews it on hover and opens the app. Unofficial; it has no network code and no account data, and talks only to the app on this computer.",
+  "description": "The bar side of Bloodtype: WhatsApp and Slack in one inbox. It counts what waits, previews it on hover and opens the app. Unofficial; it has no network code and no account data, and talks only to the app on this computer.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
     "barWidget": "Widget.qml"
   },
   "barWidget": {
-    "displayName": "Bloody Chat",
+    "displayName": "Bloodtype",
     "description": "WhatsApp and Slack in the bar: badges, a preview of what is unread, reactions, pauses. Click to open or hide the window.",
     "category": "Status",
     "aliases": [

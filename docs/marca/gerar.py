@@ -74,7 +74,7 @@ def main():
         subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", OUT / f"icone-{size}.png"], input=flat.encode(), check=True)
     for size in (48, 64, 128, 256, 512):
         im.resize((size, size), Image.LANCZOS).save(OUT / f"icone-{size}.png", optimize=True)
-    (ROOT / "assets/bloody-chat.svg").write_text(embed(im, 512))
+    (ROOT / "assets/bloodtype.svg").write_text(embed(im, 512))
     (ROOT / "plugin/assets/color.svg").write_text(flat)
     (ROOT / "plugin/assets/mono.svg").write_text(mono())
 

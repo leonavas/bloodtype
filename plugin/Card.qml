@@ -367,7 +367,7 @@ PopupCard {
         }
         Words {
           width: parent.width - mark.width - parent.spacing
-          text: ["Bloody Chat"].concat(root.widget.waiting > 0 ? [root.widget.tn("head.waiting", root.widget.waiting)] : [],
+          text: ["Bloodtype"].concat(root.widget.waiting > 0 ? [root.widget.tn("head.waiting", root.widget.waiting)] : [],
                                        root.widget.facts.connecting === true ? [root.widget.t("head.connecting")] : []).join(" · ")
           font.bold: true
           elide: Text.ElideRight

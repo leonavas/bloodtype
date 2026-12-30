@@ -9,7 +9,7 @@ import "lib/Bar.js" as Bar
 
 BarWidget {
   id: root
-  moduleName: "leonavas.bloody-chat"
+  moduleName: "leonavas.bloodtype"
 
   readonly property string iconStyle: String(setting("iconStyle", "Outline"))
   readonly property string glyph: String(setting("glyph", "󰭹"))
@@ -224,7 +224,7 @@ BarWidget {
     if (!root.signedIn) return root.t("tip.signin")
     if (root.muted) return root.t("tip.paused")
     if (root.waiting > 0) return root.tn("tip.waiting", root.waiting)
-    return root.windowState === "parked" ? root.t("tip.hidden") : "Bloody Chat"
+    return root.windowState === "parked" ? root.t("tip.hidden") : "Bloodtype"
   }
 
   BarIconButton {

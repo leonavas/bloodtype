@@ -92,7 +92,7 @@ fn State.release(mut s: State, st: store.Store, c: bloody.base.Ctx, mut out: Vec
 /// A line for the user: in the window when it is on the screen, else on the desktop.
 fn tell(look: bloody.os.Look, text: str, mut out: Vec<bloody.base.Ask>) {
     if look.mapped && look.on_screen { out.push(bloody.base.toast(text)) }
-    else { out.push(.Desk(.Notify { key: "app", title: "Bloody Chat", body: escaped(text), face: bloody.os.Face {}, link: "bloody:", open: "", reply: "", sticky: false })) }
+    else { out.push(.Desk(.Notify { key: "app", title: "Bloodtype", body: escaped(text), face: bloody.os.Face {}, link: "bloody:", open: "", reply: "", sticky: false })) }
 }
 
 // ---- links
@@ -184,13 +184,13 @@ fn State.checked(mut s: State, version: str, hand: bool, why: str, c: bloody.bas
     if !c.set.update_dev && !is_newer(v, bloody.base.VERSION) {
         s.newer = ""
         out.push(.SetUpdate(.Latest))
-        if hand { tell(s.look, l.t("Bloody Chat is up to date (${bloody.base.VERSION})", "O Bloody Chat está atualizado (${bloody.base.VERSION})"), mut out) }
+        if hand { tell(s.look, l.t("Bloodtype is up to date (${bloody.base.VERSION})", "O Bloodtype está atualizado (${bloody.base.VERSION})"), mut out) }
         return
     }
     if c.update is .Running(_) | .Restart(_) { return }
     s.newer = v.clone()
     out.push(.SetUpdate(if s.updater.is_empty() { .Manual(v.clone()) } else { .Ready(v.clone()) }))
-    if hand { tell(s.look, if s.updater.is_empty() { manual(l, v) } else { l.t("Bloody Chat $v is available", "Bloody Chat $v disponível") }, mut out) }
+    if hand { tell(s.look, if s.updater.is_empty() { manual(l, v) } else { l.t("Bloodtype $v is available", "Bloodtype $v disponível") }, mut out) }
 }
 
 fn State.updated(mut s: State, code: i64, from: str, to: str, open: bool, log: str, c: bloody.base.Ctx, mut out: Vec<bloody.base.Ask>) {
@@ -198,7 +198,7 @@ fn State.updated(mut s: State, code: i64, from: str, to: str, open: bool, log: s
     let back: bloody.base.Update = if s.newer.is_empty() { .Idle } else { .Ready(s.newer.clone()) }
     if code == 130 { out.push(.SetUpdate(move back)); return }
     let text = if code == 0 && !from.is_empty() && is_newer(bloody.base.VERSION, from) { s.newer = ""; out.push(.SetUpdate(.Latest)); l.t("Updated to ${bloody.base.VERSION}", "Atualizado para ${bloody.base.VERSION}") }
-        else if code == 3 { s.newer = ""; out.push(.SetUpdate(.Latest)); l.t("Bloody Chat is already the latest", "O Bloody Chat já é a versão mais recente") }
+        else if code == 3 { s.newer = ""; out.push(.SetUpdate(.Latest)); l.t("Bloodtype is already the latest", "O Bloodtype já é a versão mais recente") }
         else if code == 0 { s.newer = to.clone(); out.push(.SetUpdate(.Restart(to.clone()))); l.t("Updated to $to · restart to use it", "Atualizado para $to · reinicie para usar") }
         else { out.push(.SetUpdate(move back)); l.t("Didn't update: $log", "Não atualizou: $log") }
     if open && !s.look.mapped { out.push(.Desk(.Window(.Show))); s.say = text; s.say_at = s.now + 900000000 } else { tell(s.look, text, mut out) }
@@ -288,7 +288,7 @@ pub fn layer(s: State, _st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>
         v.col("card", ui.Box { w: .Fixed(std.num.min(460.0, v.width() - 32.0)), gap: 12.0, style: card }) { mut v =>
             v.row("a", ui.Box { gap: 12.0 }) { mut v =>
                 kit.icon(mut v, "i", .SquaresFour, 20.0, t.accent_ink)
-                kit.para(mut v, t, "p", c.l.t("Bloody Chat opens in the scratchpad, a layer over your workspace. Click the bar icon again to hide it, or press Super+S.", "O Bloody Chat abre no scratchpad, uma camada sobre o seu workspace. Clique de novo no ícone da barra para esconder, ou use Super+S."))
+                kit.para(mut v, t, "p", c.l.t("Bloodtype opens in the scratchpad, a layer over your workspace. Click the bar icon again to hide it, or press Super+S.", "O Bloodtype abre no scratchpad, uma camada sobre o seu workspace. Clique de novo no ícone da barra para esconder, ou use Super+S."))
             }
             kit.actions(mut v, "b") { mut v =>
                 kit.button(mut v, t, "w", c.l.t("Open as a normal window", "Abrir como janela normal"), kit.Btn { kind: .Plain }, .AsWindow)

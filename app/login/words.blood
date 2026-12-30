@@ -43,7 +43,7 @@ fn start_problem(c: bloody.base.Ctx, code: str) -> (str, str) {
         "locked" => (l.t("Another app is using this account", "Outro app está usando esta conta"), l.t("Close the other app that has this account open, then try again.", "Feche o outro app que está com esta conta aberta e tente de novo."))
         "process" => (l.t("The bridge keeps stopping", "O bridge não para de cair"), l.t("It stopped four times. The reason is in ~/.local/share/bloody-chat/wa.", "Ele parou quatro vezes. O motivo está em ~/.local/share/bloody-chat/wa."))
         "clock" => (l.t("The clock of this computer is wrong", "O relógio deste computador está errado"), l.t("WhatsApp refuses a wrong time. Turn on the automatic clock (timedatectl set-ntp true) and try again.", "O WhatsApp recusa uma hora errada. Ligue o relógio automático (timedatectl set-ntp true) e tente de novo."))
-        "outdated" => (l.t("This version is too old", "Esta versão é antiga demais"), l.t("WhatsApp no longer accepts it. Update Bloody Chat and try again.", "O WhatsApp não aceita mais. Atualize o Bloody Chat e tente de novo."))
+        "outdated" => (l.t("This version is too old", "Esta versão é antiga demais"), l.t("WhatsApp no longer accepts it. Update Bloodtype and try again.", "O WhatsApp não aceita mais. Atualize o Bloodtype e tente de novo."))
         _ => (l.t("WhatsApp couldn't start", "Não foi possível iniciar o WhatsApp"), l.t("Try again. If it goes on, look at ~/.local/share/bloody-chat/wa.", "Tente de novo. Se continuar, veja ~/.local/share/bloody-chat/wa."))
     }
 }

@@ -7,27 +7,27 @@
   "day.tomorrow": "Tomorrow",
   "day.format": "ddd, MMM d",
   "clock.tomorrow": "tomorrow %1",
-  "tip.missing": "Bloody Chat is not installed",
-  "tip.starting": "Opening Bloody Chat…",
-  "tip.closed": "Bloody Chat: click to open",
-  "tip.signin": "Bloody Chat: click to add an account",
-  "tip.paused": "Bloody Chat (notifications paused)",
-  "tip.hidden": "Bloody Chat, hidden",
+  "tip.missing": "Bloodtype is not installed",
+  "tip.starting": "Opening Bloodtype…",
+  "tip.closed": "Bloodtype: click to open",
+  "tip.signin": "Bloodtype: click to add an account",
+  "tip.paused": "Bloodtype (notifications paused)",
+  "tip.hidden": "Bloodtype, hidden",
   "tip.waiting": {
-    "one": "Bloody Chat: %1 waiting",
-    "other": "Bloody Chat: %1 waiting"
+    "one": "Bloodtype: %1 waiting",
+    "other": "Bloodtype: %1 waiting"
   },
   "head.waiting": {
     "one": "%1 waiting",
     "other": "%1 waiting"
   },
   "head.connecting": "connecting…",
-  "closed.title": "Bloody Chat is closed",
+  "closed.title": "Bloodtype is closed",
   "closed.text": "Open it to get messages, badges and notifications.",
   "closed.action": "Open",
-  "starting.title": "Opening Bloody Chat…",
+  "starting.title": "Opening Bloodtype…",
   "starting.text": "What waits shows up here in a moment.",
-  "missing.title": "Bloody Chat was not found",
+  "missing.title": "Bloodtype was not found",
   "missing.text": "Install the app, or set its command in the widget's settings.",
   "refused.title": "The app and the widget have different versions",
   "signin.title": "No accounts yet",
@@ -71,10 +71,10 @@
     "other": "+%1 more reactions"
   },
   "menu.signin": "Add an account…",
-  "menu.open": "Open Bloody Chat",
-  "menu.show": "Show Bloody Chat",
-  "menu.hide": "Hide Bloody Chat",
-  "menu.focus": "Focus Bloody Chat",
+  "menu.open": "Open Bloodtype",
+  "menu.show": "Show Bloodtype",
+  "menu.hide": "Hide Bloodtype",
+  "menu.focus": "Focus Bloodtype",
   "menu.update": "Update to %1",
   "menu.restart": "Restart to use %1",
   "menu.check": "Check for updates",
@@ -104,5 +104,5 @@
   "menu.readAll": "Mark all as read",
   "menu.preferences": "Preferences…",
   "menu.close": "Close window",
-  "menu.quit": "Quit Bloody Chat"
+  "menu.quit": "Quit Bloodtype"
 }

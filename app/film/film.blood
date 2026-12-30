@@ -132,7 +132,7 @@ fn secs(ms: u64) -> str { let r = ms % 1000; "${ms / 1000}.${if r < 100 { "0" } 
 
 fn Films.speaker(mut f: Films) needs { native.Sys } {
     if f.sound.open { return }
-    let a: Vec<str> = ["mpv", "--no-config", "--idle=yes", "--no-video", "--no-terminal", "--audio-display=no", "--ytdl=no", "--load-unsafe-playlists=no", "--access-references=no", "--audio-client-name=Bloody Chat", "--input-ipc-client=fd://0"]
+    let a: Vec<str> = ["mpv", "--no-config", "--idle=yes", "--no-video", "--no-terminal", "--audio-display=no", "--ytdl=no", "--load-unsafe-playlists=no", "--access-references=no", "--audio-client-name=Bloodtype", "--input-ipc-client=fd://0"]
     if f.quiet { a.push("--ao=null") }
     f.sound = native.Child.spawn(a)
     f.tell("{\"command\":[\"observe_property\",2,\"duration\"]}")
@@ -361,7 +361,7 @@ fn Films.advance<W: std.Copy + std.Eq, Msg>(mut f: Films, k: u64, pos: u64, now:
                 f.shots[k].film = -1
                 f.rev += 1
                 if mode == .Clip {
-                    if n == 0 && f.shots[k].image.is_none() { if f.clip.playing && !f.quiet { let c = native.Child.spawn(["setsid", "-f", "mpv", "--title=Bloody Chat", "--keep-open=no", "--ytdl=no", "--load-unsafe-playlists=no", "--access-references=no", "--", f.clip.src.clone()]); c.close() }; f.run(.Stop, now) }
+                    if n == 0 && f.shots[k].image.is_none() { if f.clip.playing && !f.quiet { let c = native.Child.spawn(["setsid", "-f", "mpv", "--title=Bloodtype", "--keep-open=no", "--ytdl=no", "--load-unsafe-playlists=no", "--access-references=no", "--", f.clip.src.clone()]); c.close() }; f.run(.Stop, now) }
                     else if f.deaf || !f.sound.open { f.finish(now) }
                 }
                 break

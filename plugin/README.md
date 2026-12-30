@@ -1,4 +1,4 @@
-# Bloody Chat on the Omarchy bar
+# Bloodtype on the Omarchy bar
 
 Badges, a card with what waits in WhatsApp and Slack, reactions that float up from the icon, and a menu. The widget has no network code and no account data: it talks only to the app, as `PROTOCOL.md` says.
 
@@ -12,7 +12,7 @@ tools/install.sh --remove          # accounts and settings stay
 Make the app open `slack://` and `whatsapp://` links (optional):
 
 ```bash
-xdg-mime default bloody-chat.desktop x-scheme-handler/slack x-scheme-handler/whatsapp
+xdg-mime default bloodtype.desktop x-scheme-handler/slack x-scheme-handler/whatsapp
 ```
 
 Left click shows or hides the window, middle click closes it, right click opens the menu. In the card, a click opens the conversation and a middle click marks it as read. The settings are in the widget's settings of Omarchy (`manifest.json`).
