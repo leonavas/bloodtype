@@ -1,0 +1,137 @@
+{
+ "dexter/b_donut.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/b_marine.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/boat.jpg": {
+  "h": 800,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "dexter/donuts.jpg": {
+  "h": 800,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "dexter/g_build.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/g_family.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_angel.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_arthur.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_astor.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_brian.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_camilla.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_cody.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_deb.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_dexter.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_doakes.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_harry.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_laguerta.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_lila.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_masuka.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_quinn.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/p_rita.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/slides.jpg": {
+  "h": 800,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "dexter/spatter.jpg": {
+  "h": 800,
+  "mime": "image/jpeg",
+  "w": 1280
+ },
+ "dexter/t_bowl.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/t_metro.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/u_case.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ },
+ "dexter/u_dispatch.jpg": {
+  "h": 512,
+  "mime": "image/jpeg",
+  "w": 512
+ }
+}

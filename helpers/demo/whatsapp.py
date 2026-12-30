@@ -14,10 +14,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import dexter
 import wa_data
 from common import MEDIA, Faults, Loop, arguments, digest, env, flag, log, read_script, write_line
 
-META = json.loads((MEDIA / "meta.json").read_text())
+META = {**json.loads((MEDIA / "meta.json").read_text()), **json.loads((MEDIA / "dexter/meta.json").read_text())}
 HISTORY_LIMIT, MAX_PINNED, FOREVER = 60, 3, -1
 SYSTEM_X = ("system", "call", "poll", "view_once", "contact", "event")
 UNACCENT = str.maketrans("áàâãäéêèëíìîïóòôõöúùûüçñ", "aaaaaeeeeiiiiooooouuuucn")
@@ -137,7 +138,7 @@ class Bridge:
 
     def seed(self):
         now = int(self.loop.now())
-        a = self.src = wa_data.BUILD[self.account]()
+        a = self.src = (dexter if self.opt.cast else wa_data).BUILD[self.account]()
         self.info, self.me, self.about = a.info, a.me, a.about
         self.older_left = {}
         for key, p in a.people.items():
@@ -427,7 +428,7 @@ class Bridge:
             if frame.exists():
                 md["thumb"] = str(frame)
             elif asset and small.exists():
-                md["thumb"] = str(self.place(m, "thumb", small.name))
+                md["thumb"] = str(self.place(m, "thumb", str(small.relative_to(MEDIA))))
             elif m["media"].get("thumb_src"):
                 md["thumb"] = str(self.place(m, "thumb", Path(m["media"]["thumb_src"])))
         return md

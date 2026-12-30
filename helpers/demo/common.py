@@ -39,6 +39,7 @@ def arguments(description):
     p.add_argument("--seed", type=int, default=int(env("SEED", "1")))
     p.add_argument("--clock", type=float, default=float(env("CLOCK", "0")), help="epoch fixo: o relógio só anda com o roteiro")
     p.add_argument("--speed", type=float, default=float(env("SPEED", "1")), help="multiplica o tempo; 0 executa tudo na hora")
+    p.add_argument("--cast", default=env("CAST", ""), choices=["", "dexter"], help="outro elenco: pessoas e conversas")
     p.add_argument("--latency", type=float, default=float(env("LATENCY", "40")), help="espera média de uma resposta de rede, em ms")
     p.add_argument("--bulk-chats", type=int, default=int(env("BULK_CHATS", "0")))
     p.add_argument("--bulk-messages", type=int, default=int(env("BULK_MESSAGES", "0")), help="mensagens na primeira conversa de volume")

@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "slack")]
 
+import dexter
 import slack_extra
 import transport
 from common import MEDIA, Faults, Loop, arguments, digest, env, flag, log, read_script, write_line
@@ -74,9 +75,10 @@ class Workspace:
     def __init__(self, team, app):
         self.app, self.loop, self.id = app, app.loop, team
         now = int(self.loop.now())
-        d = self.d = load(team, now)
-        slack_extra.extend(d, now)
         o = app.opt
+        d = self.d = dexter.slack(team, now) if o.cast else load(team, now)
+        if not o.cast:
+            slack_extra.extend(d, now)
         slack_extra.bulk(d, now, o.bulk_chats, o.bulk_messages, o.bulk_people)
         self.users = {u["id"]: u for u in d["users"]}
         self.convs = {c["id"]: c for c in d["convs"]}
@@ -100,7 +102,7 @@ class Workspace:
         for i, key in enumerate(d["threads"]):
             rs = d["replies"].get(key, [])
             self.subscribed[key] = rs[-2]["ts"] if i == 0 and len(rs) > 1 else rs[-1]["ts"]
-        if team == "T0DEMO":
+        if team == "T0DEMO" and not o.cast:
             for key, rs in d["replies"].items():
                 if key not in self.subscribed and any(r["user"] == ME for r in rs):
                     self.subscribed[key] = rs[-1]["ts"]
@@ -1563,7 +1565,7 @@ class Transport:
         if url in self.kept:
             return self.kept[url]
         if "/bloody-demo/" in path:
-            p = MEDIA / "slack" / name
+            p = MEDIA / ("dexter" if "/dexter/" in path else "slack") / name
             return (p.read_bytes(), MIME.get(ext, "image/png")) if p.exists() else None
         if "production-standard-emoji-assets" in path:
             return self.emoji(name[:-4])

@@ -28,6 +28,7 @@ Cada opção também é uma variável `BLOODY_DEMO_<NOME>`.
 | `--speed N` | multiplica o tempo; `0` faz tudo na hora |
 | `--latency MS` | espera média da rede (40) |
 | `--bulk-chats`, `--bulk-messages`, `--bulk-people` | volume; as mensagens ficam na primeira conversa |
+| `--cast dexter` | outro elenco (`dexter.py`): as pessoas e conversas dos prints do README |
 | `--auto-reply` | a outra pessoa responde |
 | WhatsApp: `--pairing`, `--pair-after S`, `--qr-codes N` | começa no QR; `-1` nunca pareia |
 | WhatsApp: `--build`, `--build-fail no_go\|build` | eventos do `run.sh` |
@@ -51,6 +52,7 @@ Exemplos em `scripts/`.
 ```sh
 python3 helpers/demo/check.py              # ou: whatsapp, slack, rest
 python3 helpers/demo/gen_media.py          # magick, ffmpeg, rsvg-convert
+python3 helpers/demo/gen_dexter.py         # media/dexter
 node helpers/demo/gen_slack_fixtures.mjs   # lê ../omaslack/lib/Demo.js
 ```
 
