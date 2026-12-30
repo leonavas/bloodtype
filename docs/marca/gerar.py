@@ -10,7 +10,7 @@ from pathlib import Path
 import pathops
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.svgLib.path import parse_path
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -42,6 +42,8 @@ THEMED = {
     "right1": "{{ mix icon_main icon_contrast 14% }}",
     "fold": "{{ icon_paper }}",
 }
+
+TAGLINE = ("All your Slacks", "and WhatsApps in", "one bloody inbox.")
 
 
 def cut(d, shape):
@@ -85,6 +87,17 @@ def lockup(path, data):
     path.write_text(re.sub(r'base64,[^"]+', f"base64,{data}", text, count=1))
 
 
+def cover():
+    im = Image.open(HERE / "papel/capa.webp").convert("RGB")
+    font = ImageFont.truetype(HERE / "fontes/unbounded.ttf", 34)
+    font.set_variation_by_axes([400])
+    draw = ImageDraw.Draw(im)
+    for i, line in enumerate(TAGLINE):
+        draw.text((105, 645 + i * 48), line, font=font, fill="#fff3ec", anchor="ls")
+    im.save(ROOT / "docs/readme/capa.webp", quality=90, method=6)
+    im.resize((1280, 640), Image.LANCZOS).save(ROOT / "docs/readme/social.jpg", quality=90)
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     im = Image.open(HERE / "papel/metades.png").convert("RGBA")
@@ -100,6 +113,7 @@ def main():
     (ROOT / "plugin/assets/mono.svg").write_text(mono())
     for name in ("logo.svg", "logo-escuro.svg"):
         lockup(HERE / name, encoded(im, 384))
+    cover()
 
 
 if __name__ == "__main__":

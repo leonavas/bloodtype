@@ -5,7 +5,7 @@
 - Cor: vermelho sangue, `#D31113` (claro `#F52A2C`, escuro `#6C0306`, creme `#FFF3EC`). Parte do `#DC1F3A` do Blood, sem o rosa.
 - Fonte do nome: Unbounded, peso 600 (`fontes/unbounded.ttf`, licença OFL em `fontes/unbounded-OFL.txt`).
 - Logo com o nome: `logo.svg` (fundo claro) e `logo-escuro.svg` (fundo escuro).
-- Capa: `../readme/capa.webp` (README) e `../readme/social.jpg` (1280x640, para o cartão de link do GitHub).
+- Capa: `../readme/capa.webp` (README) e `../readme/social.jpg` (1280x640, para o cartão de link do GitHub). `gerar.py` escreve a frase sobre `papel/capa.webp`, a arte sem ela.
 - As pastas de dados e o keyring continuam `bloody-chat`, para não perder as contas.
 
 ## Ícone
