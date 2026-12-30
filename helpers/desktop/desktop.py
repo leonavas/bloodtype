@@ -204,7 +204,10 @@ class App:
     def run_one(self, o):
         c = o["c"]
         if c == "hello":
-            self.base, self.window.icon, self.window.cls = o["base"], o["icon"], o["app"]
+            self.base, self.window.cls = o["base"], o["app"]
+            data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+            # An icon tag wins over the desktop entry, and the entry's icon follows the theme.
+            self.window.icon = "" if os.path.exists(f"{data}/applications/{o['app']}.desktop") else o["icon"]
             self.connect()
             self.send(e="caps", notify=self.caps, hyprland=self.hypr.on)
         elif c == "options":
