@@ -4,3 +4,4 @@ target/
 /tmp/
 *.png.tmp
 __pycache__/
+/docs/video/
