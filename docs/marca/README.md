@@ -4,6 +4,7 @@
 - Marca: meio círculo (WhatsApp) e meio quadrado (Slack) em papel recortado (`papel/metades.png`).
 - Cor: a do Blood, `#DC1F3A`, do `site/public/favicon.svg` de `anomalyco/blood`.
 - Fonte do nome: Unbounded, peso 600 (`fontes/unbounded.ttf`, licença OFL em `fontes/unbounded-OFL.txt`).
+- Logo com o nome: `logo.svg` (fundo claro) e `logo-escuro.svg` (fundo escuro).
 - As pastas de dados e o keyring continuam `bloody-chat`, para não perder as contas.
 
 ## Ícone
