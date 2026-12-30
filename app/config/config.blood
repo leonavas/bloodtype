@@ -82,8 +82,8 @@ pub struct Settings {
     pub notify_reactions: bool = true
     pub notify_sound: bool = true
     /// Names of `bloody.prefs.SOUNDS`; empty is silent.
-    pub sound_wa: str = ""
-    pub sound_slack: str = "chime"
+    pub sound_wa: str = "drip"
+    pub sound_slack: str = "heartbeat"
     /// Own file for the "system" sound. No screen changes it.
     pub sound_file: str = ""
 
