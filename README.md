@@ -1,4 +1,4 @@
-![Bloodtype: all your Slacks and WhatsApps in one inbox](docs/readme/capa.webp)
+![Bloodtype: all your Slacks and WhatsApps in one bloody inbox](docs/readme/capa.webp)
 
 <p align="center">A native desktop app for <a href="https://omarchy.org">Omarchy</a>, written in <a href="https://blood-lang.org">Blood</a>. No Electron.</p>
 
@@ -15,11 +15,11 @@ Round portraits are WhatsApp. Square ones are Slack. You always know where a mes
 - **As many accounts as you want** from each network, at the same time.
 - **Each network keeps its own features.** Slack has threads, Block Kit, Later, Activity and custom emoji. WhatsApp has bubbles, voice messages, stickers, polls and disappearing messages.
 - **Ctrl+K finds everything**: people, channels, messages, files and actions, in all accounts, with a preview beside the results.
-- **Your Omarchy theme.** Colors and font come from the current theme and change with it, live.
+- **Your Omarchy theme, or ours.** Colors come from the current theme and change with it, live. Or keep the blood red of these pictures: Settings > Appearance > Colors.
 - **Made for the keyboard**, in English and Brazilian Portuguese.
 - **A widget for the Omarchy bar**, with unread badges and a preview of what waits. See [`plugin/`](plugin/README.md).
 
-| Slack, in a light theme | Ctrl+K |
+| Slack | Ctrl+K |
 |---|---|
 | ![A Slack channel with code, reactions and an app message](docs/readme/slack.webp) | ![Search over all accounts with a preview](docs/readme/search.webp) |
 
@@ -34,6 +34,12 @@ After you [set up the build](#build-and-install):
 blood pkg fetch
 blood build bloody.main --release -o bloody
 ./bloody --demo --lang=en
+```
+
+For the people of the pictures, a fan tribute to *Dexter*:
+
+```sh
+BLOODY_DEMO_CAST=dexter ./bloody --demo --lang=en --colors=original
 ```
 
 ## Build and install
