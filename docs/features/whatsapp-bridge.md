@@ -1,4 +1,6 @@
-# WhatsApp bridge contract (`omawhats/bridge`)
+# WhatsApp bridge contract
+
+Bloodtype runs [rustzap](https://github.com/leonavas/rustzap) 0.2.0 with the `omawhats` profile, which keeps this contract. The contract was read from the Go bridge of omawhats: the sources and line numbers below are of that bridge, and so are the details of its insides. Section 2, `install`, `refused` and the import errors are of Bloodtype and rustzap.
 
 Source read: `/home/leonavas/projects/personal/omawhats` at `236c981` (0.3.9). Paths below are relative to that repo.
 The bridge was not started and no user data was read: everything here comes from the source.
@@ -31,17 +33,12 @@ Useful edits, none mandatory: a configurable device name; `InitialAutoReconnect`
 
 ## 2. Build and start
 
-`run.sh <data dir> <cache dir>` (`bridge/run.sh`), called by `core/Bridge.qml:62` as `["bash", script, dataDir, cacheDir]`.
+`pkg/wa/hub.blood` does it, with two shell scripts.
 
-1. `umask 077`; make both dirs, `chmod 700`; `chmod 600` on `*.db`, `*.db-*`, `bridge.log*` (`:12-19`).
-2. Rotate `<data>/bridge.log` to `bridge.log.1` over 5,000,000 bytes, then send all stderr to it (`:21-23`).
-3. Hash of `*.go`, `go.mod`, `go.sum` (SHA-256, first 16 hex). Binary: `<data>/bin/omawhats-bridge-<hash>` (`:24-25`).
-4. If the binary is missing: emit `{"t":"build","state":"start"}`; use `mise exec go@1.27.2 -- go`, else `go`, else emit `{"t":"build","state":"failed","error":"no_go"}` and `exit 3` (`:27-37`).
-5. Build: `CGO_ENABLED=0 GOTOOLCHAIN=local GOMODCACHE=<cache>/go/mod GOCACHE=<cache>/go/build GOFLAGS=-modcacherw go build -trimpath -ldflags "-s -w"`. Failure: `{"t":"build","state":"failed","error":"build"}`, `exit 3` (`:41-46`).
-6. Delete older builds, emit `{"t":"build","state":"done"}` (`:49-50`).
-7. `exec "$bin" "$data" "$cache"` (`:53`).
+1. `FETCH`, one time for all the accounts: downloads `rustzap-<arch>` of the fixed version to `<app data>/bin/rustzap-<version>` and checks the SHA-256 kept in the source. It emits `{"t":"install","state":"start"}`, then `done`, or `failed` with `error` `arch`, `download` or `checksum`, and `exit 3`. At the end, `{"t":"bin","path":...}`. Its log is `<app data>/bin/install.log`.
+2. `START`, for each account: `umask 077`, both folders with 0700, `<data>/bridge.log` rotated over 5,000,000 bytes, stderr sent to it, `flock` on `<data>/lock` (`{"t":"locked"}` and `exit 4` when taken), then `exec rustzap --mode=omawhats --live <data> <cache>`.
 
-Binary usage: `omawhats-bridge <data dir> <cache dir>`; with fewer args it prints usage on stderr and exits 2 (`main.go:256-259`). Go 1.27.2, no cgo, SQLite in pure Go (`modernc.org/sqlite`).
+`--live` is required: without it the program exits 2. rustzap also locks `<data>/bridge.lock`.
 
 ### Environment read by the binary
 
@@ -88,8 +85,9 @@ No variable is specific to the bridge.
 | `<data>/avatars/<jid>.jpg` | Small avatar, preview size (`@ . :` to `_`) | Fetched again after 24 h; removed after 7 days not asked |
 | `<data>/avatars/<jid>.none` | "Has no picture" marker | 24 h |
 | `<data>/pictures-checked-v3` | Marker of the one-time cache check | Permanent |
-| `<data>/bin/omawhats-bridge-<hash>` | Binary (made by `run.sh`) | Old ones deleted on build |
-| `<data>/bridge.log`, `.log.1` | Log (made by `run.sh`) | Rotated at 5 MB |
+| `<app data>/bin/rustzap-<version>` | Binary, one for all accounts (`FETCH`) | Old ones deleted on install |
+| `<data>/before-rustzap/` | Copy of the databases of a Go bridge, made by rustzap before the import | Stays, also after a logout |
+| `<data>/bridge.log`, `.log.1` | Log (`START`) | Rotated at 5 MB |
 | `<cache>/media/<chat_id>.<ext>` | Media file; `ext` from the MIME type, else `bin` (`download.go:349`, `:309`) | 7 days not seen |
 | `<cache>/media/<chat_id>.thumb.jpg` | Thumbnail inside the message | same |
 | `<cache>/media/<chat_id>.frame.jpg` | Video poster, up to 720 px wide | same |
@@ -98,10 +96,9 @@ No variable is specific to the bridge.
 | `<cache>/media/photo_<jid>_<picture id>.jpg` | Full profile picture | same; older ones of that person are removed |
 | `<cache>/media/preview_<24 hex>.jpg` | Picture of a typed link | same |
 | `<cache>/stickers/<sha256 b64 with / to _, + to ->.webp` | Sticker panel files | 7 days not seen |
-| `<cache>/go/mod`, `<cache>/go/build` | Go caches (made by `run.sh`) | `go/build` goes first when over budget |
 
 Dirs are 0700, files 0600. "Seen" means the mtime, set each time a message with that media is read (`download.go:360`).
-The sweep runs at start and each hour: over 900 MB it removes `go/build`, then the oldest media, but nothing seen in the last hour (`download.go:377-431`).
+The sweep runs at start and each hour: over 900 MB it removes the oldest media, but nothing seen in the last hour (`download.go:377-431`).
 
 App-side files, not the bridge's: `<config>/settings.json`, `<cache>/paste/*`, `<cache>/voice/*` (`Service.qml:82`, `:659`, `:706`).
 
@@ -240,7 +237,7 @@ Every field is optional in the JSON decoder; the ones listed are the ones the co
 
 | `t` | Fields | When | QML app uses it | Source |
 |---|---|---|---|---|
-| `build` | `state`: start, done, failed; `error`: no_go, build | From `run.sh`, not from the binary | Yes | `run.sh` |
+| `install` | `state`: start, done, failed; `error`: arch, download, checksum | From `FETCH`, not from the binary | - | `pkg/wa/hub.blood` |
 | `state` | `state`, `me?`; with `refused`: `why`, `until` | See section 8 | Yes | `main.go`, `pair.go` |
 | `qr` | `code`, `rows` (strings of 0 and 1, no border), `timeout` (s) | New QR while pairing | `rows`, `code` | `pair.go:61` |
 | `pair_code` | `code`, `phone` | After `pair_phone` | `code` | `pair.go:92` |
@@ -291,7 +288,7 @@ Every field is optional in the JSON decoder; the ones listed are the ones the co
 ## 8. Lifecycle
 
 ```
-build:start -> build:done            (run.sh, only when it must compile)
+install:start -> install:done        (FETCH, only when the binary is missing)
 state:starting
   no session:  state:pairing -> qr (repeats) -> state:qr_timeout -> state:pairing -> ...
                state:paired (me) -> state:ready -> sync 0..100
@@ -308,9 +305,10 @@ running:       state:offline <-> state:ready
 - **After pairing**: whatsmeow reconnects by itself; the first history sync brings chats and messages with `sync` progress.
 - **On ready**: presence, group list, one-time app state reads (`resynced`, `calls`, `stickers` in `meta`), business names, own avatar (`main.go:465-478`).
 - **Reconnect**: whatsmeow does it. `Disconnected` and `KeepAliveTimeout` give `offline`; `Connected` and `KeepAliveRestored` give `ready`.
-- **First connect fails** (no network at start): `error` `connect`, and the process stays alive. Nothing in this code tries again (`main.go:325-327`, `pair.go:50-53`). whatsmeow retries the first connection only if `InitialAutoReconnect` is set, and it is not set here. *From knowledge of whatsmeow, not tested.* The host should restart the process on `connect`.
-- **Refused** (Bloodtype only, not in omawhats): `clock` when the certificate of TLS or of the handshake is outside its dates, `outdated` from `events.ClientOutdated`, `banned` from `events.TemporaryBan`. The process stays alive. After `clock` in a reconnection whatsmeow goes on trying; in the other cases nothing tries again until the host starts the process again.
-- **Process death**: the client restarts it after `min(30 s, 1 s x 2^min(n,5))`, so 2, 4, 8, 16, 30 s. The counter returns to 0 on `ready`. A failed build waits for a manual retry (`core/Bridge.qml:75-83`).
+- **First connect fails** (no network at start): `error` `connect`, once. rustzap tries again by itself, after 2 s and up to each 60 s, also while pairing. The Go bridge did not.
+- **Refused**: `clock`, `outdated` or `banned`. The app and the demo know it, but **rustzap 0.2.0 does not emit it**: a ban and an old client come as `error` `connect`, and nothing tries again until the process starts again. See `helpers/whatsapp/README.md`.
+- **Session of a Go bridge**: at the first start rustzap copies the databases to `before-rustzap/`, imports the device and connects with no QR code. `account_busy` (another process has the session) and `import_halted` (the copy or the import stopped) are fatal. After `import_failed` or `import_refused` it asks for a QR code and keeps the history.
+- **Process death**: the client restarts it after `min(30 s, 1 s x 2^min(n,5))`, so 2, 4, 8, 16, 30 s. The counter returns to 0 on `ready`. A failed install waits for a manual retry (`core/Bridge.qml:75-83`).
 - **Logout here**: only online. Unlink, wipe, `logged_out`, exit 0. The client then starts it again, and it shows a new QR.
 - **Logout from the phone**: same, through `events.LoggedOut` (`main.go:487-492`).
 - **Expiry**: once a second, messages past their deadline lose content, keys and files; a tombstone with the id stays (`expiry.go`).
@@ -319,7 +317,7 @@ running:       state:offline <-> state:ready
 
 `{"t":"error","code":"<code>","text":"<detail>"}`. `code` is stable, the app translates it (`lib/Labels.js:143`); `text` is a Go error in English, for the log. Fatal ones add `"fatal":true` and the process exits 1.
 
-Codes emitted: `fatal connect pair pair_phone pair_phone_number logout send send_file sticker sticker_fav react vote edit revoke delete_for_me star forward forward_some archive pin pin_limit unread mute favorite clear delete_chat set_name set_about set_photo read_only_official read_only_admins read_only_left read_only_cant`.
+Codes emitted: `fatal account_busy import_halted import_failed import_refused connect pair pair_phone pair_phone_number logout send send_file sticker sticker_fav react vote edit revoke delete_for_me star forward forward_some archive pin pin_limit unread mute favorite clear delete_chat set_name set_about set_photo read_only_official read_only_admins read_only_left read_only_cant`.
 
 An `error` has no `chat` or `id`. For a failed send, use the `status` -1 event that comes just before it.
 Errors inside other events: `media.error`, `profile.error`, `photo.error`, `player.error`.

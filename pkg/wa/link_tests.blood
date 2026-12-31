@@ -169,6 +169,14 @@ test "WhatsApp refuses this client: why, and until when" {
     }
 }
 
+test "rustzap cannot start or connect: what the account shows" {
+    let b = bench()
+    for (code, conn) in [("connect", model.Conn.Offline), ("account_busy", model.Conn.Failed { code: "locked" }), ("import_halted", model.Conn.Failed { code: "import" })] {
+        b.hear("{\"t\":\"error\",\"code\":\"$code\",\"text\":\"x\"}")
+        assert b.l.conn == conn
+    }
+}
+
 test "a group says how many of its unread messages name you" {
     let b = bench()
     b.hear(house(2, "b"))

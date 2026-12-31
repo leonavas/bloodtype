@@ -58,6 +58,7 @@ fn by_code(l: Lang, code: str) -> str {
         "set_about" => l.t("Couldn't change your about", "Não foi possível alterar o recado")
         "set_photo" => l.t("Couldn't change your profile photo", "Não foi possível alterar a foto do perfil")
         "connect" => l.t("Couldn't connect to WhatsApp", "Não foi possível conectar ao WhatsApp")
+        "import_failed" | "import_refused" => l.t("WhatsApp no longer accepts the old session. Link the phone again: your history stays.", "O WhatsApp não aceita mais a sessão antiga. Conecte o celular de novo: o histórico continua aqui.")
         "pair" => l.t("Couldn't link the device", "Não foi possível conectar o aparelho")
         "pair_phone" => l.t("Couldn't get a code for this number", "Não foi possível gerar um código para este número")
         "pair_phone_number" => l.t("Enter the full phone number, with the country code", "Digite o número completo, com o código do país")

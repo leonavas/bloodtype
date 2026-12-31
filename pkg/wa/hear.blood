@@ -70,7 +70,7 @@ fn Link.hear(mut l: Link, line: str, now: i64) {
         let p = std.num.min(small(n, "progress"), 100)
         if l.live { l.set_conn(if p < 100 { .Syncing { percent: p } } else { .Ready }) }
     }
-    else if t == "build" {
+    else if t == "install" {
         let state = text(n, "state", 16)
         if state == "start" { l.set_conn(.Preparing) } else if state == "failed" { l.set_conn(.Failed { code: text(n, "error", 32) }) }
     }
@@ -494,7 +494,10 @@ fn Link.hear_error(mut l: Link, n: std.json.DocNode, now: i64) {
     let why = text(n, "text", 1000)
     if code.is_empty() { return }
     if code == l.swallow && now < l.swallow_until { l.swallow = ""; return }
-    if code == "connect" { l.restart = true; l.live = false; l.set_conn(.Offline); return }
+    // rustzap tries again by itself, except when the server refused the account: a new process would only insist.
+    if code == "connect" { l.live = false; l.set_conn(.Offline); return }
+    if code == "account_busy" { l.set_conn(.Failed { code: "locked" }); return }
+    if code == "import_halted" { l.set_conn(.Failed { code: "import" }); return }
     let kind: model.ProblemKind = if code == "pin_limit" { .Limited } else if code.starts_with("read_only_") { .NotAllowed } else if why.contains("not connected") || why.contains("websocket") { .Offline } else { .Refused }
     let k = l.sends.find_index { o => o.steps[o.at].sent && o.steps[o.at].id.is_empty() && l.blames(o, code) } ?? NONE
     if k != NONE { l.step_done(k, code, why, kind); return }

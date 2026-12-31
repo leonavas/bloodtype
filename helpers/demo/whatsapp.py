@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bridge falso do WhatsApp: mesmo protocolo do omawhats-bridge, com contas inventadas."""
+"""Bridge falso do WhatsApp: mesmo protocolo do rustzap (perfil omawhats), com contas inventadas."""
 
 import base64
 import hashlib
@@ -509,17 +509,17 @@ class Bridge:
     # ------------------------------------------------------------ vida
 
     def start(self):
-        if self.opt.build or self.opt.build_fail:
-            self.emit("build", state="start")
-            self.loop.at(1.5, self.built)
+        if self.opt.install or self.opt.install_fail:
+            self.emit("install", state="start")
+            self.loop.at(1.5, self.installed)
         else:
             self.boot()
 
-    def built(self):
-        if self.opt.build_fail:
-            self.emit("build", state="failed", error=self.opt.build_fail)
+    def installed(self):
+        if self.opt.install_fail:
+            self.emit("install", state="failed", error=self.opt.install_fail)
             os._exit(1)
-        self.emit("build", state="done")
+        self.emit("install", state="done")
         self.boot()
 
     def boot(self):
@@ -1549,8 +1549,8 @@ def main():
     p.add_argument("--pairing", action="store_true", default=flag("PAIRING"), help="começa sem sessão")
     p.add_argument("--pair-after", type=float, default=float(env("PAIR_AFTER", "8")), help="segundos até o telefone ler o QR; -1 nunca")
     p.add_argument("--qr-codes", type=int, default=6)
-    p.add_argument("--build", action="store_true", default=flag("BUILD"), help="emite os eventos build do run.sh antes")
-    p.add_argument("--build-fail", default=env("BUILD_FAIL", ""), choices=["", "no_go", "build"], help="o build falha com esse erro")
+    p.add_argument("--install", action="store_true", default=flag("INSTALL"), help="emite antes os eventos install do download do rustzap")
+    p.add_argument("--install-fail", default=env("INSTALL_FAIL", ""), choices=["", "arch", "download", "checksum"], help="o download falha com esse erro")
     p.add_argument("--auto-reply", action="store_true", default=flag("AUTO_REPLY"))
     if len(sys.argv) < 3:
         print("usage: whatsapp.py <data dir> <cache dir>", file=sys.stderr)

@@ -110,7 +110,7 @@ O nó focado pelo teclado ganha sozinho o anel de 2 px em `caret_ink` (herdado, 
 ## Rodar
 - `--demo`: adapters reais com serviços falsos (`helpers/demo`), sem tocar em conta, config ou cache.
 - `--demo --fake`: contas inventadas em `app/net/fake.blood`, sem processo. Ctrl+J traz uma mensagem. `--many` põe 10.000 mensagens em "histórico".
-- `--demo --first-run`: sem contas salvas. `--demo --wa="--build-fail no_go"`: argumentos para as contas falsas de WhatsApp.
+- `--demo --first-run`: sem contas salvas. `--demo --wa="--install-fail download"`: argumentos para as contas falsas de WhatsApp.
 - `--demo --keep`: guarda configurações e memória (última conversa, lugar, rascunhos) na pasta do demo, para testar o reinício.
 - `--script ARQ`: sem janela, com cliques e PNG. `--lang=en`, `--colors=original`, `--size=1280x800`, `--thin`, `--reduced`, `--stats` (tempo de cada volta; `start` é a primeira, antes da janela).
 - `BLOODY_OPEN=1`: abre a janela junto com o app, mesmo com as opções de abrir escondido.

@@ -109,8 +109,6 @@ struct Link {
     was_live: bool = false
     /// No process and none will come: requests fail at once.
     down: bool = true
-    /// The process is alive and will not connect again by itself.
-    restart: bool = false
     logged_out: bool = false
     online: bool = false
     qr: model.Conn = .Pairing(.Waiting)

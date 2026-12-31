@@ -1,10 +1,10 @@
-/// WhatsApp accounts, one process of the bridge for each. No call here waits for anything.
+/// WhatsApp accounts, one process of rustzap for each. No call here waits for anything.
 namespace wa
 
 const MS: u64 = 1000000
 
-/// Folders as in ARCHITECTURE.md. With `demo`, `helpers/demo/whatsapp.py` takes the place of the
-/// bridge and nothing is written outside `data` and `cache`. `empty`: a demo without saved accounts.
+/// Folders as in ARCHITECTURE.md. With `demo`, `helpers/demo/whatsapp.py` takes the place of
+/// rustzap and nothing is written outside `data` and `cache`. `empty`: a demo without saved accounts.
 pub struct Setup { pub demo: bool, pub config: str, pub data: str, pub cache: str, pub runtime: str, pub helpers: str, pub lang: str, pub demo_args: Vec<str> = [], pub empty: bool = false }
 
 struct Saved { key: str, name: str = "", number: str = "", me: str = "", pause: i64 = 0 }
@@ -27,7 +27,7 @@ struct Leaving { child: native.Child, key: str, step: u32, next: u64, wipe: Vec<
 
 struct Copying { child: native.Child, account: model.AccountId, req: model.RequestId, to: str }
 
-enum Tool { Wanted, Building, Ready(str), Failed(str) }
+enum Tool { Wanted, Fetching, Ready(str), Failed(str) }
 
 pub struct Hub {
     setup: Setup
@@ -36,7 +36,7 @@ pub struct Hub {
     copying: Vec<Copying> = []
     saved: Vec<Saved> = []
     tool: Tool = .Wanted
-    builder: Vec<native.Child> = []
+    fetcher: Vec<native.Child> = []
     /// Clocks of the last call: the protocol counts in UTC microseconds, the window in monotonic ns.
     now: i64 = 0
     mono: u64 = 0
@@ -55,26 +55,32 @@ exec 9>"$data/lock"
 flock -n 9 || { echo '{"t":"locked"}'; exit 4; }
 exec "$@""#
 
-/// Builds the bridge one time for all the accounts, as its own run.sh does for one.
-const BUILD: str = r#"umask 077; here=$1; bindir=$2; go=$3
-mkdir -p "$bindir" "$go"
-exec 2>>"$bindir/build.log"
-exec 9>"$bindir/lock"
-hash=$(cat "$here"/*.go "$here/go.mod" "$here/go.sum" | sha256sum | cut -c1-16)
-bin="$bindir/omawhats-bridge-$hash"
+const RUSTZAP: str = "0.2.0"
+
+/// Downloads rustzap one time for all the accounts. The sums are here and not beside the file, so a release that changed is refused.
+const FETCH: str = r#"umask 077; bindir=$1; version=$2; old=$3
+mkdir -p "$bindir"
+exec 2>>"$bindir/install.log"
+fail() { rm -f "$bin.tmp"; printf '{"t":"install","state":"failed","error":"%s"}\n' "$1"; exit 3; }
 done_() { printf '{"t":"bin","path":"%s"}\n' "$bin"; exit 0; }
+bin="$bindir/rustzap-$version"
 [ -x "$bin" ] && done_
+exec 9>"$bindir/lock"
 flock 9
 [ -x "$bin" ] && done_
-echo '{"t":"build","state":"start"}'
-if command -v mise >/dev/null 2>&1; then set -- mise exec go@1.27.2 -- go
-elif command -v go >/dev/null 2>&1; then set -- go
-else echo '{"t":"build","state":"failed","error":"no_go"}'; exit 3; fi
-if ! (cd "$here" && CGO_ENABLED=0 GOTOOLCHAIN=local GOMODCACHE="$go/mod" GOCACHE="$go/build" GOFLAGS=-modcacherw "$@" build -trimpath -ldflags "-s -w" -o "$bin.tmp" .) >&2; then
-rm -f "$bin.tmp"; echo '{"t":"build","state":"failed","error":"build"}'; exit 3; fi
-mv "$bin.tmp" "$bin"
-find "$bindir" -maxdepth 1 -name 'omawhats-bridge-*' ! -name "${bin##*/}" -delete
-echo '{"t":"build","state":"done"}'
+arch=$(uname -m)
+case $arch in
+x86_64) sum=025b830f34562c4613759873374391fdefbb1eb6410f30a1b93c73cccae55c28 ;;
+aarch64) sum=bc5f171896e474e7d98098a37f3c89803def858180344c0fd997905105bddbba ;;
+*) fail arch ;;
+esac
+echo '{"t":"install","state":"start"}'
+curl -fsSL --proto '=https' --connect-timeout 20 --speed-limit 1000 --speed-time 30 --retry 2 -o "$bin.tmp" "https://github.com/leonavas/rustzap/releases/download/v$version/rustzap-$arch" || fail download
+echo "$sum  $bin.tmp" | sha256sum -c - >&2 || fail checksum
+chmod 700 "$bin.tmp" && mv "$bin.tmp" "$bin" || fail download
+find "$bindir" -maxdepth 1 \( -name 'rustzap-*' -o -name 'omawhats-bridge-*' -o -name build.log \) ! -name "${bin##*/}" -delete
+rm -rf -- "$old"
+echo '{"t":"install","state":"done"}'
 done_"#
 
 fn good_key(key: str) -> bool {
@@ -198,7 +204,7 @@ pub fn Hub.fds(h: Hub) -> Vec<i32> {
     for a in h.accts { for c in a.child { if c.open { out.push(c.fd) } } }
     for x in h.leaving { if x.child.open { out.push(x.child.fd) } }
     for x in h.copying { if x.child.open { out.push(x.child.fd) } }
-    for c in h.builder { if c.open { out.push(c.fd) } }
+    for c in h.fetcher { if c.open { out.push(c.fd) } }
     out
 }
 
@@ -207,7 +213,7 @@ pub fn Hub.ready(mut h: Hub, fd: i32, now: i64, mono: u64) needs { native.Sys, s
     h.mono = mono
     for x in mut h.leaving { if x.child.fd == fd { let _ = x.child.lines() } }
     for x in mut h.copying { if x.child.fd == fd { let _ = x.child.lines() } }
-    h.hear_builder(fd)
+    h.hear_fetcher(fd)
     for k in 0..h.accts.len() {
         let lines: Vec<str> = []
         let mine = false
@@ -226,10 +232,10 @@ pub fn Hub.ready(mut h: Hub, fd: i32, now: i64, mono: u64) needs { native.Sys, s
     h.work()
 }
 
-fn Hub.hear_builder(mut h: Hub, fd: i32) needs { native.Sys } {
+fn Hub.hear_fetcher(mut h: Hub, fd: i32) needs { native.Sys } {
     let lines: Vec<str> = []
     let ended = false
-    for c in mut h.builder { if c.fd == fd { lines = c.lines(); ended = !c.open } }
+    for c in mut h.fetcher { if c.fd == fd { lines = c.lines(); ended = !c.open } }
     for line in lines {
         let doc = try { std.json.Doc.parse_with(line, std.json.ParseOptions { max_depth: 4 })? } catch { _ => continue }
         let n = doc.root()
@@ -238,10 +244,10 @@ fn Hub.hear_builder(mut h: Hub, fd: i32) needs { native.Sys } {
         for a in mut h.accts { if a.child.is_empty() { a.link.hear(line, h.now) } }
     }
     if !ended { return }
-    if h.builder.try_pop() is .Some(c) { h.leaving.push(Leaving { child: move c, key: "", step: 9, next: h.mono }) }
-    if h.tool is .Building {
-        h.tool = .Failed("build")
-        for a in mut h.accts { a.link.set_conn(.Failed { code: "build" }) }
+    if h.fetcher.try_pop() is .Some(c) { h.leaving.push(Leaving { child: move c, key: "", step: 9, next: h.mono }) }
+    if h.tool is .Fetching {
+        h.tool = .Failed("download")
+        for a in mut h.accts { a.link.set_conn(.Failed { code: "download" }) }
     }
     if h.tool is .Failed(_) { for a in mut h.accts { a.start_at = 0; a.link.give_up() } }
 }
@@ -261,14 +267,12 @@ fn Hub.after_link(mut h: Hub, k: u64) needs { native.Sys, std.sys.Fs } {
         if changed { h.keep() }
     }
     let gone = h.accts[k].child.any { c => !c.open }
-    if gone || h.accts[k].link.restart {
-        let again = h.accts[k].link.restart
-        h.accts[k].link.restart = false
+    if gone {
         h.dismiss(k)
         h.accts[k].link.died()
         let told = h.accts[k].link.conn is .Failed { code } && code != "process"
-        if told && !again { h.accts[k].start_at = 0; h.accts[k].busy = false }
-        else if h.accts[k].link.logged_out && !again {
+        if told { h.accts[k].start_at = 0; h.accts[k].busy = false }
+        else if h.accts[k].link.logged_out {
             h.accts[k].start_at = 0
             h.accts[k].link.give_up()
         } else {
@@ -288,10 +292,10 @@ fn Hub.start(mut h: Hub, k: u64) needs { native.Sys } {
     let key = h.accts[k].key.clone()
     if h.leaving.any({ x => x.key == key }) { h.accts[k].start_at = h.mono + 100 * MS; return }
     if h.tool is .Wanted {
-        h.tool = .Building
-        h.builder.push(native.Child.spawn(["sh", "-c", BUILD, "sh", "${h.setup.helpers}/whatsapp/bridge", "${h.setup.data}/bin", "${h.setup.cache}/go"]))
+        h.tool = .Fetching
+        h.fetcher.push(native.Child.spawn(["sh", "-c", FETCH, "sh", "${h.setup.data}/bin", RUSTZAP, "${h.setup.cache}/go"]))
     }
-    if h.tool is .Building { h.accts[k].start_at = h.mono + 200 * MS; return }
+    if h.tool is .Fetching { h.accts[k].start_at = h.mono + 200 * MS; return }
     let .Ready(bin) = h.tool.clone() else { h.accts[k].start_at = 0; return }
     let data = h.data_of(key)
     let cache = h.cache_of(key)
@@ -300,7 +304,7 @@ fn Hub.start(mut h: Hub, k: u64) needs { native.Sys } {
         argv.append_move(["python3", "-u", "-I", "${h.setup.helpers}/demo/whatsapp.py", "--account", if key == "work" { "work" } else { "personal" }])
         if key != "work" && key != "personal" { argv.append_move(["--pairing", "--pair-after", "8"]) }
         argv.append_move(h.setup.demo_args.clone())
-    } else { argv.push(bin) }
+    } else { argv.append_move([bin, "--mode=omawhats", "--live"]) }
     argv.push(data)
     argv.push(cache)
     h.accts[k].start_at = 0
@@ -459,8 +463,8 @@ pub fn Hub.notify(mut h: Hub, id: model.AccountId, title: str, body: str, icon: 
 pub fn Hub.close(mut h: Hub) needs { native.Sys } {
     for a in mut h.accts { for c in mut a.child { let _ = c.flush(); native.Sys.finish_write(c.fd); c.close() } }
     for x in mut h.leaving { if x.child.fd >= 0 { native.Sys.finish_write(x.child.fd) }; x.child.close() }
-    for c in mut h.builder { c.close() }
+    for c in mut h.fetcher { c.close() }
     h.accts = []
     h.leaving = []
-    h.builder = []
+    h.fetcher = []
 }

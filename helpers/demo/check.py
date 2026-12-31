@@ -255,7 +255,7 @@ def rows(v, path):
 
 HOURS = {"day": int, "mode": {"specific_hours", "open_24h", "appointment_only"}, "open": int, "close": int}
 EVENTS = {
-    "build": {"state": {"start", "done", "failed"}, "error?": {"no_go", "build"}}, "state": {"state": set("starting pairing qr_timeout paired connecting ready offline replaced refused logged_out".split()), "me?": ME, "why?": {"clock", "outdated", "banned"}, "until?": int}, "qr": {"code": str, "rows": rows, "timeout": int},
+    "install": {"state": {"start", "done", "failed"}, "error?": {"arch", "download", "checksum"}}, "state": {"state": set("starting pairing qr_timeout paired connecting ready offline replaced refused logged_out".split()), "me?": ME, "why?": {"clock", "outdated", "banned"}, "until?": int}, "qr": {"code": str, "rows": rows, "timeout": int},
     "pair_code": {"code": str, "phone": str}, "sync": {"progress": int, "type": str}, "offline_sync": {"total": int, "done": bool}, "me": {"me": ME, "name": str}, "about": {"about": str}, "photo_set": {"removed": bool}, "chats": {"full": bool, "chats": [chat], "gone": [str]},
     "message": {"msg": msg, "new?": bool}, "history": {"chat": str, "msgs": [msg], "more": bool, "page": bool}, "older": {"chat": str, "asked": bool}, "refresh": {"chat": str, "older?": bool}, "removed": {"chat": str, "ids": [str], "expired?": bool}, "cleared": {"chat": str, "deleted": bool},
     "status": {"chat": str, "ids": [str], "status": STATUS}, "read": {"chat": str}, "reaction": {"chat": str, "id": str, "emoji": str, "who": str, "ts": int}, "typing": {"chat": str, "jid": str, "who": str, "state": {"composing", "recording", "paused"}}, "presence": {"jid": str, "online": bool, "last_seen?": int},
@@ -499,7 +499,7 @@ def whatsapp():
         q.close()
 
     d = TMP / "pair"
-    p = wa("pair", None, "--pairing", "--pair-after", "2", "--build", "--qr-codes", "2", speed=60)
+    p = wa("pair", None, "--pairing", "--pair-after", "2", "--install", "--qr-codes", "2", speed=60)
     procs.append(p)
     p.until(lambda e: e.get("t") == "qr")
     p.send(c="pair_phone", phone="+55 20 90000-0001")
@@ -515,11 +515,11 @@ def whatsapp():
     p.p.wait(5)
     if p.p.returncode != 1:
         bad("fatal não saiu com 1")
-    p = wa("codes", [{"at": 0, "do": "error", "code": c} for c in ("connect", "pair")])
+    p = wa("codes", [{"at": 0, "do": "error", "code": c} for c in ("connect", "account_busy", "import_halted", "import_failed", "import_refused", "pair")])
     procs.append(p)
     p.until(lambda e: e.get("code") == "pair", 3)
     p.close()
-    p = wa("nogo", None, "--build-fail", "no_go")
+    p = wa("install", None, "--install-fail", "download")
     procs.append(p)
     p.until(lambda e: False, 2)
     p.p.wait(5)

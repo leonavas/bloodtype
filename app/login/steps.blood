@@ -70,8 +70,8 @@ fn phone(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
     let failed = false
     let why = ("", "")
     if conn is .Failed { code: x } { failed = true; why = start_problem(c, x) }
-    let building = conn is .Preparing
-    let title = if failed { why.0.clone() } else if building { l.t("Getting WhatsApp ready", "Preparando o WhatsApp") } else if !code.is_empty() { l.t("Enter code on phone", "Digite o código no celular") } else if s.by_number { l.t("Enter phone number", "Insira o número de telefone") } else { l.t("Steps to log in", "Etapas para entrar") }
+    let fetching = conn is .Preparing
+    let title = if failed { why.0.clone() } else if fetching { l.t("Getting WhatsApp ready", "Preparando o WhatsApp") } else if !code.is_empty() { l.t("Enter code on phone", "Digite o código no celular") } else if s.by_number { l.t("Enter phone number", "Insira o número de telefone") } else { l.t("Steps to log in", "Etapas para entrar") }
     v.row("phone", ui.Box { gap: 40.0, align: .Center }) { mut v =>
         v.col("left", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
             v.col(title, ui.Box { gap: 14.0, style: v.style(ui.Style { fade_enter: true, transition: .Curve(kit.ROUTINE.enter) }) }) { mut v =>
@@ -80,7 +80,7 @@ fn phone(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
                     kit.para(mut v, t, "d", why.1, kit.Txt { color: .Some(t.soft) })
                     v.row("r", ui.Box { w: .Hug, pad: ui.Insets { top: 4.0 } }) { mut v => kit.button(mut v, t, "b", l.t("Try again", "Tentar de novo"), kit.Btn { kind: .Primary, icon: .Some(.ArrowsClockwise) }, .Retry) }
                 }
-                else if building { kit.para(mut v, t, "d", l.t("The first time, the WhatsApp bridge is compiled on this computer (Go comes through mise, already part of Omarchy). It takes a minute or two, and only happens again after an update.", "Na primeira vez, o bridge do WhatsApp é compilado neste computador (o Go vem pelo mise, que já faz parte do Omarchy). Leva um ou dois minutos e só acontece de novo depois de uma atualização."), kit.Txt { color: .Some(t.soft) }) }
+                else if fetching { kit.para(mut v, t, "d", l.t("The first time, Bloodtype downloads rustzap, the program that talks to WhatsApp (about 6 MB). It only happens again after an update.", "Na primeira vez, o Bloodtype baixa o rustzap, o programa que fala com o WhatsApp (cerca de 6 MB). Só acontece de novo depois de uma atualização."), kit.Txt { color: .Some(t.soft) }) }
                 else if s.by_number && code.is_empty() { kit.para(mut v, t, "d", l.t("WhatsApp gives a code to type on the phone. Start with the country code: 55 for Brazil.", "O WhatsApp gera um código para digitar no celular. Comece com o código do país: 55 para o Brasil."), kit.Txt { color: .Some(t.soft) }) }
                 else {
                     numbered(t, [
@@ -91,12 +91,12 @@ fn phone(s: State, st: store.Store, c: bloody.base.Ctx, mut v: ui.View<Msg>) {
                     ], mut v)
                 }
             }
-            if !failed && !building {
+            if !failed && !fetching {
                 v.row("flip", ui.Box { w: .Hug, pad: ui.Insets { top: 2.0, left: -12.0 } }) { mut v => kit.button(mut v, t, "b", if s.by_number { l.t("Log in with QR code", "Entrar com QR code") } else { l.t("Log in with phone number", "Entrar com número de telefone") }, kit.Btn { kind: .Ghost, trail: .Some(.CaretRight) }, .Flip) }
             }
         }
         v.col("right", ui.Box { w: .Fixed(TILE), gap: 10.0 }) { mut v =>
-            if s.by_number && !failed && !building { call(s, code, c, mut v) } else { tile(conn, failed, st, c, mut v) }
+            if s.by_number && !failed && !fetching { call(s, code, c, mut v) } else { tile(conn, failed, st, c, mut v) }
         }
     }
 }
@@ -119,7 +119,7 @@ fn tile(conn: model.Conn, bad: bool, st: store.Store, c: bloody.base.Ctx, mut v:
             kit.place(mut v, "logo", TILE * 0.5 - 30.0, if bad { TILE * 0.5 - 30.0 } else { 80.0 }) { mut v => mark(t, .WhatsApp, 60.0, false, mut v) }
             v.col("w", ui.Box { h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { top: 168.0, left: 24.0, right: 24.0 } }) { mut v =>
                 let words = match conn {
-                    .Preparing => l.t("Compiling…", "Compilando…")
+                    .Preparing => l.t("Downloading…", "Baixando…")
                     .Offline => l.t("No connection. The code comes when it is back.", "Sem conexão. O código aparece quando ela voltar.")
                     .Pairing(.TimedOut) => l.t("The codes expired.", "Os códigos venceram.")
                     .Connecting | .Syncing { .. } => l.t("The phone answered…", "O celular respondeu…")

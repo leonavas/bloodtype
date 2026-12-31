@@ -1,6 +1,6 @@
 # Demo: Slack e WhatsApp falsos
 
-Dois processos que falam os mesmos protocolos de `helpers/slack/transport.py` e do bridge do WhatsApp, com pessoas inventadas. Python 3 puro. Nada sai para a rede: um audit hook barra qualquer conexão.
+Dois processos que falam os mesmos protocolos de `helpers/slack/transport.py` e do rustzap (WhatsApp), com pessoas inventadas. Python 3 puro. Nada sai para a rede: um audit hook barra qualquer conexão.
 
 ## Rodar
 
@@ -31,7 +31,7 @@ Cada opção também é uma variável `BLOODY_DEMO_<NOME>`.
 | `--cast dexter` | outro elenco (`dexter.py`): as pessoas e conversas dos prints do README |
 | `--auto-reply` | a outra pessoa responde |
 | WhatsApp: `--pairing`, `--pair-after S`, `--qr-codes N` | começa no QR; `-1` nunca pareia |
-| WhatsApp: `--build`, `--build-fail no_go\|build` | eventos do `run.sh` |
+| WhatsApp: `--install`, `--install-fail arch\|download\|checksum` | eventos do download do rustzap |
 | Slack: `--team T0DEMO\|T0SIDE` | ignora o token |
 | `BLOODY_DEMO_LOGIN_WAIT`, `BLOODY_DEMO_LOGIN_CANCEL` | espera e cancelamento do `login.py` |
 
