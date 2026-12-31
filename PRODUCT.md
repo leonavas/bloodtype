@@ -24,7 +24,7 @@ Ver o que chegou, de qualquer rede, e responder sem trocar de app. Modo: Operate
 - Refinado, animado e rápido.
 
 ## Stack
-Linguagem Blood (`pkg/ui`, GPU nativo). Processos auxiliares só para a rede: bridge Go (WhatsApp) e transport Python (Slack).
+Linguagem Blood (`pkg/ui`, GPU nativo). Processos auxiliares só para a rede: [rustzap](https://github.com/leonavas/rustzap), em Rust, MPL-2.0 (WhatsApp), e transport Python (Slack).
 
 ## Plataforma
 Linux, Omarchy (Hyprland, Wayland).

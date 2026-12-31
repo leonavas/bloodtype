@@ -4,7 +4,7 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 
 ## Onda 0: reconhecimento (em andamento)
 - [x] docs/features/whatsapp.md (690 linhas) e whatsapp-bridge.md (42 comandos)
-- [x] helpers/whatsapp: bridge copiado do omawhats 0.3.9
+- [x] WhatsApp pelo rustzap 0.2.0 (perfil `omawhats`), no lugar do bridge Go copiado do omawhats 0.3.9
 - [x] helpers/demo: bridge e transport falsos. No demo, o nome do app é `bloody-chat-demo` (BLOODY_CHAT_APP)
 - [x] docs/features/slack.md (1112 linhas)
 - [x] docs/features/slack-core.md (101 métodos, 55 eventos)
@@ -18,7 +18,7 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 
 ## Onda 1: base (em andamento)
 - [x] pkg/model e pkg/store (23 testes; busca em 10 mil itens 0,18 ms; 1 evento em 10 mil passa de 0,2 ms)
-- [x] pkg/wa: 42 comandos, 38 eventos, só contra o demo; falta testar com o bridge real
+- [x] pkg/wa: 42 comandos, 38 eventos, só contra o demo; falta testar com o rustzap real
 - [x] F07 Ctrl+K na main: busca mediana 0,5 ms por tecla com 10 mil pessoas. Falta refazer PNGs e medir de novo depois da junção
 - [ ] pkg/native: limite de tamanho por linha em Child.lines
 - [x] pkg/slacktext: textos das duas redes, núcleo do composer, emoji (30 testes, 4.720 vetores)
@@ -32,7 +32,7 @@ Retomada: leia PRODUCT.md, DESIGN.md, ARCHITECTURE.md, este arquivo e depois só
 - [ ] digitar acentos na janela real (fcitx não testado) e tocar o touchpad: precisa do dono
 
 - [x] F01 contas: na main, 71 linhas done; roteiro em docs/teste-real.md
-- [x] F01 resto na main. A mudança no bridge passou em go vet, mas nunca foi compilada em binário nem rodou
+- [x] F01 resto na main
 - [ ] Desempenho: com a máquina carregada, p99 13 ms e pior quadro 62 ms com 10 mil mensagens; medir com a máquina livre (agente kit)
 - [x] F12, F13, F14 na main. Instalar: `tools/install.sh --bar` (só o dono roda). Nunca rodou uma atualização nem o build do install
 - [x] F02 inbox, rail e contas na main; faltam 7 linhas
@@ -59,15 +59,15 @@ Em clone novo, registrar os drivers de merge (`tools/merge.py`, ver .gitattribut
 Juntar um branch por vez na main, build e PNG a cada junção; revisão independente por fatia (critérios do DESIGN.md) e devolução ao agente até passar; teste com contas reais junto com o dono; status.tsv junta pelo melhor estado de cada linha.
 
 ## Decisões
-- Mudança própria no bridge Go: eventos de relógio errado, cliente desatualizado e banimento temporário. Registrar em helpers/whatsapp/README.md.
+- rustzap no lugar do bridge Go (31/12): sem Go, mise nem compilação. Falta nele o estado `refused` (relógio, versão antiga, banimento). Pendências em helpers/whatsapp/README.md.
 - Defeitos do omaslack que corrigimos: aba Arquivadas do Later vazia, "Convidar pessoas" que ignora o workspace escolhido, menção a grupo que mostra o id cru.
 - Barra: plugin QML mínimo que conversa com o app, porque a barra do Omarchy é Quickshell.
-- WhatsApp: compilar o bridge uma vez e rodar o binário direto, um processo por conta, com trava por diretório. Chave de tudo: (conta, conversa, mensagem). Ao tocar áudio em uma conta, parar as outras.
+- WhatsApp: baixar o rustzap uma vez, em versão fixa e com sha256, um processo por conta, com trava por diretório. Chave de tudo: (conta, conversa, mensagem). Ao tocar áudio em uma conta, parar as outras.
 - Defeitos do omawhats que corrigimos em vez de copiar: busca sem teclado, clique na waveform que não busca a posição, favoritas do painel sem filtro por conversa, atalhos fora da lista de atalhos. O resto de "Behaviors to decide on" fica igual ao original.
 - helpers/slack: cópia do transport.py e Login.qml com nome próprio (não divide keyring nem cache com o omaslack). Um processo por workspace, mais um para keyring e login.
 - Não portar como está (ver slack-core.md): merge de histórico (usar lista de spans por conversa), retry automático em escrita (duplica envio; usar uma fila por conversa ou thread), esquemas de link sem filtro, renovação de workspace expirado.
 - Ctrl+K e lista colapsável são fatias próprias, com meta de desempenho medida (pedido do dono).
-- Helpers de rede ficam em Go e Python: o TLS do Blood é pré-alfa sem auditoria, e o protocolo do WhatsApp depende do whatsmeow.
+- Rede fora do Blood, no rustzap (Rust) e em Python: o TLS do Blood é pré-alfa sem auditoria.
 - Desenvolvimento e verificação visual só com dados demo. Nenhum agente usa contas reais.
 - Sessões dos apps atuais não são tocadas; o login no app novo é separado.
 
@@ -91,5 +91,5 @@ Juntar um branch por vez na main, build e PNG a cada junção; revisão independ
 - Todos os branches na main. Matriz: 1.822 done, 19 na, 0 todo. docs/revisao.md sem linha aberta. Prévia em a7b825c.
 - Testes: store 28 (29 com o último), slack 24 (25), wa 8, composer 9, slacktext 71; demo check 0 problemas.
 - Tempos (carga 6): rolar 10.000 mensagens mediana 1,2 ms, p99 2,7, máx 7,8. Passeio por telas mediana 1,3 a 1,4, p99 3,3, máx 14,5 a 17,4 (primeira abertura de uma tela). Digitar mediana 1,4, p99 3,2, máx 13,6. Ctrl+K com 10.000 pessoas: busca 0,5 a 0,7 ms, máx 2,0; tecla até o quadro máx 3,2.
-- Aberto: primeiro quadro de cada tela acima de 10 ms; etiqueta flutuante do dia cobre aviso de grupo; cancelar download do WhatsApp não para a transferência (falta comando na bridge); "ler tudo" pela barra sem teste em janela real.
+- Aberto: primeiro quadro de cada tela acima de 10 ms; etiqueta flutuante do dia cobre aviso de grupo; cancelar download do WhatsApp não para a transferência (falta comando no rustzap); "ler tudo" pela barra sem teste em janela real.
 - Só o dono testa: fcitx, touchpad, pinça, soltar arquivo, microfone, contas reais (docs/teste-real.md), instalação.

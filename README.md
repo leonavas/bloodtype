@@ -1,6 +1,6 @@
 ![Bloodtype: all your Slacks and WhatsApps in one bloody inbox](docs/readme/capa.webp)
 
-<p align="center">A native desktop app for <a href="https://omarchy.org">Omarchy</a>, written in <a href="https://blood-lang.org">Blood</a>. No Electron.</p>
+<p align="center">A native desktop app for <a href="https://omarchy.org">Omarchy</a>, written in <a href="https://blood-lang.org">Blood</a>. No Electron.<br>WhatsApp runs on <a href="https://github.com/leonavas/rustzap">rustzap</a>, a Rust port of <a href="https://github.com/tulir/whatsmeow">whatsmeow</a>.</p>
 
 ![The inbox with WhatsApp and Slack conversations together, and a WhatsApp group open](docs/readme/inbox.webp)
 
@@ -33,7 +33,7 @@ Round portraits are WhatsApp. Square ones are Slack. You always know where a mes
 | Video memory | 230 to 260 MB |
 | CPU when idle | about 0% |
 
-Measured on a release build on Linux with an NVIDIA GPU, with the demo's four accounts and with real Slack accounts. Memory is PSS. The WhatsApp helper is not in these numbers: each WhatsApp account runs one more process, a 20 MB Go program.
+Measured on a release build on Linux with an NVIDIA GPU, with the demo's four accounts and with real Slack accounts. Memory is PSS. The WhatsApp helper is not in these numbers: each WhatsApp account runs one more process.
 
 ## Try it without an account
 
@@ -65,7 +65,7 @@ sudo pacman -S --needed clang wayland libxcb libxkbcommon freetype2 harfbuzz fon
   python libsecret qt6-webengine mpv ffmpeg
 ```
 
-`qt6-webengine` opens the Slack sign-in window. `mpv` and `ffmpeg` play audio and video. `libsecret` keeps the Slack sessions in your keyring. For WhatsApp you also need `mise`, which comes with Omarchy, or Go.
+`qt6-webengine` opens the Slack sign-in window. `mpv` and `ffmpeg` play audio and video. `libsecret` keeps the Slack sessions in your keyring.
 
 **2. Blood**
 
@@ -93,7 +93,7 @@ tools/install.sh --bar       # builds and installs the app and the bar widget
 
 Leave out `--bar` if you do not want the widget. `tools/install.sh --remove` uninstalls the app and keeps your accounts and settings.
 
-The first WhatsApp account builds a small Go program, which downloads about 700 MB once.
+The first WhatsApp account downloads [rustzap](https://github.com/leonavas/rustzap) 0.2.0 from its GitHub release, about 6 MB, and checks its SHA-256.
 
 ## Shortcuts
 
@@ -114,25 +114,25 @@ The first WhatsApp account builds a small Go program, which downloads about 700 
 ## Before you connect an account
 
 - Bloodtype is not affiliated with, endorsed by or sponsored by Slack, Salesforce, WhatsApp or Meta. Their names are trademarks of their owners.
-- It does not use official APIs for third-party apps. WhatsApp connects as a linked device through [whatsmeow](https://github.com/tulir/whatsmeow). Slack uses the session of your own sign-in. Either service can change or block this, or act on the account. Your company may also have rules about it.
+- It does not use official APIs for third-party apps. WhatsApp connects as a linked device through [rustzap](https://github.com/leonavas/rustzap), a Rust port of [whatsmeow](https://github.com/tulir/whatsmeow). Slack uses the session of your own sign-in. Either service can change or block this, or act on the account. Your company may also have rules about it.
 - The network helpers talk to Slack and WhatsApp directly. There is no Bloodtype server.
 - Slack sessions stay in your system keyring. If the keyring does not accept them, they go to `~/.config/bloody-chat/accounts.json`, a file that only your user can read. WhatsApp sessions and messages stay in `~/.local/share/bloody-chat`, in folders that only your user can open. These folders keep the app's old name, Bloody Chat.
 
 ## How it is built
 
-The interface never talks to the network. Small helper processes do that and exchange JSON lines with the app.
+The interface never talks to the network. Small helper processes do that and exchange JSON lines with the app. For WhatsApp the helper is [rustzap](https://github.com/leonavas/rustzap), a port of [whatsmeow](https://github.com/tulir/whatsmeow) to Rust, with one process for each account.
 
 | Folder | What is there |
 |---|---|
 | [`app/`](app) | The window: inbox, conversation, search, settings |
 | [`pkg/`](pkg) | Libraries: state, network adapters, message composer, theme, and a patched copy of Blood's `ui` |
-| [`helpers/`](helpers) | WhatsApp (Go), Slack and desktop (Python), and the demo servers |
+| [`helpers/`](helpers) | Slack and desktop (Python), the demo servers, and notes about rustzap |
 | [`plugin/`](plugin) | The Omarchy bar widget (QML) |
 
 More detail, in Portuguese: [architecture](ARCHITECTURE.md), [design](DESIGN.md) and [current state](PLAN.md).
 
-Bloodtype follows [Omaslack](https://github.com/leonavas/omaslack) and [Omawhats](https://github.com/leonavas/omawhats), and its network helpers come from them.
+Bloodtype follows [Omaslack](https://github.com/leonavas/omaslack) and [Omawhats](https://github.com/leonavas/omawhats), and its Slack helper comes from Omaslack.
 
 ## License
 
-[Apache 2.0](LICENSE). Parts from other projects keep their own licenses, in the `LICENSE` and `NOTICE` files of their folders.
+[Apache 2.0](LICENSE). Parts from other projects keep their own licenses, in the `LICENSE` and `NOTICE` files of their folders. rustzap is a separate program under the [MPL-2.0](https://github.com/leonavas/rustzap/blob/v0.2.0/rust/LICENSE); it is downloaded, not included here.

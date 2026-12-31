@@ -2,7 +2,7 @@
 
 ## Fluxo
 ```
-helpers (Go, Python) --JSON lines--> adapter --model.Event--> store --> views (draw puro)
+helpers (rustzap, Python) --JSON lines--> adapter --model.Event--> store --> views (draw puro)
 views --Msg--> app.on --model.Command--> adapter --JSON lines--> helper
 ```
 A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: pergunta `caps`. A rede só decide forma do portrait, selo e estilo da conversa (balão ou linha).
@@ -16,13 +16,13 @@ A UI nunca lê JSON de rede e nunca pergunta "é Slack?" para decidir função: 
 | pkg/omarchy | paleta, fonte, pasta do tema | ui |
 | pkg/model | tipos e nada mais: Account, Chat, Person, Message, conteúdo, Caps, Event, Command, chaves | - |
 | pkg/store | estado em memória, redutor de Event, seletores (inbox, badges, busca local), sem IO | model |
-| pkg/wa | adapter do bridge | model, native |
+| pkg/wa | baixa o rustzap (versão e sha256 fixos em hub.blood), um processo por conta, e adapta os eventos | model, native |
 | pkg/composer | campo de mensagem das duas redes: editor, autocomplete, painel de emoji e figurinhas, anexos, gravação | kit, rich, slacktext, model |
 | pkg/slacktext | formatação do WhatsApp nos dois sentidos; mrkdwn, rich_text, Block Kit e anexos para model; composer para rich_text; tabela de emoji. Puro | model |
 | pkg/slack | adapter do transport: contas, API, socket, envio, arquivos | model, native, slacktext |
 | pkg/kit | tokens de tema, ícones, portrait, botão, menu, modal, tooltip, campo, toast, scroll, motion | ui, rich, omarchy |
 | app | main, shell, uma pasta por view (Ctrl+K em app/palette), i18n, configurações | todos |
-| helpers/ | processos de rede e os falsos de demo | - |
+| helpers/ | processos de rede do Slack e os falsos de demo. O do WhatsApp é o [rustzap](https://github.com/leonavas/rustzap) (MPL-2.0), baixado na primeira conta | - |
 
 ## Regras de dados
 - Chave de conversa: (conta, id nativo). Chave de mensagem: (conversa, id nativo). Nunca só o id nativo.
